@@ -1,0 +1,5 @@
+node_modules/
+.bak_*/
+preview*.png
+cloudflared
+*.log

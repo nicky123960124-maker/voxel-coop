@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方塊小島 · 動作塔防</title>
+<link rel="stylesheet" href="/style.css" />
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div class="panel top-center">
+    <div class="waveBadge" id="crystalText">怪物水晶：沉睡中</div>
+    <div class="row"><span>核心生命</span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
+    <div class="waveInfo" id="crystalInfo">準備中…</div>
+  </div>
+  <div id="diffBanner" class="hidden">
+    <div id="diffTitle">已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式</div>
+    <div class="diffBtns">
+      <button id="startEndlessBtn" type="button" data-diff="endless">▶ 開始無盡模式 [G]</button>
+    </div>
+    <div id="diffSub">若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可</div>
+  </div>
+  <div class="panel top-left">
+    <div class="row"><span>生命</span><div class="bar"><div id="hpFill"></div></div><b id="hpText">100</b></div>
+    <div class="row"><span>金幣</span><b id="goldText" class="gold">250G</b></div>
+    <div class="row"><span>武器</span><b id="weaponText">突擊步槍 Lv1</b><span id="ammoText">30 / 30</span></div>
+  </div>
+  <div class="panel top-right">
+    <div>擊殺：<b id="killsText">0</b></div>
+    <div>在線：<b id="onlineText">1</b></div>
+    <div>砲台：<b id="towerCountText">0</b></div>
+    <div id="pingBadge">Ping --</div>
+    <button id="settingsBtn" class="settingsBtn" type="button">⚙ 設定 (Esc)</button>
+  </div>
+  <div id="buildBar" class="panel buildbar">[B] 建造模式 · [1] 機槍塔 50G · [2] 寒冰塔 70G · [3] 加農砲 90G · [4] 擴建地板 免費 · [5] 拆地板</div>
+  <div id="hint" class="panel bottom">WASD 移動 · 滑鼠 視角 · 空白鍵 跳躍 · 左鍵 射擊/揮刀 · 右鍵 快速揮刀 · 1 步槍 / 2 方塊刀 · R 換彈 · B 建造模式 · G 開始無盡模式 · I 背包 · E 裝入砲台核心 · Esc 設定</div>
+  <div id="msg"></div>
+  <div id="dead" class="hidden">你倒下了…<br><small>3 秒後在核心附近重生</small></div>
+  <div id="gameover" class="hidden">核心被摧毀了！<br><small id="gameoverSub">按 Enter 重新開始</small></div>
+</div>
+
+<div id="settingsPanel" class="hidden">
+  <div class="settingsCard">
+    <h2>⚙ 設定</h2>
+    <label class="setRow"><span>滑鼠靈敏度</span><input id="setSens" type="range" min="0.2" max="3" step="0.1" value="1" /><b id="setSensVal">1.0</b></label>
+    <label class="setRow"><span>主音量</span><input id="setMaster" type="range" min="0" max="100" step="1" value="75" /><b id="setMasterVal">75%</b></label>
+    <label class="setRow"><span>背景音樂</span><input id="setBgm" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal">45%</b></label>
+    <label class="setRow"><span>遊戲音效</span><input id="setSfx" type="range" min="0" max="100" step="1" value="80" /><b id="setSfxVal">80%</b></label>
+    <label class="setRow muteRow"><span>全部靜音</span><input id="setMute" type="checkbox" /><b id="setMuteVal">關</b></label>
+    <div class="setBtns">
+      <button id="setTest" type="button">測試音效</button>
+      <button id="setReset" type="button">恢復預設</button>
+      <button id="setClose" type="button" class="primary">繼續遊戲 / 關閉</button>
+    </div>
+    <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
+  </div>
+</div>
+
+<div id="join">
+  <div class="card">
+    <h1>方塊小島 · 動作塔防</h1>
+    <p>第三人稱體素多人合作 · 擴建地板連通怪物水晶，選難度迎戰，守住核心並清空怪物</p>
+    <input id="nick" maxlength="12" placeholder="輸入暱稱" autocomplete="off" />
+    <button id="joinBtn">進入世界</button>
+    <p id="joinErr" class="err"></p>
+    <p class="small">進入後點擊畫面鎖定滑鼠，Esc 解除</p>
+  </div>
+</div>
+
+<script type="module" src="/game.js"></script>
+</body>
+</html>

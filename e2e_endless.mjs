@@ -1,0 +1,62 @@
+import { spawn } from 'node:child_process';
+import WebSocket from 'ws';
+import fs from 'node:fs';
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const chrome = spawn('google-chrome', ['--headless=new','--no-sandbox','--disable-gpu','--use-gl=swiftshader','--enable-unsafe-swiftshader','--window-size=1280,720','--remote-debugging-port=9333','--user-data-dir=/tmp/chrome-e2e-endless','about:blank'], { stdio: 'ignore' });
+let targets;
+for (let i = 0; i < 40; i++) { try { targets = await (await fetch('http://127.0.0.1:9333/json')).json(); if (targets.find(t => t.type === 'page')) break; } catch {} await sleep(250); }
+const page = targets.find(t => t.type === 'page');
+const cdp = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise(r => cdp.on('open', r));
+let id = 0; const pend = new Map(); const errors = [];
+cdp.on('message', (d) => { const m = JSON.parse(d); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map(a => a.value ?? a.description).join(' '));
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(m.params.entry.text + ' ' + (m.params.entry.url||''));
+});
+const call = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); cdp.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (expr) => { const r = await call('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails)); return r.result.result.value; };
+await call('Runtime.enable'); await call('Log.enable'); await call('Page.enable');
+const key = async (code, vk) => { const k = code === 'Enter' ? 'Enter' : code.replace('Key',''); await call('Input.dispatchKeyEvent', { type: 'keyDown', code, key: k, windowsVirtualKeyCode: vk }); await call('Input.dispatchKeyEvent', { type: 'keyUp', code, key: k, windowsVirtualKeyCode: vk }); };
+const status = async () => (await (await fetch('http://127.0.0.1:3000/api/status')).json());
+const log = (s) => console.log(s);
+
+await call('Page.navigate', { url: 'http://127.0.0.1:3000/' });
+await sleep(3500);
+await ev("document.getElementById('nick').value='E2E'; document.getElementById('joinBtn').click();");
+await sleep(2500);
+log('joined hud visible: ' + await ev("!document.getElementById('hud').classList.contains('hidden')"));
+log('start status: ' + JSON.stringify(await status()));
+const helper = new WebSocket('ws://127.0.0.1:3000');
+await new Promise(r => helper.on('open', r));
+helper.send(JSON.stringify({ type: 'join', name: 'helper' }));
+await sleep(300);
+for (const gx of [4,5,6,7]) { helper.send(JSON.stringify({ type: 'place_tile', gx, gz: 0 })); await sleep(200); }
+await sleep(800);
+let st = await status();
+log('after link: crystalState=' + st.crystalState);
+const banner = await ev("(() => { const b = document.getElementById('diffBanner'); const btn = document.getElementById('startEndlessBtn'); return { hidden: b.classList.contains('hidden'), text: document.getElementById('diffTitle').textContent, btnText: btn && btn.textContent, pe: getComputedStyle(b).pointerEvents, btnPe: btn && getComputedStyle(btn).pointerEvents, oldBtns: document.querySelectorAll('#diffBanner [data-diff=easy],#diffBanner [data-diff=normal],#diffBanner [data-diff=hard]').length, hint: document.getElementById('hint').textContent.includes('G '), info: document.getElementById('crystalInfo').textContent }; })()");
+log('banner: ' + JSON.stringify(banner));
+await key('KeyB', 66); await sleep(200);
+await key('KeyG', 71); await sleep(1500);
+st = await status();
+log('after G (in build mode): crystalState=' + st.crystalState + ' difficulty=' + st.difficulty + ' mobCount=' + st.mobCount);
+await sleep(2500);
+st = await status();
+log('later: crystalState=' + st.crystalState + ' mobCount=' + st.mobCount);
+log('banner hidden after start: ' + await ev("document.getElementById('diffBanner').classList.contains('hidden')"));
+log('top badge: ' + await ev("document.getElementById('crystalText').textContent"));
+const shot = await call('Page.captureScreenshot', { format: 'png' });
+fs.writeFileSync('/workspace/voxel-coop/preview_endless_fix.png', Buffer.from(shot.result.data, 'base64'));
+
+import { execSync } from 'node:child_process';
+execSync('pkill -f "^/usr/local/lib/nodejs/node server.js" || pkill -f "node server.js"');
+await sleep(1500);
+log('server killed -> toast: ' + await ev("(() => { const t = document.getElementById('connToast'); return t ? t.textContent + ' hidden=' + t.classList.contains('hidden') : 'none'; })()") + ' | join overlay hidden=' + await ev("document.getElementById('join').classList.contains('hidden')"));
+execSync('cd /workspace/voxel-coop && (nohup node server.js > /tmp/voxel_server.log 2>&1 &)');
+await sleep(6000);
+st = await status();
+log('after server back: playerCount=' + st.playerCount + ' crystalState=' + st.crystalState + ' toast hidden=' + await ev("(() => { const t = document.getElementById('connToast'); return !t || t.classList.contains('hidden'); })()") + ' ping=' + await ev("document.getElementById('pingBadge').textContent") + ' hud visible=' + await ev("!document.getElementById('hud').classList.contains('hidden')"));
+log('console errors: ' + errors.length + ' ' + JSON.stringify(errors));
+helper.close(); cdp.close(); chrome.kill();
+process.exit(0);

@@ -1,0 +1,209 @@
+// 純 Web Audio 程式合成音效 / 背景音樂（不需任何外部音檔）
+const DEF = { master: 75, bgm: 45, sfx: 80, muted: false };
+let ctx = null, masterGain = null, bgmGain = null, sfxGain = null, noiseBuf = null;
+let vols = { ...DEF };
+let mode = 'peace', playing = false, timer = null, nextTime = 0, step = 0;
+let bgmEl = null, wantBgm = false;
+function syncBgmVol() { if (!bgmEl) return; bgmEl.volume = vols.muted ? 0 : Math.max(0, Math.min(1, (vols.master / 100) * (vols.bgm / 100))); }
+function ensureBgm() { if (bgmEl) return bgmEl; bgmEl = new Audio('/bgm_custom.mp3?v=2'); bgmEl.loop = true; bgmEl.preload = 'auto'; syncBgmVol(); return bgmEl; }
+let activeVoices = 0;
+const lastPlay = {};
+
+function applyVolumes(smooth = true) {
+  if (!ctx) return;
+  const t = ctx.currentTime, tc = smooth ? 0.05 : 0;
+  const m = vols.muted ? 0 : vols.master / 100;
+  masterGain.gain.setTargetAtTime(m, t, tc);
+  bgmGain.gain.setTargetAtTime(vols.bgm / 100, t, tc);
+  sfxGain.gain.setTargetAtTime(vols.sfx / 100, t, tc);
+  syncBgmVol();
+}
+
+function ensure() {
+  if (ctx) return true;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return false;
+  ctx = new AC();
+  masterGain = ctx.createGain();
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -10; comp.ratio.value = 6;
+  masterGain.connect(comp); comp.connect(ctx.destination);
+  bgmGain = ctx.createGain(); bgmGain.connect(masterGain);
+  sfxGain = ctx.createGain(); sfxGain.connect(masterGain);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  applyVolumes(false);
+  return true;
+}
+
+const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+// 單一音符：type 波形, freq 起頻, t 開始, dur 長度, vol 音量, dest 輸出, slideTo 滑音終頻
+function tone(o) {
+  if (!ctx) return;
+  const { type = 'square', freq = 440, t = ctx.currentTime, dur = 0.15, vol = 0.2, dest = sfxGain, slideTo = null, attack = 0.005, detune = 0 } = o;
+  if (dest === sfxGain && activeVoices > 28) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+  osc.detune.value = detune;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g); g.connect(dest);
+  osc.start(t); osc.stop(t + dur + 0.02);
+  if (dest === sfxGain) { activeVoices++; osc.onended = () => { activeVoices--; }; }
+}
+
+function noise(o) {
+  if (!ctx) return;
+  const { t = ctx.currentTime, dur = 0.1, vol = 0.3, dest = sfxGain, filter = 'lowpass', freq = 2000, slideTo = null, q = 0.8 } = o;
+  if (dest === sfxGain && activeVoices > 28) return;
+  const src = ctx.createBufferSource(); src.buffer = noiseBuf;
+  const f = ctx.createBiquadFilter(); f.type = filter; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+  if (slideTo) f.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(dest);
+  src.start(t); src.stop(t + dur + 0.02);
+  if (dest === sfxGain) { activeVoices++; src.onended = () => { activeVoices--; }; }
+}
+
+// ---------------- 背景音樂 ----------------
+// 音階：C 大調五聲音階為主，活潑的體素風
+const PEACE = {
+  bpm: 115,
+  lead: [72, 0, 76, 79, 0, 76, 74, 0, 72, 0, 69, 72, 74, 0, 0, 0,
+         76, 0, 79, 81, 0, 79, 76, 0, 74, 76, 74, 72, 69, 0, 0, 0],
+  bass: [48, 0, 55, 0, 48, 0, 55, 0, 53, 0, 60, 0, 53, 0, 60, 0,
+         45, 0, 52, 0, 45, 0, 52, 0, 43, 0, 50, 0, 43, 0, 50, 0],
+  chord: [[60, 64, 67], null, null, null, [60, 64, 67], null, null, null, [60, 65, 69], null, null, null, [60, 65, 69], null, null, null,
+          [57, 60, 64], null, null, null, [57, 60, 64], null, null, null, [55, 59, 62], null, null, null, [55, 59, 62], null, null, null],
+};
+const BATTLE = {
+  bpm: 142,
+  lead: [69, 69, 72, 69, 76, 0, 74, 72, 69, 69, 72, 74, 76, 77, 76, 74,
+         69, 69, 72, 69, 76, 0, 79, 77, 76, 74, 72, 74, 71, 0, 68, 0],
+  bass: [45, 45, 57, 45, 45, 45, 57, 45, 41, 41, 53, 41, 43, 43, 55, 43,
+         45, 45, 57, 45, 45, 45, 57, 45, 41, 41, 53, 41, 40, 40, 52, 40],
+  chord: null,
+};
+
+function scheduleStep(s, t, m) {
+  const beat = 60 / m.bpm / 2; // 八分音符? 用十六分音符
+  const i = s % 32;
+  if (m === PEACE) {
+    const n = PEACE.lead[i];
+    if (n) { // 木琴：正弦 + 高八度泛音
+      tone({ type: 'sine', freq: midi(n), t, dur: beat * 1.8, vol: 0.32, dest: bgmGain, attack: 0.003 });
+      tone({ type: 'triangle', freq: midi(n) * 4, t, dur: beat * 0.4, vol: 0.06, dest: bgmGain });
+    }
+    const b = PEACE.bass[i];
+    if (b) tone({ type: 'triangle', freq: midi(b), t, dur: beat * 1.6, vol: 0.28, dest: bgmGain });
+    const c = PEACE.chord[i];
+    if (c) for (const cn of c) tone({ type: 'sine', freq: midi(cn), t, dur: beat * 3.5, vol: 0.05, dest: bgmGain, attack: 0.05 });
+    if (i % 4 === 2) noise({ t, dur: 0.04, vol: 0.05, dest: bgmGain, filter: 'highpass', freq: 6000 }); // 輕沙鈴
+    if (i % 8 === 0) tone({ type: 'sine', freq: 120, t, dur: 0.12, vol: 0.25, dest: bgmGain, slideTo: 45 });
+  } else {
+    const n = BATTLE.lead[i];
+    if (n) {
+      tone({ type: 'square', freq: midi(n), t, dur: beat * 0.9, vol: 0.11, dest: bgmGain });
+      tone({ type: 'sawtooth', freq: midi(n), t, dur: beat * 0.9, vol: 0.05, dest: bgmGain, detune: 8 });
+    }
+    const b = BATTLE.bass[i];
+    if (b) tone({ type: 'sawtooth', freq: midi(b), t, dur: beat * 0.8, vol: 0.16, dest: bgmGain });
+    if (i % 4 === 0) tone({ type: 'sine', freq: 150, t, dur: 0.16, vol: 0.45, dest: bgmGain, slideTo: 40 }); // 大鼓
+    if (i % 8 === 4) noise({ t, dur: 0.12, vol: 0.18, dest: bgmGain, filter: 'bandpass', freq: 1800, q: 0.7 }); // 小鼓
+    if (i % 2 === 1) noise({ t, dur: 0.03, vol: 0.06, dest: bgmGain, filter: 'highpass', freq: 7000 });
+  }
+}
+
+function scheduler() {
+  if (!playing || !ctx) return;
+  const m = mode === 'battle' ? BATTLE : PEACE;
+  const stepDur = 60 / m.bpm / 4;
+  if (nextTime < ctx.currentTime) nextTime = ctx.currentTime + 0.05;
+  while (nextTime < ctx.currentTime + 0.25) {
+    scheduleStep(step, nextTime, m);
+    nextTime += stepDur;
+    step++;
+  }
+}
+
+// ---------------- 音效 ----------------
+const SFX = {
+  rifle(t) { noise({ t, dur: 0.09, vol: 0.35, freq: 3500, slideTo: 400 }); tone({ type: 'square', freq: 900, t, dur: 0.07, vol: 0.12, slideTo: 180 }); },
+  shotgun(t) { noise({ t, dur: 0.22, vol: 0.5, freq: 2200, slideTo: 150 }); tone({ type: 'sawtooth', freq: 160, t, dur: 0.18, vol: 0.25, slideTo: 50 }); },
+  sniper(t) { noise({ t, dur: 0.3, vol: 0.55, freq: 5000, slideTo: 200 }); tone({ type: 'square', freq: 1400, t, dur: 0.25, vol: 0.16, slideTo: 90 }); tone({ type: 'sine', freq: 2200, t: t + 0.05, dur: 0.35, vol: 0.05, slideTo: 1200 }); },
+  reload(t) { noise({ t, dur: 0.05, vol: 0.25, filter: 'bandpass', freq: 2500, q: 3 }); noise({ t: t + 0.18, dur: 0.06, vol: 0.3, filter: 'bandpass', freq: 1600, q: 3 }); tone({ type: 'square', freq: 600, t: t + 0.36, dur: 0.05, vol: 0.1 }); noise({ t: t + 0.36, dur: 0.04, vol: 0.25, filter: 'bandpass', freq: 3200, q: 4 }); },
+  melee(t) { noise({ t, dur: 0.16, vol: 0.3, filter: 'bandpass', freq: 900, slideTo: 3500, q: 1.5 }); },
+  hit(t) { tone({ type: 'triangle', freq: 320, t, dur: 0.08, vol: 0.3, slideTo: 140 }); noise({ t, dur: 0.06, vol: 0.2, freq: 1800 }); },
+  headshot(t) { tone({ type: 'sine', freq: 2400, t, dur: 0.35, vol: 0.22 }); tone({ type: 'sine', freq: 3610, t, dur: 0.25, vol: 0.1 }); tone({ type: 'sine', freq: 5400, t, dur: 0.12, vol: 0.05 }); },
+  mobDeath(t) { noise({ t, dur: 0.2, vol: 0.35, freq: 2500, slideTo: 300 }); [0, 0.05, 0.1].forEach((d, i) => tone({ type: 'square', freq: 500 - i * 120, t: t + d, dur: 0.06, vol: 0.12, slideTo: 200 })); },
+  placeTile(t) { tone({ type: 'triangle', freq: 180, t, dur: 0.12, vol: 0.35, slideTo: 90 }); noise({ t, dur: 0.08, vol: 0.2, freq: 900 }); tone({ type: 'sine', freq: 520, t: t + 0.06, dur: 0.1, vol: 0.12 }); },
+  placeTower(t) { [0, 0.08, 0.16].forEach((d, i) => { tone({ type: 'square', freq: 300 + i * 150, t: t + d, dur: 0.08, vol: 0.14 }); noise({ t: t + d, dur: 0.05, vol: 0.18, filter: 'bandpass', freq: 1200 + i * 600, q: 2 }); }); },
+  towerShot(t, o) {
+    if (o.towerType === 'ice') { tone({ type: 'sine', freq: 1800, t, dur: 0.18, vol: 0.1, slideTo: 2600 }); tone({ type: 'triangle', freq: 3200, t: t + 0.03, dur: 0.12, vol: 0.04 }); }
+    else if (o.towerType === 'cannon') { tone({ type: 'sine', freq: 130, t, dur: 0.3, vol: 0.4, slideTo: 35 }); noise({ t, dur: 0.28, vol: 0.3, freq: 1200, slideTo: 100 }); }
+    else { noise({ t, dur: 0.05, vol: 0.16, freq: 3000, slideTo: 600 }); tone({ type: 'square', freq: 1100, t, dur: 0.04, vol: 0.06, slideTo: 400 }); }
+  },
+  lootDrop(t) { [1319, 1760, 2093].forEach((f, i) => tone({ type: 'sine', freq: f, t: t + i * 0.07, dur: 0.25, vol: 0.1 })); },
+  lootPickup(t, o) {
+    const lv = Math.max(1, Math.min(4, o.level || 1));
+    const base = 523 * Math.pow(2, (lv - 1) * 2 / 12);
+    const seq = [1, 1.25, 1.5, 2].slice(0, lv + 1);
+    seq.forEach((r, i) => tone({ type: lv >= 3 ? 'triangle' : 'sine', freq: base * r, t: t + i * 0.06, dur: 0.22 + lv * 0.05, vol: 0.18 }));
+    if (lv === 4) tone({ type: 'sine', freq: base * 4, t: t + 0.24, dur: 0.5, vol: 0.08 });
+  },
+  socketCore(t) { [0, 4, 7, 12, 16].forEach((s, i) => { tone({ type: 'square', freq: midi(60 + s), t: t + i * 0.07, dur: 0.18, vol: 0.1 }); tone({ type: 'sine', freq: midi(72 + s), t: t + i * 0.07, dur: 0.2, vol: 0.08 }); }); },
+  victory(t) { const seq = [[67, 0], [72, 0.12], [76, 0.24], [79, 0.36], [76, 0.52], [79, 0.64]]; for (const [n, d] of seq) { tone({ type: 'square', freq: midi(n), t: t + d, dur: d > 0.6 ? 0.7 : 0.16, vol: 0.12 }); tone({ type: 'triangle', freq: midi(n - 12), t: t + d, dur: d > 0.6 ? 0.7 : 0.16, vol: 0.14 }); } [60, 64, 67].forEach((n) => tone({ type: 'sine', freq: midi(n), t: t + 0.64, dur: 0.8, vol: 0.08 })); },
+  hurt(t) { tone({ type: 'sawtooth', freq: 260, t, dur: 0.18, vol: 0.2, slideTo: 110 }); noise({ t, dur: 0.1, vol: 0.15, freq: 800 }); },
+  coreHit(t) { tone({ type: 'sine', freq: 90, t, dur: 0.4, vol: 0.5, slideTo: 40 }); tone({ type: 'triangle', freq: 1400, t, dur: 0.5, vol: 0.1, slideTo: 900 }); noise({ t, dur: 0.2, vol: 0.2, freq: 1500, slideTo: 200 }); },
+  preview(t) { [0, 4, 7, 12].forEach((s, i) => tone({ type: 'triangle', freq: midi(72 + s), t: t + i * 0.09, dur: 0.35, vol: 0.22 })); },
+};
+const THROTTLE = { towerShot: 90, hit: 45, rifle: 40, mobDeath: 60, lootDrop: 80 };
+
+const audio = {
+  unlock() {
+    if (!ensure()) return false;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (wantBgm) { const el = ensureBgm(); syncBgmVol(); if (el.paused) el.play().catch(() => {}); }
+    return true;
+  },
+  start() {
+    ensure();
+    wantBgm = true;
+    playing = true;
+    const el = ensureBgm();
+    syncBgmVol();
+    el.play().catch(() => {});
+  },
+  stop() {
+    wantBgm = false;
+    playing = false;
+    clearInterval(timer); timer = null;
+    if (bgmEl) bgmEl.pause();
+  },
+  setMode(m) { if (m !== 'peace' && m !== 'battle') return; if (m !== mode) { mode = m; step = 0; } },
+  getMode() { return mode; },
+  setVolumes(v = {}) {
+    for (const k of ['master', 'bgm', 'sfx']) if (v[k] !== undefined && isFinite(v[k])) vols[k] = Math.max(0, Math.min(100, Number(v[k])));
+    if (v.muted !== undefined) vols.muted = !!v.muted;
+    applyVolumes(true);
+  },
+  getVolumes() { return { ...vols }; },
+  isReady() { return !!ctx && ctx.state === 'running'; },
+  state() { return ctx ? ctx.state : 'none'; },
+  playSfx(name, opts = {}) {
+    if (!ctx || !SFX[name]) return false;
+    if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }
+    const now = performance.now();
+    if (THROTTLE[name] && now - (lastPlay[name] || 0) < THROTTLE[name]) return false;
+    lastPlay[name] = now;
+    try { SFX[name](ctx.currentTime + 0.005, opts || {}); } catch (e) { return false; }
+    return true;
+  },
+};
+export default audio;

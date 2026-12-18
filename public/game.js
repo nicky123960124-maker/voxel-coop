@@ -1,0 +1,1684 @@
+import * as THREE from 'three';
+import {
+  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE,
+  DIFFICULTIES, TOWER_DEFS, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
+  getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, getDecorations,
+  findPath, canRemoveTile, isStarterPlayerTile, towerTilesOf,
+  RARITIES, WEAPON_DEFS,
+} from '/shared/world.js';
+import audio from '/audio.js';
+
+// ---------------- DOM ----------------
+const $ = (id) => document.getElementById(id);
+const canvas = $('game');
+const joinEl = $('join'), hudEl = $('hud');
+const params = new URLSearchParams(location.search);
+
+// ---------------- renderer / scene ----------------
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x86cfff);
+scene.fog = new THREE.Fog(0x86cfff, 90, 190);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6b8f4e, 0.9));
+const sun = new THREE.DirectionalLight(0xfff4d6, 2.2);
+sun.position.set(40, 70, 25);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------------- world (地塊) ----------------
+let seed = WORLD_SEED;
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const lambert = (c) => new THREE.MeshLambertMaterial({ color: c });
+const COL = { grass: 0x6cc04a, dirt: 0x8a5a34, stone: 0x9a9a9a, sand: 0xe6d28c, rock: 0x7d7f85, trunk: 0x7a4b25, leaf: 0x3f9a3a };
+
+let playerTiles = new Set(), monsterTiles = new Set();
+const tileMeshes = new Map(); // "gx,gz" -> Group
+
+function allTiles() { return unionTiles(playerTiles, monsterTiles); }
+function heightAt(x, z) { return getTileHeight(x, z, allTiles()); }
+
+function buildSea() {
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x2f8fe0, transparent: true, opacity: 0.82 }));
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = 1.0;
+  scene.add(water);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), lambert(0x1f5f9e));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.5;
+  scene.add(floor);
+}
+
+// 一塊 3×3 地塊：頂面 + 側面方塊（kind: island / monster / expansion）
+function makeTileMesh(gx, gz, kind) {
+  const g = new THREE.Group();
+  const c = tileToWorld(gx, gz);
+  const col = new THREE.Color();
+  const offs = TILE_SIZE === 2 ? [-0.5, 0.5] : [-1, 0, 1];
+  for (let ix = 0; ix < offs.length; ix++) for (let iz = 0; iz < offs.length; iz++) {
+    const dx = offs[ix], dz = offs[iz];
+    const x = c.x + dx, z = c.z + dz;
+    let top, side;
+    if (kind === 'monster') {
+      top = lambert((ix + iz) % 2 === 0 ? 0x3a3340 : 0x2a2430);
+      side = lambert(0x1d1822);
+    } else if (kind === 'expansion') {
+      top = lambert((ix + iz) % 2 === 0 ? 0xd8b170 : 0xc99c58);
+      side = lambert(0x9c6b3c);
+    } else {
+      top = new THREE.MeshLambertMaterial();
+      col.setHex(COL.grass).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
+      top.color.copy(col);
+      side = lambert(COL.dirt);
+    }
+    const t = new THREE.Mesh(boxGeo, top); t.position.set(x, FLOOR_Y - 0.5, z); t.castShadow = true; t.receiveShadow = true; g.add(t);
+    const s = new THREE.Mesh(boxGeo, side); s.position.set(x, FLOOR_Y - 1.5, z); s.receiveShadow = true; g.add(s);
+  }
+  if (kind === 'expansion') {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.02, 0.06), lambert(0x8a5a2e));
+    line.position.set(c.x, FLOOR_Y + 0.005, c.z); g.add(line);
+  }
+  scene.add(g);
+  tileMeshes.set(tkey(gx, gz), g);
+  return g;
+}
+
+function buildInitialTiles() {
+  for (const k of playerTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'island'); }
+  for (const k of monsterTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'monster'); }
+}
+function addExpansionTile(gx, gz, animate = true) {
+  const k = tkey(gx, gz);
+  playerTiles.add(k);
+  if (tileMeshes.has(k)) return;
+  const g = makeTileMesh(gx, gz, 'expansion');
+  const c = tileToWorld(gx, gz);
+  if (animate) { burst(c.x, FLOOR_Y + 0.3, c.z, 0xd2a866, 14, 4); g.scale.y = 0.2; g.userData.grow = 1; }
+}
+function clearExpansionTiles() {
+  const init = createInitialTiles();
+  for (const [k, g] of tileMeshes) {
+    if (!init.playerTiles.has(k) && !init.monsterTiles.has(k)) { scene.remove(g); tileMeshes.delete(k); }
+  }
+  playerTiles = init.playerTiles; monsterTiles = init.monsterTiles;
+}
+function addVoxels(list, material) {
+  const mesh = new THREE.InstancedMesh(boxGeo, material, list.length);
+  const m = new THREE.Matrix4(), s = new THREE.Vector3(), q = new THREE.Quaternion(), p = new THREE.Vector3();
+  list.forEach((b, i) => {
+    p.set(b.x, b.y, b.z); s.set(b.s ?? 1, b.s ?? 1, b.s ?? 1);
+    m.compose(p, q, s); mesh.setMatrixAt(i, m);
+  });
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+function buildDecor() {
+  const trunks = [], leaves = [], rocks = [];
+  for (const t of getTrees(seed)) {
+    for (let i = 0; i < t.trunk; i++) trunks.push({ x: t.x, y: t.y + i + 0.5, z: t.z });
+    const top = t.y + t.trunk;
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) for (let dy = 0; dy < 3; dy++) {
+      if (Math.abs(dx) + Math.abs(dz) + dy > 3) continue;
+      leaves.push({ x: t.x + dx, y: top + dy + 0.5, z: t.z + dz });
+    }
+    leaves.push({ x: t.x, y: top + 3.5, z: t.z });
+  }
+  for (const r of getRocks(seed)) {
+    for (let i = 0; i < r.size; i++) rocks.push({ x: r.x + (i === 2 ? 0.6 : 0), y: r.y + 0.35 + (i === 1 ? 0.5 : 0), z: r.z, s: 0.9 - i * 0.15 });
+    if (r.size > 1) rocks.push({ x: r.x + 0.7, y: r.y + 0.3, z: r.z + 0.3, s: 0.6 });
+  }
+  addVoxels(trunks, lambert(COL.trunk));
+  addVoxels(leaves, lambert(COL.leaf));
+  addVoxels(rocks, lambert(0x8d8f96));
+}
+
+// ---------- 裝飾花草（InstancedMesh，純視覺無碰撞）----------
+function buildFlowers() {
+  const deco = getDecorations(seed);
+  const stems = [], petals = [];
+  for (const d of deco) {
+    const s = d.s;
+    if (d.type === 'tuft') {
+      for (let i = 0; i < 3; i++) {
+        const a = d.rot + i * 2.1;
+        stems.push({ x: d.x + Math.cos(a) * 0.12, y: d.y + 0.16 * s, z: d.z + Math.sin(a) * 0.12, sx: 0.08, sy: 0.32 * s, sz: 0.08, c: i === 1 ? 0x5cc24a : 0x4aa838 });
+      }
+    } else {
+      stems.push({ x: d.x, y: d.y + 0.18 * s, z: d.z, sx: 0.06, sy: 0.36 * s, sz: 0.06, c: 0x3f9a3a });
+      petals.push({ x: d.x, y: d.y + 0.4 * s, z: d.z, sx: 0.26 * s, sy: 0.14, sz: 0.26 * s, c: d.color });
+      petals.push({ x: d.x, y: d.y + 0.44 * s, z: d.z, sx: 0.1, sy: 0.08, sz: 0.1, c: 0xfff59d });
+    }
+  }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+  for (const list of [stems, petals]) {
+    if (!list.length) continue;
+    const mesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshLambertMaterial(), list.length);
+    list.forEach((b, i) => {
+      pos.set(b.x, b.y, b.z); sc.set(b.sx, b.sy, b.sz);
+      m.compose(pos, q, sc); mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, col.setHex(b.c));
+    });
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+}
+
+// ---------- 核心水晶 & 怪物水晶 ----------
+let coreCrystal = null, coreRing = null;
+let monsterCrystal = null, monsterCrystalGroup = null, monsterLight = null, monsterRing = null;
+let shatterTimer = 0;
+function buildLandmarks() {
+  const C = CORE_POS;
+  const core = new THREE.Group();
+  const stone = lambert(0x8d8f96);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const b = new THREE.Mesh(boxGeo, Math.abs(dx) + Math.abs(dz) === 0 ? lambert(0x5c6bc0) : stone);
+    b.position.set(dx, C.y + 0.5, dz); b.castShadow = true; core.add(b);
+  }
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.5), stone); b.position.set(dx, C.y + 1.4, dz); core.add(b); }
+  coreCrystal = new THREE.Group();
+  const blue = new THREE.MeshLambertMaterial({ color: 0x4fc3f7, emissive: 0x1565c0, emissiveIntensity: 0.8 });
+  coreCrystal.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.6, 0.9), blue));
+  const tip1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.55), blue); tip1.position.y = 1.0; coreCrystal.add(tip1);
+  const tip2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.55), blue); tip2.position.y = -1.0; coreCrystal.add(tip2);
+  coreCrystal.rotation.y = Math.PI / 4;
+  coreCrystal.position.y = C.y + 3.0;
+  core.add(coreCrystal);
+  coreRing = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.08, 6, 24), new THREE.MeshBasicMaterial({ color: 0x81d4fa }));
+  coreRing.rotation.x = Math.PI / 2; coreRing.position.y = C.y + 3.0;
+  core.add(coreRing);
+  const cl = new THREE.PointLight(0x4fc3f7, 8, 16);
+  cl.position.y = C.y + 3;
+  core.add(cl);
+  core.position.set(C.x, 0, C.z);
+  scene.add(core);
+
+  // 緋紅怪物水晶（大地塊邊緣黑曜石島上）
+  const M = CRYSTAL_POS;
+  const mg = new THREE.Group();
+  const obs = lambert(0x2a2430), obs2 = lambert(0x3d3346);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const b = new THREE.Mesh(boxGeo, Math.abs(dx) + Math.abs(dz) === 0 ? lambert(0x6a1b2a) : (Math.abs(dx) + Math.abs(dz) === 2 ? obs2 : obs));
+    b.position.set(dx, M.y + 0.5, dz); b.castShadow = true; mg.add(b);
+  }
+  for (const [dx, dz] of [[-1.6, 0], [1.6, 0], [0, -1.6], [0, 1.6]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.6, 0.5), obs2); b.position.set(dx, M.y + 1.6, dz); b.castShadow = true; mg.add(b);
+  }
+  monsterCrystalGroup = new THREE.Group();
+  const crim = new THREE.MeshLambertMaterial({ color: 0xff1744, emissive: 0xb71c1c, emissiveIntensity: 0.9 });
+  const crim2 = new THREE.MeshLambertMaterial({ color: 0xff5252, emissive: 0xd50000, emissiveIntensity: 0.9 });
+  monsterCrystalGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.4, 1.3), crim));
+  const mt1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), crim2); mt1.position.y = 1.5; monsterCrystalGroup.add(mt1);
+  const mt2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), crim2); mt2.position.y = -1.45; monsterCrystalGroup.add(mt2);
+  const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.1, 0.45), crim2); s1.position.set(0.95, -0.5, 0.3); s1.rotation.z = -0.35; monsterCrystalGroup.add(s1);
+  const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.0, 0.45), crim2); s2.position.set(-0.9, -0.55, -0.35); s2.rotation.z = 0.35; monsterCrystalGroup.add(s2);
+  monsterCrystalGroup.rotation.y = Math.PI / 4;
+  monsterCrystalGroup.position.y = M.y + 4.2;
+  mg.add(monsterCrystalGroup);
+  monsterCrystal = monsterCrystalGroup;
+  monsterRing = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.1, 6, 28), new THREE.MeshBasicMaterial({ color: 0xff8a80 }));
+  monsterRing.rotation.x = Math.PI / 2; monsterRing.position.y = M.y + 4.2;
+  mg.add(monsterRing);
+  monsterLight = new THREE.PointLight(0xff1744, 10, 22);
+  monsterLight.position.y = M.y + 4.2;
+  mg.add(monsterLight);
+  mg.position.set(M.x, 0, M.z);
+  scene.add(mg);
+}
+function setMonsterCrystalVisible(v) {
+  if (!monsterCrystalGroup) return;
+  monsterCrystalGroup.visible = v;
+  monsterRing.visible = v;
+  monsterLight.intensity = v ? 10 : 1;
+}
+function shatterMonsterCrystal() {
+  const M = CRYSTAL_POS;
+  setMonsterCrystalVisible(false);
+  for (let i = 0; i < 4; i++) {
+    burst(M.x + (Math.random() - 0.5) * 2, M.y + 3 + Math.random() * 2.5, M.z + (Math.random() - 0.5) * 2, i % 2 ? 0xd500f9 : 0xff1744, 30, 11);
+  }
+  burst(M.x, M.y + 4, M.z, 0xff8a80, 30, 8);
+}
+
+// 碰撞：地塊頂面 + 砲台/水晶佔格
+let blockCells = new Set();
+function groundHeight(x, z) {
+  const h = heightAt(x, z);
+  return h <= 0 ? 0.2 : h;
+}
+function blocked(x, z, feetY) {
+  const cx = Math.round(x), cz = Math.round(z);
+  if (!blockCells.has(cx + ',' + cz)) return false;
+  return Math.abs(x - cx) < 0.85 && Math.abs(z - cz) < 0.85 && feetY < heightAt(cx, cz) + 2.5;
+}
+// ---------------- characters ----------------
+function makeLabel(text, color = '#ffffff') {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = 'bold 34px "Microsoft JhengHei", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.strokeText(text, 128, 32);
+  g.fillStyle = color; g.fillText(text, 128, 32);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  sp.scale.set(2.4, 0.6, 1);
+  return sp;
+}
+
+function voxel(w, h, d, color, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(color));
+  m.position.set(x, y, z); m.castShadow = true;
+  return m;
+}
+
+function makeWeapon(kind, level = 1) {
+  const g = new THREE.Group();
+  const accent = level >= 2 ? RARITIES[level].hex : null;
+  const glow = (w, h, d, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.7 }));
+    m.position.set(x, y, z); g.add(m); return m;
+  };
+  if (kind === 'shotgun') {
+    g.add(voxel(0.2, 0.16, 0.8, 0x4e342e, 0, 0, 0.25));
+    g.add(voxel(0.22, 0.11, 0.7, 0x37474f, 0, 0.03, 0.95));
+    g.add(voxel(0.24, 0.14, 0.22, 0x6d4c41, 0, -0.1, 0.62));
+    g.add(voxel(0.18, 0.22, 0.32, 0x5d4037, 0, -0.05, -0.22));
+    if (accent) { glow(0.24, 0.04, 0.5, 0, 0.1, 0.3); glow(0.04, 0.12, 0.12, 0.12, 0.02, 0.95); }
+  } else if (kind === 'sniper') {
+    g.add(voxel(0.12, 0.14, 0.9, 0x263238, 0, 0, 0.3));
+    g.add(voxel(0.07, 0.07, 1.1, 0x1c2024, 0, 0.02, 1.25));
+    g.add(voxel(0.1, 0.1, 0.16, 0x455a64, 0, 0.02, 1.82));
+    g.add(voxel(0.12, 0.12, 0.36, 0x111417, 0, 0.16, 0.3));
+    g.add(voxel(0.14, 0.24, 0.34, 0x37474f, 0, -0.06, -0.22));
+    g.add(voxel(0.16, 0.2, 0.06, 0x546e7a, 0, -0.12, -0.42));
+    if (accent) { glow(0.13, 0.13, 0.05, 0, 0.16, 0.5); glow(0.08, 0.03, 0.6, 0, 0.08, 0.2); }
+  } else if (kind === 'rifle') {
+    g.add(voxel(0.14, 0.16, 0.9, 0x3a3f4a, 0, 0, 0.3));
+    g.add(voxel(0.1, 0.1, 0.5, 0x22252b, 0, 0.02, 0.95));
+    g.add(voxel(0.16, 0.22, 0.3, 0x7a4b25, 0, -0.05, -0.2));
+    g.add(voxel(0.08, 0.22, 0.1, 0x22252b, 0, -0.16, 0.2));
+    g.add(voxel(0.06, 0.06, 0.2, accent || 0x55c2ff, 0, 0.12, 0.35));
+    if (accent) glow(0.16, 0.04, 0.3, 0, -0.02, 0.1);
+  } else {
+    g.add(voxel(0.08, 0.08, 0.3, 0x5a3a1a, 0, 0, -0.1));
+    g.add(voxel(0.36, 0.08, 0.1, 0xd4a017, 0, 0, 0.08));
+    g.add(voxel(0.16, 0.06, 1.0, 0xcfd8e3, 0, 0, 0.62));
+    g.add(voxel(0.08, 0.06, 0.16, 0xeef3f8, 0, 0, 1.15));
+    if (accent) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.9), new THREE.MeshLambertMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.8 }));
+      blade.position.set(0, 0.045, 0.62); g.add(blade);
+    }
+  }
+  return g;
+}
+
+const SHIRTS = [0xd9534f, 0x4f81d9, 0xd9a44f, 0x9b59b6, 0x3fb5a5, 0xe67e22];
+function makePlayer(name, id, isLocal = false) {
+  const g = new THREE.Group();
+  const shirt = SHIRTS[id % SHIRTS.length];
+  const parts = {};
+  parts.body = voxel(0.6, 0.7, 0.36, shirt, 0, 1.05, 0);
+  parts.head = voxel(0.5, 0.5, 0.5, 0xf1c9a5, 0, 1.65, 0);
+  parts.head.add(voxel(0.52, 0.16, 0.52, 0x4a2f1b, 0, 0.2, 0));
+  parts.head.add(voxel(0.08, 0.08, 0.04, 0x222222, -0.11, 0.02, 0.26));
+  parts.head.add(voxel(0.08, 0.08, 0.04, 0x222222, 0.11, 0.02, 0.26));
+  parts.armL = new THREE.Group(); parts.armL.position.set(-0.4, 1.35, 0);
+  parts.armL.add(voxel(0.2, 0.66, 0.22, shirt, 0, -0.3, 0));
+  parts.armR = new THREE.Group(); parts.armR.position.set(0.4, 1.35, 0);
+  parts.armR.add(voxel(0.2, 0.66, 0.22, shirt, 0, -0.3, 0));
+  parts.legL = new THREE.Group(); parts.legL.position.set(-0.16, 0.7, 0);
+  parts.legL.add(voxel(0.24, 0.7, 0.26, 0x34495e, 0, -0.35, 0));
+  parts.legR = new THREE.Group(); parts.legR.position.set(0.16, 0.7, 0);
+  parts.legR.add(voxel(0.24, 0.7, 0.26, 0x34495e, 0, -0.35, 0));
+  for (const k of ['body', 'head', 'armL', 'armR', 'legL', 'legR']) g.add(parts[k]);
+  const weapons = { rifle: makeWeapon('rifle'), shotgun: makeWeapon('shotgun'), sniper: makeWeapon('sniper'), blade: makeWeapon('blade') };
+  weapons.shotgun.position.copy(weapons.rifle.position); weapons.shotgun.rotation.x = Math.PI / 2;
+  weapons.sniper.position.copy(weapons.rifle.position); weapons.sniper.rotation.x = Math.PI / 2;
+  // 步槍握在右手、槍身水平朝前（抵銷手臂前舉的旋轉）
+  weapons.rifle.position.set(0, -0.62, 0.05);
+  weapons.rifle.rotation.x = Math.PI / 2;
+  weapons.blade.position.set(0, -0.55, 0.15);
+  parts.armR.add(weapons.rifle, weapons.shotgun, weapons.sniper, weapons.blade);
+  const label = makeLabel(name); label.position.y = 2.25; g.add(label);
+  if (isLocal) label.visible = false; // 自己頭上不顯示名字
+  scene.add(g);
+  return { group: g, parts, weapons, label, name, weapon: 'rifle', gunType: 'rifle', gunLevel: 1, bladeLevel: 1, anim: Math.random() * 6, swing: 0 };
+}
+
+function setWeaponVisible(p, w) {
+  if (w && w !== 'blade' && w !== 'rifle' && WEAPON_DEFS[w]) { p.gunType = w; w = 'gun'; }
+  if (w === 'rifle' || w === 'gun') w = 'gun';
+  p.weapon = w === 'blade' ? 'blade' : (p.gunType || 'rifle');
+  for (const k of ['rifle', 'shotgun', 'sniper']) p.weapons[k].visible = w !== 'blade' && k === (p.gunType || 'rifle');
+  p.weapons.blade.visible = w === 'blade';
+}
+// 依裝備等級重做武器模型（Lv2–4 加上稀有度顏色）
+function refreshWeaponModels(p, gunType, gunLevel, bladeLevel) {
+  gunType = WEAPON_DEFS[gunType] && gunType !== 'blade' ? gunType : 'rifle';
+  gunLevel = gunLevel || 1; bladeLevel = bladeLevel || 1;
+  if (p.gunType === gunType && p.gunLevel === gunLevel && p.bladeLevel === bladeLevel) return;
+  const arm = p.parts.armR;
+  for (const k of ['rifle', 'shotgun', 'sniper']) arm.remove(p.weapons[k]);
+  arm.remove(p.weapons.blade);
+  for (const k of ['rifle', 'shotgun', 'sniper']) {
+    p.weapons[k] = makeWeapon(k, gunLevel);
+    p.weapons[k].position.set(0, -0.62, 0.05); p.weapons[k].rotation.x = Math.PI / 2;
+    arm.add(p.weapons[k]);
+  }
+  p.weapons.blade = makeWeapon('blade', bladeLevel);
+  p.weapons.blade.position.set(0, -0.55, 0.15);
+  arm.add(p.weapons.blade);
+  p.gunType = gunType; p.gunLevel = gunLevel; p.bladeLevel = bladeLevel;
+  setWeaponVisible(p, p.weapon);
+}
+
+function animatePlayer(p, moving, dt) {
+  p.anim += dt * (moving ? 11 : 2);
+  const s = moving ? Math.sin(p.anim) * 0.7 : 0;
+  p.parts.legL.rotation.x = s; p.parts.legR.rotation.x = -s;
+  // 右手平舉往前瞄準
+  p.parts.armR.rotation.x = -Math.PI / 2;
+  p.swing = Math.max(0, p.swing - dt * 3.5);
+  if (p.weapon === 'blade') {
+    p.parts.armL.rotation.x = -s * 0.8;
+    p.parts.armR.rotation.x = -0.9 - Math.sin(p.swing * Math.PI) * 1.2;
+    p.parts.armR.rotation.y = p.swing > 0 ? Math.sin(p.swing * Math.PI) * 1.2 : 0;
+  } else {
+    // 左手扶住槍身前段
+    p.parts.armL.rotation.x = -1.25;
+    p.parts.armL.rotation.z = -0.45;
+    p.parts.armR.rotation.x += Math.sin(p.swing * Math.PI) * 0.15; // 後座力
+    p.parts.armR.rotation.y = 0;
+  }
+}
+
+function makeHpBar() {
+  const g = new THREE.Group();
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.14), new THREE.MeshBasicMaterial({ color: 0x222222, depthTest: false }));
+  const fg = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.09), new THREE.MeshBasicMaterial({ color: 0x4caf50, depthTest: false }));
+  fg.position.z = 0.001;
+  g.add(bg, fg);
+  g.userData.fg = fg;
+  return g;
+}
+
+function makeMob(m) {
+  const g = new THREE.Group();
+  if (m.kind === 'slime') {
+    const body = voxel(1.1, 0.8, 1.1, 0xd946ef, 0, 0.4, 0);
+    body.material.transparent = true; body.material.opacity = 0.9;
+    g.add(body);
+    g.add(voxel(0.7, 0.35, 0.7, 0xe879f9, 0, 0.95, 0));
+    g.add(voxel(0.14, 0.18, 0.05, 0x111111, -0.22, 0.5, 0.56));
+    g.add(voxel(0.14, 0.18, 0.05, 0x111111, 0.22, 0.5, 0.56));
+  } else if (m.kind === 'golem') {
+    g.add(voxel(1.2, 1.1, 0.9, 0x7d7f85, 0, 1.15, 0));
+    g.add(voxel(0.7, 0.6, 0.7, 0x8d8f96, 0, 2.0, 0));
+    g.add(voxel(0.12, 0.12, 0.05, 0xff7043, -0.16, 2.05, 0.36));
+    g.add(voxel(0.12, 0.12, 0.05, 0xff7043, 0.16, 2.05, 0.36));
+    g.add(voxel(0.4, 1.0, 0.45, 0x6b6d73, -0.82, 1.1, 0));
+    g.add(voxel(0.4, 1.0, 0.45, 0x6b6d73, 0.82, 1.1, 0));
+    g.add(voxel(0.42, 0.6, 0.5, 0x5f6167, -0.32, 0.3, 0));
+    g.add(voxel(0.42, 0.6, 0.5, 0x5f6167, 0.32, 0.3, 0));
+    g.add(voxel(0.3, 0.3, 0.1, 0x4fc3f7, 0, 1.2, 0.46));
+  } else {
+    g.add(voxel(0.6, 0.6, 0.4, 0x8b5a2b, 0, 0.75, 0));
+    g.add(voxel(0.5, 0.45, 0.5, 0x6aa84f, 0, 1.28, 0));
+    g.add(voxel(0.12, 0.3, 0.12, 0x6aa84f, -0.25, 1.6, 0));
+    g.add(voxel(0.12, 0.3, 0.12, 0x6aa84f, 0.25, 1.6, 0));
+    g.add(voxel(0.1, 0.1, 0.05, 0xff3333, -0.12, 1.3, 0.26));
+    g.add(voxel(0.1, 0.1, 0.05, 0xff3333, 0.12, 1.3, 0.26));
+    g.add(voxel(0.18, 0.4, 0.2, 0x6aa84f, -0.4, 0.8, 0));
+    g.add(voxel(0.18, 0.4, 0.2, 0x6aa84f, 0.4, 0.8, 0));
+    g.add(voxel(0.22, 0.35, 0.24, 0x4a3520, -0.16, 0.18, 0));
+    g.add(voxel(0.22, 0.35, 0.24, 0x4a3520, 0.16, 0.18, 0));
+    g.add(voxel(0.1, 0.1, 0.7, 0x9e9e9e, 0.45, 0.75, 0.3));
+  }
+  const bar = makeHpBar(); bar.position.y = m.kind === 'slime' ? 1.55 : m.kind === 'golem' ? 2.6 : 2.05; g.add(bar);
+  scene.add(g);
+  return { group: g, bar, kind: m.kind, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive, bob: Math.random() * 6, slowed: false };
+}
+
+// ---------------- towers ----------------
+const towerViews = new Map();
+function makeTower(t) {
+  const g = new THREE.Group();
+  const base = lambert(0x8d8f96), base2 = lambert(0x6f7178);
+  for (let dx = -0.5; dx <= 0.5; dx += 1) for (let dz = -0.5; dz <= 0.5; dz += 1) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.95), base); b.position.set(dx * 0.0 + dx, 0.25, dz); b.castShadow = true; g.add(b);
+  }
+  const ped = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 1.2), base2); ped.position.y = 0.95; ped.castShadow = true; g.add(ped);
+  const head = new THREE.Group(); head.position.y = 1.4;
+  if (t.type === 'mg') {
+    head.add(voxel(0.9, 0.55, 0.9, 0x37474f, 0, 0.3, 0));
+    head.add(voxel(0.16, 0.16, 1.3, 0x263238, -0.2, 0.35, 0.8));
+    head.add(voxel(0.16, 0.16, 1.3, 0x263238, 0.2, 0.35, 0.8));
+    head.add(voxel(0.7, 0.12, 0.3, 0xffb300, 0, 0.62, -0.2));
+  } else if (t.type === 'ice') {
+    head.position.y = 1.4;
+    const ice = new THREE.MeshLambertMaterial({ color: 0x80deea, emissive: 0x00acc1, emissiveIntensity: 0.5 });
+    const sp1 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.5, 0.6), ice); sp1.position.y = 0.75; sp1.rotation.y = Math.PI / 4; head.add(sp1);
+    const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, 0.35), ice); sp2.position.y = 1.7; sp2.rotation.y = Math.PI / 4; head.add(sp2);
+    head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, 0.5, 0.4, 0));
+    head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, -0.5, 0.4, 0));
+  } else {
+    head.add(voxel(1.0, 0.6, 1.0, 0x4e342e, 0, 0.3, 0));
+    const barrel = voxel(0.55, 0.55, 1.6, 0xd84315, 0, 0.55, 0.6); barrel.rotation.x = -0.35; head.add(barrel);
+    head.add(voxel(0.66, 0.66, 0.2, 0x3e2723, 0, 0.82, 1.35));
+  }
+  g.add(head);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.09, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.56; ring.visible = false; g.add(ring);
+  const coreGem = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x000000 }));
+  coreGem.position.y = 1.05; coreGem.rotation.y = Math.PI / 4; g.add(coreGem);
+  const badge = makeLabel('Lv1', RARITIES[1].color); badge.position.y = 3.35; badge.scale.set(1.5, 0.55, 1); g.add(badge);
+  g.position.set(t.x, t.y, t.z);
+  head.rotation.y = t.yaw || 0;
+  scene.add(g);
+  blockCells.add(t.x + ',' + t.z);
+  const tv = { id: t.id, group: g, head, type: t.type, yaw: t.yaw || 0, level: 0, ring, coreGem, badge };
+  applyTowerLevel(tv, t.level || 1);
+  return tv;
+}
+function applyTowerLevel(tv, level) {
+  if (tv.level === level) return;
+  tv.level = level;
+  const r = RARITIES[level] || RARITIES[1];
+  const old = tv.badge;
+  tv.group.remove(old);
+  tv.badge = makeLabel('Lv' + level, level === 1 ? '#f8fafc' : r.color);
+  tv.badge.position.y = 3.35; tv.badge.scale.set(2.3, 0.8, 1);
+  tv.group.add(tv.badge);
+  tv.ring.visible = level >= 2;
+  tv.ring.material.color.setHex(r.hex);
+  tv.coreGem.material.color.setHex(r.hex);
+  tv.coreGem.material.emissive.setHex(level >= 2 ? r.hex : 0x333333);
+  tv.coreGem.material.emissiveIntensity = level >= 2 ? 0.9 : 0.1;
+  if (level >= 2) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, r.hex, 18, 4);
+}
+function syncTowers(list) {
+  if (!list) return;
+  const seen = new Set();
+  for (const t of list) {
+    seen.add(t.id);
+    let tv = towerViews.get(t.id);
+    if (!tv) { tv = makeTower(t); towerViews.set(t.id, tv); burst(t.x, t.y + 0.5, t.z, 0xd7ccc8, 10, 3); }
+    tv.yaw = t.yaw;
+    if (t.level) applyTowerLevel(tv, t.level);
+  }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); towerViews.delete(id); }
+  $('towerCountText').textContent = towerViews.size;
+}
+
+// ---------------- effects ----------------
+const particles = [];
+const floaters = [];
+const tracers = [];
+const partGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+
+function burst(x, y, z, color, n = 10, power = 4) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(partGeo, lambert(color));
+    m.position.set(x, y, z);
+    m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    scene.add(m);
+    particles.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * power, Math.random() * power * 0.9 + 1.5, (Math.random() - 0.5) * power), life: 0.9 + Math.random() * 0.4 });
+  }
+}
+
+function floatText(text, x, y, z, color) {
+  const sp = makeLabel(text, color);
+  sp.scale.set(1.6, 0.4, 1);
+  sp.position.set(x, y, z);
+  scene.add(sp);
+  floaters.push({ sp, life: 0.9 });
+}
+
+function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
+  const start = new THREE.Vector3(a.x, a.y, a.z), end = new THREE.Vector3(b.x, b.y, b.z);
+  const len = start.distanceTo(end);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(thick, thick, len), new THREE.MeshBasicMaterial({ color }));
+  m.position.copy(start).lerp(end, 0.5);
+  m.lookAt(end);
+  scene.add(m);
+  tracers.push({ m, life });
+}
+
+
+// ---------------- local player state ----------------
+const me = {
+  id: 0, name: '', pos: new THREE.Vector3(0, 4, 0), vy: 0, yaw: 0, onGround: false,
+  hp: 100, kills: 0, gold: 250, weapon: 'rifle', ammo: 30, reloading: 0,
+  dead: 0, lastShot: 0,
+  spawn: new THREE.Vector3(0, 4, 0),
+  gunType: 'rifle', gunLevel: 1, bladeLevel: 1,
+};
+const inv = { items: [], gun: null, blade: null, preferredCoreId: null };
+const gs = { coreHp: 20, maxCoreHp: 20, crystalState: 'dormant', difficulty: null, remainingMobs: 0, totalMobs: 0, over: false, endlessWave: 0, nextWaveIn: 0 };
+let avatar = null;
+const remotes = new Map();
+const mobViews = new Map();
+
+let camYaw = 0, camPitch = 0.28;
+
+// ---------------- build mode ----------------
+let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove
+const ghost = new THREE.Group();
+const ghostMat = new THREE.MeshLambertMaterial({ color: 0x00ff00, transparent: true, opacity: 0.45, depthWrite: false });
+const ghostTower = new THREE.Group();
+{
+  const b = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.15, 1.9), ghostMat); b.position.y = 0.08; ghostTower.add(b);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.6, 1.1), ghostMat); body.position.y = 1.0; ghostTower.add(body);
+  const hd = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 1.4), ghostMat); hd.position.set(0, 1.8, 0.5); ghostTower.add(hd);
+}
+const ghostFloor = new THREE.Group();
+{
+  const top = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE - 0.05, 0.2, TILE_SIZE - 0.05), ghostMat); top.position.y = 0.1; ghostFloor.add(top);
+  const side = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE - 0.05, 1.0, TILE_SIZE - 0.05), ghostMat); side.position.y = -0.5; ghostFloor.add(side);
+}
+ghost.add(ghostTower, ghostFloor);
+ghost.visible = false;
+scene.add(ghost);
+let ghostCell = null, ghostValid = false;
+const towerList = () => [...towerViews.values()].map((tv) => ({ x: tv.group.position.x, z: tv.group.position.z }));
+
+function setBuildMode(on) {
+  buildMode = on;
+  ghost.visible = on;
+  $('buildBar').classList.toggle('on', on);
+  $('crosshair').classList.toggle('build', on);
+  updateBuildBar();
+}
+function updateBuildBar() {
+  const items = [['1', 'mg'], ['2', 'ice'], ['3', 'cannon']];
+  const parts = items.map(([k, t]) => {
+    const s = `[${k}] ${TOWER_DEFS[t].name} ${TOWER_DEFS[t].cost}G`;
+    return buildMode && buildType === t ? `<span class="sel">${s}</span>` : s;
+  });
+  const f = FLOOR_COST > 0 ? `[4] 擴建地板 ${FLOOR_COST}G` : `[4] 擴建地板 免費`;
+  parts.push(buildMode && buildType === 'floor' ? `<span class="sel">${f}</span>` : f);
+  const rm = '[5] 拆地板';
+  parts.push(buildMode && buildType === 'remove' ? `<span class="sel">${rm}</span>` : rm);
+  $('buildBar').innerHTML = (buildMode ? '<b>建造模式 ON</b> · ' : '[B] 建造模式 · ') + parts.join(' · ') + (buildMode ? ' · 左鍵 放置 · [B] 離開' : '');
+}
+
+function updateGhost() {
+  if (!buildMode) { ghost.visible = false; return; }
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  ghostTower.visible = !['floor', 'remove'].includes(buildType);
+  ghostFloor.visible = buildType === 'floor' || buildType === 'remove';
+  if (buildType === 'remove') {
+    let hit = null;
+    if (d.y < -0.01) {
+      const t = (FLOOR_Y - o.y) / d.y;
+      if (t > 0 && t < 80) hit = o.clone().addScaledVector(d, t);
+    }
+    if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 8);
+    const { gx, gz } = worldToTile(hit.x, hit.z);
+    ghostCell = { gx, gz };
+    ghostValid = removeCheck(gx, gz).ok;
+    ghostMat.color.setHex(ghostValid ? 0xff1744 : 0x555555);
+    ghostMat.opacity = ghostValid ? 0.6 : 0.25;
+    const c = tileToWorld(gx, gz);
+    ghost.position.set(c.x, FLOOR_Y + 0.05, c.z);
+    ghost.visible = true;
+    return;
+  }
+  ghostMat.opacity = 0.45;
+  if (buildType === 'floor') {
+    // 與 y = 2 平面（或海面）求交，吸附到地塊格
+    let hit = null;
+    if (d.y < -0.01) {
+      const t = (FLOOR_Y - o.y) / d.y;
+      if (t > 0 && t < 80) hit = o.clone().addScaledVector(d, t);
+    }
+    if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 8);
+    const { gx, gz } = worldToTile(hit.x, hit.z);
+    ghostCell = { gx, gz };
+    ghostValid = canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST;
+    ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
+    const c = tileToWorld(gx, gz);
+    ghost.position.set(c.x, FLOOR_Y, c.z);
+    ghost.visible = true;
+    return;
+  }
+  let hit = null;
+  for (let t = 0.5; t < 40; t += 0.2) {
+    const p = o.clone().addScaledVector(d, t);
+    if (p.y <= FLOOR_Y && heightAt(p.x, p.z) > 0) { hit = p; break; }
+    if (p.y <= 0) break;
+  }
+  if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 6);
+  const x = Math.round(hit.x), z = Math.round(hit.z);
+  ghostCell = { x, z };
+  ghostValid = canBuildTower(x, z, playerTiles, towerList()) && me.gold >= TOWER_DEFS[buildType].cost;
+  if (ghostValid) {
+    const tt = towerTilesOf(towerList());
+    const { gx: cgx, gz: cgz } = worldToTile(x, z);
+    const ck = tkey(cgx, cgz);
+    if (tt.has(ck)) ghostValid = false;
+    else if (findPath(playerTiles, monsterTiles, tt)) { const nx = new Set(tt); nx.add(ck); if (!findPath(playerTiles, monsterTiles, nx)) ghostValid = false; }
+  }
+  ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
+  ghost.position.set(x, FLOOR_Y, z);
+  ghost.visible = true;
+}
+
+const pendingTiles = new Map(); // key -> 送出時間
+function dropPendingTile(k) {
+  pendingTiles.delete(k);
+  playerTiles.delete(k);
+  const g = tileMeshes.get(k);
+  if (g) { scene.remove(g); tileMeshes.delete(k); }
+}
+function clearPendingTiles() { for (const k of [...pendingTiles.keys()]) dropPendingTile(k); }
+function removeCheck(gx, gz) {
+  const k = tkey(gx, gz);
+  if (!playerTiles.has(k)) return { ok: false, reason: '這裡沒有可拆的地板' };
+  if (isStarterPlayerTile(gx, gz)) return { ok: false, reason: '初始島的地板不能拆除' };
+  const tt = towerTilesOf(towerList());
+  if (tt.has(k)) return { ok: false, reason: '上面有砲台，不能拆除' };
+  const next = new Set(playerTiles); next.delete(k);
+  if (gs.crystalState === 'active' && !findPath(next, monsterTiles, tt)) return { ok: false, reason: '戰鬥中不能把怪物路線拆斷' };
+  return { ok: canRemoveTile(gx, gz, playerTiles, monsterTiles, tt), reason: '這裡不能拆除' };
+}
+function tryPlace() {
+  if (!ghostCell) return;
+  if (buildType === 'remove') {
+    const chk = removeCheck(ghostCell.gx, ghostCell.gz);
+    if (!chk.ok) { showMsg(chk.reason); return; }
+    send({ type: 'remove_tile', gx: ghostCell.gx, gz: ghostCell.gz });
+    return;
+  }
+  if (buildType === 'floor') {
+    if (!ghostValid) { showMsg(me.gold < FLOOR_COST ? '金幣不足' : '這裡不能擴建（要接在自己的島或已擴建地板旁的海面）'); return; }
+    send({ type: 'place_tile', gx: ghostCell.gx, gz: ghostCell.gz });
+    // 0ms 本地即時回饋：先在本地長出地板並播音效，等伺服器確認
+    const pk = tkey(ghostCell.gx, ghostCell.gz);
+    if (!tileMeshes.has(pk)) { addExpansionTile(ghostCell.gx, ghostCell.gz, true); pendingTiles.set(pk, performance.now()); }
+    audio.playSfx('placeTile');
+    return;
+  }
+  if (!ghostValid) {
+    showMsg(me.gold < TOWER_DEFS[buildType].cost ? '金幣不足' : '這裡不能建造（要蓋在空的地板上、不能蓋核心，也不能完全封死怪物路線）');
+    return;
+  }
+  send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
+}
+
+function canPickDifficulty() { return (gs.crystalState === 'ready' || gs.crystalState === 'shattered') && !gs.over; }
+function startChallenge(diff) {
+  if (gs.over) return;
+  if (!canPickDifficulty()) { showMsg(gs.crystalState === 'dormant' ? '先把地板鋪到怪物水晶旁！' : '挑戰進行中'); return; }
+  send({ type: 'start_challenge', difficulty: 'endless' });
+}
+function isTypingTarget(t) { return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable); }
+
+// ---------------- input ----------------
+const keys = {};
+let locked = false;
+canvas.addEventListener('click', () => { if (me.id && !locked) canvas.requestPointerLock(); });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
+document.addEventListener('mousemove', (e) => {
+  if (!locked) return;
+  camYaw -= e.movementX * 0.0025 * settings.sensitivity;
+  camPitch = Math.max(-0.6, Math.min(1.2, camPitch + e.movementY * 0.0025 * settings.sensitivity));
+});
+document.addEventListener('keydown', (e) => {
+  if (!me.id) return;
+  if (e.code === 'Escape') { handleEscapeKey(); return; }
+  if (settingsOpen) return;
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'KeyB' && !e.repeat) setBuildMode(!buildMode);
+  if (e.code === 'KeyI' && !e.repeat) toggleInventory();
+  if (e.code === 'KeyE' && !e.repeat) trySocketCore();
+  // 無盡模式：G / Enter / 0 都能開始（建造模式中也可以，蓋完地板不用先按 B 離開）
+  if (!e.repeat && !isTypingTarget(e.target) && (e.code === 'KeyG' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+    if (e.code === 'Enter' && gs.over) { /* 交給下面的 restart */ }
+    else if (!gs.over && canPickDifficulty()) { e.preventDefault(); startChallenge('endless'); }
+  }
+  if (buildMode) {
+    if (e.code === 'Digit1') { buildType = 'mg'; updateBuildBar(); }
+    if (e.code === 'Digit2') { buildType = 'ice'; updateBuildBar(); }
+    if (e.code === 'Digit3') { buildType = 'cannon'; updateBuildBar(); }
+    if (e.code === 'Digit4') { buildType = 'floor'; updateBuildBar(); }
+    if (e.code === 'Digit5') { buildType = 'remove'; updateBuildBar(); }
+  } else {
+    if (e.code === 'Digit1') setLocalWeapon('rifle');
+    if (e.code === 'Digit2') setLocalWeapon('blade');
+  }
+  if (e.code === 'KeyR') reload();
+  if (e.code === 'Enter' && gs.over) send({ type: 'restart' });
+});
+document.addEventListener('keyup', (e) => { keys[e.code] = false; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('mousedown', (e) => {
+  if (!me.id || !locked || invOpen || settingsOpen) return;
+  if (buildMode) { if (e.button === 0) tryPlace(); return; }
+  if (e.button === 0) attack(me.weapon);
+  if (e.button === 2) attack('blade');
+});
+for (const btn of document.querySelectorAll('#diffBanner button')) {
+  btn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); startChallenge('endless'); });
+  btn.addEventListener('mousedown', (e) => e.stopPropagation());
+}
+$('diffBanner').addEventListener('click', (e) => { e.stopPropagation(); if (canPickDifficulty()) startChallenge('endless'); });
+
+function setLocalWeapon(w) {
+  me.weapon = w === 'blade' ? 'blade' : me.gunType;
+  if (avatar) setWeaponVisible(avatar, w);
+  updateHud();
+}
+
+const gunDef = () => WEAPON_DEFS[me.gunType] || WEAPON_DEFS.rifle;
+const maxAmmo = () => gunDef().maxAmmo || 30;
+function reload() {
+  if (me.reloading > 0 || me.ammo >= maxAmmo()) return;
+  audio.playSfx('reload');
+  me.reloading = me.gunType === 'sniper' ? 1.6 : 1.2;
+}
+
+function forwardFlat() { return new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw)); }
+function moveInput() {
+  const f = forwardFlat(), r = new THREE.Vector3(-f.z, 0, f.x);
+  const v = new THREE.Vector3();
+  if (keys.KeyW) v.add(f);
+  if (keys.KeyS) v.sub(f);
+  if (keys.KeyD) v.add(r);
+  if (keys.KeyA) v.sub(r);
+  return v.lengthSq() > 0 ? v.normalize() : v;
+}
+
+const raycaster = new THREE.Raycaster();
+function aimRay() {
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const target = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 80);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  for (let t = 0.5; t < 80; t += 0.4) {
+    const p = o.clone().addScaledVector(d, t);
+    if (p.y <= FLOOR_Y && heightAt(p.x, p.z) > 0) { target.copy(p); break; }
+  }
+  const origin = me.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
+  const dir = target.clone().sub(origin).normalize();
+  return { origin, dir };
+}
+
+const localShots = [], localMelees = [];
+function takeLocal(list, now, pick) {
+  while (list.length && now - pick(list[0]) > 3000) list.shift();
+  return list.length ? list.shift() : null;
+}
+function attack(kind) {
+  if (me.dead > 0) return;
+  const now = performance.now();
+  const { origin, dir } = aimRay();
+  if (kind !== 'blade') {
+    if (me.reloading > 0 || now - me.lastShot < Math.max(110, gunDef().fireCd * 1000)) return;
+    if (me.ammo <= 0) { reload(); return; }
+    me.ammo--; me.lastShot = now;
+    send({ type: 'shoot', origin, dir });
+    // 0ms 本地即時回饋：立刻畫彈道、播槍聲；伺服器回傳的自己的 shot 不再重複
+    {
+      const mz = muzzlePos();
+      const n = gunDef().pellets || 1;
+      for (let i = 0; i < n; i++) {
+        const d = dir.clone();
+        if (n > 1) { d.x += (Math.random() - 0.5) * 0.2; d.y += (Math.random() - 0.5) * 0.2; d.z += (Math.random() - 0.5) * 0.2; d.normalize(); }
+        tracer(mz, mz.clone().addScaledVector(d, 60));
+      }
+      burst(mz.x, mz.y, mz.z, 0xffd54f, 2, 1.5);
+      audio.playSfx(me.gunType);
+      localShots.push({ n, t: now });
+    }
+    if (me.gunType === 'shotgun') me.kick = 1;
+    if (avatar) avatar.swing = 0.3;
+    if (me.ammo === 0) reload();
+  } else {
+    if (now - (attack.lastMelee || 0) < 420) return;
+    attack.lastMelee = now;
+    send({ type: 'melee', origin, dir });
+    // 0ms 本地即時回饋：揮刀音效與揮擊粒子
+    audio.playSfx('melee');
+    burst(me.pos.x + dir.x * 1.5, me.pos.y + 1, me.pos.z + dir.z * 1.5, 0xffffff, 3, 2);
+    localMelees.push(now);
+    if (avatar) { setWeaponVisible(avatar, 'blade'); avatar.swing = 1; }
+    if (me.weapon !== 'blade') setTimeout(() => avatar && setWeaponVisible(avatar, me.weapon), 450);
+  }
+  updateHud();
+}
+
+// ---------------- network ----------------
+let ws = null;
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+let pingTimer = null, pingSmooth = null;
+function updatePingBadge(ms) {
+  const el = $('pingBadge'); if (!el) return;
+  pingSmooth = pingSmooth === null ? ms : pingSmooth * 0.5 + ms * 0.5;
+  const v = Math.round(pingSmooth);
+  el.textContent = 'Ping ' + v + 'ms';
+  el.className = v < 80 ? 'pingGood' : v <= 180 ? 'pingMid' : 'pingBad';
+}
+function startPingLoop() {
+  if (pingTimer) clearInterval(pingTimer);
+  pingTimer = setInterval(() => { if (ws && ws.readyState === 1 && me.id) send({ type: 'ping', t: performance.now() }); }, 2000);
+}
+let joinedName = '', hasJoined = false, reconnectTimer = null, reconnecting = false;
+function setConnToast(text) {
+  let t = document.getElementById('connToast');
+  if (!t) { t = document.createElement('div'); t.id = 'connToast'; t.className = 'hidden'; document.body.appendChild(t); }
+  if (text) { t.textContent = text; t.classList.remove('hidden'); } else t.classList.add('hidden');
+}
+function scheduleReconnect() {
+  if (reconnectTimer || !hasJoined) return;
+  setConnToast('連線中斷，自動重連中…');
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; reconnecting = true; connect(joinedName); }, 1500);
+}
+function connect(name) {
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  ws = new WebSocket(proto + location.host);
+  const sock = ws;
+  joinedName = name;
+  ws.onopen = () => { send({ type: 'join', name }); send({ type: 'ping', t: performance.now() }); };
+  ws.onerror = () => { $('joinErr').textContent = '連線失敗，請確認伺服器已啟動'; };
+  ws.onclose = () => {
+    if (sock !== ws) return;
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    const pb = $('pingBadge'); if (pb) { pb.textContent = 'Ping --'; pb.className = ''; }
+    if (hasJoined) { scheduleReconnect(); return; } // 已進場：不踢回登入畫面，背景自動重連
+    if (reconnecting) { scheduleReconnect(); return; }
+    $('joinErr').textContent = '連線已中斷'; $('joinBtn').disabled = false;
+  };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    handle(m);
+  };
+}
+
+function syncTiles(m, animate) {
+  if (m.monsterTiles) monsterTiles = new Set(m.monsterTiles);
+  if (m.playerTiles) {
+    const next = new Set(m.playerTiles);
+    for (const k of next) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, animate); }
+    for (const k of pendingTiles.keys()) next.add(k);
+    for (const k of [...playerTiles]) if (!next.has(k)) { const g = tileMeshes.get(k); if (g) { scene.remove(g); tileMeshes.delete(k); } }
+    playerTiles = next;
+  }
+  buildInitialTiles();
+}
+
+function applyGame(m) {
+  if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
+  if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
+  if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
+  if (m.remainingMobs !== undefined) gs.remainingMobs = m.remainingMobs;
+  if (m.totalMobs !== undefined) gs.totalMobs = m.totalMobs;
+  if (m.endlessWave !== undefined) gs.endlessWave = m.endlessWave;
+  if (m.nextWaveIn !== undefined) { gs.nextWaveIn = m.nextWaveIn; gs.nextWaveSeen = performance.now(); }
+  if (m.towers) syncTowers(m.towers);
+  if (m.playerTiles) syncTiles(m, false);
+  const self = m.players && m.players.find((p) => p.id === me.id);
+  if (self && self.gold !== undefined) me.gold = self.gold;
+  if (monsterCrystalGroup && gs.crystalState !== 'shattered' && !monsterCrystalGroup.visible) setMonsterCrystalVisible(true);
+  audio.setMode(gs.crystalState === 'active' ? 'battle' : 'peace');
+  updateTopHud();
+}
+function updateTopHud() {
+  $('coreText').textContent = gs.coreHp + '/' + gs.maxCoreHp;
+  $('coreFill').style.width = (gs.coreHp / gs.maxCoreHp * 100) + '%';
+  const dl = gs.difficulty && DIFFICULTIES[gs.difficulty] ? DIFFICULTIES[gs.difficulty].label : '';
+  const badge = $('crystalText');
+  let info = '';
+  if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
+  else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = '按 [G] 或 [Enter] 開始無盡模式'; }
+  else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
+    badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波';
+    const left = gs.nextWaveIn ? Math.max(0, gs.nextWaveIn - (performance.now() - (gs.nextWaveSeen || performance.now())) / 1000) : 0;
+    info = gs.nextWaveIn ? '第 ' + gs.endlessWave + ' 波完成！' + Math.ceil(left) + ' 秒後第 ' + (gs.endlessWave + 1) + ' 波' : '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs;
+  }
+  else if (gs.crystalState === 'active') { badge.textContent = '挑戰中（' + dl + '）'; info = '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs; }
+  else { badge.textContent = '挑戰成功（' + dl + '）'; info = '怪物水晶已碎裂'; }
+  badge.className = 'waveBadge ' + gs.crystalState;
+  $('crystalInfo').textContent = info;
+  $('goldText').textContent = me.gold + 'G';
+  const banner = $('diffBanner');
+  if (canPickDifficulty()) {
+    banner.classList.remove('hidden');
+    $('diffTitle').textContent = gs.crystalState === 'shattered'
+      ? '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式'
+      : '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
+  } else banner.classList.add('hidden');
+}
+
+function handle(m) {
+  switch (m.type) {
+    case 'pong': updatePingBadge(Math.max(0, performance.now() - Number(m.t || 0))); break;
+    case 'welcome': {
+      hasJoined = true;
+      if (reconnecting) {
+        reconnecting = false; setConnToast(null); showMsg('已重新連線！');
+        if (avatar) { scene.remove(avatar.group); avatar = null; }
+        for (const r of remotes.values()) scene.remove(r.avatar.group);
+        remotes.clear();
+        for (const mv of mobViews.values()) scene.remove(mv.group);
+        mobViews.clear();
+      }
+      me.id = m.id; seed = m.seed;
+      pendingTiles.clear(); startPingLoop();
+      playerTiles = new Set(m.playerTiles || []); monsterTiles = new Set(m.monsterTiles || []);
+      if (!playerTiles.size) { const t = createInitialTiles(); playerTiles = t.playerTiles; monsterTiles = t.monsterTiles; }
+      buildSea(); buildInitialTiles(); buildFlowers(); buildLandmarks();
+      blockCells = new Set(['0,0', '27,0']);
+      const self = m.players.find((p) => p.id === m.id);
+      me.name = self.name;
+      me.pos.set(self.x, self.y, self.z);
+      me.spawn.copy(me.pos);
+      avatar = makePlayer(self.name, self.id, true);
+      setWeaponVisible(avatar, 'rifle');
+      applyInventory(m);
+      if (m.lootDrops) syncLoot(m.lootDrops);
+      for (const p of m.players) if (p.id !== m.id) upsertRemote(p);
+      for (const mb of m.mobs) upsertMob(mb);
+      applyGame(m);
+      if (m.crystalState === 'shattered') setMonsterCrystalVisible(false);
+      // 預設面向東方，看向怪物水晶
+      camYaw = -Math.PI / 2;
+      if (params.has('camYaw')) camYaw = Number(params.get('camYaw'));
+      if (params.has('camPitch')) camPitch = Number(params.get('camPitch'));
+      if (params.has('px') && params.has('pz')) { me.pos.set(Number(params.get('px')), Math.max(heightAt(Number(params.get('px')), Number(params.get('pz'))), 0.2), Number(params.get('pz'))); }
+      joinEl.classList.add('hidden'); hudEl.classList.remove('hidden');
+      updateHud(); updateBuildBar();
+      break;
+    }
+    case 'state': {
+      const seen = new Set();
+      for (const p of m.players) {
+        seen.add(p.id);
+        if (p.id === me.id) { me.kills = p.kills; continue; }
+        upsertRemote(p);
+        const rr = remotes.get(p.id);
+        if (rr) { refreshWeaponModels(rr.avatar, p.gunType, p.gunLevel, p.bladeLevel); setWeaponVisible(rr.avatar, p.weapon); rr.weapon = rr.avatar.weapon; }
+      }
+      if (m.lootDrops) syncLoot(m.lootDrops);
+      for (const [id, r] of remotes) if (!seen.has(id)) { scene.remove(r.avatar.group); remotes.delete(id); }
+      const seenM = new Set();
+      for (const mb of m.mobs) { seenM.add(mb.id); upsertMob(mb); }
+      for (const [id, mv] of mobViews) if (!seenM.has(id)) { scene.remove(mv.group); mobViews.delete(id); }
+      applyGame(m);
+      $('onlineText').textContent = m.players.length;
+      $('killsText').textContent = me.kills;
+      break;
+    }
+    case 'player_join': upsertRemote(m.player); showMsg(m.player.name + ' 加入了世界'); break;
+    case 'player_leave': {
+      const r = remotes.get(m.id);
+      if (r) { scene.remove(r.avatar.group); remotes.delete(m.id); }
+      break;
+    }
+    case 'tile_placed': {
+      const tk = tkey(m.gx, m.gz);
+      const mine = m.by === me.id && pendingTiles.has(tk);
+      pendingTiles.delete(tk);
+      if (m.playerTiles) { for (const k of m.playerTiles) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, true); } }
+      addExpansionTile(m.gx, m.gz, true);
+      if (!mine) audio.playSfx('placeTile');
+      if (m.by === me.id) showMsg('擴建了一塊地板！');
+      break;
+    }
+    case 'tile_rejected': clearPendingTiles(); showMsg(m.reason); break;
+    case 'tile_removed': {
+      const rk = tkey(m.gx, m.gz);
+      pendingTiles.delete(rk);
+      playerTiles.delete(rk);
+      const rg = tileMeshes.get(rk);
+      if (rg) { scene.remove(rg); tileMeshes.delete(rk); }
+      applyGame(m);
+      audio.playSfx('placeTile');
+      showMsg(m.by === me.id ? '拆除了一塊地板' : '有人拆除了一塊地板');
+      break;
+    }
+    case 'tile_remove_rejected': showMsg(m.reason); break;
+    case 'path_updated': if (m.towers) syncTowers(m.towers); break;
+    case 'wave_cleared': {
+      applyGame(m);
+      audio.playSfx('victory');
+      showMsg('🎉 無盡第 ' + m.wave + ' 波完成！全員獲得 ' + m.reward + 'G · 5 秒後下一波');
+      break;
+    }
+    case 'wave_started': {
+      applyGame(m);
+      audio.setMode('battle');
+      showMsg('⚔ 無盡第 ' + m.wave + ' 波來襲！');
+      burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6);
+      break;
+    }
+    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
+    case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + m.label + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
+    case 'challenge_rejected': showMsg(m.reason); break;
+    case 'crystal_shattered': audio.setMode('peace'); audio.playSfx('victory'); applyGame(m); shatterMonsterCrystal(); showMsg('🎉 挑戰成功！全員獲得 ' + m.reward + 'G'); break;
+    case 'crystal_reset': applyGame(m); setMonsterCrystalVisible(true); break;
+    case 'shot': {
+      if (m.id === me.id) {
+        const ls = localShots.length ? localShots[0] : null;
+        if (ls && performance.now() - ls.t <= 3000) { if (--ls.n <= 0) localShots.shift(); break; }
+        if (ls) localShots.shift();
+      }
+      audio.playSfx(m.id === me.id ? me.gunType : 'rifle');
+      const from = m.id === me.id ? muzzlePos() : m.origin;
+      tracer(from, m.end);
+      burst(from.x, from.y, from.z, 0xffd54f, 2, 1.5);
+      const r = remotes.get(m.id);
+      if (r) r.avatar.swing = 0.3;
+      break;
+    }
+    case 'tower_shot': {
+      audio.playSfx('towerShot', { towerType: m.towerType });
+      if (m.towerType === 'ice') {
+        tracer(m.from, m.to, 0x80deea, 0.14, 0.25);
+        burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 6, 2.5);
+      } else if (m.towerType === 'cannon') {
+        tracer(m.from, m.to, 0x3e2723, 0.22, 0.12);
+        burst(m.to.x, m.to.y, m.to.z, 0xff7043, 22, 7);
+        burst(m.to.x, m.to.y, m.to.z, 0x424242, 8, 4);
+      } else {
+        tracer(m.from, m.to, 0xffee58, 0.07, 0.08);
+        burst(m.from.x, m.from.y, m.from.z, 0xffd54f, 2, 1.2);
+      }
+      break;
+    }
+    case 'tower_placed': {
+      audio.playSfx('placeTower');
+      syncTowers([...towerViews.entries()].map(([id, tv]) => ({ id, type: tv.type, x: tv.group.position.x, y: tv.group.position.y, z: tv.group.position.z, yaw: tv.yaw })).concat([m.tower]));
+      if (m.by === me.id) showMsg('蓋好' + TOWER_DEFS[m.tower.type].name + '！');
+      break;
+    }
+    case 'tower_rejected': showMsg(m.reason); break;
+    case 'loot_spawned': addLootView(m.drop); audio.playSfx('lootDrop'); break;
+    case 'loot_picked': {
+      removeLootView(m.dropId);
+      if (m.by === me.id && m.item) audio.playSfx('lootPickup', { level: m.item.level });
+      if (m.by === me.id) { showToast('獲得 ' + m.item.name + '！', m.item.level); burst(me.pos.x, me.pos.y + 1, me.pos.z, RARITIES[m.item.level].hex, 12, 3); }
+      break;
+    }
+    case 'inventory_update': applyInventory(m); break;
+    case 'player_equip': {
+      if (m.id === me.id) {
+        me.gunType = m.gunType; me.gunLevel = m.gunLevel; me.bladeLevel = m.bladeLevel;
+        if (avatar) refreshWeaponModels(avatar, m.gunType, m.gunLevel, m.bladeLevel);
+        if (m.item.slot === 'gun') { me.ammo = maxAmmo(); me.reloading = 0; if (me.weapon !== 'blade') me.weapon = m.gunType; }
+        showMsg('已裝備 ' + m.item.name);
+        updateHud();
+      } else {
+        const r = remotes.get(m.id);
+        if (r) refreshWeaponModels(r.avatar, m.gunType, m.gunLevel, m.bladeLevel);
+      }
+      break;
+    }
+    case 'equip_rejected': case 'socket_rejected': showMsg(m.reason); break;
+    case 'tower_updated': {
+      audio.playSfx('socketCore');
+      const tv = towerViews.get(m.tower.id);
+      if (tv) applyTowerLevel(tv, m.tower.level);
+      if (m.by === me.id) showMsg('砲台升級為 Lv' + m.tower.level + (m.returnedCore ? '（退回 ' + m.returnedCore.name + '）' : ''));
+      break;
+    }
+    case 'melee': {
+      if (m.id === me.id && takeLocal(localMelees, performance.now(), (x) => x)) break;
+      audio.playSfx('melee');
+      const r = remotes.get(m.id);
+      if (r) { setWeaponVisible(r.avatar, 'blade'); r.avatar.swing = 1; setTimeout(() => setWeaponVisible(r.avatar, r.weapon), 450); }
+      const who = m.id === me.id ? me.pos : r ? r.avatar.group.position : null;
+      if (who) burst(who.x + m.dir.x * 1.5, who.y + 1, who.z + m.dir.z * 1.5, 0xffffff, 3, 2);
+      break;
+    }
+    case 'hit': {
+      audio.playSfx(m.crit ? 'headshot' : 'hit');
+      const mv = mobViews.get(m.mobId);
+      if (mv) mv.flash = 0.12;
+      floatText((m.crit ? '爆頭 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd54f' : '#ffffff');
+      burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 5, 3);
+      break;
+    }
+    case 'mob_died': {
+      audio.playSfx('mobDeath');
+      const mv = mobViews.get(m.mobId);
+      if (mv) { mv.alive = false; mv.group.visible = false; }
+      burst(m.x, m.y, m.z, mobColor(m.kind), 26, 7);
+      floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
+      if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
+      break;
+    }
+    case 'mob_spawn': {
+      const mv = upsertMob(m.mob);
+      mv.alive = true; mv.group.visible = true;
+      burst(m.mob.x, m.mob.y + 0.5, m.mob.z, 0xff5252, 8, 3);
+      break;
+    }
+    case 'core_damaged': {
+      audio.playSfx('coreHit');
+      gs.coreHp = m.coreHp;
+      updateTopHud();
+      showMsg('核心受到 ' + m.dmg + ' 點傷害！');
+      burst(CORE_POS.x, CORE_POS.y + 3, CORE_POS.z, 0x4fc3f7, 14, 5);
+      break;
+    }
+    case 'game_over': {
+      gs.over = true; audio.setMode('peace');
+      applyGame(m);
+      if (m.difficulty === 'endless') $('gameover').innerHTML = '核心被摧毀了！<br>撐過無盡第 ' + (m.endlessWave || gs.endlessWave || 1) + ' 波<br><small id="gameoverSub">按 Enter 重新開始</small>';
+      else $('gameover').innerHTML = '核心被摧毀了！<br><small id="gameoverSub">按 Enter 重新開始</small>';
+      $('gameover').classList.remove('hidden');
+      updateTopHud();
+      break;
+    }
+    case 'game_restart': clearLootViews(); {
+      gs.over = false;
+      $('gameover').classList.add('hidden');
+      for (const [, tv] of towerViews) scene.remove(tv.group);
+      towerViews.clear();
+      clearPendingTiles();
+      clearExpansionTiles();
+      buildInitialTiles();
+      blockCells = new Set(['0,0', '27,0']);
+      setMonsterCrystalVisible(true);
+      me.hp = 100; me.dead = 0; $('dead').classList.add('hidden');
+      me.pos.copy(me.spawn);
+      applyGame(m);
+      showMsg('重新開始！');
+      updateHud();
+      break;
+    }
+    case 'player_hit': {
+      me.hp = m.hp; audio.playSfx('hurt');
+      floatText('-', me.pos.x, me.pos.y + 2.2, me.pos.z, '#ff5252');
+      updateHud();
+      if (m.dead && me.dead <= 0) {
+        me.dead = 3;
+        $('dead').classList.remove('hidden');
+      }
+      break;
+    }
+  }
+}
+
+function mobColor(kind) { return kind === 'goblin' ? 0x6aa84f : kind === 'golem' ? 0x8d8f96 : 0xc026d3; }
+
+function muzzlePos() {
+  const f = forwardFlat();
+  return { x: me.pos.x + f.x * 1.1 - 0.35 * f.z, y: me.pos.y + 1.25, z: me.pos.z + f.z * 1.1 + 0.35 * f.x };
+}
+
+function upsertRemote(p) {
+  let r = remotes.get(p.id);
+  if (!r) {
+    r = { avatar: makePlayer(p.name, p.id, false), target: new THREE.Vector3(p.x, p.y, p.z), yaw: p.yaw, weapon: p.weapon, moving: false };
+    r.avatar.group.position.set(p.x, Math.max(p.y, heightAt(p.x, p.z)), p.z);
+    remotes.set(p.id, r);
+  }
+  r.moving = r.target.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) > 0.02;
+  r.target.set(p.x, p.y, p.z);
+  r.yaw = p.yaw;
+  if (r.weapon !== p.weapon) { r.weapon = p.weapon; setWeaponVisible(r.avatar, p.weapon); }
+  r.avatar.group.visible = p.hp > 0;
+  return r;
+}
+
+function upsertMob(m) {
+  let mv = mobViews.get(m.id);
+  if (!mv) {
+    mv = makeMob(m);
+    mv.group.position.set(m.x, m.y, m.z);
+    mobViews.set(m.id, mv);
+  }
+  mv.target.set(m.x, m.y, m.z);
+  mv.yaw = m.yaw;
+  mv.alive = m.alive;
+  mv.slowed = !!m.slowed;
+  mv.group.visible = m.alive;
+  const fg = mv.bar.userData.fg;
+  const ratio = Math.max(0, m.hp / m.maxHp);
+  fg.scale.x = ratio; fg.position.x = -(1 - ratio) * 0.52;
+  fg.material.color.setHex(mv.slowed ? 0x4fc3f7 : ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xffb300 : 0xe53935);
+  return mv;
+}
+
+// ---------------- HUD ----------------
+let msgTimer = 0;
+function showMsg(t) { $('msg').textContent = t; clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 2500); }
+function updateHud() {
+  $('hpFill').style.width = me.hp + '%';
+  $('hpText').textContent = me.hp;
+  const gd = WEAPON_DEFS[me.gunType] || WEAPON_DEFS.rifle;
+  const rc = (lv) => (lv >= 2 ? RARITIES[lv].color : '#ffffff');
+  if (me.weapon === 'blade') { $('weaponText').textContent = WEAPON_DEFS.blade.name + ' Lv' + me.bladeLevel; $('weaponText').style.color = rc(me.bladeLevel); }
+  else { $('weaponText').textContent = gd.name + ' Lv' + me.gunLevel; $('weaponText').style.color = rc(me.gunLevel); }
+  $('ammoText').textContent = me.weapon !== 'blade' ? (me.reloading > 0 ? '換彈中…' : me.ammo + ' / ' + maxAmmo()) : '—';
+  $('killsText').textContent = me.kills;
+  $('goldText').textContent = me.gold + 'G';
+}
+
+$('joinBtn').addEventListener('click', () => {
+  audio.unlock(); audio.start();
+  const name = $('nick').value.trim() || '玩家';
+  $('joinBtn').disabled = true;
+  connect(name);
+});
+$('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinBtn').click(); });
+if (params.get('autojoin')) { $('joinBtn').click(); }
+
+// ---------------- main loop ----------------
+const clock = new THREE.Clock();
+let sendAcc = 0, hudAcc = 0, elapsed = 0;
+let lastMoveSig = '', lastMoveAt = 0;
+const camTarget = new THREE.Vector3();
+
+function updateLocal(dt) {
+  if (me.dead > 0) {
+    me.dead -= dt;
+    if (me.dead <= 0) {
+      send({ type: 'respawn' });
+      me.hp = 100; me.pos.copy(me.spawn); me.vy = 0;
+      $('dead').classList.add('hidden');
+      updateHud();
+    }
+    return;
+  }
+  if (me.reloading > 0) { me.reloading -= dt; if (me.reloading <= 0) { me.reloading = 0; me.ammo = maxAmmo(); } }
+
+  const mvInput = moveInput();
+  const moving = mvInput.lengthSq() > 0;
+  const vx = mvInput.x * 6.2, vz = mvInput.z * 6.2;
+  me.yaw = camYaw + Math.PI;
+
+  const nx = me.pos.x + vx * dt, nz = me.pos.z + vz * dt;
+  const stepUp = 1.05;
+  if (heightAt(nx, me.pos.z) - me.pos.y <= stepUp && !blocked(nx, me.pos.z, me.pos.y)) me.pos.x = nx;
+  if (heightAt(me.pos.x, nz) - me.pos.y <= stepUp && !blocked(me.pos.x, nz, me.pos.y)) me.pos.z = nz;
+
+  if (keys.Space && me.onGround) { me.vy = 8.2; me.onGround = false; }
+  me.vy -= 22 * dt;
+  me.pos.y += me.vy * dt;
+  const g = groundHeight(me.pos.x, me.pos.z);
+  if (me.pos.y <= g) {
+    me.pos.y = g; me.vy = 0; me.onGround = true;
+  } else if (me.onGround && me.vy <= 0 && me.pos.y - g <= 1.05 && heightAt(me.pos.x, me.pos.z) > 0) {
+    me.pos.y = g;
+  } else me.onGround = false;
+
+  avatar.group.position.copy(me.pos);
+  avatar.group.rotation.y = me.yaw;
+  animatePlayer(avatar, moving, dt);
+
+  sendAcc += dt;
+  if (sendAcc >= 0.066) { // 最多 15Hz
+    sendAcc = 0;
+    const mv = { x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, weapon: me.weapon, hp: me.hp };
+    const sig = [mv.x.toFixed(3), mv.y.toFixed(3), mv.z.toFixed(3), mv.yaw.toFixed(3), mv.weapon, mv.hp].join('|');
+    const nowMs = performance.now();
+    if (sig !== lastMoveSig || nowMs - lastMoveAt >= 300) { // 有變動才送；靜止時每 300ms 心跳一次
+      lastMoveSig = sig; lastMoveAt = nowMs;
+      send({ type: 'move', ...mv });
+    }
+  }
+}
+
+function updateCamera() {
+  const dist = 5.0, shoulder = 0.9;
+  const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+  const back = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
+  const rightV = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+  const desired = me.pos.clone().add(new THREE.Vector3(0, 2.5, 0))
+    .addScaledVector(back, cp * dist).addScaledVector(rightV, shoulder);
+  desired.y += sp * dist * 0.6;
+  const minCamY = Math.max(FLOOR_Y, heightAt(desired.x, desired.z)) + 0.55;
+  if (desired.y < minCamY) desired.y = minCamY;
+  camera.position.lerp(desired, 0.35);
+  if (camera.position.distanceTo(desired) > 8) camera.position.copy(desired);
+  if (camera.position.y < minCamY) camera.position.y = minCamY;
+  const lookDir = new THREE.Vector3(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
+  camTarget.copy(camera.position).addScaledVector(lookDir, 20);
+  camera.lookAt(camTarget);
+}
+
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.05, clock.getDelta());
+  elapsed += dt;
+  if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; coreCrystal.position.y = CORE_POS.y + 3.0 + Math.sin(elapsed * 2) * 0.2; coreRing.rotation.z += dt * 0.8; }
+  if (monsterCrystalGroup && monsterCrystalGroup.visible) {
+    const active = gs.crystalState === 'active';
+    const spd = active ? 3.2 : gs.crystalState === 'ready' ? 1.6 : 0.7;
+    monsterCrystalGroup.rotation.y += dt * spd;
+    monsterCrystalGroup.position.y = CRYSTAL_POS.y + 4.2 + Math.sin(elapsed * (active ? 5 : 2)) * 0.25;
+    monsterRing.rotation.z += dt * spd * 0.7;
+    monsterLight.intensity = (active ? 14 : 9) + Math.sin(elapsed * (active ? 8 : 2.5)) * (active ? 6 : 2);
+  }
+  for (const g of tileMeshes.values()) {
+    if (g.userData.grow) { g.scale.y = Math.min(1, g.scale.y + dt * 5); if (g.scale.y >= 1) g.userData.grow = 0; }
+  }
+  if (me.id) {
+    updateLocal(dt);
+    updateCamera();
+    updateGhost();
+
+    for (const r of remotes.values()) {
+      const g = r.avatar.group;
+      const before = g.position.clone();
+      g.position.lerp(r.target, Math.min(1, dt * 12));
+      const rgy = heightAt(g.position.x, g.position.z);
+      if (g.position.y < rgy) g.position.y = rgy;
+      let dy = r.yaw - g.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      g.rotation.y += dy * Math.min(1, dt * 12);
+      animatePlayer(r.avatar, before.distanceTo(g.position) > 0.005, dt);
+    }
+    for (const tv of towerViews.values()) {
+      tv.coreGem.rotation.y += dt * 1.5;
+      if (tv.level >= 2) tv.ring.material.opacity = 0.65 + Math.sin(elapsed * 4) * 0.3;
+      let dy = tv.yaw - tv.head.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      tv.head.rotation.y += dy * Math.min(1, dt * 8);
+      if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
+    }
+    for (const mv of mobViews.values()) {
+      const g = mv.group;
+      g.position.lerp(mv.target, Math.min(1, dt * 10));
+      let dy = mv.yaw - g.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      g.rotation.y += dy * Math.min(1, dt * 8);
+      mv.bob += dt * 5;
+      if (mv.kind === 'slime') g.scale.set(1 + Math.sin(mv.bob) * 0.05, 1 - Math.sin(mv.bob) * 0.06, 1 + Math.sin(mv.bob) * 0.05);
+      mv.flash = Math.max(0, mv.flash - dt);
+      g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(mv.flash > 0 ? 0xaa2222 : 0x000000); });
+      mv.bar.quaternion.copy(camera.quaternion);
+    }
+
+    hudAcc += dt;
+    if (hudAcc > 0.1) {
+      hudAcc = 0;
+      if (me.weapon === 'rifle') updateHud();
+      updateTopHud();
+    }
+  } else {
+    camera.position.set(30, 26, 30);
+    camera.lookAt(0, 3, 0);
+  }
+
+  updateLootViews(dt, elapsed);
+  updateTowerPrompt(dt);
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt; p.v.y -= 14 * dt;
+    p.m.position.addScaledVector(p.v, dt);
+    p.m.rotation.x += dt * 6;
+    const gy = Math.max(heightAt(p.m.position.x, p.m.position.z), 1.0);
+    if (p.m.position.y < gy + 0.1) { p.m.position.y = gy + 0.1; p.v.set(0, 0, 0); }
+    p.m.scale.setScalar(Math.max(0.05, Math.min(1, p.life * 2)));
+    if (p.life <= 0) { scene.remove(p.m); particles.splice(i, 1); }
+  }
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.life -= dt; f.sp.position.y += dt * 1.6;
+    f.sp.material.opacity = Math.max(0, f.life / 0.9);
+    if (f.life <= 0) { scene.remove(f.sp); floaters.splice(i, 1); }
+  }
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    const t = tracers[i];
+    t.life -= dt;
+    if (t.life <= 0) { scene.remove(t.m); tracers.splice(i, 1); }
+  }
+  renderer.render(scene, camera);
+}
+
+
+// ================= 掉落物光柱 / 背包 / 砲台核心 =================
+const lootViews = new Map();
+function makeLootView(d) {
+  const r = RARITIES[d.item.level] || RARITIES[1];
+  const grp = new THREE.Group();
+  const spinner = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: r.hex, emissive: r.hex, emissiveIntensity: 0.85 });
+  if (d.item.kind === 'tower_core') {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat); spinner.add(c);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 6, 16), new THREE.MeshBasicMaterial({ color: 0x37474f }));
+    ring.rotation.x = Math.PI / 2; spinner.add(ring);
+    for (const a of [0, Math.PI / 2]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.12), new THREE.MeshLambertMaterial({ color: 0x455a64 })); f.rotation.y = a; spinner.add(f); }
+  } else {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), mat); c.rotation.set(0.5, 0.6, 0.2); spinner.add(c);
+    const wt = d.item.weaponType;
+    if (wt === 'blade') spinner.add(voxel(0.08, 0.08, 0.9, 0xe8eef5, 0, 0.0, 0.1));
+    else spinner.add(voxel(wt === 'shotgun' ? 0.2 : 0.12, 0.12, wt === 'sniper' ? 1.1 : 0.8, 0x2b2f36, 0, 0, 0.05));
+  }
+  spinner.position.y = 0.75;
+  grp.add(spinner);
+  const pillarMat = new THREE.MeshBasicMaterial({ color: r.hex, transparent: true, opacity: d.item.level === 1 ? 0.45 : 0.72, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide });
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 7, 12, 1, true), pillarMat);
+  pillar.position.y = 3.5; grp.add(pillar);
+  const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.NormalBlending, depthWrite: false }));
+  inner.position.y = 3.5; grp.add(inner);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.75, 20), new THREE.MeshBasicMaterial({ color: r.hex, transparent: true, opacity: 0.6, depthWrite: false }));
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; grp.add(disc);
+  const tag = makeLabel(d.item.name, r.color); tag.position.y = 1.75; tag.scale.set(3.0, 0.75, 1); grp.add(tag);
+  grp.position.set(d.x, d.y, d.z);
+  scene.add(grp);
+  return { group: grp, spinner, pillar, level: d.item.level, phase: Math.random() * 6 };
+}
+function addLootView(d) { if (!d || lootViews.has(d.id)) return; lootViews.set(d.id, makeLootView(d)); }
+function removeLootView(id) { const v = lootViews.get(id); if (v) { scene.remove(v.group); lootViews.delete(id); } }
+function clearLootViews() { for (const id of [...lootViews.keys()]) removeLootView(id); }
+function syncLoot(list) {
+  const seen = new Set();
+  for (const d of list) { seen.add(d.id); addLootView(d); }
+  for (const id of [...lootViews.keys()]) if (!seen.has(id)) removeLootView(id);
+}
+function updateLootViews(dt, t) {
+  for (const v of lootViews.values()) {
+    v.spinner.rotation.y += dt * 1.8;
+    v.spinner.position.y = 0.75 + Math.sin(t * 2.5 + v.phase) * 0.15;
+    v.pillar.material.opacity = (v.level === 1 ? 0.4 : 0.68) + Math.sin(t * 3 + v.phase) * 0.1;
+  }
+}
+
+// ---------- 砲台核心提示 ----------
+let socketTarget = null;
+const promptEl = document.createElement('div');
+promptEl.id = 'socketPrompt'; promptEl.className = 'hidden';
+document.body.appendChild(promptEl);
+function bestCore() {
+  const cores = inv.items.filter((it) => it.kind === 'tower_core');
+  if (!cores.length) return null;
+  const pref = cores.find((c) => c.id === inv.preferredCoreId);
+  if (pref) return pref;
+  return cores.sort((a, b) => b.level - a.level)[0];
+}
+function updateTowerPrompt() {
+  socketTarget = null;
+  if (!me.id || invOpen) { promptEl.classList.add('hidden'); return; }
+  let bd = 6.0;
+  for (const tv of towerViews.values()) {
+    const d = Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z);
+    if (d <= bd) { bd = d; socketTarget = tv; }
+  }
+  const core = bestCore();
+  if (!socketTarget || !core) { promptEl.classList.add('hidden'); return; }
+  promptEl.innerHTML = '按 <b>[E]</b> 裝入 砲台核心（Lv' + core.level + '）' + (socketTarget.level ? '　<span class="cur">目前砲台 Lv' + socketTarget.level + '</span>' : '');
+  promptEl.style.borderColor = RARITIES[core.level].level === 1 ? '#cbd5e1' : RARITIES[core.level].color;
+  promptEl.classList.remove('hidden');
+}
+function trySocketCore() {
+  if (!socketTarget) {
+    let near = false;
+    for (const tv of towerViews.values()) if (Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z) <= 6.0) near = true;
+    if (near) showMsg('背包裡沒有砲台核心（打怪會掉落）');
+    return;
+  }
+  const core = bestCore();
+  if (!core) { showMsg('背包裡沒有砲台核心（打怪會掉落）'); return; }
+  send({ type: 'socket_tower_core', towerId: socketTarget.id, itemId: core.id });
+}
+
+// ---------- 背包 UI ----------
+let invOpen = false;
+const invEl = document.createElement('div');
+invEl.id = 'inventory'; invEl.className = 'hidden';
+document.body.appendChild(invEl);
+const toastWrap = document.createElement('div');
+toastWrap.id = 'toasts';
+document.body.appendChild(toastWrap);
+function showToast(text, level) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  t.style.borderColor = (RARITIES[level] || RARITIES[1]).color;
+  t.style.color = level === 1 ? '#ffffff' : (RARITIES[level] || RARITIES[1]).color;
+  toastWrap.appendChild(t);
+  setTimeout(() => t.classList.add('fade'), 2200);
+  setTimeout(() => t.remove(), 2800);
+}
+function toggleInventory(force) {
+  invOpen = force === undefined ? !invOpen : !!force;
+  invEl.classList.toggle('hidden', !invOpen);
+  if (invOpen) { if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } renderInventory(); }
+}
+function esc(s) { return String(s).replace(/[<>&"]/g, ''); }
+function itemRow(it, action, label) {
+  const r = RARITIES[it.level] || RARITIES[1];
+  const pref = it.kind === 'tower_core' && it.id === inv.preferredCoreId;
+  const detail = it.kind === 'tower_core'
+    ? '傷害 ×' + r.dmgMult.toFixed(2) + ' · 射速 ×' + r.rateMult.toFixed(2)
+    : '傷害 ' + it.damage + (it.slot === 'gun' ? ' · 彈匣 ' + it.maxAmmo : '');
+  return '<div class="invItem' + (pref ? ' pref' : '') + '" style="border-left-color:' + r.color + '">'
+    + '<div class="invIcon" style="background:' + r.color + '"></div>'
+    + '<div class="invInfo"><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + (pref ? ' ★' : '') + '</b><small>' + detail + '</small></div>'
+    + '<button data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button></div>';
+}
+function equippedRow(it, slotName) {
+  if (!it) return '';
+  const r = RARITIES[it.level] || RARITIES[1];
+  return '<div class="invItem eq" style="border-left-color:' + r.color + '"><div class="invIcon" style="background:' + r.color + '"></div>'
+    + '<div class="invInfo"><small>' + slotName + '</small><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</b></div>'
+    + '<span class="eqTag">裝備中</span></div>';
+}
+function applyInventory(m) {
+  if (m.inventory) inv.items = m.inventory;
+  if (m.equippedGun) inv.gun = m.equippedGun;
+  if (m.equippedBlade) inv.blade = m.equippedBlade;
+  if (m.preferredCoreId !== undefined) inv.preferredCoreId = m.preferredCoreId;
+  if (inv.gun) {
+    const changed = me.gunType !== inv.gun.weaponType;
+    me.gunType = inv.gun.weaponType; me.gunLevel = inv.gun.level;
+    if (changed) { me.ammo = maxAmmo(); me.reloading = 0; }
+    if (me.weapon !== 'blade') me.weapon = me.gunType;
+  }
+  if (inv.blade) me.bladeLevel = inv.blade.level;
+  if (avatar) refreshWeaponModels(avatar, me.gunType, me.gunLevel, me.bladeLevel);
+  renderInventory();
+  updateHud();
+}
+function renderInventory() {
+  if (!invOpen) return;
+  const weapons = inv.items.filter((it) => it.kind === 'weapon').sort((a, b) => b.level - a.level);
+  const cores = inv.items.filter((it) => it.kind === 'tower_core').sort((a, b) => b.level - a.level);
+  invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>背包</h2><span>[I] 或 Esc 關閉</span></div>'
+    + '<h3>目前裝備</h3><div class="invList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
+    + '<h3>武器（' + weapons.length + '）</h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">還沒有武器掉落物</div>') + '</div>'
+    + '<h3>砲台核心（' + cores.length + '）</h3><div class="invList">' + (cores.length ? cores.map((it) => itemRow(it, 'prefer', it.id === inv.preferredCoreId ? '已設優先' : '設為優先核心')).join('') : '<div class="invEmpty">還沒有砲台核心</div>') + '</div>'
+    + '<div class="invFoot">走到砲台旁（6 格內）按 [E] 裝入優先核心（未設定時自動用最高等級核心）；換下的舊核心會退回背包。</div></div>';
+}
+invEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'equip') send({ type: 'equip_weapon', itemId: b.dataset.id });
+  if (b.dataset.act === 'prefer') send({ type: 'prefer_core', itemId: inv.preferredCoreId === b.dataset.id ? null : b.dataset.id });
+});
+invEl.addEventListener('mousedown', (e) => e.stopPropagation());
+tick();
+
+
+// ---------- 設定（滑鼠靈敏度 / 音量）與 Esc 選單 ----------
+const SETTINGS_KEY = 'voxel_coop_settings';
+const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false };
+let settings = loadSettings();
+let settingsOpen = false;
+let escJustClosedInv = 0, settingsOpenedAt = 0, suppressUnlockMenu = false;
+function loadSettings() {
+  const s = { ...SETTINGS_DEF };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      if (isFinite(raw.sensitivity)) s.sensitivity = Math.max(0.2, Math.min(3, Math.round(raw.sensitivity * 10) / 10));
+      for (const k of ['master', 'bgm', 'sfx']) if (isFinite(raw[k])) s[k] = Math.max(0, Math.min(100, Math.round(raw[k])));
+      if (typeof raw.muted === 'boolean') s.muted = raw.muted;
+    }
+  } catch {}
+  return s;
+}
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
+function syncSettingsUI() {
+  $('setSens').value = settings.sensitivity; $('setSensVal').textContent = settings.sensitivity.toFixed(1);
+  for (const [id, k] of [['setMaster', 'master'], ['setBgm', 'bgm'], ['setSfx', 'sfx']]) { $(id).value = settings[k]; $(id + 'Val').textContent = settings[k] + '%'; }
+  $('setMute').checked = settings.muted; $('setMuteVal').textContent = settings.muted ? '開' : '關';
+  audio.setVolumes(settings);
+}
+function onSettingInput() {
+  settings.sensitivity = Math.round(Number($('setSens').value) * 10) / 10;
+  settings.master = Number($('setMaster').value); settings.bgm = Number($('setBgm').value); settings.sfx = Number($('setSfx').value);
+  settings.muted = $('setMute').checked;
+  syncSettingsUI(); saveSettings();
+}
+for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute']) $(id).addEventListener('input', onSettingInput);
+$('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
+$('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
+$('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen) canvas.requestPointerLock()?.catch?.(() => {}); });
+$('settingsBtn').addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); toggleSettings(); });
+$('settingsPanel').addEventListener('mousedown', (e) => { if (e.target === $('settingsPanel')) closeSettings(); });
+function openSettings() {
+  if (settingsOpen || !me.id) return;
+  settingsOpen = true; settingsOpenedAt = performance.now();
+  keysClear();
+  $('settingsPanel').classList.remove('hidden');
+  syncSettingsUI();
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('settingsPanel').classList.add('hidden'); }
+function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
+function keysClear() { for (const k in keys) keys[k] = false; }
+function handleEscapeKey() {
+  if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
+  if (settingsOpen) { if (performance.now() - settingsOpenedAt > 300) closeSettings(); return; }
+  // 滑鼠鎖定中按 Esc：瀏覽器會解除鎖定，交給 pointerlockchange 開啟設定
+  if (!locked && !gs.over) openSettings();
+}
+document.addEventListener('pointerlockchange', () => {
+  const nowLocked = document.pointerLockElement === canvas;
+  if (!nowLocked && locked) {
+    // 剛解除滑鼠鎖定
+    setTimeout(() => {
+      if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
+      if (invOpen || settingsOpen || !me.id || gs.over) return;
+      if (performance.now() - escJustClosedInv < 400) return;
+      openSettings();
+    }, 0);
+  }
+});
+syncSettingsUI(); saveSettings();
+window.__voxelAudio = audio;
+window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });

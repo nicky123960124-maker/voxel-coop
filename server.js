@@ -300,6 +300,7 @@ function resetCrystal(p) {
   game.crystalState = game.currentPath ? 'ready' : 'dormant';
   broadcast({ type: 'crystal_reset', ...gameInfo() });
 }
+let lastRestartAt = 0;
 function fullReset() {
   initWorld();
   for (const p of players.values()) { p.gold = START_GOLD; p.kills = 0; p.hp = 100; p.inventory = []; p.preferredCoreId = null; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); send(p.ws, invPayload(p)); }
@@ -546,7 +547,7 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.type === 'respawn') { me.hp = 100; return; }
-    if (msg.type === 'restart') { if (game.gameover) fullReset(); return; }
+    if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; fullReset(); } return; }
     if (msg.type === 'reset_crystal') { resetCrystal(me); return; }
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }

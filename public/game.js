@@ -1663,6 +1663,7 @@ function onSettingInput() {
 }
 for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute']) $(id).addEventListener('input', onSettingInput);
 $('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
+$('restartGameBtn').addEventListener('click', () => { send({ type: 'restart' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
 $('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen) canvas.requestPointerLock()?.catch?.(() => {}); });
 $('settingsBtn').addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); toggleSettings(); });

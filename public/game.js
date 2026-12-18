@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE,
-  DIFFICULTIES, TOWER_DEFS, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
+  DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, getDecorations,
   findPath, canRemoveTile, isStarterPlayerTile, towerTilesOf,
   RARITIES, WEAPON_DEFS,
@@ -518,12 +518,13 @@ function syncTowers(list) {
   for (const t of list) {
     seen.add(t.id);
     let tv = towerViews.get(t.id);
-    if (!tv) { tv = makeTower(t); towerViews.set(t.id, tv); burst(t.x, t.y + 0.5, t.z, 0xd7ccc8, 10, 3); }
+    if (!tv) { tv = makeTower(t); tv.type = t.type; towerViews.set(t.id, tv); burst(t.x, t.y + 0.5, t.z, 0xd7ccc8, 10, 3); }
     tv.yaw = t.yaw;
     if (t.level) applyTowerLevel(tv, t.level);
   }
   for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); towerViews.delete(id); }
   $('towerCountText').textContent = towerViews.size;
+  updateBuildBar();
 }
 
 // ---------------- effects ----------------
@@ -596,7 +597,7 @@ ghost.add(ghostTower, ghostFloor);
 ghost.visible = false;
 scene.add(ghost);
 let ghostCell = null, ghostValid = false;
-const towerList = () => [...towerViews.values()].map((tv) => ({ x: tv.group.position.x, z: tv.group.position.z }));
+const towerList = () => [...towerViews.values()].map((tv) => ({ x: tv.group.position.x, z: tv.group.position.z, type: tv.type }));
 
 function setBuildMode(on) {
   buildMode = on;
@@ -608,7 +609,7 @@ function setBuildMode(on) {
 function updateBuildBar() {
   const items = [['1', 'mg'], ['2', 'ice'], ['3', 'cannon']];
   const parts = items.map(([k, t]) => {
-    const s = `[${k}] ${TOWER_DEFS[t].name} ${TOWER_DEFS[t].cost}G`;
+    const s = `[${k}] ${TOWER_DEFS[t].name} ${getTowerCost(t, towerList())}G`;
     return buildMode && buildType === t ? `<span class="sel">${s}</span>` : s;
   });
   const f = FLOOR_COST > 0 ? `[4] 擴建地板 ${FLOOR_COST}G` : `[4] 擴建地板 免費`;
@@ -668,7 +669,7 @@ function updateGhost() {
   if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 6);
   const x = Math.round(hit.x), z = Math.round(hit.z);
   ghostCell = { x, z };
-  ghostValid = canBuildTower(x, z, playerTiles, towerList()) && me.gold >= TOWER_DEFS[buildType].cost;
+  ghostValid = canBuildTower(x, z, playerTiles, towerList()) && me.gold >= getTowerCost(buildType, towerList());
   if (ghostValid) {
     const tt = towerTilesOf(towerList());
     const { gx: cgx, gz: cgz } = worldToTile(x, z);
@@ -717,12 +718,18 @@ function tryPlace() {
     return;
   }
   if (!ghostValid) {
-    showMsg(me.gold < TOWER_DEFS[buildType].cost ? '金幣不足' : '這裡不能建造（要蓋在空的地板上、不能蓋核心，也不能完全封死怪物路線）');
+    showMsg(me.gold < getTowerCost(buildType, towerList()) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList()) + 'G）' : '這裡不能建造（要蓋在空的地板上、不能蓋核心，也不能完全封死怪物路線）');
     return;
   }
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
 }
 
+function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over; }
+function callNextWave() {
+  if (!me.id) return;
+  if (!canCallNextWave()) { showMsg('無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
+  send({ type: 'next_wave' });
+}
 function canPickDifficulty() { return (gs.crystalState === 'ready' || gs.crystalState === 'shattered') && !gs.over; }
 function startChallenge(diff) {
   if (gs.over) return;
@@ -755,6 +762,8 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Enter' && gs.over) { /* 交給下面的 restart */ }
     else if (!gs.over && canPickDifficulty()) { e.preventDefault(); startChallenge('endless'); }
   }
+  // 無盡開戰中按 N：把下一波疊加進來一起打（建造模式中也有效）
+  if (e.code === 'KeyN' && !e.repeat && !isTypingTarget(e.target)) { e.preventDefault(); callNextWave(); }
   if (buildMode) {
     if (e.code === 'Digit1') { buildType = 'mg'; updateBuildBar(); }
     if (e.code === 'Digit2') { buildType = 'ice'; updateBuildBar(); }
@@ -780,6 +789,7 @@ for (const btn of document.querySelectorAll('#diffBanner button')) {
   btn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); startChallenge('endless'); });
   btn.addEventListener('mousedown', (e) => e.stopPropagation());
 }
+$('nextWaveBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); callNextWave(); });
 $('diffBanner').addEventListener('click', (e) => { e.stopPropagation(); if (canPickDifficulty()) startChallenge('endless'); });
 
 function setLocalWeapon(w) {
@@ -966,6 +976,7 @@ function updateTopHud() {
       ? '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式'
       : '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
   } else banner.classList.add('hidden');
+  $('nextWaveBtn').classList.toggle('hidden', !canCallNextWave());
 }
 
 function handle(m) {
@@ -1072,6 +1083,12 @@ function handle(m) {
     }
     case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
     case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + m.label + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
+    case 'next_wave_called':
+      applyGame(m);
+      showMsg('⏩ ' + (m.byName ? m.byName + ' ' : '') + '已呼叫第 ' + m.wave + ' 波一起進攻！(+' + (m.bonus || 20) + 'G)');
+      burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff9800, 30, 6);
+      break;
+    case 'next_wave_rejected': showMsg(m.reason); break;
     case 'challenge_rejected': showMsg(m.reason); break;
     case 'crystal_shattered': audio.setMode('peace'); audio.playSfx('victory'); applyGame(m); shatterMonsterCrystal(); showMsg('🎉 挑戰成功！全員獲得 ' + m.reward + 'G'); break;
     case 'crystal_reset': applyGame(m); setMonsterCrystalVisible(true); break;

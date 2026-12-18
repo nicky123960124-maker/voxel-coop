@@ -22,9 +22,9 @@ export const DIFFICULTIES = {
 };
 
 export const TOWER_DEFS = {
-  mg: { key: 'mg', name: '機槍塔', cost: 50, range: 9, cooldown: 0.3, damage: 6 },
-  ice: { key: 'ice', name: '寒冰塔', cost: 70, range: 8, cooldown: 0.9, damage: 4, slow: 0.45, slowTime: 2.5 },
-  cannon: { key: 'cannon', name: '加農砲', cost: 90, range: 11, cooldown: 2.0, damage: 26, splash: 2.8 },
+  mg: { key: 'mg', name: '機槍塔', cost: 100, range: 9, cooldown: 0.3, damage: 6 },
+  ice: { key: 'ice', name: '寒冰塔', cost: 140, range: 8, cooldown: 0.9, damage: 4, slow: 0.45, slowTime: 2.5 },
+  cannon: { key: 'cannon', name: '加農砲', cost: 190, range: 11, cooldown: 2.0, damage: 26, splash: 2.8 },
 };
 
 export const tkey = (gx, gz) => gx + ',' + gz;
@@ -192,4 +192,16 @@ export function rollLootDrop(difficulty, guaranteedHigh = false) {
   if (Math.random() < 0.45) return makeLootItem('tower_core', level);
   const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
   return makeLootItem('weapon', level, guns[Math.floor(Math.random() * guns.length)]);
+}
+
+// 砲台越蓋越貴：同一類型每多一座 ×1.35，四捨五入到 10 的倍數
+export function getTowerCost(type, towers) {
+  const def = TOWER_DEFS[type];
+  if (!def) return Infinity;
+  let count = 0;
+  if (towers) {
+    const list = Array.isArray(towers) ? towers : (typeof towers.values === 'function' ? towers.values() : towers);
+    for (const t of list) if (t && t.type === type) count++;
+  }
+  return Math.round((def.cost * Math.pow(1.35, count)) / 10) * 10;
 }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  WORLD_SEED, FLOOR_Y, FLOOR_COST, START_GOLD, CORE_POS, CRYSTAL_POS, DIFFICULTIES, TOWER_DEFS,
+  WORLD_SEED, FLOOR_Y, FLOOR_COST, START_GOLD, CORE_POS, CRYSTAL_POS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, canBuildTower,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
 } from './shared/world.js';
@@ -181,9 +181,9 @@ function spawnMob(kind) {
   const t = MOB_TYPES[kind];
   const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
   const w = game.endlessWave || 1;
-  const hpScale = isEndless() ? 1 + (w - 1) * 0.30 : diff.hpScale;
+  const hpScale = isEndless() ? 1.45 + (w - 1) * 0.38 : diff.hpScale;
   const hp = Math.round(t.hp * hpScale);
-  const spd = isEndless() ? t.speed * Math.min(1.55, 1 + (w - 1) * 0.05) : t.speed;
+  const spd = isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed;
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const m = { id: nextMobId++, kind, progress: 0, lane, x: CRYSTAL_POS.x, y: FLOOR_Y, z: CRYSTAL_POS.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowUntil: 0, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
   placeMob(m);
@@ -192,21 +192,46 @@ function spawnMob(kind) {
 }
 
 function endlessQueue(w) {
-  const n = 8 + w * 4;
+  const n = 10 + w * 5; // 第 1 波 15 隻，每波 +5
   const list = [];
   for (let i = 0; i < n; i++) {
-    if (w === 1) list.push(i % 4 === 3 ? 'goblin' : 'slime');
-    else list.push(i % 4 === 3 ? 'golem' : 'goblin');
+    if (w === 1) list.push('slime');
+    else if (w === 2) list.push(i % 3 === 2 ? 'goblin' : 'slime'); // 第 2 波起混入哥布林
+    else if (i % 6 === 5) list.push('golem'); // 第 3 波起出魔像
+    else if (i % 3 === 2) list.push('goblin');
+    else list.push('slime');
   }
-  if (w % 3 === 0) for (let i = 0; i < 2 + Math.floor(w / 3); i++) list.push('golem');
+  if (w % 3 === 0) for (let i = 0; i < 2 + Math.floor(w / 3); i++) list.push('golem'); // 每 3 波加菁英魔像
   return list;
 }
+// 生怪間隔：第 1 波 0.8 秒（原 1.1 秒），每波再縮 0.05 秒，最短 0.4 秒
+function endlessSpawnInterval(w) { return Math.max(0.4, 0.8 - ((w || 1) - 1) * 0.05); }
 function startEndlessWave(w) {
   game.endlessWave = w;
   game.nextWaveAt = 0;
   game.spawnQueue = endlessQueue(w);
   game.totalMobs = game.spawnQueue.length;
   game.spawnTimer = 0.3;
+}
+// 開戰中呼叫下一波：把下一波的怪物「追加」到現有佇列尾端，不清空還沒打完的怪物
+let lastNextWaveAt = 0;
+const NEXT_WAVE_BONUS = 20;
+function callNextWave(p) {
+  const reject = (reason) => send(p.ws, { type: 'next_wave_rejected', reason });
+  if (!(isEndless() && game.crystalState === 'active' && !game.gameover)) return reject('無盡模式開戰中才能呼叫下一波');
+  const now = Date.now();
+  if (now - lastNextWaveAt < 800) return;
+  lastNextWaveAt = now;
+  const w = game.endlessWave + 1;
+  const wasCounting = !!game.nextWaveAt;
+  game.endlessWave = w;
+  game.nextWaveAt = 0;
+  const add = endlessQueue(w);
+  game.spawnQueue.push(...add);
+  game.totalMobs += add.length;
+  if (wasCounting || game.spawnQueue.length === add.length) game.spawnTimer = Math.min(game.spawnTimer, 0.3);
+  for (const q of players.values()) q.gold += NEXT_WAVE_BONUS;
+  broadcast({ type: 'next_wave_called', wave: w, added: add.length, bonus: NEXT_WAVE_BONUS, by: p.id, byName: p.name, ...gameInfo() });
 }
 function endlessWaveCleared() {
   const w = game.endlessWave;
@@ -420,7 +445,8 @@ function placeTower(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'tower_rejected', reason, gold: p.gold });
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
-  if (p.gold < def.cost) return reject('金幣不足');
+  const cost = getTowerCost(type, towers);
+  if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
   if (!canBuildTower(x, z, game.playerTiles, towers)) return reject('這裡不能建造');
   const { gx: tgx, gz: tgz } = worldToTile(x, z);
   const tKey = tkey(tgx, tgz);
@@ -432,7 +458,7 @@ function placeTower(p, msg) {
     const next = new Set(cur); next.add(tKey);
     if (!pathWith(game.playerTiles, next)) return reject('不能完全封死怪物路線，至少要留一條路');
   }
-  p.gold -= def.cost;
+  p.gold -= cost;
   const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, yaw: 0, cd: 0.3, level: 1, coreItem: null };
   towers.push(t);
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold });
@@ -542,6 +568,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'remove_tile') { removeTile(me, msg); return; }
     if (msg.type === 'place_tile') { placeTile(me, msg); return; }
     if (msg.type === 'start_challenge') { startChallenge(me, msg); return; }
+    if (msg.type === 'next_wave') { callNextWave(me); return; }
 
     if (msg.type === 'shoot' || msg.type === 'melee') {
       const origin = vec(msg.origin), dir0 = vec(msg.dir);
@@ -577,7 +604,7 @@ setInterval(() => {
 
   if (game.crystalState === 'active' && game.spawnQueue.length) {
     game.spawnTimer -= dt;
-    if (game.spawnTimer <= 0) { spawnMob(game.spawnQueue.shift()); game.spawnTimer = SPAWN_INTERVAL; }
+    if (game.spawnTimer <= 0) { spawnMob(game.spawnQueue.shift()); game.spawnTimer = isEndless() ? endlessSpawnInterval(game.endlessWave) : SPAWN_INTERVAL; }
   }
 
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);

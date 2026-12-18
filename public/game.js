@@ -579,7 +579,7 @@ const mobViews = new Map();
 let camYaw = 0, camPitch = 0.28;
 
 // ---------------- build mode ----------------
-let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove
+let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove | removeTower
 const ghost = new THREE.Group();
 const ghostMat = new THREE.MeshLambertMaterial({ color: 0x00ff00, transparent: true, opacity: 0.45, depthWrite: false });
 const ghostTower = new THREE.Group();
@@ -616,13 +616,50 @@ function updateBuildBar() {
   parts.push(buildMode && buildType === 'floor' ? `<span class="sel">${f}</span>` : f);
   const rm = '[5] 拆地板';
   parts.push(buildMode && buildType === 'remove' ? `<span class="sel">${rm}</span>` : rm);
-  $('buildBar').innerHTML = (buildMode ? '<b>建造模式 ON</b> · ' : '[B] 建造模式 · ') + parts.join(' · ') + (buildMode ? ' · 左鍵 放置 · [B] 離開' : '');
+  const rt = '[6] 拆砲台';
+  parts.push(buildMode && buildType === 'removeTower' ? `<span class="sel">${rt}</span>` : rt);
+  const act = buildType === 'remove' ? '左鍵 拆地板' : buildType === 'removeTower' ? '左鍵 拆砲台（退 70%）' : '左鍵 放置';
+  $('buildBar').innerHTML = (buildMode ? '<b>建造模式 ON</b> · ' : '[B] 建造模式 · ') + parts.join(' · ') + (buildMode ? ' · ' + act + ' · [B] 離開' : '');
+}
+
+// 拆砲台：沿準心射線找瞄到的砲台
+function findDismantleTarget() {
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  let best = null, bestT = Infinity;
+  for (const [id, tv] of towerViews) {
+    const p = tv.group.position;
+    let hitT = -1;
+    for (let t = 0.3; t < 40; t += 0.15) {
+      const q = o.clone().addScaledVector(d, t);
+      if (q.y < FLOOR_Y - 0.5) { if (d.y < 0) break; continue; }
+      if (q.y > FLOOR_Y + 3) continue;
+      if (Math.hypot(q.x - p.x, q.z - p.z) < 1.1) { hitT = t; break; }
+    }
+    if (hitT < 0 && d.y < -0.01) {
+      const t = (FLOOR_Y - o.y) / d.y;
+      if (t > 0 && t < 40) { const q = o.clone().addScaledVector(d, t); if (Math.hypot(q.x - p.x, q.z - p.z) < 1.3) hitT = t; }
+    }
+    if (hitT >= 0 && hitT < bestT) { bestT = hitT; best = { id, tv }; }
+  }
+  return best;
 }
 
 function updateGhost() {
   if (!buildMode) { ghost.visible = false; return; }
   raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  if (buildType === 'removeTower') {
+    const tgt = findDismantleTarget();
+    if (!tgt) { ghost.visible = false; ghostCell = null; ghostValid = false; return; }
+    ghostCell = { towerId: tgt.id };
+    ghostValid = true;
+    ghostTower.visible = true; ghostFloor.visible = false;
+    ghostMat.color.setHex(0xff1744); ghostMat.opacity = 0.5;
+    ghost.position.copy(tgt.tv.group.position);
+    ghost.visible = true;
+    return;
+  }
   ghostTower.visible = !['floor', 'remove'].includes(buildType);
   ghostFloor.visible = buildType === 'floor' || buildType === 'remove';
   if (buildType === 'remove') {
@@ -701,7 +738,12 @@ function removeCheck(gx, gz) {
   return { ok: canRemoveTile(gx, gz, playerTiles, monsterTiles, tt), reason: '這裡不能拆除' };
 }
 function tryPlace() {
-  if (!ghostCell) return;
+  if (!ghostCell) { if (buildType === 'removeTower') showMsg(towerViews.size ? '請把準心對準要拆的砲台' : '場上沒有砲台'); return; }
+  if (buildType === 'removeTower') {
+    if (!towerViews.has(ghostCell.towerId)) { showMsg('請把準心對準要拆的砲台'); return; }
+    send({ type: 'remove_tower', towerId: ghostCell.towerId });
+    return;
+  }
   if (buildType === 'remove') {
     const chk = removeCheck(ghostCell.gx, ghostCell.gz);
     if (!chk.ok) { showMsg(chk.reason); return; }
@@ -770,6 +812,7 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Digit3') { buildType = 'cannon'; updateBuildBar(); }
     if (e.code === 'Digit4') { buildType = 'floor'; updateBuildBar(); }
     if (e.code === 'Digit5') { buildType = 'remove'; updateBuildBar(); }
+    if (e.code === 'Digit6') { buildType = 'removeTower'; updateBuildBar(); }
   } else {
     if (e.code === 'Digit1') setLocalWeapon('rifle');
     if (e.code === 'Digit2') setLocalWeapon('blade');
@@ -1128,6 +1171,15 @@ function handle(m) {
       break;
     }
     case 'tower_rejected': showMsg(m.reason); break;
+    case 'tower_removed': {
+      syncTowers(m.towers);
+      audio.playSfx('placeTower');
+      burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0xff8a65, 12, 3);
+      if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.returnedCore ? '，砲台核心 Lv' + m.returnedCore.level + ' 已放回背包' : ''));
+      else showMsg((m.name || '隊友') + ' 拆掉了一座' + TOWER_DEFS[m.tower.type].name);
+      break;
+    }
+    case 'tower_remove_rejected': showMsg(m.reason); break;
     case 'loot_spawned': addLootView(m.drop); audio.playSfx('lootDrop'); break;
     case 'loot_picked': {
       removeLootView(m.dropId);

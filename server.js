@@ -70,7 +70,7 @@ function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
     gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level };
 }
-function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, damage: r2(towerDamage(t)) }; }
+function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, damage: r2(towerDamage(t)), paidCost: t.paidCost }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item }; }
 function towerDamage(t) { return TOWER_DEFS[t.type].damage * (RARITIES[t.level || 1] || RARITIES[1]).dmgMult; }
 function invPayload(p) { return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, preferredCoreId: p.preferredCoreId || null }; }
@@ -439,6 +439,23 @@ function handleMelee(p, origin, dir) {
   }
 }
 
+function removeTower(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'tower_remove_rejected', reason });
+  if (game.gameover) return reject('遊戲已結束');
+  const idx = towers.findIndex((tw) => tw.id === msg.towerId);
+  if (idx < 0) return reject('找不到這座砲台（可能已經被拆了）');
+  const t = towers[idx];
+  const countOfType = towers.filter((tw) => tw.type === t.type).length;
+  const base = t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type })));
+  const refund = Math.round(base * 0.7);
+  towers.splice(idx, 1);
+  p.gold += refund;
+  let returnedCore = null;
+  if (t.coreItem) { returnedCore = t.coreItem; p.inventory.push(returnedCore); send(p.ws, invPayload(p)); }
+  recomputePath();
+  broadcast({ type: 'tower_removed', towerId: t.id, tower: publicTower(t), by: p.id, name: p.name, refund, returnedCore, towers: towers.map(publicTower), path: game.currentPath });
+}
+
 // ---------- towers ----------
 function placeTower(p, msg) {
   const x = msg.x, z = msg.z, type = msg.towerType;
@@ -460,7 +477,7 @@ function placeTower(p, msg) {
     if (!pathWith(game.playerTiles, next)) return reject('不能完全封死怪物路線，至少要留一條路');
   }
   p.gold -= cost;
-  const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, yaw: 0, cd: 0.3, level: 1, coreItem: null };
+  const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, yaw: 0, cd: 0.3, level: 1, coreItem: null, paidCost: cost };
   towers.push(t);
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold });
   recomputePath();
@@ -567,6 +584,7 @@ wss.on('connection', (ws) => {
     }
     if (DEBUG && msg.type === 'debug_kill_all') { game.spawnQueue = []; for (const m of [...mobs]) killMob(m, me.id); return; }
     if (msg.type === 'remove_tile') { removeTile(me, msg); return; }
+    if (msg.type === 'remove_tower') { removeTower(me, msg); return; }
     if (msg.type === 'place_tile') { placeTile(me, msg); return; }
     if (msg.type === 'start_challenge') { startChallenge(me, msg); return; }
     if (msg.type === 'next_wave') { callNextWave(me); return; }

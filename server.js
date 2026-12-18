@@ -435,7 +435,7 @@ function handleMelee(p, origin, dir) {
     if (Math.abs(m.y - p.y) > 3) continue;
     const dot = dist < 0.01 ? 1 : (dx * flat.x + dz * flat.z) / dist;
     if (dot < Math.cos((110 * Math.PI) / 180 / 2)) continue;
-    damageMob(p.id, m, bdmg, false, 1.2);
+    damageMob(p.id, m, bdmg, false, 0);
   }
 }
 

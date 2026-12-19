@@ -32,7 +32,7 @@ export const TOWER_DEFS = {
   mg: { key: 'mg', name: '機槍塔', icon: 'turret', cost: 100, range: 9, cooldown: 0.3, damage: 6, desc: '高速單體連射，穩定壓制小怪' },
   ice: { key: 'ice', name: '寒冰塔', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 4, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間' },
   cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 26, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
-  barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '召喚駐守士兵攔截卡怪並近戰攻擊（Lv5 起 3 名）' },
+  barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '士兵固定駐守在旁邊一格陸地擋怪，敵人要先打倒士兵才能通過（Lv5 起 3 名）' },
   spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
   player_tower: { key: 'player_tower', name: '玩家塔', icon: 'player_tower', cost: 0, range: 9.5, cooldown: 0.65, damage: 12, free: true, limitPerPlayer: 1, desc: '免費全能光束塔（限 1 座，自由拆放與遷移，吃科技樹）' },
 };

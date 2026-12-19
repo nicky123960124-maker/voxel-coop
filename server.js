@@ -112,7 +112,7 @@ function publicPlayer(p) {
     gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled };
 }
-function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, attribute: t.attribute || null, attrItem: t.attrItem || null, stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, damage: r2(towerDamage(t)), paidCost: t.paidCost }; }
+function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, attribute: t.attribute || null, attrItem: t.attrItem || null, stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, damage: r2(towerDamage(t)), paidCost: t.paidCost, guardTile: t.type === 'barracks' && t.guardTile ? { gx: t.guardTile.gx, gz: t.guardTile.gz, x: t.guardTile.x, z: t.guardTile.z } : undefined }; }
 function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, attribute: s.attribute || null, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item }; }
 function towerDamage(t) {
@@ -190,6 +190,7 @@ function setAllPaths(pathsMap) {
   }
   game.currentPath = game.islandPaths[0] || null;
   game.poly = game.islandPolys[0] || null;
+  refreshAllBarracksGuards();
 }
 function setPath(pth) {
   const map = computeIslandPaths(game.playerTiles, blockingTowerTileSet());
@@ -853,27 +854,146 @@ function guestMeta(p, msg) {
 }
 
 function barracksMaxSoldiers(t) { return (t.level || 1) >= 5 ? 3 : (TOWER_DEFS.barracks.soldierCount || 2); }
-function pickSoldierHome(t, slotIdx) {
-  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+// 士兵塔：每座只挑「旁邊一格」陸地作為唯一駐守格，士兵固定站在那一格內不亂跑
+const GUARD_ORTHO = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const GUARD_DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+function pathTileIndexMap() {
+  const map = new Map(); // tile key -> 路徑上離核心的格數（越小越靠近核心）
+  for (const pth of Object.values(game.islandPaths || {})) {
+    if (!pth) continue;
+    const n = pth.length;
+    pth.forEach((pt, i) => {
+      const { gx, gz } = worldToTile(pt.x, pt.z);
+      const k = tkey(gx, gz);
+      const d = n - 1 - i;
+      if (!map.has(k) || d < map.get(k)) map.set(k, d);
+    });
+  }
+  return map;
+}
+function isStandableGuardTile(gx, gz) {
+  const k = tkey(gx, gz);
+  if (!game.playerTiles.has(k) && !game.monsterTiles.has(k)) return false; // 海面不能站
+  if (gx === 0 && gz === 0) return false; // 基地核心格
+  if (isAnyMonsterCrystalTile(gx, gz, game.unlockedIslands)) return false;
+  for (const tw of towers) {
+    const w = worldToTile(tw.x, tw.z);
+    if (w.gx === gx && w.gz === gz && !(TOWER_DEFS[tw.type] && TOWER_DEFS[tw.type].walkable)) return false;
+  }
+  return true;
+}
+function makeGuardTile(gx, gz, onPath) {
+  const w = tileToWorldSafe(gx, gz);
+  return { gx, gz, x: w.x, z: w.z, onPath: !!onPath };
+}
+function tileToWorldSafe(gx, gz) { return { x: gx * TILE_SIZE, z: gz * TILE_SIZE }; }
+function chooseGuardTile(t, paths) {
   const { gx, gz } = worldToTile(t.x, t.z);
-  const candidates = [];
-  for (const [dx, dz] of dirs) {
-    if (game.playerTiles.has(tkey(gx + dx, gz + dz))) {
-      candidates.push({ x: t.x + dx * 1.45, z: t.z + dz * 1.45 });
+  const ortho = GUARD_ORTHO.map(([dx, dz], order) => ({ gx: gx + dx, gz: gz + dz, order })).filter((c) => isStandableGuardTile(c.gx, c.gz));
+  const onPath = ortho.filter((c) => paths.has(tkey(c.gx, c.gz)));
+  if (onPath.length) {
+    // 多格都在路徑上：選離核心較近的，再依固定順序
+    onPath.sort((a, b) => (paths.get(tkey(a.gx, a.gz)) - paths.get(tkey(b.gx, b.gz))) || (a.order - b.order));
+    return makeGuardTile(onPath[0].gx, onPath[0].gz, true);
+  }
+  if (ortho.length) return makeGuardTile(ortho[0].gx, ortho[0].gz, false);
+  // 極端備援：四週都被佔滿，退回斜角相鄰陸地，再不行站在塔邊緣
+  const diag = GUARD_DIAG.map(([dx, dz], order) => ({ gx: gx + dx, gz: gz + dz, order })).filter((c) => isStandableGuardTile(c.gx, c.gz));
+  const diagPath = diag.filter((c) => paths.has(tkey(c.gx, c.gz)));
+  if (diagPath.length) return makeGuardTile(diagPath[0].gx, diagPath[0].gz, true);
+  if (diag.length) return makeGuardTile(diag[0].gx, diag[0].gz, false);
+  return makeGuardTile(gx, gz, false);
+}
+function guardTileAdjacent(t, g) {
+  const { gx, gz } = worldToTile(t.x, t.z);
+  const dx = Math.abs(g.gx - gx), dz = Math.abs(g.gz - gz);
+  return dx <= 1 && dz <= 1;
+}
+// 檢查/更新駐守格：原格仍有效且在路徑上就保留；原格不在路徑上但旁邊出現路徑格就切過去；原格失效才重選
+function refreshBarracksGuard(t, paths) {
+  paths = paths || pathTileIndexMap();
+  const g = t.guardTile;
+  let next = null;
+  if (g && guardTileAdjacent(t, g)) {
+    const { gx: tgx, gz: tgz } = worldToTile(t.x, t.z);
+    const isSelf = g.gx === tgx && g.gz === tgz;
+    const isDiag = Math.abs(g.gx - tgx) === 1 && Math.abs(g.gz - tgz) === 1;
+    const stillThere = isSelf ? true : isStandableGuardTile(g.gx, g.gz);
+    if (stillThere) {
+      const nowOnPath = !isSelf && paths.has(tkey(g.gx, g.gz));
+      if (nowOnPath && !isDiag) { g.onPath = true; return; }
+      const cand = chooseGuardTile(t, paths);
+      if (isSelf || isDiag) {
+        // 備援格：只要出現正常正交可站格就換回
+        const candSelf = cand.gx === tgx && cand.gz === tgz;
+        if (!candSelf) next = cand; else { g.onPath = false; return; }
+      } else if (cand.onPath) next = cand;
+      else { g.onPath = false; return; }
     }
   }
-  if (!candidates.length) candidates.push({ x: t.x + 1.1, z: t.z }, { x: t.x - 1.1, z: t.z }, { x: t.x, z: t.z + 1.1 });
-  return candidates[slotIdx % candidates.length];
+  if (!next) next = chooseGuardTile(t, paths);
+  const changed = !g || g.gx !== next.gx || g.gz !== next.gz;
+  t.guardTile = next;
+  if (changed) positionBarracksSoldiers(t);
+}
+function refreshAllBarracksGuards() {
+  const list = towers.filter((t) => t.type === 'barracks');
+  if (!list.length) return;
+  const paths = pathTileIndexMap();
+  for (const t of list) refreshBarracksGuard(t, paths);
+}
+// 士兵在駐守格內的固定小陣型（相對格中心，單位：世界座標；一格寬 2）
+function soldierFormationOffset(t, slotIdx, count) {
+  const g = t.guardTile;
+  let ax = g ? g.x - t.x : 1, az = g ? g.z - t.z : 0;
+  const len = Math.hypot(ax, az) || 1; ax /= len; az /= len;
+  const px = -az, pz = ax; // 垂直於「塔 -> 駐守格」方向
+  let side = 0, fwd = 0;
+  if (count >= 3) {
+    if (slotIdx === 0) { side = -0.62; fwd = 0.12; }
+    else if (slotIdx === 1) { side = 0.62; fwd = 0.12; }
+    else { side = 0; fwd = -0.42; }
+  } else {
+    side = slotIdx === 0 ? -0.58 : 0.58;
+  }
+  return { x: px * side + ax * fwd, z: pz * side + az * fwd };
+}
+function soldierHome(t, slotIdx) {
+  if (!t.guardTile) refreshBarracksGuard(t);
+  const g = t.guardTile;
+  const off = soldierFormationOffset(t, slotIdx, barracksMaxSoldiers(t));
+  return { x: g.x + off.x, z: g.z + off.z };
+}
+function guardIdleYaw(t) {
+  const g = t.guardTile;
+  if (!g) return 0;
+  for (const pth of Object.values(game.islandPaths || {})) {
+    if (!pth) continue;
+    const idx = pth.findIndex((pt) => { const w = worldToTile(pt.x, pt.z); return w.gx === g.gx && w.gz === g.gz; });
+    if (idx > 0) { const prev = pth[idx - 1]; return Math.atan2(prev.x - g.x, prev.z - g.z); }
+  }
+  return Math.atan2(g.x - t.x, g.z - t.z);
+}
+function positionBarracksSoldiers(t) {
+  const mine = soldiers.filter((s) => s.towerId === t.id);
+  const yaw = guardIdleYaw(t);
+  for (const s of mine) {
+    const home = soldierHome(t, s.slotIdx || 0);
+    s.homeX = home.x; s.homeZ = home.z;
+    s.x = home.x; s.z = home.z; s.y = FLOOR_Y;
+    if (!s.engagedMobId) s.yaw = yaw;
+  }
 }
 function spawnOneSoldier(t, slotIdx) {
   const def = TOWER_DEFS.barracks;
   const lm = towerLevelMult(t.level || 1);
-  const home = pickSoldierHome(t, slotIdx);
+  if (!t.guardTile) refreshBarracksGuard(t);
+  const home = soldierHome(t, slotIdx);
   const maxHp = Math.round(def.soldierHp * lm.dmg);
   const dmg = Math.round(def.damage * lm.dmg);
   const s = {
     id: nextSoldierId++, towerId: t.id, ownerId: t.ownerId, slotIdx,
-    homeX: home.x, homeZ: home.z, x: home.x, y: FLOOR_Y, z: home.z, yaw: 0,
+    homeX: home.x, homeZ: home.z, x: home.x, y: FLOOR_Y, z: home.z, yaw: guardIdleYaw(t),
     hp: maxHp, maxHp, dmg, atkCd: 0.2, engagedMobId: null,
     attribute: t.attribute || null, level: t.level || 1,
   };
@@ -900,6 +1020,7 @@ function syncBarracksSoldiers(t) {
     let slot = 0; while (used.has(slot)) slot++;
     spawnOneSoldier(t, slot);
   }
+  positionBarracksSoldiers(t); // 升級後人數改變，重新排好陣型
 }
 
 function removeTower(p, msg) {
@@ -1119,14 +1240,19 @@ function towerTick(dt, now) {
   }
 }
 
+function mobInsideTile(m, g, pad) {
+  const h = TILE_SIZE / 2 + pad;
+  return Math.abs(m.x - g.x) <= h && Math.abs(m.z - g.z) <= h;
+}
 function soldierTick(sdt) {
   for (const m of mobs) m.blockedBySoldier = false;
   const towerMap = new Map(towers.map((t) => [t.id, t]));
   soldiers = soldiers.filter((s) => towerMap.has(s.towerId) && s.hp > 0);
 
-  // 兵營重生計時
+  // 兵營重生計時（在同一個駐守格重生）
   for (const t of towers) {
     if (t.type !== 'barracks') continue;
+    if (!t.guardTile) refreshBarracksGuard(t);
     const def = TOWER_DEFS.barracks;
     const lm = towerLevelMult(t.level || 1);
     const want = barracksMaxSoldiers(t);
@@ -1146,86 +1272,63 @@ function soldierTick(sdt) {
     }
   }
 
-  const engagedCount = new Map();
-  for (const s of soldiers) if (s.engagedMobId) engagedCount.set(s.engagedMobId, (engagedCount.get(s.engagedMobId) || 0) + 1);
-
-  for (const s of [...soldiers]) {
-    if (s.hp <= 0) continue;
-    const t = towerMap.get(s.towerId);
-    if (!t) continue;
+  // 每座士兵塔：士兵固定站在駐守格陣型位置；擋住進入該格的敵人，直到該格士兵全部陣亡
+  for (const t of towers) {
+    if (t.type !== 'barracks' || !t.guardTile) continue;
+    const g = t.guardTile;
     const def = TOWER_DEFS.barracks;
     const lm = towerLevelMult(t.level || 1);
-    const guardRange = def.range * lm.range;
+    const mine = soldiers.filter((s) => s.towerId === t.id && s.hp > 0);
+    const by = 'tower:' + t.id;
     const owner = players.get(t.ownerId) || t.ownerRef;
     if (owner) t.ownerRef = owner;
-    const by = 'tower:' + t.id;
-
-    let target = s.engagedMobId ? mobs.find((m) => m.id === s.engagedMobId) : null;
-    if (target && Math.hypot(target.x - t.x, target.z - t.z) > guardRange + 2.5) target = null;
-    if (!target) {
-      s.engagedMobId = null;
-      // 優先攔截尚未被其他士兵卡住的普通怪，其次再支援打 Boss 或其他怪
-      let best = null, bestScore = -Infinity;
-      for (const m of mobs) {
-        const distT = Math.hypot(m.x - t.x, m.z - t.z);
-        if (distT > guardRange) continue;
-        const ec = engagedCount.get(m.id) || 0;
-        const score = (m.boss ? -20 : 0) - ec * 15 + m.progress * 0.5 - Math.hypot(m.x - s.x, m.z - s.z) * 0.3;
-        if (score > bestScore) { bestScore = score; best = m; }
-      }
-      if (best) {
-        target = best;
-        s.engagedMobId = best.id;
-        engagedCount.set(best.id, (engagedCount.get(best.id) || 0) + 1);
-      }
+    // 固定站位（不追怪）
+    for (const s of mine) {
+      const home = soldierHome(t, s.slotIdx || 0);
+      s.homeX = home.x; s.homeZ = home.z;
+      s.x = home.x; s.z = home.z;
     }
-
-    if (s.atkCd > 0) s.atkCd -= sdt;
-
-    if (target) {
-      const dx = target.x - s.x, dz = target.z - s.z;
-      const dist = Math.hypot(dx, dz);
-      s.yaw = Math.atan2(dx, dz);
-      const stopDist = target.boss ? 2.1 : 1.15;
-      if (dist > stopDist) {
-        const step = Math.min(dist - stopDist, 4.4 * sdt);
-        s.x += (dx / (dist || 1)) * step;
-        s.z += (dz / (dist || 1)) * step;
+    if (!mine.length) { continue; }
+    // 進入駐守格（含整格寬度，邊緣也算）的敵人會被擋住
+    const inTile = mobs.filter((m) => mobInsideTile(m, g, 0.06));
+    for (const m of inTile) m.blockedBySoldier = true;
+    // 士兵可攻擊：駐守格內或緊鄰交戰距離內的敵人
+    const targets = mobs.filter((m) => mobInsideTile(m, g, 0.75));
+    for (const s of mine) {
+      if (s.atkCd > 0) s.atkCd -= sdt;
+      let target = null, bd = Infinity;
+      for (const m of targets) {
+        const d = Math.hypot(m.x - s.x, m.z - s.z) - (inTile.includes(m) ? 0.5 : 0);
+        if (d < bd) { bd = d; target = m; }
       }
-      const engageDist = target.boss ? 2.5 : 1.5;
-      if (dist <= engageDist) {
-        if (!target.boss) target.blockedBySoldier = true;
+      if (target) {
+        s.engagedMobId = target.id;
+        s.yaw = Math.atan2(target.x - s.x, target.z - s.z);
         if (s.atkCd <= 0 && !(t.stunLeft > 0)) {
           s.atkCd = (def.soldierAtkCd || 0.85) / Math.min(1.8, lm.rate);
-          damageMob(by, target, s.dmg, false);
+          damageMob(by, target, s.dmg, false); // 傷害歸功於蓋塔的玩家（creditPlayer 由 tower id 找回 owner）
           broadcast({ type: 'soldier_hit', soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z), attribute: t.attribute || null });
           if (t.attribute && mobs.includes(target)) applyAttribute(t, target, s.dmg, by);
         }
-        // 怪物反擊士兵
-        if (mobs.includes(target)) {
-          target.soldierHitCd = (target.soldierHitCd || 0) - sdt;
-          if (target.soldierHitCd <= 0) {
-            target.soldierHitCd = target.boss ? 0.85 : 1.05;
-            const mDmg = target.boss ? 28 : target.kind === 'golem' ? 14 : target.kind === 'goblin' ? 8 : 6;
-            s.hp -= mDmg;
-            if (s.hp <= 0) {
-              soldiers = soldiers.filter((x) => x.id !== s.id);
-              continue;
-            }
-          }
-        }
+      } else {
+        if (s.engagedMobId) s.yaw = guardIdleYaw(t);
+        s.engagedMobId = null;
+        if (s.hp < s.maxHp) s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.08 * sdt);
       }
-    } else {
-      // 回到駐守點並緩慢回血
-      const dx = s.homeX - s.x, dz = s.homeZ - s.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 0.15) {
-        s.yaw = Math.atan2(dx, dz);
-        const step = Math.min(dist, 3.6 * sdt);
-        s.x += (dx / dist) * step;
-        s.z += (dz / dist) * step;
-      }
-      if (s.hp < s.maxHp) s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.08 * sdt);
+    }
+    // 被擋住的敵人反擊：每隻怪攻擊離牠最近的一名士兵
+    for (const m of inTile) {
+      if (!mobs.includes(m)) continue;
+      const alive = soldiers.filter((s) => s.towerId === t.id && s.hp > 0);
+      if (!alive.length) break;
+      m.soldierHitCd = (m.soldierHitCd || 0) - sdt;
+      if (m.soldierHitCd > 0) continue;
+      m.soldierHitCd = m.boss ? 0.85 : 1.05;
+      let victim = alive[0], vd = Infinity;
+      for (const s of alive) { const d = Math.hypot(m.x - s.x, m.z - s.z); if (d < vd) { vd = d; victim = s; } }
+      const mDmg = m.boss ? 28 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 8 : 6;
+      victim.hp -= mDmg;
+      if (victim.hp <= 0) soldiers = soldiers.filter((x) => x.id !== victim.id);
     }
   }
 }

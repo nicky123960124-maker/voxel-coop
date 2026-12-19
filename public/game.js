@@ -3187,7 +3187,9 @@ function tick() {
     }
     for (const sv of soldierViews.values()) {
       const prev = sv.group.position.clone();
-      sv.group.position.lerp(sv.target, Math.min(1, dt * 12));
+      // 士兵固定駐守：小幅平滑，駐守格更新或重生造成的大位移直接定位，避免滑步
+      if (prev.distanceTo(sv.target) > 1.2) sv.group.position.copy(sv.target);
+      else sv.group.position.lerp(sv.target, Math.min(1, dt * 18));
       const moved = prev.distanceTo(sv.group.position) > 0.005;
       let dy = sv.yaw - sv.group.rotation.y;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));

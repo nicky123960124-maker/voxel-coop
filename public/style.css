@@ -727,3 +727,35 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .gearCard.fuseSel { outline: 3px solid #f0abfc; box-shadow: 0 0 14px rgba(240,171,252,.7); }
 .gearCard.fuseDim { opacity: .45; }
 .gearCard.fusePick { cursor: pointer; }
+
+/* ---------- 3 大分支科技樹 + 目前生效科技總加成 ---------- */
+.techBonusSummary { position: sticky; top: 0; z-index: 3; margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(135deg, rgba(15,23,42,.96), rgba(30,41,59,.94)); border: 1px solid rgba(125, 211, 252, .35); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+.tbsTitle { font-weight: 900; font-size: 14.5px; color: #7dd3fc; margin-bottom: 8px; }
+.tbsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tbsCol { padding: 8px; border-radius: 10px; background: rgba(2, 6, 23, .45); border: 1px solid rgba(148,163,184,.18); }
+.tbsHead { font-weight: 800; font-size: 12.5px; color: #fde68a; margin-bottom: 4px; }
+.tbsItem { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; padding: 2px 0; color: #cbd5e1; }
+.tbsItem b { color: #fef3c7; }
+.tbsKeys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.tbsKeysLbl { font-size: 12px; color: #fcd34d; font-weight: 800; }
+.tbsKey { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: #422006; background: linear-gradient(90deg, #fde68a, #fbbf24); box-shadow: 0 0 10px rgba(251, 191, 36, .65); }
+.tbsKey.none { color: #94a3b8; background: rgba(51,65,85,.6); box-shadow: none; font-weight: 600; }
+.techBranch { margin: 0 0 14px; padding: 10px; border-radius: 14px; background: rgba(15, 23, 42, .45); border: 1px solid rgba(148,163,184,.2); }
+.techBranchHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.techBranchProg { font-size: 12px; font-weight: 700; color: #cbd5e1; padding: 2px 8px; border-radius: 999px; background: rgba(51,65,85,.6); }
+.techBranchProg.done { color: #422006; background: linear-gradient(90deg, #fde68a, #fbbf24); }
+.keystoneCard { display: flex; gap: 12px; margin-top: 10px; padding: 12px; border-radius: 14px; border: 2px solid rgba(251, 191, 36, .55); background: linear-gradient(135deg, rgba(120, 53, 15, .35), rgba(30, 41, 59, .8)); }
+.keystoneCard .techIco { font-size: 34px; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: rgba(15, 23, 42, .8); }
+.keystoneCard .techInfo { flex: 1; }
+.keystoneCard.locked { opacity: .78; border-style: dashed; }
+.keystoneCard.ready { box-shadow: 0 0 16px rgba(251, 191, 36, .55); animation: ksGlow 1.8s ease-in-out infinite alternate; }
+.keystoneCard.active { border-color: #fbbf24; box-shadow: 0 0 14px rgba(251, 191, 36, .45); }
+@keyframes ksGlow { from { box-shadow: 0 0 8px rgba(251,191,36,.35); } to { box-shadow: 0 0 22px rgba(251,191,36,.8); } }
+.ksReq { font-size: 11.5px; color: #fcd34d; margin: 4px 0 6px; }
+.ksBtn { min-width: 150px; }
+.techBonusLine { margin: 6px 0; padding: 5px 9px; border-radius: 8px; font-size: 12.5px; font-weight: 700; color: #c4b5fd; background: rgba(76, 29, 149, .28); border: 1px solid rgba(167, 139, 250, .35); }
+.techBonusLine.none { color: #94a3b8; background: rgba(51,65,85,.35); border-color: rgba(148,163,184,.2); font-weight: 500; }
+.warGodLine { margin: 6px 0; padding: 5px 9px; border-radius: 8px; font-size: 12.5px; font-weight: 800; color: #fed7aa; background: rgba(154, 52, 18, .4); border: 1px solid rgba(251, 146, 60, .6); }
+.tiRefundNote { margin: 4px 0; color: #a7f3d0; }
+.smithDisc { color: #86efac; font-weight: 800; }
+@media (max-width: 720px) { .tbsGrid { grid-template-columns: 1fr; } }

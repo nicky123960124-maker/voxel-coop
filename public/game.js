@@ -11,6 +11,7 @@ import {
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
+  computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
 } from '/shared/world.js';
 import audio from '/audio.js';
@@ -1251,6 +1252,8 @@ function syncTowers(list) {
     tv.yaw = t.yaw;
     tv.aura = t.aura || null;
     tv.auraStats = t.auraStats || null;
+    tv.techBonus = t.techBonus || null;
+    tv.warGod = !!t.warGod;
     applyTowerLook(tv, t);
   }
   for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
@@ -2573,6 +2576,13 @@ function handle(m) {
       break;
     }
     case 'meta_rejected': $('lobbyErr').textContent = m.reason || '無法完成'; break;
+    case 'player_healed': {
+      if (m.id === me.id) { me.hp = m.hp; if (m.maxHp) me.maxHp = m.maxHp; floatText('+' + m.amount + ' HP', me.pos.x, me.pos.y + 2.4, me.pos.z, '#4ade80'); updateHud(); }
+      break;
+    }
+    case 'hunter_bonus': showToast('🏆 寶藏獵人發動！Boss 額外掉落 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
+    case 'wargod_buff': { if (inspectTowerId) renderTowerInspector(); break; }
+    case 'core_max_changed': { if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; updateHud(); } break; }
     case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; audio.playSfx('lootPickup', { level: 3 }); } if (lobbyOpen) renderLobby(); break;
     case 'gear_fused': if (m.result) { lastFuseResult = m.result; } break;
     case 'gear_reforged': if (m.result) showMsg('🎲 重鑄成功！變成「' + ((GEAR_TEMPLATES[m.result.to] || {}).name || m.result.to) + '」'); break;
@@ -3079,12 +3089,21 @@ function renderLobby() {
     : '訪客模式不會保存紀錄、裝備與鑽石。想永久保存請登入帳號。';
   const b = techBonuses(meta.techTree);
   const sk = SKINS[validSkin(meta.skin)];
+  const tb = computeTechBonuses(meta.techTree);
+  const pct = (v) => '+' + Math.round(v * 100) + '%';
   $('lobbySummary').innerHTML =
-    '<div class="sumItem">⚔️ 武器傷害<b>+' + Math.round((b.dmgMult - 1) * 100) + '%</b></div>'
+    '<div class="sumItem">⚔️ 武器傷害<b>' + pct(b.dmgMult - 1) + '</b></div>'
     + '<div class="sumItem">❤️ 最大生命<b>' + b.maxHp + '</b></div>'
-    + '<div class="sumItem">👟 移動速度<b>+' + Math.round((b.speedMult - 1) * 100) + '%</b></div>'
+    + '<div class="sumItem">👟 移動速度<b>' + pct(b.speedMult - 1) + '</b></div>'
+    + '<div class="sumItem">💥 暴擊率<b>' + pct(tb.critChance) + '</b></div>'
+    + '<div class="sumItem">🩸 擊殺回血<b>+' + tb.leechHp + ' HP</b></div>'
+    + '<div class="sumItem">🏰 塔傷 / 塔攻速 / 塔射程<b>' + pct(tb.towerDmgPct) + ' / ' + pct(tb.towerRatePct) + ' / ' + pct(tb.towerRangePct) + '</b></div>'
+    + '<div class="sumItem">💎 核心血量<b>' + (20 + tb.coreHpBonus) + '（+' + tb.coreHpBonus + '）</b></div>'
     + '<div class="sumItem">🪙 開局金幣<b>' + b.startGold + 'G</b></div>'
-    + '<div class="sumItem">🍀 掉落機率<b>+' + Math.round((b.luckMult - 1) * 100) + '%</b></div>'
+    + '<div class="sumItem">🍀 掉落機率<b>' + pct(b.luckMult - 1) + '</b></div>'
+    + '<div class="sumItem">💰 殺怪賞金 / 拆塔退費<b>' + pct(tb.bountyPct) + ' / ' + Math.round(tb.refundRate * 100) + '%</b></div>'
+    + '<div class="sumItem">📦 裝備升階 / 鐵匠折扣<b>' + pct(tb.appraiseChance) + ' / -' + Math.round(tb.smithDiscount * 100) + '%</b></div>'
+    + '<div class="sumItem">🏆 終極天賦<b>' + (tb.keystones.length ? tb.keystones.map((k) => esc(TECH_NODES[k].name.replace('終極天賦・', ''))).join('、') : '尚未解鎖') + '</b></div>'
     + '<div class="sumItem">🎨 造型<b>' + esc(sk.name) + '</b></div>';
   // post-game banner & buttons
   const bEl = $('lobbyBanner');
@@ -3136,19 +3155,7 @@ function renderLobby() {
   // tower gear pane
   renderLobbyGearPane();
   // tech tree (player)
-  const renderTechCard = (id) => {
-    const n = TECH_NODES[id];
-    const lv = techLevel(meta.techTree, id);
-    const maxed = lv >= n.max;
-    const cost = techCost(id, lv);
-    const afford = (meta.diamonds || 0) >= cost;
-    let pips = '';
-    for (let i = 0; i < n.max; i++) pips += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
-    return '<div class="techNode" data-node="' + id + '"><div class="techIco">' + n.icon + '</div><div class="techInfo"><b>' + n.name + '</b> <small>Lv' + lv + '/' + n.max + '</small>'
-      + '<div class="techDesc">' + n.desc + '</div><div class="techPips">' + pips + '</div>'
-      + '<button type="button" class="techBuy' + (maxed ? ' maxed' : '') + '" data-upgrade="' + id + '"' + (maxed || !afford || lobbyBusy ? ' disabled' : '') + '>' + (maxed ? '★ 已滿級' : '升級 💎 ' + cost) + '</button></div></div>';
-  };
-  if ($('techGridPlayer')) $('techGridPlayer').innerHTML = PLAYER_TECH_IDS.map(renderTechCard).join('');
+  renderTechTree();
   renderHubPanes();
   // skins
   const owned = meta.ownedSkins || ['default'];
@@ -3169,6 +3176,68 @@ function items0Rarity() {
   const g = fuseSel.length ? bag.find((x) => x.id === fuseSel[0]) : null;
   return g ? g.rarity : null;
 }
+// ---------- 3 大分支科技樹 + 目前生效科技總加成 ----------
+function techBonusSummaryHtml() {
+  const b = computeTechBonuses(meta.techTree);
+  const pc = (v) => '+' + Math.round(v * 100) + '%';
+  const col = (title, items) => '<div class="tbsCol"><div class="tbsHead">' + title + '</div>'
+    + items.map(([k, v]) => '<div class="tbsItem"><span>' + k + '</span><b>' + v + '</b></div>').join('') + '</div>';
+  const ks = b.keystones.length
+    ? b.keystones.map((k) => '<span class="tbsKey">🏆 ' + esc(TECH_NODES[k].name.replace('終極天賦・', '')) + '</span>').join('')
+    : '<span class="tbsKey none">尚未解鎖終極天賦</span>';
+  return '<div class="tbsTitle">📊 目前生效科技總加成</div><div class="tbsGrid">'
+    + col('⚔️ 角色', [['武器傷害', pc(b.dmgMult - 1)], ['最大生命', String(b.maxHp)], ['移動速度', pc(b.speedMult - 1)], ['暴擊率', pc(b.critChance)], ['擊殺回血', '+' + b.leechHp + ' HP']])
+    + col('🏰 防禦塔', [['塔傷害', pc(b.towerDmgPct)], ['塔攻速', pc(b.towerRatePct)], ['塔射程', pc(b.towerRangePct)], ['核心血量', '+' + b.coreHpBonus + '（上限 ' + (20 + b.coreHpBonus) + '）']])
+    + col('💰 經濟與刷寶', [['開局金幣', b.startGold + 'G'], ['掉寶幸運', pc(b.luckMult - 1)], ['殺怪賞金', pc(b.bountyPct)], ['拆塔退費', Math.round(b.refundRate * 100) + '%'], ['裝備升階', pc(b.appraiseChance)], ['鐵匠折扣', '-' + Math.round(b.smithDiscount * 100) + '%']])
+    + '</div><div class="tbsKeys"><span class="tbsKeysLbl">🏆 已啟用終極天賦</span>' + ks + '</div>';
+}
+function renderTechTree() {
+  const sumEl = $('techBonusSummary'), brEl = $('techBranches');
+  if (sumEl) sumEl.innerHTML = techBonusSummaryHtml();
+  if (!brEl) return;
+  const tree = meta.techTree;
+  const dia = meta.diamonds || 0;
+  const card = (id) => {
+    const n = TECH_NODES[id];
+    const lv = techLevel(tree, id);
+    const maxed = lv >= n.max;
+    const cost = techCost(id, lv);
+    const afford = dia >= cost;
+    let pips = '';
+    for (let i = 0; i < n.max; i++) pips += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
+    return '<div class="techNode" data-node="' + id + '"><div class="techIco">' + n.icon + '</div><div class="techInfo"><b>' + n.name + '</b> <small>Lv' + lv + '/' + n.max + '</small>'
+      + '<div class="techDesc">' + n.desc + '</div><div class="techPips">' + pips + '</div>'
+      + '<button type="button" class="techBuy' + (maxed ? ' maxed' : '') + '" data-upgrade="' + id + '"' + (maxed || !afford || lobbyBusy ? ' disabled' : '') + '>' + (maxed ? '★ 已滿級' : '升級 💎 ' + cost) + '</button></div></div>';
+  };
+  brEl.innerHTML = TECH_BRANCH_IDS.map((bid) => {
+    const br = TECH_BRANCHES[bid];
+    const ids = TECH_IDS.filter((id) => TECH_NODES[id].branch === bid && !TECH_NODES[id].keystone);
+    const ks = TECH_IDS.find((id) => TECH_NODES[id].branch === bid && TECH_NODES[id].keystone);
+    const pts = getBranchPoints(tree, bid);
+    const k = TECH_NODES[ks];
+    const klv = techLevel(tree, ks);
+    const locked = pts < k.reqBranchPts;
+    const cost = techCost(ks, 0);
+    let kbtn, kstate;
+    if (klv > 0) { kbtn = '<button type="button" class="techBuy maxed ksBtn" disabled>✅ 已啟用</button>'; kstate = 'active'; }
+    else if (locked) { kbtn = '<button type="button" class="techBuy ksBtn" data-upgrade="' + ks + '" disabled>🔒 還差 ' + (k.reqBranchPts - pts) + ' 級解鎖</button>'; kstate = 'locked'; }
+    else { kbtn = '<button type="button" class="techBuy ksBtn" data-upgrade="' + ks + '"' + (dia < cost || lobbyBusy ? ' disabled' : '') + '>✨ 解鎖 💎 ' + cost + '</button>'; kstate = 'ready'; }
+    return '<div class="techBranch" data-branch="' + bid + '">'
+      + '<div class="techBranchHead"><span class="techGroupTitle">' + br.icon + ' ' + br.name + '（目前 ' + pts + ' 級）</span>'
+      + '<span class="techBranchProg' + (locked ? '' : ' done') + '">終極天賦解鎖進度 ' + Math.min(pts, k.reqBranchPts) + ' / ' + k.reqBranchPts + ' 級</span></div>'
+      + '<div class="techGrid">' + ids.map(card).join('') + '</div>'
+      + '<div class="keystoneCard ' + kstate + '" data-node="' + ks + '"><div class="techIco">' + k.icon + '</div><div class="techInfo"><b>' + esc(k.name) + '</b> <small>' + (klv > 0 ? '已啟用' : locked ? '🔒 未解鎖' : '✨ 可解鎖') + '</small>'
+      + '<div class="techDesc">' + esc(k.desc) + '</div><div class="ksReq">前置：本分支普通節點總計 ' + k.reqBranchPts + ' 級（目前 ' + pts + '/' + k.reqBranchPts + '）</div>' + kbtn + '</div></div>'
+      + '</div>';
+  }).join('');
+}
+
+function techBonusLineHtml(tb) {
+  if (!tb || !(tb.dmgPct || tb.ratePct || tb.rangePct)) return '<div class="techBonusLine none">🧬 科技加成：尚未點防禦塔工學科技</div>';
+  const pc = (v) => '+' + Math.round((v || 0) * 100) + '%';
+  return '<div class="techBonusLine">🧬 科技加成：傷害 ' + pc(tb.dmgPct) + ' / 攻速 ' + pc(tb.ratePct) + ' / 射程 ' + pc(tb.rangePct) + '</div>';
+}
+
 function renderLobbyGearPane() {
   const tabsEl = $('gearTowerTabs'), slotsEl = $('gearSlots'), statsEl = $('gearStatsPreview'), bagEl = $('gearBagGrid');
   if (!tabsEl || !slotsEl || !statsEl || !bagEl) return;
@@ -3206,7 +3275,8 @@ function renderLobbyGearPane() {
   }
   slotsEl.innerHTML = slotsHtml;
 
-  const st = computeTowerCombatStats(selectedGearTower, 1, eqGears);
+  const myTowerTech = towerTechBonusOf(meta.techTree);
+  const st = computeTowerCombatStats(selectedGearTower, 1, eqGears, myTowerTech);
   const rows = selectedGearTower === 'barracks'
     ? [
         ['士兵數量', st.soldierCount + ' 名'],
@@ -3225,8 +3295,9 @@ function renderLobbyGearPane() {
       ? '<div class="gsEffects">' + st.effects.map((e) => '<span class="gsTag">' + esc(e) + '</span>').join('') + '</div>'
       : '<div class="gsNone">尚未觸發特殊詞條（從下方裝備庫挑選模組裝上）</div>');
   statsEl.innerHTML += synergyHtml(eqGears, selectedGearTower);
+  statsEl.innerHTML += techBonusLineHtml(myTowerTech);
   if (selectedGearTower === 'aura') {
-    const au = computeAuraStats(1, eqGears);
+    const au = computeAuraStats(1, eqGears, myTowerTech);
     statsEl.innerHTML = '<div class="auraSelfLine">✨ 光環範圍 ' + au.radius + ' · 友方塔攻速 +' + Math.round(au.rate * 100) + '% · 暴擊 +' + Math.round(au.crit * 100) + '% · 暴傷 +' + Math.round(au.critDmg * 100) + '%（Lv1）</div>' + statsEl.innerHTML;
   }
 
@@ -3272,7 +3343,8 @@ function renderLobbyGearPane() {
     const onCur = eqTk === selectedGearTower;
     const gs = computeGearStats(g, selectedGearTower);
     const maxed = (g.level || 0) >= TOWER_GEAR_MAX_LEVEL;
-    const upCost = gearUpgradeCost(g);
+    const upCost = smithCost(gearUpgradeCost(g), meta.techTree);
+    const smithDisc = computeTechBonuses(meta.techTree).smithDiscount;
     const disVal = gearDismantleValue(g);
     const canUp = !maxed && (meta.diamonds || 0) >= upCost && !lobbyBusy;
     return '<div class="gearCard" style="border-color:' + r.color + '">'
@@ -3286,7 +3358,7 @@ function renderLobbyGearPane() {
       + (onCur
         ? '<button type="button" class="gearBtnEq un" data-gact="unequip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>卸下</button>'
         : '<button type="button" class="gearBtnEq" data-gact="equip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>' + (eqTk ? '轉裝到此塔' : '裝備') + '</button>')
-      + '<button type="button" class="gearBtnUp" data-gact="upgrade" data-gid="' + esc(g.id) + '"' + (canUp ? '' : ' disabled') + '>' + (maxed ? '已滿級' : '強化 💎' + upCost) + '</button>'
+      + '<button type="button" class="gearBtnUp" data-gact="upgrade" data-gid="' + esc(g.id) + '"' + (canUp ? '' : ' disabled') + '>' + (maxed ? '已滿級' : '強化 💎' + upCost + (smithDisc > 0 ? ' <small class="smithDisc">-' + Math.round(smithDisc * 100) + '%</small>' : '')) + '</button>'
       + '<button type="button" class="gearBtnDis" data-gact="dismantle" data-gid="' + esc(g.id) + '"' + (eqTk || lobbyBusy ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + disVal + '💎</button>'
       + '</div></div>';
   }).join('');
@@ -4018,12 +4090,16 @@ function renderTowerInspector() {
   const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
   const gears = Array.isArray(tv.gears) ? tv.gears : [];
   const auraBuff = tv.type !== 'aura' ? (tv.aura || null) : null;
-  const st = auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears);
+  const tvTech = tv.techBonus || null;
+  const warGodOn = !!tv.warGod;
+  const withWg = (x) => (warGodOn && x ? applyWarGodToStats(x) : x);
+  const st = withWg(auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears, tvTech), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears, tvTech));
   const maxed = tv.level >= TOWER_MAX_LEVEL;
-  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears);
-  const nextSt = nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0;
+  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech);
+  const nextSt = withWg(nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0);
   const hc = hammerCount();
-  const refundGold = Math.round((tv.paidCost || def.cost || 0) * 0.7);
+  const refundRate = computeTechBonuses(meta.techTree).refundRate;
+  const refundGold = Math.round((tv.paidCost || def.cost || 0) * refundRate);
 
   const statCards = tv.type === 'barracks'
     ? [
@@ -4035,7 +4111,7 @@ function renderTowerInspector() {
         ['近戰反傷', Math.round(st.thornsPct * 100) + '%'],
       ]
     : tv.type === 'aura'
-    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears); return [
+    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech); return [
         ['光環範圍', au.radius],
         ['友方攻速', '+' + Math.round(au.rate * 100) + '%'],
         ['友方暴擊率', '+' + Math.round(au.crit * 100) + '%'],
@@ -4087,6 +4163,9 @@ function renderTowerInspector() {
     + '</div>'
     + (st.effects.length ? '<div class="tiEffects">' + st.effects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
     + '</div>'
+    + techBonusLineHtml(tvTech)
+    + (warGodOn ? '<div class="warGodLine">🔥 戰神鼓舞中（攻速 +15%）</div>' : '')
+    + '<div class="tiRefundNote small">♻️ 拆塔退費比例 ' + Math.round(refundRate * 100) + '%' + (refundRate > 0.7 ? '（含精準拆解科技）' : '') + '</div>'
     + (auraBuff ? '<div class="auraBuffLine">✨ 受到光環輔助（攻速 +' + Math.round(auraBuff.rate * 100) + '%／暴擊 +' + Math.round(auraBuff.crit * 100) + '%／暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%）' + (auraBuff.count > 1 ? ' · ' + auraBuff.count + ' 座光環塔覆蓋' : '') + '</div>' : '')
     + synergyHtml(gears, tv.type)
     + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
@@ -4668,10 +4747,11 @@ function addReforgeButtons() {
   for (const btn of bagEl.querySelectorAll('button[data-gact="dismantle"]')) {
     const g = bag.find((x) => x.id === btn.dataset.gid);
     if (!g) continue;
-    const cost = gearReforgeCost(g);
+    const cost = smithCost(gearReforgeCost(g), meta.techTree);
+    const rfDisc = computeTechBonuses(meta.techTree).smithDiscount;
     const rb = document.createElement('button');
     rb.type = 'button'; rb.className = 'gearBtnRf'; rb.dataset.greforge = g.id;
-    rb.textContent = '🎲 重鑄 💎' + cost;
+    rb.textContent = '🎲 重鑄 💎' + cost + (rfDisc > 0 ? ' (-' + Math.round(rfDisc * 100) + '%)' : '');
     rb.title = '花費鑽石重洗裝備類型（保留品質與強化等級）';
     if ((meta.diamonds || 0) < cost || lobbyBusy) rb.disabled = true;
     btn.parentNode.insertBefore(rb, btn);

@@ -511,7 +511,7 @@ export function computeGearStats(gear, towerType = null) {
 }
 
 // 計算防禦塔在指定等級＋裝備下的完整實戰數值（伺服器戰鬥與前端介面共用，確保 100% 一致）
-export function computeTowerCombatStats(towerType, level = 1, equippedGears = []) {
+export function computeTowerCombatStats(towerType, level = 1, equippedGears = [], techBonus = null) {
   const def = TOWER_DEFS[towerType] || TOWER_DEFS.mg;
   const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
   const lm = towerLevelMult(lv);
@@ -556,14 +556,19 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   chainChance = Math.min(0.85, +chainChance.toFixed(3));
   freezeChance = Math.min(0.70, +freezeChance.toFixed(3));
 
-  const damage = Math.max(1, Math.round(def.damage * lm.dmg * (1 + dmgPct)));
-  const totalRate = lm.rate * (1 + ratePct);
+  // 防禦塔工學科技加成（建造者的 精密砲台 / 快速裝填 / 鷹眼測距）
+  const tb = techBonus && typeof techBonus === 'object' ? techBonus : null;
+  const techDmg = tb ? Math.max(0, Number(tb.dmgPct) || 0) : 0;
+  const techRate = tb ? Math.max(0, Number(tb.ratePct) || 0) : 0;
+  const techRange = tb ? Math.max(0, Number(tb.rangePct) || 0) : 0;
+  const damage = Math.max(1, Math.round(def.damage * lm.dmg * (1 + dmgPct) * (1 + techDmg)));
+  const totalRate = lm.rate * (1 + ratePct) * (1 + techRate);
   const cooldown = Math.max(0.08, +(def.cooldown / totalRate).toFixed(3));
   const aps = +(1 / cooldown).toFixed(2);
   const baseRange = towerType === 'spikes'
     ? def.range * (1 + 0.03 * (lv - 1))
     : def.range * lm.range;
-  const range = +(baseRange * (1 + rangePct) + (towerType === 'spikes' ? splashBonus * 0.45 : 0) + (synIds.includes('heavy_overclock') ? 1.5 : 0)).toFixed(2);
+  const range = +((baseRange * (1 + rangePct) + (towerType === 'spikes' ? splashBonus * 0.45 : 0) + (synIds.includes('heavy_overclock') ? 1.5 : 0)) * (1 + techRange)).toFixed(2);
   const splash = +((def.splash || 0) + (towerType === 'cannon' ? splashBonus : splashBonus > 0 ? splashBonus * 0.85 : 0)).toFixed(2);
 
   const soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : 0;
@@ -586,6 +591,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
 
   return {
     towerType, level: lv, damage, cooldown, aps, range, splash,
+    techBonus: (techDmg || techRate || techRange) ? { dmgPct: +techDmg.toFixed(3), ratePct: +techRate.toFixed(3), rangePct: +techRange.toFixed(3) } : null,
     critChance, critMult,
     splitChance, splitDmgRatio,
     chainChance, chainTargets, chainDmgRatio,
@@ -689,14 +695,36 @@ export function sellDiamondPrice(it) {
 // ---------- 角色科技樹（永久，遊戲外大廳升級）----------
 // cost(lv) = base + lv*step，lv 為目前等級
 export const TECH_NODES = {
-  atk: { id: 'atk', group: 'player', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '槍械與近戰傷害 +6% / 級' },
-  hp: { id: 'hp', group: 'player', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
-  spd: { id: 'spd', group: 'player', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
-  gold: { id: 'gold', group: 'player', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
-  luck: { id: 'luck', group: 'player', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
+  // ⚔️ 角色戰鬥
+  atk: { id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '槍械與近戰傷害 +6% / 級' },
+  hp: { id: 'hp', group: 'player', branch: 'combat', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
+  spd: { id: 'spd', group: 'player', branch: 'combat', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
+  p_crit: { id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '槍械與近戰暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
+  p_leech: { id: 'p_leech', group: 'player', branch: 'combat', name: '嗜血回復', icon: '🩸', max: 5, base: 20, step: 20, per: 2, desc: '角色親自擊殺怪物回復 +2 HP / 級' },
+  k_wargod: { id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '角色暴擊時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
+  // 🏰 防禦塔工學
+  t_dmg: { id: 't_dmg', group: 'tower', branch: 'tower', name: '精密砲台', icon: '🔧', max: 10, base: 15, step: 15, per: 0.04, desc: '所有防禦塔基礎傷害 +4% / 級' },
+  t_spd: { id: 't_spd', group: 'tower', branch: 'tower', name: '快速裝填', icon: '⚡', max: 8, base: 15, step: 15, per: 0.03, desc: '所有防禦塔攻擊速度 +3% / 級' },
+  t_rng: { id: 't_rng', group: 'tower', branch: 'tower', name: '鷹眼測距', icon: '🔭', max: 5, base: 20, step: 20, per: 0.03, desc: '所有防禦塔射程 +3% / 級' },
+  t_core: { id: 't_core', group: 'tower', branch: 'tower', name: '核心加固', icon: '💎', max: 5, base: 20, step: 20, per: 3, desc: '基地水晶最大血量 +3 / 級（多人取房內最高等級）' },
+  k_artisan: { id: 'k_artisan', group: 'tower', branch: 'tower', keystone: true, reqBranchPts: 15, name: '終極天賦・工匠大師', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '每場戰鬥開局免費多帶 1 把強化鎚' },
+  // 💰 經濟與刷寶
+  gold: { id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
+  luck: { id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
+  e_bounty: { id: 'e_bounty', group: 'econ', branch: 'econ', name: '擊殺賞金', icon: '🪙', max: 5, base: 20, step: 20, per: 0.04, desc: '擊殺怪物獲得的金幣 +4% / 級' },
+  e_refund: { id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
+  e_appraise: { id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
+  e_smith: { id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
+  k_hunter: { id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: 'Boss 死亡時有 35% 機率額外多掉 1 件防禦塔裝備' },
 };
+export const TECH_BRANCHES = {
+  combat: { id: 'combat', name: '角色戰鬥', icon: '⚔️' },
+  tower: { id: 'tower', name: '防禦塔工學', icon: '🏰' },
+  econ: { id: 'econ', name: '經濟與刷寶', icon: '💰' },
+};
+export const TECH_BRANCH_IDS = ['combat', 'tower', 'econ'];
 export const PLAYER_TECH_IDS = ['atk', 'hp', 'spd', 'gold', 'luck'];
-export const TECH_IDS = [...PLAYER_TECH_IDS];
+export const TECH_IDS = Object.keys(TECH_NODES);
 export function techLevel(tree, id) {
   const n = TECH_NODES[id]; if (!n) return 0;
   const v = tree && typeof tree === 'object' ? Number(tree[id]) : 0;
@@ -734,6 +762,81 @@ export function techBonuses(tree) {
     startGold: START_GOLD + TECH_NODES.gold.per * L('gold'),
     luckMult: 1 + TECH_NODES.luck.per * L('luck'),
   };
+}
+
+// ---------- 3 大分支科技樹輔助 ----------
+export const PLAYER_CRIT_MULT = 1.6;
+export const WARGOD_RADIUS_TILES = 7;
+export const WARGOD_DURATION = 3;
+export const WARGOD_RATE = 0.15;
+export const HUNTER_EXTRA_CHANCE = 0.35;
+export const BASE_REFUND_RATE = 0.7;
+// 本分支普通節點（不含終極天賦）已點的總等級
+export function getBranchPoints(tree, branch) {
+  let sum = 0;
+  for (const n of Object.values(TECH_NODES)) if (n.branch === branch && !n.keystone) sum += techLevel(tree, n.id);
+  return sum;
+}
+export function branchKeystone(branch) {
+  return Object.values(TECH_NODES).find((n) => n.branch === branch && n.keystone) || null;
+}
+// 購買前置檢查：終極天賦需本分支點數達標。回傳 null 表示可購買，否則為拒絕原因
+export function techRequirementError(tree, id) {
+  const n = TECH_NODES[id];
+  if (!n || !n.keystone) return null;
+  const pts = getBranchPoints(tree, n.branch);
+  if (pts >= n.reqBranchPts) return null;
+  const b = TECH_BRANCHES[n.branch];
+  return '需要「' + b.name + '」分支點滿 ' + n.reqBranchPts + ' 級才能解鎖（目前 ' + pts + '/' + n.reqBranchPts + '）';
+}
+// 統一計算目前所有生效科技加成（前後端共用）
+export function computeTechBonuses(tree) {
+  const L = (id) => techLevel(tree, id);
+  const base = techBonuses(tree);
+  const branchPts = {};
+  for (const b of TECH_BRANCH_IDS) branchPts[b] = getBranchPoints(tree, b);
+  return {
+    ...base,
+    critChance: +(TECH_NODES.p_crit.per * L('p_crit')).toFixed(3),
+    leechHp: TECH_NODES.p_leech.per * L('p_leech'),
+    warGod: L('k_wargod') > 0,
+    towerDmgPct: +(TECH_NODES.t_dmg.per * L('t_dmg')).toFixed(3),
+    towerRatePct: +(TECH_NODES.t_spd.per * L('t_spd')).toFixed(3),
+    towerRangePct: +(TECH_NODES.t_rng.per * L('t_rng')).toFixed(3),
+    coreHpBonus: TECH_NODES.t_core.per * L('t_core'),
+    artisan: L('k_artisan') > 0,
+    bountyPct: +(TECH_NODES.e_bounty.per * L('e_bounty')).toFixed(3),
+    refundRate: +Math.min(0.95, BASE_REFUND_RATE + TECH_NODES.e_refund.per * L('e_refund')).toFixed(3),
+    appraiseChance: +(TECH_NODES.e_appraise.per * L('e_appraise')).toFixed(3),
+    smithDiscount: +(TECH_NODES.e_smith.per * L('e_smith')).toFixed(3),
+    hunter: L('k_hunter') > 0,
+    branchPts,
+    keystones: Object.values(TECH_NODES).filter((n) => n.keystone && L(n.id) > 0).map((n) => n.id),
+  };
+}
+// 防禦塔工學加成（建塔時綁定在塔上）
+export function towerTechBonusOf(tree) {
+  const b = computeTechBonuses(tree);
+  return { dmgPct: b.towerDmgPct, ratePct: b.towerRatePct, rangePct: b.towerRangePct };
+}
+// 鐵匠熟客折扣後價格（前後端共用，向下取整、最低 1💎）
+export function smithCost(baseCost, tree) {
+  const c = Math.max(0, Math.round(Number(baseCost) || 0));
+  const d = computeTechBonuses(tree).smithDiscount;
+  if (!(d > 0)) return c;
+  return Math.max(1, Math.floor(c * (1 - d) + 1e-9));
+}
+// 拆塔退費
+export function towerRefundGold(base, tree) {
+  return Math.round(Math.max(0, Number(base) || 0) * computeTechBonuses(tree).refundRate);
+}
+// 鑑定大師：依機率把裝備品質往上升一階（最高神話）
+export function appraiseGear(gear, chance, rnd = Math.random) {
+  if (!gear || gear.kind !== 'tower_gear' || !(chance > 0)) return { gear, upgraded: false };
+  if (rnd() >= chance) return { gear, upgraded: false };
+  const nx = nextGearRarity(gear.rarity);
+  if (!nx) return { gear, upgraded: false };
+  return { gear: makeTowerGear(gear.templateId, nx, gear.level || 0, gear.id), upgraded: true };
 }
 
 // ---------- 造型商店 ----------
@@ -909,9 +1012,9 @@ export function computeGearSynergies(gearItems, towerType = null) {
 // ---------- 光環輔助塔 ----------
 export const AURA_STACK_RATIO = 0.25; // 第 2 座起的光環塔只疊加 25%
 export const AURA_EXTRA_CAP = 0.5;  // 額外疊加總和不超過主光環的 50%
-export function computeAuraStats(level = 1, gears = []) {
+export function computeAuraStats(level = 1, gears = [], techBonus = null) {
   const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
-  const st = computeTowerCombatStats('aura', lv, gears);
+  const st = computeTowerCombatStats('aura', lv, gears, techBonus);
   const grow = 1 + 0.04 * (lv - 1);
   const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
   const def = TOWER_DEFS.aura;
@@ -927,7 +1030,7 @@ export function computeAuraStats(level = 1, gears = []) {
 export function computeAuraBuffs(towers) {
   const list = Array.isArray(towers) ? towers : [];
   const auras = [];
-  for (const t of list) if (t && t.type === 'aura') auras.push({ t, a: computeAuraStats(t.level || 1, t.gears || []) });
+  for (const t of list) if (t && t.type === 'aura') auras.push({ t, a: computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null) });
   const out = new Map();
   if (!auras.length) return out;
   for (const t of list) {
@@ -1005,4 +1108,16 @@ export function fuseGearItems(items, next, rnd = Math.random) {
   if (major && rnd() < FUSION_KEEP_TEMPLATE_CHANCE) tpl = major;
   else tpl = GEAR_TEMPLATE_IDS[Math.floor(rnd() * GEAR_TEMPLATE_IDS.length)];
   return makeTowerGear(tpl, next, 0);
+}
+
+// 🏆 戰神鼓舞：攻速 +15%（套用在光環之後）
+export function applyWarGodToStats(st) {
+  if (!st) return st;
+  const out = { ...st, warGod: true };
+  if (st.towerType === 'barracks') out.soldierAtkCd = Math.max(0.18, +(st.soldierAtkCd / (1 + WARGOD_RATE)).toFixed(3));
+  else if (st.towerType !== 'aura') {
+    out.cooldown = Math.max(0.05, +(st.cooldown / (1 + WARGOD_RATE)).toFixed(3));
+    out.aps = +(1 / out.cooldown).toFixed(2);
+  }
+  return out;
 }

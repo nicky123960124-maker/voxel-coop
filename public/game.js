@@ -54,14 +54,54 @@ const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const lambert = (c) => new THREE.MeshLambertMaterial({ color: c });
 const COL = { grass: 0x6cc04a, dirt: 0x8a5a34, stone: 0x9a9a9a, sand: 0xe6d28c, rock: 0x7d7f85, trunk: 0x7a4b25, leaf: 0x3f9a3a };
 
+// 共用幾何體與快取材質（零洩漏）
+const sharedGeos = new Set([boxGeo]);
+const sharedLambertCache = new Map();
+function sharedLambert(c) {
+  let m = sharedLambertCache.get(c);
+  if (!m) { m = new THREE.MeshLambertMaterial({ color: c }); m.userData.shared = true; sharedLambertCache.set(c, m); }
+  return m;
+}
+const sharedBasicCache = new Map();
+function sharedBasic(c) {
+  let m = sharedBasicCache.get(c);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color: c }); m.userData.shared = true; sharedBasicCache.set(c, m); }
+  return m;
+}
+function disposeObject3D(root) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (o.geometry && !sharedGeos.has(o.geometry)) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+    for (const mat of mats) {
+      if (!mat || mat.userData?.shared) continue;
+      if (mat.map && !mat.userData?.sharedMap) mat.map.dispose();
+      mat.dispose();
+    }
+  });
+}
+
 let playerTiles = new Set(), monsterTiles = new Set();
+let _allTilesCache = new Set(), _allTilesDirty = true;
+let _foamDirty = true, _pathDirty = true, _tileBatchDirty = true;
+function markTilesDirty() { _allTilesDirty = true; _foamDirty = true; _pathDirty = true; _tileBatchDirty = true; }
 const H_TILE = TILE_SIZE / 2;
 const trimGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+sharedGeos.add(trimGeo);
 const tileTrimMats = {};
-const tileMeshes = new Map(); // "gx,gz" -> Group
+const tileMeshes = new Map(); // "gx,gz" -> { gx, gz, kind }
+const tileInstGroup = new THREE.Group();
+scene.add(tileInstGroup);
 
-function allTiles() { return unionTiles(playerTiles, monsterTiles); }
-function heightAt(x, z) { return getTileHeight(x, z, allTiles()); }
+function allTiles() {
+  if (_allTilesDirty) { _allTilesCache = unionTiles(playerTiles, monsterTiles); _allTilesDirty = false; }
+  return _allTilesCache;
+}
+function heightAt(x, z) {
+  const { gx, gz } = worldToTile(x, z);
+  const k = tkey(gx, gz);
+  return (playerTiles.has(k) || monsterTiles.has(k)) ? FLOOR_Y : 0;
+}
 
 // ---------- 視覺升級：漸層天空穹頂 ----------
 const skyDome = (() => {
@@ -167,11 +207,13 @@ function buildSea() {
 }
 let foamSig = '';
 function rebuildFoam() {
+  if (!_foamDirty) return;
+  _foamDirty = false;
   const all = allTiles();
   const sig = tileMeshes.size + '|' + all.size;
   if (sig === foamSig) return;
   foamSig = sig;
-  for (const c of [...foamGroup.children]) foamGroup.remove(c);
+  for (const c of [...foamGroup.children]) { foamGroup.remove(c); if (c.dispose) c.dispose(); }
   const segs = [];
   const H = TILE_SIZE / 2;
   for (const k of all) {
@@ -200,65 +242,81 @@ function rebuildFoam() {
   mk(foamMat, 0.5, 1.05);
 }
 
-// 一塊 3×3 地塊：頂面 + 側面方塊（kind: island / monster / expansion）
-function makeTileMesh(gx, gz, kind) {
-  const g = new THREE.Group();
-  const c = tileToWorld(gx, gz);
-  const col = new THREE.Color();
+// InstancedMesh 批次地塊渲染：全場所有地板合併為 3 個 draw call（原本每塊 13 個 Mesh）
+const tileTopMatInst = new THREE.MeshLambertMaterial(); tileTopMatInst.userData.shared = true;
+const tileSideMatInst = new THREE.MeshLambertMaterial(); tileSideMatInst.userData.shared = true;
+const tileTrimMatInst = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.38, depthWrite: false }); tileTrimMatInst.userData.shared = true;
+
+function rebuildTileInstanced() {
+  if (!_tileBatchDirty) return;
+  _tileBatchDirty = false;
+  for (const c of [...tileInstGroup.children]) { tileInstGroup.remove(c); if (c.dispose) c.dispose(); }
+  const count = tileMeshes.size;
+  if (!count) return;
   const offs = TILE_SIZE === 2 ? [-0.5, 0.5] : [-1, 0, 1];
-  for (let ix = 0; ix < offs.length; ix++) for (let iz = 0; iz < offs.length; iz++) {
-    const dx = offs[ix], dz = offs[iz];
-    const x = c.x + dx, z = c.z + dz;
-    let top, side;
-    if (kind === 'monster') {
-      top = lambert((ix + iz) % 2 === 0 ? 0x3a3340 : 0x2a2430);
-      side = lambert(0x1d1822);
-    } else if (kind === 'expansion') {
-      top = lambert((ix + iz) % 2 === 0 ? 0xd8b170 : 0xc99c58);
-      side = lambert(0x9c6b3c);
-    } else {
-      top = new THREE.MeshLambertMaterial();
-      col.setHex(COL.grass).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
-      top.color.copy(col);
-      side = lambert(COL.dirt);
+  const subN = offs.length * offs.length;
+  const topInst = new THREE.InstancedMesh(boxGeo, tileTopMatInst, count * subN);
+  const sideInst = new THREE.InstancedMesh(boxGeo, tileSideMatInst, count * subN);
+  const trimInst = new THREE.InstancedMesh(trimGeo, tileTrimMatInst, count * 4);
+  topInst.receiveShadow = true; topInst.castShadow = false;
+  sideInst.receiveShadow = true; sideInst.castShadow = false;
+  trimInst.receiveShadow = false; trimInst.castShadow = false;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
+  let bi = 0, ti = 0;
+  for (const t of tileMeshes.values()) {
+    const c = tileToWorld(t.gx, t.gz);
+    for (let ix = 0; ix < offs.length; ix++) for (let iz = 0; iz < offs.length; iz++) {
+      const x = c.x + offs[ix], z = c.z + offs[iz];
+      if (t.kind === 'monster') col.setHex((ix + iz) % 2 === 0 ? 0x3a3340 : 0x2a2430);
+      else if (t.kind === 'expansion') col.setHex((ix + iz) % 2 === 0 ? 0xd8b170 : 0xc99c58);
+      else col.setHex(COL.grass).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
+      s.set(1, 1, 1);
+      p.set(x, FLOOR_Y - 0.5, z); m4.compose(p, q, s); topInst.setMatrixAt(bi, m4); topInst.setColorAt(bi, col);
+      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'expansion' ? 0x9c6b3c : COL.dirt);
+      p.set(x, FLOOR_Y - 1.5, z); m4.compose(p, q, s); sideInst.setMatrixAt(bi, m4); sideInst.setColorAt(bi, col);
+      bi++;
     }
-    const t = new THREE.Mesh(boxGeo, top); t.position.set(x, FLOOR_Y - 0.5, z); t.castShadow = true; t.receiveShadow = true; g.add(t);
-    const s = new THREE.Mesh(boxGeo, side); s.position.set(x, FLOOR_Y - 1.5, z); s.receiveShadow = true; g.add(s);
-  }
-  // 地塊邊角立體感：頂面外圈一圈微暗細邊（共用 geometry）
-  {
-    const trimMat = tileTrimMats[kind] || (tileTrimMats[kind] = new THREE.MeshBasicMaterial({ color: kind === 'monster' ? 0x120e16 : kind === 'expansion' ? 0x8a5a2e : 0x3f7a2c, transparent: true, opacity: 0.38, depthWrite: false }));
+    col.setHex(t.kind === 'monster' ? 0x120e16 : t.kind === 'expansion' ? 0x8a5a2e : 0x3f7a2c);
     for (const [ox, oz, w, d] of [[0, H_TILE, TILE_SIZE, 0.07], [0, -H_TILE, TILE_SIZE, 0.07], [H_TILE, 0, 0.07, TILE_SIZE], [-H_TILE, 0, 0.07, TILE_SIZE]]) {
-      const e = new THREE.Mesh(trimGeo, trimMat); e.position.set(c.x + ox, FLOOR_Y + 0.004, c.z + oz); e.scale.set(w, 1, d); g.add(e);
+      p.set(c.x + ox, FLOOR_Y + 0.004, c.z + oz); s.set(w, 1, d); m4.compose(p, q, s);
+      trimInst.setMatrixAt(ti, m4); trimInst.setColorAt(ti, col);
+      ti++;
     }
   }
-  if (kind === 'expansion') {
-    const line = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.02, 0.06), lambert(0x8a5a2e));
-    line.position.set(c.x, FLOOR_Y + 0.005, c.z); g.add(line);
-  }
-  scene.add(g);
-  tileMeshes.set(tkey(gx, gz), g);
-  return g;
+  topInst.instanceMatrix.needsUpdate = true; if (topInst.instanceColor) topInst.instanceColor.needsUpdate = true;
+  sideInst.instanceMatrix.needsUpdate = true; if (sideInst.instanceColor) sideInst.instanceColor.needsUpdate = true;
+  trimInst.instanceMatrix.needsUpdate = true; if (trimInst.instanceColor) trimInst.instanceColor.needsUpdate = true;
+  topInst.frustumCulled = false; sideInst.frustumCulled = false; trimInst.frustumCulled = false;
+  tileInstGroup.add(topInst, sideInst, trimInst);
+}
+
+function makeTileMesh(gx, gz, kind) {
+  const rec = { gx, gz, kind };
+  tileMeshes.set(tkey(gx, gz), rec);
+  markTilesDirty();
+  return rec;
 }
 
 function buildInitialTiles() {
   for (const k of playerTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'island'); }
   for (const k of monsterTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'monster'); }
+  rebuildTileInstanced();
 }
 function addExpansionTile(gx, gz, animate = true) {
   const k = tkey(gx, gz);
   playerTiles.add(k);
-  if (tileMeshes.has(k)) return;
-  const g = makeTileMesh(gx, gz, 'expansion');
+  if (tileMeshes.has(k)) { markTilesDirty(); return; }
+  makeTileMesh(gx, gz, 'expansion');
   const c = tileToWorld(gx, gz);
-  if (animate) { burst(c.x, FLOOR_Y + 0.3, c.z, 0xd2a866, 14, 4); g.scale.y = 0.2; g.userData.grow = 1; }
+  if (animate) burst(c.x, FLOOR_Y + 0.3, c.z, 0xd2a866, 8, 3.5);
 }
 function clearExpansionTiles() {
   const init = createInitialTiles();
-  for (const [k, g] of tileMeshes) {
-    if (!init.playerTiles.has(k) && !init.monsterTiles.has(k)) { scene.remove(g); tileMeshes.delete(k); }
+  for (const k of [...tileMeshes.keys()]) {
+    if (!init.playerTiles.has(k) && !init.monsterTiles.has(k)) tileMeshes.delete(k);
   }
   playerTiles = init.playerTiles; monsterTiles = init.monsterTiles;
+  markTilesDirty();
 }
 function addVoxels(list, material) {
   const mesh = new THREE.InstancedMesh(boxGeo, material, list.length);
@@ -505,7 +563,8 @@ function makeLabel(text, color = '#ffffff') {
 }
 
 function voxel(w, h, d, color, x, y, z) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lambert(color));
+  const m = new THREE.Mesh(boxGeo, lambert(color));
+  m.scale.set(w, h, d);
   m.position.set(x, y, z); m.castShadow = true;
   return m;
 }
@@ -732,10 +791,14 @@ function animatePlayer(p, moving, dt) {
   }
 }
 
+const hpBarBgGeo = new THREE.PlaneGeometry(1.1, 0.14);
+const hpBarFgGeo = new THREE.PlaneGeometry(1.04, 0.09);
+const hpBarBgMat = new THREE.MeshBasicMaterial({ color: 0x222222, depthTest: false }); hpBarBgMat.userData.shared = true;
+sharedGeos.add(hpBarBgGeo); sharedGeos.add(hpBarFgGeo);
 function makeHpBar() {
   const g = new THREE.Group();
-  const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.14), new THREE.MeshBasicMaterial({ color: 0x222222, depthTest: false }));
-  const fg = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.09), new THREE.MeshBasicMaterial({ color: 0x4caf50, depthTest: false }));
+  const bg = new THREE.Mesh(hpBarBgGeo, hpBarBgMat);
+  const fg = new THREE.Mesh(hpBarFgGeo, new THREE.MeshBasicMaterial({ color: 0x4caf50, depthTest: false }));
   fg.position.z = 0.001;
   g.add(bg, fg);
   g.userData.fg = fg;
@@ -758,7 +821,7 @@ function updateBossFx(dt) {
     f.t += dt;
     const k = Math.min(1, f.t / f.max);
     f.update(f, k);
-    if (k >= 1) { scene.remove(f.mesh); f.mesh.traverse?.((o) => { if (o.geometry) o.geometry.dispose(); }); bossFx.splice(i, 1); }
+    if (k >= 1) { scene.remove(f.mesh); disposeObject3D(f.mesh); bossFx.splice(i, 1); }
   }
 }
 function makeBossModel(m, g) {
@@ -877,9 +940,13 @@ function showBossBanner(html, color, ms = 3800) {
   bossBannerTimer = setTimeout(() => bossBanner.classList.add('hidden'), ms);
 }
 const bossState = new Map(); // id -> latest mob data
+let _lastBossHudSig = '';
 function updateBossHud() {
   const list = [...bossState.values()].filter((b) => mobViews.has(b.id) || b.alive !== false);
-  if (!list.length || !me.id) { bossHud.classList.add('hidden'); return; }
+  if (!list.length || !me.id) { if (_lastBossHudSig !== '') { _lastBossHudSig = ''; bossHud.classList.add('hidden'); } return; }
+  const bSig = list.map((b) => b.id + ':' + Math.round(b.hp) + ':' + Math.round(b.shield || 0)).join('|');
+  if (bSig === _lastBossHudSig) return;
+  _lastBossHudSig = bSig;
   list.sort((a, b) => (a.wave || 0) - (b.wave || 0));
   bossHud.innerHTML = list.map((b, i) => {
     const d = BOSS_DEFS[b.kind] || BOSS_DEFS.boss_lava;
@@ -908,11 +975,11 @@ function applyTowerFx(list) {
         const a = (i / 3) * Math.PI * 2; sp.position.set(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55); sp.rotation.set(a, a, 0); s.add(sp);
       }
       s.position.y = 3.9; tv.group.add(s); tv.stunFx = s;
-    } else if (!fx.stun && tv.stunFx) { tv.group.remove(tv.stunFx); tv.stunFx = null; }
+    } else if (!fx.stun && tv.stunFx) { tv.group.remove(tv.stunFx); disposeObject3D(tv.stunFx); tv.stunFx = null; }
     if (fx.frost && !tv.frostFx) {
       const r = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.1, 6, 28), glowMat(0x40c4ff, 0.85));
       r.rotation.x = Math.PI / 2; r.position.y = 0.12; tv.group.add(r); tv.frostFx = r;
-    } else if (!fx.frost && tv.frostFx) { tv.group.remove(tv.frostFx); tv.frostFx = null; }
+    } else if (!fx.frost && tv.frostFx) { tv.group.remove(tv.frostFx); disposeObject3D(tv.frostFx); tv.frostFx = null; }
     tv.stunned = fx.stun; tv.frosted = fx.frost;
   }
 }
@@ -922,8 +989,10 @@ function makeMob(m) {
   if (m.boss) {
     const extra = makeBossModel(m, g);
     const bar = makeHpBar(); bar.position.y = 5.6; bar.scale.set(2.2, 1.6, 1); g.add(bar);
+    const emissiveMats = [];
+    g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
     scene.add(g);
-    return { group: g, bar, kind: m.kind, boss: true, extra, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive, bob: Math.random() * 6, slowed: false };
+    return { group: g, bar, kind: m.kind, boss: true, extra, emissiveMats, lastTint: 0, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
   }
   if (m.kind === 'slime') {
     const body = voxel(1.1, 0.8, 1.1, 0xd946ef, 0, 0.4, 0);
@@ -956,8 +1025,10 @@ function makeMob(m) {
     g.add(voxel(0.1, 0.1, 0.7, 0x9e9e9e, 0.45, 0.75, 0.3));
   }
   const bar = makeHpBar(); bar.position.y = m.kind === 'slime' ? 1.55 : m.kind === 'golem' ? 2.6 : 2.05; g.add(bar);
+  const emissiveMats = [];
+  g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
   scene.add(g);
-  return { group: g, bar, kind: m.kind, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive, bob: Math.random() * 6, slowed: false };
+  return { group: g, bar, kind: m.kind, emissiveMats, lastTint: 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
 }
 
 // ---------------- towers ----------------
@@ -1158,7 +1229,8 @@ function syncTowers(list) {
     tv.yaw = t.yaw;
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); towerViews.delete(id); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); }
+  _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
   updateBuildBar();
@@ -1203,52 +1275,113 @@ function syncSoldiers(list) {
     sv.fill.position.x = -(1 - ratio) * 0.355;
     sv.fill.material.color.setHex(ratio > 0.5 ? 0x38bdf8 : ratio > 0.25 ? 0xfacc15 : 0xef4444);
   }
-  for (const [id, sv] of soldierViews) if (!seen.has(id)) { scene.remove(sv.group); soldierViews.delete(id); }
+  for (const [id, sv] of soldierViews) if (!seen.has(id)) { scene.remove(sv.group); disposeObject3D(sv.group); soldierViews.delete(id); }
 }
 
 // ---------------- effects ----------------
+// ---------- 零洩漏物件池 + 硬上限：爆炸粒子 / 體素碎塊 / 彈道光束 / 傷害跳字 ----------
+const PARTICLE_MAX = 80;
 const particles = [];
-const floaters = [];
-const tracers = [];
+let particleCursor = 0;
 const partGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+sharedGeos.add(partGeo);
 
 function burst(x, y, z, color, n = 10, power = 4) {
-  for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(partGeo, lambert(color));
-    m.position.set(x, y, z);
-    m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-    scene.add(m);
-    particles.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * power, Math.random() * power * 0.9 + 1.5, (Math.random() - 0.5) * power), life: 0.9 + Math.random() * 0.4 });
+  const count = Math.min(n, 16);
+  const mat = sharedLambert(color);
+  for (let i = 0; i < count; i++) {
+    let p = null;
+    for (let j = 0; j < particles.length; j++) if (!particles[j].active) { p = particles[j]; break; }
+    if (!p) {
+      if (particles.length >= PARTICLE_MAX) {
+        p = particles[(particleCursor = (particleCursor + 1) % particles.length)];
+      } else {
+        const m = new THREE.Mesh(partGeo, mat);
+        m.castShadow = false; m.receiveShadow = false;
+        scene.add(m);
+        p = { m, v: new THREE.Vector3(), life: 0, active: false };
+        particles.push(p);
+      }
+    }
+    p.m.material = mat;
+    p.m.position.set(x, y, z);
+    p.m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    p.m.scale.setScalar(1);
+    p.m.visible = true;
+    p.active = true;
+    p.v.set((Math.random() - 0.5) * power, Math.random() * power * 0.9 + 1.5, (Math.random() - 0.5) * power);
+    p.life = 0.65 + Math.random() * 0.35;
   }
 }
 
+const FLOATER_MAX = 24;
+const MAX_FLOATERS_PER_FRAME = 6;
+let floatersThisFrame = 0;
+const floaters = [];
+const floatTexCache = new Map(); // "text|color" -> CanvasTexture (LRU cap 96)
+function getFloatTex(text, color) {
+  const key = text + '|' + color;
+  let tex = floatTexCache.get(key);
+  if (tex) {
+    floatTexCache.delete(key);
+    floatTexCache.set(key, tex);
+    return tex;
+  }
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = 'bold 34px "Microsoft JhengHei", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.strokeText(text, 128, 32);
+  g.fillStyle = color; g.fillText(text, 128, 32);
+  tex = new THREE.CanvasTexture(c);
+  if (floatTexCache.size >= 96) {
+    const oldestKey = floatTexCache.keys().next().value;
+    const oldestTex = floatTexCache.get(oldestKey);
+    floatTexCache.delete(oldestKey);
+    if (oldestTex) oldestTex.dispose();
+  }
+  floatTexCache.set(key, tex);
+  return tex;
+}
 function floatText(text, x, y, z, color, crit = false) {
-  const sp = makeLabel(text, color);
+  if (!crit && floatersThisFrame >= MAX_FLOATERS_PER_FRAME) return;
+  floatersThisFrame++;
+  const tex = getFloatTex(text, color);
+  const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
+  mat.userData.sharedMap = true;
+  const sp = new THREE.Sprite(mat);
   if (crit) sp.scale.set(2.5, 0.62, 1); else sp.scale.set(1.3, 0.33, 1);
   sp.position.set(x, y, z);
   scene.add(sp);
-  if (floaters.length > 40) { const old = floaters.shift(); scene.remove(old.sp); disposeSprite(old.sp); }
-  floaters.push({ sp, life: crit ? 1.05 : 0.8, maxLife: crit ? 1.05 : 0.8, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
+  if (floaters.length >= FLOATER_MAX) {
+    const old = floaters.shift();
+    scene.remove(old.sp);
+    old.sp.material.dispose();
+  }
+  floaters.push({ sp, life: crit ? 1.0 : 0.72, maxLife: crit ? 1.0 : 0.72, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
 }
 
 // ---------- 視覺升級：擊殺爆小方塊粒子（物件池 + 上限） ----------
-const VOXEL_MAX = 110;
+const VOXEL_MAX = 64;
 const voxelBits = [];
-const voxelBitMats = new Map();
 const voxelBitGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-function voxelBitMat(color) {
-  let m = voxelBitMats.get(color);
-  if (!m) { m = new THREE.MeshLambertMaterial({ color }); voxelBitMats.set(color, m); }
-  return m;
-}
-function voxelBurst(x, y, z, color, n = 10) {
-  for (let i = 0; i < n; i++) {
-    let b = voxelBits.find((v) => !v.active);
+sharedGeos.add(voxelBitGeo);
+function voxelBurst(x, y, z, color, n = 8) {
+  const count = Math.min(n, 10);
+  const mat = sharedLambert(color);
+  for (let i = 0; i < count; i++) {
+    let b = null;
+    for (let j = 0; j < voxelBits.length; j++) if (!voxelBits[j].active) { b = voxelBits[j]; break; }
     if (!b) {
       if (voxelBits.length >= VOXEL_MAX) { b = voxelBits[(voxelBitCursor = (voxelBitCursor + 1) % voxelBits.length)]; }
-      else { b = { m: new THREE.Mesh(voxelBitGeo, voxelBitMat(color)), v: new THREE.Vector3(), active: false, life: 0, bounced: 0 }; voxelBits.push(b); scene.add(b.m); }
+      else {
+        const m = new THREE.Mesh(voxelBitGeo, mat);
+        m.castShadow = false; m.receiveShadow = false;
+        b = { m, v: new THREE.Vector3(), active: false, life: 0, bounced: 0 };
+        voxelBits.push(b); scene.add(m);
+      }
     }
-    b.m.material = voxelBitMat(color);
+    b.m.material = mat;
     b.m.visible = true; b.active = true;
     b.m.position.set(x + (Math.random() - 0.5) * 0.4, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.4);
     b.m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
@@ -1256,7 +1389,7 @@ function voxelBurst(x, y, z, color, n = 10) {
     b.baseScale = b.m.scale.x;
     const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 2.6;
     b.v.set(Math.cos(a) * sp, 3.2 + Math.random() * 2.6, Math.sin(a) * sp);
-    b.life = 0.6; b.bounced = 0;
+    b.life = 0.55; b.bounced = 0;
   }
 }
 let voxelBitCursor = 0;
@@ -1278,14 +1411,35 @@ function updateVoxelBits(dt) {
   }
 }
 
+const TRACER_MAX = 36;
+const tracers = [];
+let tracerCursor = 0;
+const _trStart = new THREE.Vector3(), _trEnd = new THREE.Vector3();
 function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
-  const start = new THREE.Vector3(a.x, a.y, a.z), end = new THREE.Vector3(b.x, b.y, b.z);
-  const len = start.distanceTo(end);
-  const m = new THREE.Mesh(new THREE.BoxGeometry(thick, thick, len), new THREE.MeshBasicMaterial({ color }));
-  m.position.copy(start).lerp(end, 0.5);
-  m.lookAt(end);
-  scene.add(m);
-  tracers.push({ m, life });
+  _trStart.set(a.x, a.y, a.z);
+  _trEnd.set(b.x, b.y, b.z);
+  const len = Math.max(0.05, _trStart.distanceTo(_trEnd));
+  const mat = sharedBasic(color);
+  let t = null;
+  for (let j = 0; j < tracers.length; j++) if (!tracers[j].active) { t = tracers[j]; break; }
+  if (!t) {
+    if (tracers.length >= TRACER_MAX) {
+      t = tracers[(tracerCursor = (tracerCursor + 1) % tracers.length)];
+    } else {
+      const m = new THREE.Mesh(boxGeo, mat);
+      m.castShadow = false; m.receiveShadow = false;
+      scene.add(m);
+      t = { m, life: 0, active: false };
+      tracers.push(t);
+    }
+  }
+  t.m.material = mat;
+  t.m.scale.set(thick, thick, len);
+  t.m.position.copy(_trStart).lerp(_trEnd, 0.5);
+  t.m.lookAt(_trEnd);
+  t.m.visible = true;
+  t.active = true;
+  t.life = life;
 }
 
 
@@ -1395,8 +1549,9 @@ function rebuildPathPreview() {
 }
 let localPathSig = '';
 function syncLocalPath() {
-  // 本地依所有已解鎖怪物島即時計算每條路線，確保擴建／放塔／拆塔／解鎖新島後立即顯示所有發光路線
-  if (!playerTiles.size) return;
+  // 本地依所有已解鎖怪物島即時計算每條路線，只在地板/塔/解鎖島異動時才重算
+  if (!_pathDirty || !playerTiles.size) return;
+  _pathDirty = false;
   const tl = towerList();
   const n = Math.max(1, gs.unlockedIslands || 1);
   const sig = n + '|' + monsterTiles.size + '|' + [...playerTiles].sort().join(';') + '#' + tl.filter((t) => !(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)).map((t) => t.x + ',' + t.z).sort().join(';');
@@ -1429,22 +1584,32 @@ function updatePathPreview(dt, t) {
 const _lblPos = new THREE.Vector3();
 const _aimO = new THREE.Vector3(), _aimD = new THREE.Vector3(), _aimQ = new THREE.Vector3();
 function aimedTowerId() {
-  if (!me.id) return null;
+  if (!me.id || !towerViews.size) return null;
   raycaster.setFromCamera(_aimCenter, camera);
   _aimO.copy(raycaster.ray.origin); _aimD.copy(raycaster.ray.direction);
+  const dx = _aimD.x, dy = _aimD.y, dz = _aimD.z;
+  const dXZ2 = dx * dx + dz * dz;
   let best = null, bestT = Infinity;
   for (const [id, tv] of towerViews) {
     const p = tv.group.position;
     let hitT = -1;
-    for (let t = 0.3; t < 45; t += 0.2) {
-      _aimQ.copy(_aimO).addScaledVector(_aimD, t);
-      if (_aimQ.y < FLOOR_Y - 0.5) { if (_aimD.y < 0) break; continue; }
-      if (_aimQ.y > FLOOR_Y + 3.4) continue;
-      if (Math.hypot(_aimQ.x - p.x, _aimQ.z - p.z) < 1.15) { hitT = t; break; }
+    if (dXZ2 > 1e-6) {
+      const rx = p.x - _aimO.x, rz = p.z - _aimO.z;
+      const t = (rx * dx + rz * dz) / dXZ2;
+      if (t > 0.3 && t < 45) {
+        const py = _aimO.y + dy * t;
+        if (py >= FLOOR_Y - 0.5 && py <= FLOOR_Y + 3.4) {
+          const ex = _aimO.x + dx * t - p.x, ez = _aimO.z + dz * t - p.z;
+          if (ex * ex + ez * ez < 1.3225) hitT = t;
+        }
+      }
     }
-    if (hitT < 0 && _aimD.y < -0.01) {
-      const t = (FLOOR_Y - _aimO.y) / _aimD.y;
-      if (t > 0 && t < 45) { _aimQ.copy(_aimO).addScaledVector(_aimD, t); if (Math.hypot(_aimQ.x - p.x, _aimQ.z - p.z) < 1.3) hitT = t; }
+    if (hitT < 0 && dy < -0.01) {
+      const t = (FLOOR_Y - _aimO.y) / dy;
+      if (t > 0 && t < 45) {
+        const ex = _aimO.x + dx * t - p.x, ez = _aimO.z + dz * t - p.z;
+        if (ex * ex + ez * ez < 1.69) hitT = t;
+      }
     }
     if (hitT >= 0 && hitT < bestT) { bestT = hitT; best = id; }
   }
@@ -1460,7 +1625,11 @@ function fadeLabel(sp, allow, near, far) {
   sp.visible = a > 0.03;
   sp.material.opacity = a;
 }
+let _lastLabelCheck = 0;
 function updateOverheadLabels() {
+  const now = performance.now();
+  if (now - _lastLabelCheck < 100) return;
+  _lastLabelCheck = now;
   const aimed = aimedTowerId();
   for (const [id, tv] of towerViews) fadeLabel(tv.badge, tv.level >= 2 || id === aimed, 28, 58);
   for (const r of remotes.values()) fadeLabel(r.avatar.label, true, 22, 55);
@@ -1723,8 +1892,7 @@ const pendingTiles = new Map(); // key -> 送出時間
 function dropPendingTile(k) {
   pendingTiles.delete(k);
   playerTiles.delete(k);
-  const g = tileMeshes.get(k);
-  if (g) { scene.remove(g); tileMeshes.delete(k); }
+  if (tileMeshes.delete(k)) markTilesDirty();
 }
 function clearPendingTiles() { for (const k of [...pendingTiles.keys()]) dropPendingTile(k); }
 function removeCheck(gx, gz) {
@@ -2027,14 +2195,15 @@ function syncTiles(m, animate) {
     const next = new Set(m.playerTiles);
     for (const k of next) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, animate); }
     for (const k of pendingTiles.keys()) next.add(k);
-    for (const k of [...playerTiles]) if (!next.has(k)) { const g = tileMeshes.get(k); if (g) { scene.remove(g); tileMeshes.delete(k); } }
+    for (const k of [...playerTiles]) if (!next.has(k)) tileMeshes.delete(k);
     playerTiles = next;
+    markTilesDirty();
   }
   buildInitialTiles();
 }
 
 function applyGame(m) {
-  if (m.unlockedIslands !== undefined) gs.unlockedIslands = m.unlockedIslands;
+  if (m.unlockedIslands !== undefined && m.unlockedIslands !== gs.unlockedIslands) { gs.unlockedIslands = m.unlockedIslands; _pathDirty = true; }
   if (m.awaitingIslandLink !== undefined) gs.awaitingIslandLink = !!m.awaitingIslandLink;
   if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
   if (Array.isArray(m.islands)) gs.islands = m.islands;
@@ -2193,10 +2362,10 @@ function handle(m) {
       }
       if (m.lootDrops) syncLoot(m.lootDrops);
       if (m.lootMotion) applyLootMotion(m.lootMotion);
-      for (const [id, r] of remotes) if (!seen.has(id)) { scene.remove(r.avatar.group); remotes.delete(id); }
+      for (const [id, r] of remotes) if (!seen.has(id)) { scene.remove(r.avatar.group); disposeObject3D(r.avatar.group); remotes.delete(id); }
       const seenM = new Set();
       for (const mb of m.mobs) { seenM.add(mb.id); upsertMob(mb); }
-      for (const [id, mv] of mobViews) if (!seenM.has(id)) { scene.remove(mv.group); mobViews.delete(id); }
+      for (const [id, mv] of mobViews) if (!seenM.has(id)) { scene.remove(mv.group); disposeObject3D(mv.group); mobViews.delete(id); }
       if (m.soldiers) syncSoldiers(m.soldiers);
       applyGame(m);
       syncBossMusic(false);
@@ -2226,8 +2395,7 @@ function handle(m) {
       const rk = tkey(m.gx, m.gz);
       pendingTiles.delete(rk);
       playerTiles.delete(rk);
-      const rg = tileMeshes.get(rk);
-      if (rg) { scene.remove(rg); tileMeshes.delete(rk); }
+      if (tileMeshes.delete(rk)) markTilesDirty();
       applyGame(m);
       audio.playSfx('placeTile');
       showMsg(m.by === me.id ? '拆除了一塊地板' : '有人拆除了一塊地板');
@@ -2295,39 +2463,16 @@ function handle(m) {
       if (r) r.avatar.swing = 0.3;
       break;
     }
-    case 'tower_shot': {
-      audio.playSfx('towerShot', { towerType: m.towerType === PLAYER_TOWER_TYPE ? 'ice' : m.towerType });
-      const tv = towerViews.get(m.towerId);
-      const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
-      if (m.towerType === 'spikes') {
-        if (tv) tv.spikePop = 1.0;
-        burst(m.from.x, m.from.y + 0.3, m.from.z, 0xe2e8f0, 8, 3.2);
-      } else if (m.towerType === PLAYER_TOWER_TYPE) {
-        tracer(from, m.to, 0x38bdf8, 0.16, 0.18);
-        tracer(from, m.to, 0xe0f2fe, 0.07, 0.14);
-        burst(from.x, from.y, from.z, 0x7dd3fc, 5, 2.0);
-        burst(m.to.x, m.to.y, m.to.z, m.splash > 0 ? 0xc084fc : 0x7dd3fc, m.splash > 0 ? 14 : 6, m.splash > 0 ? 4.8 : 2.5);
-      } else if (m.towerType === 'ice') {
-        tracer(from, m.to, 0x80deea, 0.14, 0.25);
-        burst(from.x, from.y, from.z, 0xb2ebf2, 4, 1.6);
-        burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 6, 2.5);
-      } else if (m.towerType === 'cannon') {
-        tracer(from, m.to, 0xffab40, 0.22, 0.14);
-        burst(from.x, from.y, from.z, 0xff7043, 8, 3.0);
-        burst(m.to.x, m.to.y, m.to.z, 0xff7043, 22, 7);
-        burst(m.to.x, m.to.y, m.to.z, 0x424242, 8, 4);
-      } else {
-        tracer(from, m.to, 0xffee58, 0.08, 0.09);
-        burst(from.x, from.y, from.z, 0xffd54f, 4, 1.8);
-      }
+    case 'tick_fx': {
+      if (m.shots) for (const s of m.shots) handleTowerShot(s);
+      if (m.soldierHits) for (const sh of m.soldierHits) handleSoldierHit(sh);
+      if (m.attrFx) for (const a of m.attrFx) handleAttrFx(a);
+      if (m.hits) for (const h of m.hits) handleHit(h);
+      if (m.deaths) for (const d of m.deaths) handleMobDied(d);
       break;
     }
-    case 'soldier_hit': {
-      const sv = soldierViews.get(m.soldierId);
-      if (sv) sv.swing = 1.0;
-      burst(m.x, m.y, m.z, 0x93c5fd, 5, 2.2);
-      break;
-    }
+    case 'tower_shot': handleTowerShot(m); break;
+    case 'soldier_hit': handleSoldierHit(m); break;
     case 'tower_placed': {
       audio.playSfx('placeTower');
       if (m.towers) syncTowers(m.towers);
@@ -2406,17 +2551,7 @@ function handle(m) {
       else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
       break;
     }
-    case 'attr_fx': {
-      const a = ATTRIBUTES[m.element];
-      if (!a) break;
-      if (m.element === 'lightning' && m.from && m.to) {
-        tracer(m.from, m.to, a.hex, 0.1, 0.18);
-        const mid = { x: (m.from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.6, y: (m.from.y + m.to.y) / 2 + 0.4, z: (m.from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.6 };
-        tracer(m.from, mid, 0xffffff, 0.05, 0.14); tracer(mid, m.to, 0xffffff, 0.05, 0.14);
-        burst(m.to.x, m.to.y, m.to.z, a.hex, 6, 3);
-      } else burst(m.x, m.y, m.z, a.hex, m.element === 'fire' ? 8 : 6, 2.5);
-      break;
-    }
+    case 'attr_fx': handleAttrFx(m); break;
     case 'tower_updated': {
       audio.playSfx('socketCore');
       const tv = towerViews.get(m.tower.id);
@@ -2434,15 +2569,7 @@ function handle(m) {
       if (who) burst(who.x + m.dir.x * 1.5, who.y + 1, who.z + m.dir.z * 1.5, 0xffffff, 3, 2);
       break;
     }
-    case 'hit': {
-      audio.playSfx(m.crit ? 'headshot' : 'hit');
-      const mv = mobViews.get(m.mobId);
-      if (mv) mv.flash = 0.08;
-      const fxColor = m.fx === 'fire' ? '#ff7043' : m.fx === 'poison' ? '#76ff03' : m.fx === 'lightning' ? '#e040fb' : null;
-      floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit);
-      burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 5, 3);
-      break;
-    }
+    case 'hit': handleHit(m); break;
     case 'boss_spawn': {
       const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
       if (m.boss) bossState.set(m.boss.id, m.boss);
@@ -2486,15 +2613,7 @@ function handle(m) {
       audio.playSfx('victory');
       break;
     }
-    case 'mob_died': {
-      audio.playSfx('mobDeath');
-      const mv = mobViews.get(m.mobId);
-      if (mv) { mv.alive = false; mv.group.visible = false; }
-      voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), BOSS_DEFS[m.kind] ? 12 : 8 + Math.floor(Math.random() * 5));
-      floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
-      if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
-      break;
-    }
+    case 'mob_died': handleMobDied(m); break;
     case 'mob_spawn': {
       const mv = upsertMob(m.mob);
       mv.alive = true; mv.group.visible = true;
@@ -2576,6 +2695,64 @@ function muzzlePos() {
   return { x: me.pos.x + f.x * 1.1 - 0.35 * f.z, y: me.pos.y + 1.25, z: me.pos.z + f.z * 1.1 + 0.35 * f.x };
 }
 
+function handleTowerShot(m) {
+  audio.playSfx('towerShot', { towerType: m.towerType === PLAYER_TOWER_TYPE ? 'ice' : m.towerType });
+  const tv = towerViews.get(m.towerId);
+  const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
+  if (m.towerType === 'spikes') {
+    if (tv) tv.spikePop = 1.0;
+    burst(m.from.x, m.from.y + 0.3, m.from.z, 0xe2e8f0, 5, 3.0);
+  } else if (m.towerType === PLAYER_TOWER_TYPE) {
+    tracer(from, m.to, 0x38bdf8, 0.16, 0.16);
+    tracer(from, m.to, 0xe0f2fe, 0.07, 0.12);
+    burst(from.x, from.y, from.z, 0x7dd3fc, 3, 2.0);
+    burst(m.to.x, m.to.y, m.to.z, m.splash > 0 ? 0xc084fc : 0x7dd3fc, m.splash > 0 ? 8 : 4, m.splash > 0 ? 4.4 : 2.5);
+  } else if (m.towerType === 'ice') {
+    tracer(from, m.to, 0x80deea, 0.14, 0.22);
+    burst(from.x, from.y, from.z, 0xb2ebf2, 3, 1.5);
+    burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 4, 2.4);
+  } else if (m.towerType === 'cannon') {
+    tracer(from, m.to, 0xffab40, 0.22, 0.13);
+    burst(from.x, from.y, from.z, 0xff7043, 4, 2.8);
+    burst(m.to.x, m.to.y, m.to.z, 0xff7043, 9, 6.2);
+    burst(m.to.x, m.to.y, m.to.z, 0x424242, 4, 3.8);
+  } else {
+    tracer(from, m.to, 0xffee58, 0.08, 0.08);
+    burst(from.x, from.y, from.z, 0xffd54f, 2, 1.6);
+  }
+}
+function handleSoldierHit(m) {
+  const sv = soldierViews.get(m.soldierId);
+  if (sv) sv.swing = 1.0;
+  burst(m.x, m.y, m.z, 0x93c5fd, 3, 2.0);
+}
+function handleAttrFx(m) {
+  const a = ATTRIBUTES[m.element];
+  if (!a) return;
+  if (m.element === 'lightning' && m.from && m.to) {
+    tracer(m.from, m.to, a.hex, 0.1, 0.16);
+    const mid = { x: (m.from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.6, y: (m.from.y + m.to.y) / 2 + 0.4, z: (m.from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.6 };
+    tracer(m.from, mid, 0xffffff, 0.05, 0.12); tracer(mid, m.to, 0xffffff, 0.05, 0.12);
+    burst(m.to.x, m.to.y, m.to.z, a.hex, 3, 2.8);
+  } else burst(m.x, m.y, m.z, a.hex, 4, 2.4);
+}
+function handleHit(m) {
+  audio.playSfx(m.crit ? 'headshot' : 'hit');
+  const mv = mobViews.get(m.mobId);
+  if (mv) mv.flash = 0.08;
+  const fxColor = m.fx === 'fire' ? '#ff7043' : m.fx === 'poison' ? '#76ff03' : m.fx === 'lightning' ? '#e040fb' : null;
+  floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit);
+  burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
+}
+function handleMobDied(m) {
+  audio.playSfx('mobDeath');
+  const mv = mobViews.get(m.mobId);
+  if (mv) { mv.alive = false; mv.group.visible = false; }
+  voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), BOSS_DEFS[m.kind] ? 10 : 6);
+  floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
+  if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
+}
+
 function upsertRemote(p) {
   let r = remotes.get(p.id);
   if (!r) {
@@ -2600,7 +2777,7 @@ function upsertMob(m) {
   }
   mv.target.set(m.x, m.y, m.z);
   mv.yaw = m.yaw;
-  mv.alive = m.alive;
+  mv.alive = m.alive !== false;
   mv.slowed = !!m.slowed;
   mv.burn = !!m.burn; mv.poison = !!m.poison;
   if (mv.boss) { mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0; if (mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0; }
@@ -3041,12 +3218,16 @@ function toggleSpeed() { if (me.id) send({ type: 'toggle_speed' }); }
 $('speedBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleSpeed(); });
 $('speedBtn').addEventListener('mousedown', (e) => e.stopPropagation());
 function toggleDmgBoard() { dmgBoardVisible = !dmgBoardVisible; $('dmgBoard').classList.toggle('hidden', !dmgBoardVisible); }
+let _lastDmgHtml = '';
 function updateDmgBoard(m) {
   if (m.gameSpeed !== undefined && m.gameSpeed !== gameSpeed) { gameSpeed = m.gameSpeed; updateSpeedBtn(); }
   else if (m.gameSpeed !== undefined) gameSpeed = m.gameSpeed;
   if (!m.damageBoard) return;
+  const html = m.damageBoard.slice(0, 6).map((r, i) => '<div class="dmgRow' + (r.id === me.id ? ' me' : '') + '"><span>#' + (i + 1) + ' ' + esc(r.name) + '</span><b>' + Number(r.damage || 0).toLocaleString() + '</b></div>').join('');
+  if (html === _lastDmgHtml) return;
+  _lastDmgHtml = html;
   $('dmgTotal').textContent = Number(m.totalDamage || 0).toLocaleString();
-  $('dmgList').innerHTML = m.damageBoard.slice(0, 6).map((r, i) => '<div class="dmgRow' + (r.id === me.id ? ' me' : '') + '"><span>#' + (i + 1) + ' ' + esc(r.name) + '</span><b>' + Number(r.damage || 0).toLocaleString() + '</b></div>').join('');
+  $('dmgList').innerHTML = html;
 }
 function updateRecordHud() {
   const el = $('recordHud');
@@ -3134,6 +3315,7 @@ function updateCamera() {
 
 function tick() {
   requestAnimationFrame(tick);
+  floatersThisFrame = 0;
   const dt = Math.min(0.05, clock.getDelta());
   elapsed += dt;
   if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; coreCrystal.position.y = CORE_POS.y + 3.0 + Math.sin(elapsed * 2) * 0.2; coreRing.rotation.z += dt * 0.8; }
@@ -3150,9 +3332,7 @@ function tick() {
       view.beacon.rotation.y += dt * 0.8;
     }
   }
-  for (const g of tileMeshes.values()) {
-    if (g.userData.grow) { g.scale.y = Math.min(1, g.scale.y + dt * 5); if (g.scale.y >= 1) g.userData.grow = 0; }
-  }
+  if (_tileBatchDirty) rebuildTileInstanced();
   if (me.id) {
     updateLocal(dt);
     holdAttackTick();
@@ -3224,7 +3404,10 @@ function tick() {
       }
       mv.flash = Math.max(0, mv.flash - dt);
       const tint = mv.flash > 0 ? 0xffffff : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
-      g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(tint); });
+      if (tint !== mv.lastTint) {
+        mv.lastTint = tint;
+        for (const mat of mv.emissiveMats) mat.emissive.setHex(tint);
+      }
       mv.bar.quaternion.copy(camera.quaternion);
     }
 
@@ -3242,15 +3425,17 @@ function tick() {
   updateLootViews(dt, elapsed);
   updateTowerPrompt(dt);
   if (touchControlsReady) updateTouchUI();
-  for (let i = particles.length - 1; i >= 0; i--) {
+  for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
-    p.life -= dt; p.v.y -= 14 * dt;
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; p.m.visible = false; continue; }
+    p.v.y -= 14 * dt;
     p.m.position.addScaledVector(p.v, dt);
     p.m.rotation.x += dt * 6;
     const gy = Math.max(heightAt(p.m.position.x, p.m.position.z), 1.0);
     if (p.m.position.y < gy + 0.1) { p.m.position.y = gy + 0.1; p.v.set(0, 0, 0); }
     p.m.scale.setScalar(Math.max(0.05, Math.min(1, p.life * 2)));
-    if (p.life <= 0) { scene.remove(p.m); particles.splice(i, 1); }
   }
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
@@ -3258,12 +3443,13 @@ function tick() {
     if (f.crit) { const k = 1 - f.life / f.maxLife; f.sp.position.y += dt * (3.2 - k * 3.6); f.sp.position.x += (f.vx || 0) * dt; }
     else f.sp.position.y += dt * 1.5;
     f.sp.material.opacity = Math.max(0, Math.min(1, f.life / (f.maxLife * 0.6)));
-    if (f.life <= 0) { scene.remove(f.sp); disposeSprite(f.sp); floaters.splice(i, 1); }
+    if (f.life <= 0) { scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1); }
   }
-  for (let i = tracers.length - 1; i >= 0; i--) {
+  for (let i = 0; i < tracers.length; i++) {
     const t = tracers[i];
+    if (!t.active) continue;
     t.life -= dt;
-    if (t.life <= 0) { scene.remove(t.m); tracers.splice(i, 1); }
+    if (t.life <= 0) { t.active = false; t.m.visible = false; }
   }
   updateVoxelBits(dt);
   updateEnvironment(dt, elapsed);
@@ -3361,7 +3547,7 @@ function makeLootView(d) {
   return { group: grp, spinner, pillar, orbit, trail, flying: d.phase === 'fly', level: it.level, phase: Math.random() * 6 };
 }
 function addLootView(d) { if (!d || lootViews.has(d.id)) return; lootViews.set(d.id, makeLootView(d)); }
-function removeLootView(id) { const v = lootViews.get(id); if (v) { scene.remove(v.group); lootViews.delete(id); } }
+function removeLootView(id) { const v = lootViews.get(id); if (v) { scene.remove(v.group); disposeObject3D(v.group); lootViews.delete(id); } }
 function clearLootViews() { for (const id of [...lootViews.keys()]) removeLootView(id); }
 function applyLootMotion(list) {
   if (!Array.isArray(list)) return;
@@ -3926,4 +4112,17 @@ window.addEventListener('touchstart', () => { if (touchMode) touchUnlockAudio();
 document.addEventListener('contextmenu', (e) => { if (touchMode && e.target !== $('nick') && e.target !== $('pw')) e.preventDefault(); });
 applyTouchMode(detectTouchDefault());
 window.__voxelTouch = () => ({ touchMode, touchMove: { ...touchMove }, stickPointer, lookPointer, touchActionPointer, mouseLeftHeld, buildMode, buildType, camYaw, camPitch, pos: me.pos ? { x: me.pos.x, y: me.pos.y, z: me.pos.z } : null, onGround: me.onGround, dmgBoardVisible, socketTarget: socketTarget ? socketTarget.id : null, towers: towerViews.size, locked });
+window.__perfInfo = () => ({
+  calls: renderer.info.render.calls,
+  triangles: renderer.info.render.triangles,
+  geometries: renderer.info.memory.geometries,
+  textures: renderer.info.memory.textures,
+  particlesActive: particles.filter((p) => p.active).length,
+  tracersActive: tracers.filter((t) => t.active).length,
+  floatersActive: floaters.length,
+  voxelBitsActive: voxelBits.filter((b) => b.active).length,
+  mobs: mobViews.size,
+  towers: towerViews.size,
+  tiles: tileMeshes.size,
+});
 touchControlsReady = true;

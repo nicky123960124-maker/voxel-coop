@@ -40,6 +40,7 @@ const players = new Map();
 let killCounter = 0;
 let mobs = [];
 let towers = [];
+const towerById = new Map();
 let soldiers = [];
 let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1, nextSoldierId = 1;
 let lootDrops = [];
@@ -68,7 +69,7 @@ function initWorld() {
   game.currentPath = null; game.poly = null;
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP;
-  mobs = []; towers = []; soldiers = []; lootDrops = [];
+  mobs = []; towers = []; towerById.clear(); soldiers = []; lootDrops = [];
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0;
   game.gameSpeed = 1;
@@ -108,7 +109,14 @@ const queuedCount = () => game.activeSpawners.reduce((a, sp) => a + sp.queue.len
 const spawningWaves = () => game.activeSpawners.filter((sp) => sp.queue.length).map((sp) => sp.wave);
 
 function publicMob(m) {
-  return { id: m.id, kind: m.kind, islandId: m.islandId || 0, boss: !!m.boss, bossName: m.boss ? m.bossName : undefined, tier: m.boss ? m.tier : undefined, shield: m.boss ? Math.round(m.shield || 0) : undefined, shieldMax: m.boss ? Math.round(m.shieldMax || 0) : undefined, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), hp: m.hp, maxHp: m.maxHp, alive: true, slowed: m.slowLeft > 0 || m.chillLeft > 0, burn: m.burnLeft > 0, poison: m.poisonLeft > 0, chill: m.chillLeft > 0, progress: r2(m.progress), wave: m.wave || 0 };
+  const o = { id: m.id, kind: m.kind, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), hp: m.hp, maxHp: m.maxHp };
+  if (m.islandId) o.islandId = m.islandId;
+  if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); o.wave = m.wave || 0; }
+  if (m.slowLeft > 0 || m.chillLeft > 0) o.slowed = true;
+  if (m.burnLeft > 0) o.burn = true;
+  if (m.poisonLeft > 0) o.poison = true;
+  if (m.chillLeft > 0) o.chill = true;
+  return o;
 }
 function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
@@ -155,23 +163,89 @@ function gameInfo() {
 }
 
 // 每 50ms 的 state 廣播只帶輕量純量欄位；playerTiles/monsterTiles/towers/lootDrops/path 改由事件訊息（tile_placed、tower_placed…）與完整 gameInfo 同步
+let _lastDmgSig = '', _hadTowerFx = false, _hadSoldiers = false;
 function lightGameInfo() {
-  return {
+  const out = {
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
     allIslandsConnected: allIslandsConnected(), islands: lightIslands(),
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
-    remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
+    remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: MAX_CORE_HP,
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
-    towerFx: towers.filter((t) => t.stunLeft > 0 || t.frosted).map((t) => [t.id, t.stunLeft > 0 ? 1 : 0, t.frosted ? 1 : 0]),
-    soldiers: soldiers.map(publicSoldier),
   };
+  const sw = spawningWaves();
+  if (sw.length) out.spawningWaves = sw;
+  const db = damageBoard();
+  const dSig = db.totalDamage + '|' + db.damageBoard.map((r) => r.id + ':' + r.damage + ':' + r.kills).join(',');
+  if (dSig !== _lastDmgSig) { _lastDmgSig = dSig; out.damageBoard = db.damageBoard; out.totalDamage = db.totalDamage; }
+  const tfx = [];
+  for (const t of towers) if (t.stunLeft > 0 || t.frosted) tfx.push([t.id, t.stunLeft > 0 ? 1 : 0, t.frosted ? 1 : 0]);
+  if (tfx.length || _hadTowerFx) { out.towerFx = tfx; _hadTowerFx = tfx.length > 0; }
+  if (soldiers.length || _hadSoldiers) { out.soldiers = soldiers.map(publicSoldier); _hadSoldiers = soldiers.length > 0; }
+  return out;
 }
 function nextWaveIn() { return game.nextWaveIn > 0 ? Math.max(0, Math.ceil(game.nextWaveIn)) : 0; }
 
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function broadcast(obj) { const s = JSON.stringify(obj); for (const p of players.values()) if (p.ws.readyState === 1) p.ws.send(s); }
 function broadcastExcept(id, obj) { const s = JSON.stringify(obj); for (const p of players.values()) if (p.id !== id && p.ws.readyState === 1) p.ws.send(s); }
+
+// ---------- 每 tick 戰鬥視覺事件批次合併（根治中後期 AoE WS 封包風暴）----------
+const MAX_TICK_HITS = 24, MAX_TICK_SHOTS = 24, MAX_TICK_ATTR_FX = 16, MAX_TICK_SOLDIER_HITS = 12;
+let inTick = false;
+const tickHits = new Map();
+let tickShots = [], tickDeaths = [], tickAttrFx = [], tickSoldierHits = [];
+const tickStats = { count: 0, sumMs: 0, maxMs: 0 };
+
+function emitHit(h) {
+  if (!inTick) { broadcast({ type: 'hit', ...h }); return; }
+  const prev = tickHits.get(h.mobId);
+  if (prev) {
+    prev.dmg += h.dmg;
+    if (h.crit) prev.crit = true;
+    prev.hp = h.hp;
+    if (h.shield !== undefined) prev.shield = h.shield;
+    if (h.fx && !prev.fx) prev.fx = h.fx;
+    prev.x = h.x; prev.y = h.y; prev.z = h.z;
+  } else {
+    tickHits.set(h.mobId, h);
+  }
+}
+function emitTowerShot(s) {
+  if (!inTick) { broadcast({ type: 'tower_shot', ...s }); return; }
+  if (tickShots.length < MAX_TICK_SHOTS) tickShots.push(s);
+}
+function emitMobDied(d) {
+  if (!inTick) { broadcast({ type: 'mob_died', ...d }); return; }
+  tickDeaths.push(d);
+}
+function emitAttrFx(a) {
+  if (!inTick) { broadcast({ type: 'attr_fx', ...a }); return; }
+  if (tickAttrFx.length < MAX_TICK_ATTR_FX) tickAttrFx.push(a);
+}
+function emitSoldierHit(sh) {
+  if (!inTick) { broadcast({ type: 'soldier_hit', ...sh }); return; }
+  if (tickSoldierHits.length < MAX_TICK_SOLDIER_HITS) tickSoldierHits.push(sh);
+}
+function flushTickFx() {
+  if (!tickHits.size && !tickShots.length && !tickDeaths.length && !tickAttrFx.length && !tickSoldierHits.length) return;
+  const pkt = { type: 'tick_fx' };
+  if (tickHits.size) {
+    let arr = [...tickHits.values()];
+    if (arr.length > MAX_TICK_HITS) {
+      arr.sort((a, b) => ((b.crit ? 1 : 0) - (a.crit ? 1 : 0)) || (b.dmg - a.dmg));
+      arr = arr.slice(0, MAX_TICK_HITS);
+    }
+    pkt.hits = arr;
+    tickHits.clear();
+  }
+  if (tickShots.length) { pkt.shots = tickShots; tickShots = []; }
+  if (tickDeaths.length) { pkt.deaths = tickDeaths; tickDeaths = []; }
+  if (tickAttrFx.length) { pkt.attrFx = tickAttrFx; tickAttrFx = []; }
+  if (tickSoldierHits.length) { pkt.soldierHits = tickSoldierHits; tickSoldierHits = []; }
+  broadcast(pkt);
+}
+
 
 // ---------- 路徑（支援最多 4 方向怪物島多路徑）----------
 function buildPoly(pth) {
@@ -599,14 +673,14 @@ const crystalCenter = () => ({ x: CRYSTAL_POS.x, y: CRYSTAL_POS.y + 3.2, z: CRYS
 function creditPlayer(by) {
   if (typeof by === 'number') return players.get(by) || null;
   if (typeof by === 'string' && by.startsWith('tower:')) {
-    const t = towers.find((tw) => tw.id === Number(by.slice(6)));
+    const t = towerById.get(Number(by.slice(6)));
     if (!t) return null;
     return players.get(t.ownerId) || t.ownerRef || null;
   }
   return null;
 }
 function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
-  if (!mobs.includes(m)) return 0;
+  if (!m || m._dead) return 0;
   if (m.poisonLeft > 0 && fx !== 'poison') dmg = dmg * 1.15; // 劇毒：受到傷害 +15%
   dmg = Math.max(1, Math.round(dmg));
   if (m.boss && m.shield > 0) {
@@ -617,7 +691,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
     if (cpS) cpS.damageDealt = (cpS.damageDealt || 0) + absorbed;
     dmg -= absorbed;
     if (dmg <= 0) {
-      broadcast({ type: 'hit', mobId: m.id, by, dmg: absorbed, crit, hp: m.hp, shield: Math.round(m.shield), fx: 'shield', x: r2(m.x), y: r2(m.y + 2.6), z: r2(m.z) });
+      emitHit({ mobId: m.id, by, dmg: absorbed, crit, hp: m.hp, shield: Math.round(m.shield), fx: 'shield', x: r2(m.x), y: r2(m.y + 2.6), z: r2(m.z) });
       return absorbed;
     }
     fx = fx || 'shield';
@@ -627,7 +701,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
   if (cp) cp.damageDealt = (cp.damageDealt || 0) + dealt;
   m.hp = Math.max(0, m.hp - dmg);
   if (kb > 0) { m.progress = Math.max(0, m.progress - kb); placeMob(m); }
-  broadcast({ type: 'hit', mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) });
+  emitHit({ mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) });
   if (m.hp <= 0) killMob(m, by);
   return dealt;
 }
@@ -813,13 +887,14 @@ function sellAllUnused(p) {
 }
 
 function killMob(m, by) {
+  if (!m || m._dead) return;
+  m._dead = true;
   const i = mobs.indexOf(m);
-  if (i < 0) return;
-  mobs.splice(i, 1);
+  if (i >= 0) mobs.splice(i, 1);
   const killer = typeof by === 'number' ? players.get(by) : null;
   if (killer) killer.kills++;
   for (const p of players.values()) p.gold += m.gold;
-  broadcast({ type: 'mob_died', mobId: m.id, by, kills: killer ? killer.kills : 0, gold: m.gold, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z), kind: m.kind });
+  emitMobDied({ mobId: m.id, by, kills: killer ? killer.kills : 0, gold: m.gold, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z), kind: m.kind });
   killCounter++;
   const luckOwner = killer || null;
   const luck = luckOwner ? (luckOwner.luckMult || 1) : 1;
@@ -1101,7 +1176,7 @@ function removeTower(p, msg) {
   const countOfType = towers.filter((tw) => tw.type === t.type).length;
   const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
   const refund = isFree ? 0 : Math.round(base * 0.7);
-  towers.splice(idx, 1);
+  towers.splice(idx, 1); towerById.delete(t.id);
   if (t.type === 'barracks') soldiers = soldiers.filter((s) => s.towerId !== t.id);
   p.gold += refund;
   let returnedCore = null;
@@ -1173,7 +1248,7 @@ function placeTower(p, msg) {
   }
   p.gold -= cost;
   const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, attrItem: null, attribute: null, attrLevel: 0, hammersUsed: 0, paidCost: cost };
-  towers.push(t);
+  towers.push(t); towerById.set(t.id, t);
   if (type === 'barracks') syncBarracksSoldiers(t);
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold });
   recomputePath();
@@ -1194,24 +1269,32 @@ function applyAttribute(t, target, dmg, by) {
   if (!el || !ATTRIBUTES[el]) return;
   const pw = 1; // 純屬性：固定效果，沒有等級倍率
   if (el === 'fire') {
-    if (mobs.includes(target)) { target.burnLeft = 3; target.burnDps = Math.max(target.burnDps || 0, dmg * 0.22 * pw); target.burnBy = by; }
-    broadcast({ type: 'attr_fx', element: 'fire', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
+    if (!target._dead) { target.burnLeft = 3; target.burnDps = Math.max(target.burnDps || 0, dmg * 0.22 * pw); target.burnBy = by; }
+    emitAttrFx({ element: 'fire', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
   } else if (el === 'ice') {
-    if (mobs.includes(target)) { target.chillLeft = 2.5; target.chillFactor = 0.6; } // 寒冰屬性：減速 40%，持續 2.5 秒
-    broadcast({ type: 'attr_fx', element: 'ice', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
+    if (!target._dead) { target.chillLeft = 2.5; target.chillFactor = 0.6; } // 寒冰屬性：減速 40%，持續 2.5 秒
+    emitAttrFx({ element: 'ice', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
   } else if (el === 'poison') {
-    if (mobs.includes(target)) { target.poisonLeft = 5; target.poisonDps = Math.max(target.poisonDps || 0, dmg * 0.14 * pw); target.poisonBy = by; }
-    broadcast({ type: 'attr_fx', element: 'poison', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
+    if (!target._dead) { target.poisonLeft = 5; target.poisonDps = Math.max(target.poisonDps || 0, dmg * 0.14 * pw); target.poisonBy = by; }
+    emitAttrFx({ element: 'poison', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
   } else if (el === 'lightning') {
-    const near = mobs.filter((m) => m !== target && Math.hypot(m.x - target.x, m.z - target.z) <= 5).sort((a, b) => Math.hypot(a.x - target.x, a.z - target.z) - Math.hypot(b.x - target.x, b.z - target.z)).slice(0, 2);
+    const near = [];
+    for (const m of mobs) {
+      if (m === target || m._dead) continue;
+      const d = Math.hypot(m.x - target.x, m.z - target.z);
+      if (d <= 5) near.push({ m, d });
+    }
+    near.sort((a, b) => a.d - b.d);
     let from = target;
     const chainDmg = Math.max(1, Math.round(dmg * 0.5 * pw));
-    for (const m of near) {
-      broadcast({ type: 'attr_fx', element: 'lightning', from: { x: r2(from.x), y: r2(from.y + 1), z: r2(from.z) }, to: { x: r2(m.x), y: r2(m.y + 1), z: r2(m.z) } });
+    const lim = Math.min(2, near.length);
+    for (let i = 0; i < lim; i++) {
+      const m = near[i].m;
+      emitAttrFx({ element: 'lightning', from: { x: r2(from.x), y: r2(from.y + 1), z: r2(from.z) }, to: { x: r2(m.x), y: r2(m.y + 1), z: r2(m.z) } });
       damageMob(by, m, chainDmg, false, 0, 'lightning');
       from = m;
     }
-    if (!near.length) broadcast({ type: 'attr_fx', element: 'lightning', from: { x: r2(target.x), y: r2(target.y + 2.2), z: r2(target.z) }, to: { x: r2(target.x), y: r2(target.y + 0.6), z: r2(target.z) } });
+    if (!lim) emitAttrFx({ element: 'lightning', from: { x: r2(target.x), y: r2(target.y + 2.2), z: r2(target.z) }, to: { x: r2(target.x), y: r2(target.y + 0.6), z: r2(target.z) } });
   }
 }
 function towerTick(dt, now) {
@@ -1233,7 +1316,7 @@ function towerTick(dt, now) {
       if (!inRange.length) continue;
       t.cd = def.cooldown / lm.rate;
       const dmg = Math.round(def.damage * lm.dmg);
-      broadcast({ type: 'tower_shot', towerId: t.id, towerType: 'spikes', from: { x: t.x, y: r2(t.y + 0.1), z: t.z }, to: { x: t.x, y: r2(t.y + 0.8), z: t.z }, attribute: t.attribute || null });
+      emitTowerShot({ towerId: t.id, towerType: 'spikes', from: { x: t.x, y: r2(t.y + 0.1), z: t.z }, to: { x: t.x, y: r2(t.y + 0.8), z: t.z }, attribute: t.attribute || null });
       for (const m of [...inRange]) {
         damageMob(by, m, dmg, false);
         if (t.attribute) applyAttribute(t, m, dmg, by);
@@ -1256,7 +1339,7 @@ function towerTick(dt, now) {
       const dmg = st.damage;
       const from = { x: t.x, y: r2(t.y + 3.0), z: t.z };
       const to = { x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) };
-      broadcast({ type: 'tower_shot', towerId: t.id, towerType: PLAYER_TOWER_TYPE, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splashRadius || 0, attribute: t.attribute || null });
+      emitTowerShot({ towerId: t.id, towerType: PLAYER_TOWER_TYPE, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splashRadius || 0, attribute: t.attribute || null });
       const hit = [target];
       damageMob(by, target, dmg, false);
       if (st.splashRatio > 0 && st.splashRadius > 0) {
@@ -1287,7 +1370,7 @@ function towerTick(dt, now) {
     const dmg = Math.round(def.damage * lm.dmg);
     const from = { x: t.x, y: r2(t.y + (t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : 1.75)), z: t.z };
     const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
-    broadcast({ type: 'tower_shot', towerId: t.id, towerType: t.type, yaw: r2(t.yaw), from, to, targetId: target.id, splash: def.splash || 0, attribute: t.attribute || null });
+    emitTowerShot({ towerId: t.id, towerType: t.type, yaw: r2(t.yaw), from, to, targetId: target.id, splash: def.splash || 0, attribute: t.attribute || null });
     const hit = [];
     if (t.type === 'cannon') {
       for (const m of [...mobs]) if (Math.hypot(m.x - target.x, m.z - target.z) <= def.splash) { hit.push(m); damageMob(by, m, dmg, false); }
@@ -1374,8 +1457,8 @@ function soldierTick(sdt) {
         if (s.atkCd <= 0 && !(t.stunLeft > 0)) {
           s.atkCd = (def.soldierAtkCd || 0.85) / Math.min(1.8, lm.rate);
           damageMob(by, target, s.dmg, false); // 傷害歸功於蓋塔的玩家（creditPlayer 由 tower id 找回 owner）
-          broadcast({ type: 'soldier_hit', soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z), attribute: t.attribute || null });
-          if (t.attribute && mobs.includes(target)) applyAttribute(t, target, s.dmg, by);
+          emitSoldierHit({ soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z), attribute: t.attribute || null });
+          if (t.attribute && !target._dead) applyAttribute(t, target, s.dmg, by);
         }
       } else {
         if (s.engagedMobId) s.yaw = guardIdleYaw(t);
@@ -1385,7 +1468,7 @@ function soldierTick(sdt) {
     }
     // 被擋住的敵人反擊：每隻怪攻擊離牠最近的一名士兵
     for (const m of inTile) {
-      if (!mobs.includes(m)) continue;
+      if (m._dead) continue;
       const alive = soldiers.filter((s) => s.towerId === t.id && s.hp > 0);
       if (!alive.length) break;
       m.soldierHitCd = (m.soldierHitCd || 0) - sdt;
@@ -1409,7 +1492,7 @@ function statusTick(sdt) {
       if (m.burnTick >= 0.5) { const d = m.burnDps * m.burnTick; m.burnTick = 0; damageMob(m.burnBy, m, d, false, 0, 'fire'); }
       if (m.burnLeft <= 0) m.burnDps = 0;
     }
-    if (!mobs.includes(m)) continue;
+    if (m._dead) continue;
     if (m.poisonLeft > 0) {
       m.poisonLeft = Math.max(0, m.poisonLeft - sdt);
       m.poisonTick += sdt;
@@ -1785,7 +1868,7 @@ wss.on('connection', (ws) => {
       broadcast({ type: 'path_updated', ...gameInfo() });
       return;
     }
-    if (DEBUG && msg.type === 'debug_state') { send(ws, { type: 'debug_state', unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink, allIslandsConnected: allIslandsConnected(), islands: publicIslands(), spawners: game.activeSpawners.map((sp) => ({ wave: sp.wave, left: sp.queue.length })), mobs: mobs.map((m) => ({ id: m.id, wave: m.wave, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, burn: m.burnLeft, poison: m.poisonLeft, chill: m.chillLeft })), towers: towers.map(publicTower), bosses: mobs.filter((m) => m.boss).map((m) => ({ id: m.id, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, shield: m.shield, shieldMax: m.shieldMax, shieldUsed: m.shieldUsed, skillCd: m.skillCd, wave: m.wave, tier: m.tier, progress: m.progress })), drops: lootDrops.map(publicDrop), waveQuotas: [...waveDropQuota.entries()], gameSpeed: game.gameSpeed, endlessWave: game.endlessWave, inventories: [...players.values()].map((p) => ({ id: p.id, name: p.name, gold: p.gold, inv: p.inventory, gun: p.equippedGun, blade: p.equippedBlade, dmg: p.damageDealt, account: p.accountKey })) }); return; }
+    if (DEBUG && msg.type === 'debug_state') { send(ws, { type: 'debug_state', tickStats: { count: tickStats.count, avgMs: tickStats.count ? +(tickStats.sumMs / tickStats.count).toFixed(3) : 0, maxMs: +tickStats.maxMs.toFixed(3) }, unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink, allIslandsConnected: allIslandsConnected(), islands: publicIslands(), spawners: game.activeSpawners.map((sp) => ({ wave: sp.wave, left: sp.queue.length })), mobs: mobs.map((m) => ({ id: m.id, wave: m.wave, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, burn: m.burnLeft, poison: m.poisonLeft, chill: m.chillLeft })), towers: towers.map(publicTower), bosses: mobs.filter((m) => m.boss).map((m) => ({ id: m.id, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, shield: m.shield, shieldMax: m.shieldMax, shieldUsed: m.shieldUsed, skillCd: m.skillCd, wave: m.wave, tier: m.tier, progress: m.progress })), drops: lootDrops.map(publicDrop), waveQuotas: [...waveDropQuota.entries()], gameSpeed: game.gameSpeed, endlessWave: game.endlessWave, inventories: [...players.values()].map((p) => ({ id: p.id, name: p.name, gold: p.gold, inv: p.inventory, gun: p.equippedGun, blade: p.equippedBlade, dmg: p.damageDealt, account: p.accountKey })) }); return; }
     if (msg.type === 'remove_tile') { removeTile(me, msg); return; }
     if (msg.type === 'remove_tower') { removeTower(me, msg); return; }
     if (msg.type === 'place_tile') { placeTile(me, msg); return; }
@@ -1823,8 +1906,11 @@ wss.on('connection', (ws) => {
 // ---------- simulation ----------
 let lastTick = Date.now();
 setInterval(() => {
+  const tickT0 = performance.now();
   const now = Date.now();
   const dt = Math.min(0.2, (now - lastTick) / 1000);
+  inTick = true;
+  try {
   lastTick = now;
   const sdt = dt * (game.gameSpeed === 2 ? 2 : 1);
   const wasCountingDown = game.nextWaveIn > 0; // 2 倍速：出怪、怪物移動、砲台、狀態效果、波次計時都加速
@@ -1853,7 +1939,8 @@ setInterval(() => {
     }
     const mPoly = game.islandPolys[m.islandId || 0] || game.poly;
     if (mPoly && m.progress >= mPoly.total - 0.6) {
-      mobs.splice(mobs.indexOf(m), 1);
+      m._dead = true;
+      const mi = mobs.indexOf(m); if (mi >= 0) mobs.splice(mi, 1);
       game.coreHp = Math.max(0, game.coreHp - m.coreDmg);
       broadcast({ type: 'core_damaged', coreHp: game.coreHp, mobId: m.id, dmg: m.coreDmg });
       if (game.coreHp <= 0 && !game.gameover) {
@@ -1896,7 +1983,13 @@ setInterval(() => {
     broadcast({ type: 'crystal_shattered', difficulty: diff.id, label: diff.label, reward: diff.reward, bonusDrops: bonus, ...gameInfo() });
   }
 
+  flushTickFx();
   broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
+  } finally {
+    inTick = false;
+    const tMs = performance.now() - tickT0;
+    tickStats.count++; tickStats.sumMs += tMs; if (tMs > tickStats.maxMs) tickStats.maxMs = tMs;
+  }
 }, TICK_MS);
 
 // 每 15 秒 WebSocket 協議層 ping，讓通道/代理不會因閒置切斷連線；連續沒回應才斷線

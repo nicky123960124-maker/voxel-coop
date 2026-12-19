@@ -122,7 +122,7 @@ const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 function tone(o) {
   if (!ctx) return;
   const { type = 'square', freq = 440, t = ctx.currentTime, dur = 0.15, vol = 0.2, dest = sfxGain, slideTo = null, attack = 0.005, detune = 0 } = o;
-  if (dest === sfxGain && activeVoices > 28) return;
+  if (dest === sfxGain && activeVoices >= 18) return;
   const osc = ctx.createOscillator(), g = ctx.createGain();
   osc.type = type; osc.frequency.setValueAtTime(freq, t);
   if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
@@ -132,13 +132,13 @@ function tone(o) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(g); g.connect(dest);
   osc.start(t); osc.stop(t + dur + 0.02);
-  if (dest === sfxGain) { activeVoices++; osc.onended = () => { activeVoices--; }; }
+  if (dest === sfxGain) { activeVoices++; osc.onended = () => { activeVoices = Math.max(0, activeVoices - 1); }; }
 }
 
 function noise(o) {
   if (!ctx) return;
   const { t = ctx.currentTime, dur = 0.1, vol = 0.3, dest = sfxGain, filter = 'lowpass', freq = 2000, slideTo = null, q = 0.8 } = o;
-  if (dest === sfxGain && activeVoices > 28) return;
+  if (dest === sfxGain && activeVoices >= 18) return;
   const src = ctx.createBufferSource(); src.buffer = noiseBuf;
   const f = ctx.createBiquadFilter(); f.type = filter; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
   if (slideTo) f.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
@@ -147,7 +147,7 @@ function noise(o) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f); f.connect(g); g.connect(dest);
   src.start(t); src.stop(t + dur + 0.02);
-  if (dest === sfxGain) { activeVoices++; src.onended = () => { activeVoices--; }; }
+  if (dest === sfxGain) { activeVoices++; src.onended = () => { activeVoices = Math.max(0, activeVoices - 1); }; }
 }
 
 // ---------------- 背景音樂 ----------------
@@ -242,7 +242,7 @@ const SFX = {
   coreHit(t) { tone({ type: 'sine', freq: 90, t, dur: 0.4, vol: 0.5, slideTo: 40 }); tone({ type: 'triangle', freq: 1400, t, dur: 0.5, vol: 0.1, slideTo: 900 }); noise({ t, dur: 0.2, vol: 0.2, freq: 1500, slideTo: 200 }); },
   preview(t) { [0, 4, 7, 12].forEach((s, i) => tone({ type: 'triangle', freq: midi(72 + s), t: t + i * 0.09, dur: 0.35, vol: 0.22 })); },
 };
-const THROTTLE = { towerShot: 90, hit: 45, rifle: 40, mobDeath: 60, lootDrop: 80 };
+const THROTTLE = { towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80 };
 
 const audio = {
   unlock() {

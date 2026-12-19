@@ -128,10 +128,6 @@ const DRAW = {
       + cube(-3.6, 6.6, -1.5, 0.6, 2.4, 3.0, '#b0bec5', o) + cube(3.0, 6.6, -1.5, 0.6, 2.4, 3.0, '#b0bec5', o)
       + cube(-0.9, 0, -0.9, 1.8, 0.8, 1.8, '#5d3b22', o);
   },
-  attr_fire: () => attrCrystal('#ff5722', '<path d="M32 25c3 3 4 5 3 8-1 2-5 2-6 0-1-2 1-4 1-6 1 1 1 2 2 2 0-2-1-3 0-4z" fill="#fff3c4" opacity=".95"/>'),
-  attr_ice: () => attrCrystal('#29b6f6', '<path d="M32 25v10M27.7 27.5l8.6 5M36.3 27.5l-8.6 5" stroke="#e1f5fe" stroke-width="1.6" stroke-linecap="round"/>'),
-  attr_lightning: () => attrCrystal('#c026d3', '<polygon points="34,23.5 28.5,31.5 32,31.5 30.5,37 36,29 32.5,29" fill="#fff59d" stroke="#7c2d12" stroke-width=".6" stroke-linejoin="round"/>', '#facc15'),
-  attr_poison: () => attrCrystal('#65a30d', '<circle cx="30" cy="30" r="1.6" fill="#ecfccb"/><circle cx="34.5" cy="33" r="1.2" fill="#ecfccb"/><circle cx="32.5" cy="27.5" r="1" fill="#ecfccb"/>'),
   heart: () => flat('32,56 9,34 9,22 17,13 27,13 32,19 37,13 47,13 55,22 55,34', '#ef4444')
     + '<polygon points="15,22 21,17 26,17 21,23 15,27" fill="#ffb4b4" opacity=".85"/>',
   coin: () => '<ellipse cx="32" cy="34" rx="22" ry="22" fill="#b45309"/><circle cx="32" cy="31" r="22" fill="#fbbf24" stroke="#92400e" stroke-width="2.4"/>'

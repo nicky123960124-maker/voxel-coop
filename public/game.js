@@ -4,9 +4,12 @@ import {
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
-  RARITIES, WEAPON_DEFS, ATTRIBUTES, ATTRIBUTE_IDS, ATTRIBUTE_TAGS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
+  RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
+  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
+  gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
+  findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -21,8 +24,7 @@ const params = new URLSearchParams(location.search);
 
 // ---------------- renderer / scene ----------------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-const IS_COARSE = (() => { try { return matchMedia('(pointer: coarse)').matches || params.get('touch') === '1'; } catch { return false; } })();
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_COARSE ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -36,7 +38,7 @@ scene.add(new THREE.HemisphereLight(0xd6ecff, 0x7a9a55, 0.82));
 const sun = new THREE.DirectionalLight(0xfff1d0, 2.45);
 sun.position.set(40, 70, 25);
 sun.castShadow = true;
-const SHADOW_SIZE = IS_COARSE ? 512 : 1024;
+const SHADOW_SIZE = 1024;
 sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 });
 sun.shadow.bias = -0.0005;
@@ -1132,63 +1134,51 @@ function makeTower(t) {
   head.rotation.y = t.yaw || 0;
   scene.add(g);
   if (!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)) blockCells.add(t.x + ',' + t.z);
-  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
-  tv.attrKey = null;
+  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
   applyTowerLook(tv, t);
   return tv;
 }
+function topGearRarityOf(gears) {
+  let best = null;
+  for (const g of gears || []) {
+    const r = GEAR_RARITIES[g.rarity];
+    if (r && (!best || r.rank > best.rank)) best = r;
+  }
+  return best;
+}
 function towerBadgeText(tv) {
-  const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
-  return 'Lv' + tv.level + (a ? ' ' + a.icon : '');
+  const n = (tv.gears || []).length;
+  return 'Lv' + tv.level + (n > 0 ? ' ⚙' + n : '');
 }
 function setTowerBadge(tv) {
-  const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
+  const topR = topGearRarityOf(tv.gears);
   tv.group.remove(tv.badge);
   disposeSprite(tv.badge);
-  tv.badge = makeCapsuleLabel(towerBadgeText(tv), tv.level >= 2 ? '#ffe082' : a ? a.color : '#f8fafc');
-  tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1; tv.badge.scale.set(a ? 1.8 : 1.5, 0.47, 1);
+  tv.badge = makeCapsuleLabel(towerBadgeText(tv), topR ? topR.color : (tv.level >= 2 ? '#ffe082' : '#f8fafc'));
+  tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1; tv.badge.scale.set((tv.gears || []).length ? 1.85 : 1.5, 0.47, 1);
   tv.group.add(tv.badge);
 }
 function applyTowerLook(tv, t) {
   const level = t.level || 1;
-  const attrKey = t.attribute || null;
-  const attrLv = 1; // 純屬性：沒有等級
-  const sig = level + '|' + attrKey;
+  if (t.ownerName) tv.ownerName = t.ownerName;
+  if (t.paidCost !== undefined) tv.paidCost = t.paidCost;
+  const gears = Array.isArray(t.gears) ? t.gears : (tv.gears || []);
+  const topR = topGearRarityOf(gears);
+  const sig = level + '|' + gears.map((x) => x.id + ':' + (x.level || 0)).join(',');
   if (tv.lookSig === sig) return;
   const prevLevel = tv.level;
   tv.lookSig = sig;
   tv.level = level;
-  tv.attrKey = attrKey;
-  tv.attrLevel = attrLv;
-  const a = attrKey && ATTRIBUTES[attrKey];
+  tv.gears = gears;
   setTowerBadge(tv);
-  tv.ring.visible = level >= 2 || !!a;
-  tv.ring.material.color.setHex(a ? a.hex : level >= 5 ? 0xffab40 : 0xffe082);
-  tv.coreGem.material.color.setHex(a ? a.hex : level >= 2 ? 0xffe082 : 0xffffff);
-  tv.coreGem.material.emissive.setHex(a ? a.hex : level >= 2 ? 0xffc107 : 0x333333);
-  tv.coreGem.material.emissiveIntensity = a ? 1.0 : level >= 2 ? 0.6 : 0.1;
-  // 等級越高，塔身越大一點點
+  tv.ring.visible = level >= 2 || !!topR;
+  tv.ring.material.color.setHex(topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082));
+  tv.coreGem.material.color.setHex(topR ? topR.hex : (level >= 2 ? 0xffe082 : 0xffffff));
+  tv.coreGem.material.emissive.setHex(topR ? topR.hex : (level >= 2 ? 0xffc107 : 0x333333));
+  tv.coreGem.material.emissiveIntensity = topR ? 0.9 : (level >= 2 ? 0.6 : 0.1);
   const sc = 1 + Math.min(9, level - 1) * 0.025;
   tv.group.scale.set(sc, sc, sc);
   if (prevLevel && level > prevLevel) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, 0xffc107, 22, 5);
-  else if (a) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, a.hex, 18, 4);
-}
-function applyTowerLevel(tv, level) { applyTowerLook(tv, { level, attribute: tv.attrKey }); }
-function applyTowerLevel_old(tv, level) {
-  if (tv.level === level) return;
-  tv.level = level;
-  const r = RARITIES[level] || RARITIES[1];
-  const old = tv.badge;
-  tv.group.remove(old);
-  tv.badge = makeLabel('Lv' + level, level === 1 ? '#f8fafc' : r.color);
-  tv.badge.position.y = 3.35; tv.badge.scale.set(2.3, 0.8, 1);
-  tv.group.add(tv.badge);
-  tv.ring.visible = level >= 2;
-  tv.ring.material.color.setHex(r.hex);
-  tv.coreGem.material.color.setHex(r.hex);
-  tv.coreGem.material.emissive.setHex(level >= 2 ? r.hex : 0x333333);
-  tv.coreGem.material.emissiveIntensity = level >= 2 ? 0.9 : 0.1;
-  if (level >= 2) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, r.hex, 18, 4);
 }
 function rebuildBlockCells() {
   blockCells = new Set(['0,0']);
@@ -1212,11 +1202,12 @@ function syncTowers(list) {
     tv.yaw = t.yaw;
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
   _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
   updateBuildBar();
+  if (inspectTowerId) renderTowerInspector();
 }
 
 // ---------------- barracks soldiers ----------------
@@ -1434,7 +1425,7 @@ const me = {
   spawn: new THREE.Vector3(0, 4, 0),
   gunType: 'rifle', gunLevel: 1, bladeLevel: 1,
 };
-const inv = { items: [], gun: null, blade: null, preferredCoreId: null };
+const inv = { items: [], gun: null, blade: null };
 const gs = { coreHp: 20, maxCoreHp: 20, crystalState: 'dormant', difficulty: null, remainingMobs: 0, totalMobs: 0, over: false, endlessWave: 0, nextWaveIn: 0, unlockedIslands: 1, awaitingIslandLink: false, allIslandsConnected: false, islands: [] };
 let avatar = null;
 const remotes = new Map();
@@ -1922,7 +1913,7 @@ function continueAfterIsland() {
 }
 function callNextWave() {
   if (!me.id) return;
-  if (!canCallNextWave()) { showMsg(touchMode ? '無盡模式開戰中才能點「下一波」呼叫下一波' : '無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
+  if (!canCallNextWave()) { showMsg('無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
   send({ type: 'next_wave' });
 }
 function canPickDifficulty() { return (gs.crystalState === 'ready' || gs.crystalState === 'shattered') && !gs.over; }
@@ -1935,13 +1926,9 @@ function isTypingTarget(t) { return !!t && (t.tagName === 'INPUT' || t.tagName =
 
 // ---------------- input ----------------
 const keys = {};
-let touchJumpQueued = false;
 let locked = false;
-// ---------- 手機觸控模式：不需要 Pointer Lock 也能操作 ----------
-let touchMode = false;
-let touchControlsReady = false;
-const canControl = () => locked || touchMode;
-canvas.addEventListener('click', () => { if (touchMode) return; if (me.id && !locked) canvas.requestPointerLock(); });
+const canControl = () => locked;
+canvas.addEventListener('click', () => { if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId) canvas.requestPointerLock(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
 document.addEventListener('mousemove', (e) => {
   if (!locked) return;
@@ -1952,12 +1939,16 @@ document.addEventListener('keydown', (e) => {
   if (!me.id) return;
   if (e.code === 'Escape') { handleEscapeKey(); return; }
   if (settingsOpen) return;
+  if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) {
+    e.preventDefault();
+    toggleTowerInspector();
+    return;
+  }
+  if (inspectTowerId) return;
   keys[e.code] = true;
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'KeyB' && !e.repeat) setBuildMode(!buildMode);
   if (e.code === 'KeyI' && !e.repeat) toggleInventory();
-  if (e.code === 'KeyE' && !e.repeat) trySocketCore();
-  if (e.code === 'KeyU' && !e.repeat) tryUpgradeTower();
   if (e.code === 'KeyT' && !e.repeat && !isTypingTarget(e.target)) toggleSpeed();
   if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleDmgBoard(); }
   // 無盡模式：G / Enter / 0 都能開始（建造模式中也可以，蓋完地板不用先按 B 離開）
@@ -1988,9 +1979,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let mouseLeftHeld = false, mouseRightHeld = false;
 function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; }
 canvas.addEventListener('mousedown', (e) => {
-  if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; // 忽略觸控合成的滑鼠事件
-  if (touchMode) return;
-  if (!me.id || !locked || invOpen || settingsOpen) return;
+  if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId) return;
   if (buildMode) { if (e.button === 0) tryPlace(); return; }
   if (e.button === 0) { mouseLeftHeld = true; attack(me.weapon); }
   if (e.button === 2) { mouseRightHeld = true; attack('blade'); }
@@ -2003,7 +1992,7 @@ window.addEventListener('blur', clearHeldButtons);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldButtons(); });
 function holdAttackTick() {
   if (!mouseLeftHeld && !mouseRightHeld) return;
-  if (!canControl() || buildMode || invOpen || settingsOpen || lobbyOpen || !me.id || me.dead > 0) { clearHeldButtons(); return; }
+  if (!canControl() || buildMode || invOpen || settingsOpen || lobbyOpen || inspectTowerId || !me.id || me.dead > 0) { clearHeldButtons(); return; }
   if (mouseLeftHeld) attack(me.weapon);
   if (mouseRightHeld) attack('blade');
 }
@@ -2031,7 +2020,6 @@ function reload() {
 }
 
 function forwardFlat() { return new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw)); }
-const touchMove = { x: 0, y: 0 }; // 虛擬搖桿：x 右為正、y 上為正，長度 0–1
 function moveInput() {
   const f = forwardFlat(), r = new THREE.Vector3(-f.z, 0, f.x);
   const v = new THREE.Vector3();
@@ -2039,10 +2027,8 @@ function moveInput() {
   if (keys.KeyS) v.sub(f);
   if (keys.KeyD) v.add(r);
   if (keys.KeyA) v.sub(r);
-  if (touchMode && (touchMove.x !== 0 || touchMove.y !== 0)) { v.addScaledVector(f, touchMove.y); v.addScaledVector(r, touchMove.x); }
   if (v.lengthSq() === 0) return v;
-  const mag = Math.min(1, v.length()); // 搖桿推一半就走一半速度
-  return v.normalize().multiplyScalar(mag);
+  return v.normalize();
 }
 
 const raycaster = new THREE.Raycaster();
@@ -2202,8 +2188,8 @@ function updateTopHud() {
   const dl = gs.difficulty && DIFFICULTIES[gs.difficulty] ? DIFFICULTIES[gs.difficulty].label : '';
   const badge = $('crystalText');
   let info = '';
-  if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = touchMode ? '點下方「建造」，選地板連到怪物水晶' : '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
-  else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = touchMode ? '點「▶ 開始無盡模式」按鈕開始' : '按 [G] 或 [Enter] 開始無盡模式'; }
+  if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
+  else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = '按 [G] 或 [Enter] 開始無盡模式'; }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
     const sideTag = gs.unlockedIslands > 1 ? ' · ' + gs.unlockedIslands + '邊出怪' : '';
     badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波' + sideTag;
@@ -2226,8 +2212,8 @@ function updateTopHud() {
   const banner = $('diffBanner');
   if (canPickDifficulty()) {
     banner.classList.remove('hidden');
-    $('diffTitle').textContent = touchMode ? '已連通怪物水晶！點下方按鈕開始無盡模式' : '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
-    $('diffSub').textContent = touchMode ? '點「▶ 開始無盡模式」即可開戰' : '若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可';
+    $('diffTitle').textContent = '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
+    $('diffSub').textContent = '若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可';
   } else banner.classList.add('hidden');
   const ib = $('islandBanner');
   if (ib) {
@@ -2239,7 +2225,7 @@ function updateTopHud() {
       if (gs.allIslandsConnected) {
         ib.classList.add('ready');
         $('islandBannerTitle').textContent = '✅ ' + newest.label + '怪物島已連通！準備迎接 ' + gs.unlockedIslands + ' 邊同時進攻';
-        $('islandBannerSub').textContent = touchMode ? '點下方按鈕開始第 ' + nextW + ' 波' : '點下方按鈕或按 [G] / [Enter] 開始第 ' + nextW + ' 波';
+        $('islandBannerSub').textContent = '點下方按鈕或按 [G] / [Enter] 開始第 ' + nextW + ' 波';
         btn.disabled = false;
         btn.textContent = '▶ 繼續挑戰（第 ' + nextW + ' 波）';
       } else {
@@ -2407,7 +2393,7 @@ function handle(m) {
       for (const v of monsterCrystalViews.values()) burst(v.pos.x, v.pos.y + 3, v.pos.z, 0xff1744, 24, 6);
       break;
     }
-    case 'crystal_ready': applyGame(m); showMsg(touchMode ? '已連通怪物水晶！點「▶ 開始無盡模式」按鈕開始' : '已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
+    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
     case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + m.label + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
     case 'next_wave_called':
       applyGame(m);
@@ -2435,26 +2421,28 @@ function handle(m) {
     case 'tick_fx': {
       if (m.shots) for (const s of m.shots) handleTowerShot(s);
       if (m.soldierHits) for (const sh of m.soldierHits) handleSoldierHit(sh);
-      if (m.attrFx) for (const a of m.attrFx) handleAttrFx(a);
+      if (m.gearFx) for (const gx of m.gearFx) handleGearFx(gx);
       if (m.hits) for (const h of m.hits) handleHit(h);
       if (m.deaths) for (const d of m.deaths) handleMobDied(d);
       break;
     }
     case 'tower_shot': handleTowerShot(m); break;
     case 'soldier_hit': handleSoldierHit(m); break;
+    case 'towers_sync': syncTowers(m.towers); break;
     case 'tower_placed': {
       audio.playSfx('placeTower');
       if (m.towers) syncTowers(m.towers);
-      else syncTowers([...towerViews.entries()].map(([id, tv]) => ({ id, type: tv.type, ownerId: tv.ownerId, x: tv.group.position.x, y: tv.group.position.y, z: tv.group.position.z, yaw: tv.yaw, level: tv.level, attribute: tv.attrKey, attrItem: tv.attrKey ? { level: tv.attrLevel } : null })).concat([m.tower]));
+      else syncTowers([...towerViews.entries()].map(([id, tv]) => ({ id, type: tv.type, ownerId: tv.ownerId, ownerName: tv.ownerName, paidCost: tv.paidCost, gears: tv.gears, x: tv.group.position.x, y: tv.group.position.y, z: tv.group.position.z, yaw: tv.yaw, level: tv.level })).concat([m.tower]));
       if (m.by === me.id) showMsg('蓋好' + TOWER_DEFS[m.tower.type].name + '！');
       break;
     }
     case 'tower_rejected': showMsg(m.reason); break;
     case 'tower_removed': {
+      if (inspectTowerId === m.towerId) closeTowerInspector();
       syncTowers(m.towers);
       audio.playSfx('placeTower');
       burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0xff8a65, 12, 3);
-      if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.returnedCore ? '，' + m.returnedCore.name + ' 已放回背包' : '') + (m.refundHammers ? '，退還強化鎚 ×' + m.refundHammers : ''));
+      if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.refundHammers ? '，退還強化鎚 ×' + m.refundHammers : ''));
       else showMsg((m.name || '隊友') + ' 拆掉了一座' + TOWER_DEFS[m.tower.type].name);
       break;
     }
@@ -2463,8 +2451,23 @@ function handle(m) {
     case 'loot_expired': removeLootView(m.dropId); break;
     case 'loot_picked': {
       removeLootView(m.dropId);
-      if (m.by === me.id && m.item) audio.playSfx('lootPickup', { level: m.item.level });
-      if (m.by === me.id) { showToast('獲得 ' + (m.item.kind === 'hammer' ? '🔨 ' : '') + m.item.name + '！', m.item.level); burst(me.pos.x, me.pos.y + 1, me.pos.z, itemHex(m.item), 12, 3); }
+      if (m.by === me.id && m.item) {
+        if (m.item.kind === 'tower_gear') {
+          const r = GEAR_RARITIES[m.item.rarity] || GEAR_RARITIES.uncommon;
+          const tpl = GEAR_TEMPLATES[m.item.templateId];
+          const tags = computeGearStats(m.item).tags.slice(0, 2).join(' · ');
+          audio.playSfx('lootPickup', { level: Math.min(5, r.rank + 1) });
+          const txt = m.autoDismantled
+            ? '⚙️ 裝備庫已滿，自動分解 ' + (tpl ? tpl.icon + ' ' : '') + m.item.name + ' → +' + m.autoDismantled + '💎'
+            : '⚙️ 獲得防禦塔裝備 ' + (tpl ? tpl.icon + ' ' : '') + m.item.name + (tags ? '（' + tags + '）' : '');
+          showToast(txt, Math.min(5, r.rank));
+          burst(me.pos.x, me.pos.y + 1, me.pos.z, r.hex, 18, 4);
+        } else {
+          audio.playSfx('lootPickup', { level: m.item.level });
+          showToast('獲得 ' + (m.item.kind === 'hammer' ? '🔨 ' : '') + m.item.name + '！', m.item.level);
+          burst(me.pos.x, me.pos.y + 1, me.pos.z, itemHex(m.item), 12, 3);
+        }
+      }
       break;
     }
     case 'inventory_update': applyInventory(m); break;
@@ -2481,7 +2484,7 @@ function handle(m) {
       }
       break;
     }
-    case 'equip_rejected': case 'socket_rejected': case 'upgrade_rejected': case 'sell_rejected': showMsg(m.reason); break;
+    case 'equip_rejected': case 'upgrade_rejected': case 'sell_rejected': showMsg(m.reason); break;
     case 'kicked': hasJoined = false; kickedOut = true; showMsg(m.reason); break;
     case 'auth_expired': try { localStorage.removeItem(LS_TOKEN); } catch {} break;
     case 'item_sold': {
@@ -2515,20 +2518,13 @@ function handle(m) {
       audio.playSfx('socketCore');
       const tv = towerViews.get(m.tower.id);
       if (tv) applyTowerLook(tv, m.tower);
+      if (inspectTowerId === m.tower.id) renderTowerInspector();
       floatText('升級 Lv' + m.tower.level, m.tower.x, m.tower.y + 3.6, m.tower.z, '#ffe082');
       if (m.by === me.id) showMsg('🔨 防禦塔升級到 Lv' + m.tower.level + '！');
       else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
       break;
     }
-    case 'attr_fx': handleAttrFx(m); break;
-    case 'tower_updated': {
-      audio.playSfx('socketCore');
-      const tv = towerViews.get(m.tower.id);
-      if (tv) applyTowerLook(tv, m.tower);
-      const an = m.tower.attrItem ? m.tower.attrItem.name : '屬性';
-      if (m.by === me.id) showMsg('防禦塔裝上 ' + an + (m.returnedCore ? '（退回 ' + m.returnedCore.name + '）' : ''));
-      break;
-    }
+    case 'gear_fx': handleGearFx(m); break;
     case 'melee': {
       if (m.id === me.id && takeLocal(localMelees, performance.now(), (x) => x)) break;
       audio.playSfx('melee');
@@ -2576,7 +2572,7 @@ function handle(m) {
       bossState.delete(m.bossId);
       setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
-      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・掉落依每關上限（最多 1 鎚・1 武器・屬性每關 20%）</small>', '#facc15', 4500);
+      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・必掉 1 件高品質防禦塔裝備！</small>', '#facc15', 4500);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
       burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
       audio.playSfx('victory');
@@ -2603,7 +2599,7 @@ function handle(m) {
       applyGame(m);
       setBuildMode(false);
       clearHeldButtons(); keysClear();
-      touchMove.x = 0; touchMove.y = 0; stopTouchAttack();
+      if (inspectTowerId) closeTowerInspector();
       if (invOpen) toggleInventory(false);
       closeSettings();
       if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
@@ -2690,21 +2686,28 @@ function handleSoldierHit(m) {
   if (sv) sv.swing = 1.0;
   burst(m.x, m.y, m.z, 0x93c5fd, 3, 2.0);
 }
-function handleAttrFx(m) {
-  const a = ATTRIBUTES[m.element];
-  if (!a) return;
-  if (m.element === 'lightning' && m.from && m.to) {
-    tracer(m.from, m.to, a.hex, 0.1, 0.16);
+function handleGearFx(m) {
+  if (m.kind === 'chain' && m.from && m.to) {
+    tracer(m.from, m.to, 0xc084fc, 0.1, 0.16);
     const mid = { x: (m.from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.6, y: (m.from.y + m.to.y) / 2 + 0.4, z: (m.from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.6 };
     tracer(m.from, mid, 0xffffff, 0.05, 0.12); tracer(mid, m.to, 0xffffff, 0.05, 0.12);
-    burst(m.to.x, m.to.y, m.to.z, a.hex, 3, 2.8);
-  } else burst(m.x, m.y, m.z, a.hex, 4, 2.4);
+    burst(m.to.x, m.to.y, m.to.z, 0xc084fc, 3, 2.8);
+  } else if (m.kind === 'split' && m.from && m.to) {
+    tracer(m.from, m.to, 0x38bdf8, 0.09, 0.12);
+    burst(m.to.x, m.to.y, m.to.z, 0x38bdf8, 3, 2.2);
+  } else if (m.kind === 'freeze') {
+    burst(m.x, m.y, m.z, 0x67e8f9, 6, 2.8);
+  } else if (m.kind === 'thorns') {
+    burst(m.x, m.y, m.z, 0xf87171, 5, 2.5);
+  } else if (m.kind === 'gold') {
+    floatText('+' + m.amount + 'G', m.x, m.y, m.z, '#fde047');
+  }
 }
 function handleHit(m) {
   audio.playSfx(m.crit ? 'headshot' : 'hit');
   const mv = mobViews.get(m.mobId);
   if (mv) mv.flash = 0.08;
-  const fxColor = m.fx === 'fire' ? '#ff7043' : m.fx === 'poison' ? '#76ff03' : m.fx === 'lightning' ? '#e040fb' : null;
+  const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit);
   burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
 }
@@ -2816,7 +2819,8 @@ helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
 // ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
-const meta = { diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], loggedIn: false };
+const meta = { diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
+let selectedGearTower = 'mg';
 let newestBossId = 0;
 function updateDiamondUI() {
   const d = meta.diamonds || 0;
@@ -2832,6 +2836,8 @@ function applyMeta(m) {
   if (m.towerLoadout) meta.towerLoadout = normalizeLoadout(m.towerLoadout);
   if (m.activeLoadout) meta.activeLoadout = normalizeLoadout(m.activeLoadout);
   else if (!hasJoined && m.towerLoadout) meta.activeLoadout = normalizeLoadout(m.towerLoadout);
+  if (m.towerGearBag) meta.towerGearBag = normalizeTowerGearBag(m.towerGearBag);
+  if (m.towerGearEquipped) meta.towerGearEquipped = normalizeTowerGearEquipped(m.towerGearEquipped, meta.towerGearBag);
   if (m.maxHp) me.maxHp = m.maxHp;
   if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
   if (avatar && m.skin) buildPlayerMesh(avatar, meta.skin);
@@ -2960,9 +2966,10 @@ function renderLobby() {
     gridEl.innerHTML = LOADOUT_TOWERS.map((tk) => {
       const def = TOWER_DEFS[tk];
       const idx = draft.indexOf(tk);
+      const eqN = ((meta.towerGearEquipped && meta.towerGearEquipped[tk]) || []).length;
       return '<button type="button" class="loadoutCard' + (idx >= 0 ? ' picked' : '') + '" data-ltower="' + tk + '"' + (lobbyBusy ? ' disabled' : '') + '>'
         + (idx >= 0 ? '<span class="lcBadge">槽 [' + (idx + 1) + '] ✓</span>' : '')
-        + '<div class="lcHead"><span class="lcIco">' + icon(def.icon) + '</span><div class="lcTitle"><b>' + def.name + '</b><small>$' + def.cost + 'G</small></div></div>'
+        + '<div class="lcHead"><span class="lcIco">' + icon(def.icon) + '</span><div class="lcTitle"><b>' + def.name + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</b><small>$' + def.cost + 'G</small></div></div>'
         + '<div class="lcDesc">' + esc(def.desc || '') + '</div></button>';
     }).join('');
     if ($('loadoutCount')) $('loadoutCount').textContent = String(draft.length);
@@ -2971,6 +2978,8 @@ function renderLobby() {
     const b = $(id);
     if (b) { b.disabled = !draftFull; b.classList.toggle('needLoadout', !draftFull); b.title = draftFull ? '' : '請先選滿 3 座防禦塔'; }
   }
+  // tower gear pane
+  renderLobbyGearPane();
   // tech tree (player)
   const renderTechCard = (id) => {
     const n = TECH_NODES[id];
@@ -2999,6 +3008,104 @@ function renderLobby() {
       + '<b>' + esc(s.name) + '</b><div class="skinDesc">' + esc(s.desc) + '</div>' + btn + '</div>';
   }).join('');
 }
+function renderLobbyGearPane() {
+  const tabsEl = $('gearTowerTabs'), slotsEl = $('gearSlots'), statsEl = $('gearStatsPreview'), bagEl = $('gearBagGrid');
+  if (!tabsEl || !slotsEl || !statsEl || !bagEl) return;
+  if (!LOADOUT_TOWERS.includes(selectedGearTower)) selectedGearTower = 'mg';
+  const bag = normalizeTowerGearBag(meta.towerGearBag);
+  const eq = normalizeTowerGearEquipped(meta.towerGearEquipped, bag);
+  const selDef = TOWER_DEFS[selectedGearTower];
+
+  tabsEl.innerHTML = LOADOUT_TOWERS.map((tk) => {
+    const d = TOWER_DEFS[tk];
+    const cnt = (eq[tk] || []).length;
+    return '<button type="button" class="gearTowerTab' + (tk === selectedGearTower ? ' active' : '') + '" data-gtower="' + tk + '">'
+      + icon(d.icon) + '<span>' + d.name + '</span><span class="gtCnt">' + cnt + '/' + TOWER_GEAR_SLOTS + '</span></button>';
+  }).join('');
+
+  const eqGears = getEquippedGearsForTower(bag, eq, selectedGearTower);
+  if ($('gearTowerTitle')) $('gearTowerTitle').textContent = selDef.name + ' · 裝備槽（' + eqGears.length + '/' + TOWER_GEAR_SLOTS + '）';
+
+  let slotsHtml = '';
+  for (let i = 0; i < TOWER_GEAR_SLOTS; i++) {
+    const g = eqGears[i];
+    if (g) {
+      const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+      const tpl = GEAR_TEMPLATES[g.templateId] || {};
+      const gs = computeGearStats(g, selectedGearTower);
+      slotsHtml += '<div class="gearSlot" style="border-color:' + r.color + '">'
+        + '<div class="gearSlotHead"><span class="gIco">' + (tpl.icon || '⚙') + '</span><span style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
+        + '<div class="gearSlotTags">' + gs.tags.map(esc).join('<br>') + '</div>'
+        + '<button type="button" class="gearSlotUnequip" data-gact="unequip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>卸下</button>'
+        + '</div>';
+    } else {
+      slotsHtml += '<div class="gearSlot empty">槽位 ' + (i + 1) + '<br><small>點下方裝備穿上</small></div>';
+    }
+  }
+  slotsEl.innerHTML = slotsHtml;
+
+  const st = computeTowerCombatStats(selectedGearTower, 1, eqGears);
+  const rows = selectedGearTower === 'barracks'
+    ? [
+        ['士兵數量', st.soldierCount + ' 名'],
+        ['士兵血量', st.soldierHp],
+        ['士兵傷害', st.soldierDmg],
+        ['攻速', (1 / st.soldierAtkCd).toFixed(2) + '/秒'],
+      ]
+    : [
+        ['傷害', st.damage],
+        ['攻速', st.aps + '/秒'],
+        ['射程', st.range],
+        ['暴擊', Math.round(st.critChance * 100) + '% (×' + st.critMult + ')'],
+      ];
+  statsEl.innerHTML = '<div class="gsRow">' + rows.map(([k, v]) => '<div class="gsItem"><span>' + k + '</span><b>' + v + '</b></div>').join('') + '</div>'
+    + (st.effects.length
+      ? '<div class="gsEffects">' + st.effects.map((e) => '<span class="gsTag">' + esc(e) + '</span>').join('') + '</div>'
+      : '<div class="gsNone">尚未觸發特殊詞條（從下方裝備庫挑選模組裝上）</div>');
+
+  if ($('gearBagTitle')) $('gearBagTitle').textContent = '🎒 防禦塔裝備庫（' + bag.length + '/' + TOWER_GEAR_MAX_BAG + '）';
+  const bulkBtn = $('gearBulkDismantle');
+  const hasBulk = bag.some((g) => !findGearEquippedTower(eq, g.id) && ((GEAR_RARITIES[g.rarity]?.rank || 1) <= 2));
+  if (bulkBtn) bulkBtn.disabled = !hasBulk || lobbyBusy;
+
+  const sorted = [...bag].sort((a, b) => {
+    const ra = GEAR_RARITIES[a.rarity]?.rank || 0, rb = GEAR_RARITIES[b.rarity]?.rank || 0;
+    if (rb !== ra) return rb - ra;
+    return (b.level || 0) - (a.level || 0);
+  });
+
+  if (!sorted.length) {
+    bagEl.innerHTML = '<div class="gearEmpty">目前還沒有防禦塔裝備。進入遊戲擊殺怪物或 Boss 即可掉落並永久保存！</div>';
+    return;
+  }
+
+  bagEl.innerHTML = sorted.map((g) => {
+    const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+    const tpl = GEAR_TEMPLATES[g.templateId] || {};
+    const eqTk = findGearEquippedTower(eq, g.id);
+    const onCur = eqTk === selectedGearTower;
+    const gs = computeGearStats(g, selectedGearTower);
+    const maxed = (g.level || 0) >= TOWER_GEAR_MAX_LEVEL;
+    const upCost = gearUpgradeCost(g);
+    const disVal = gearDismantleValue(g);
+    const canUp = !maxed && (meta.diamonds || 0) >= upCost && !lobbyBusy;
+    return '<div class="gearCard" style="border-color:' + r.color + '">'
+      + '<div class="gearCardTop"><span class="gIco">' + (tpl.icon || '⚙') + '</span>'
+      + '<div class="gName"><b style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b>'
+      + '<small>' + r.name + ' · Lv+' + (g.level || 0) + '/' + TOWER_GEAR_MAX_LEVEL + '</small></div>'
+      + (eqTk ? '<span class="gearEqBadge">已裝：' + TOWER_DEFS[eqTk].name + '</span>' : '')
+      + '</div>'
+      + '<div class="gearCardTags">' + gs.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>'
+      + '<div class="gearCardBtns">'
+      + (onCur
+        ? '<button type="button" class="gearBtnEq un" data-gact="unequip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>卸下</button>'
+        : '<button type="button" class="gearBtnEq" data-gact="equip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>' + (eqTk ? '轉裝到此塔' : '裝備') + '</button>')
+      + '<button type="button" class="gearBtnUp" data-gact="upgrade" data-gid="' + esc(g.id) + '"' + (canUp ? '' : ' disabled') + '>' + (maxed ? '已滿級' : '強化 💎' + upCost) + '</button>'
+      + '<button type="button" class="gearBtnDis" data-gact="dismantle" data-gid="' + esc(g.id) + '"' + (eqTk || lobbyBusy ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + disVal + '💎</button>'
+      + '</div></div>';
+  }).join('');
+}
+
 function openLobby(opts = {}) {
   lobbyOpen = true;
   loadoutDraft = null; // 每次打開大廳都以已儲存的 3 座配裝為準
@@ -3055,6 +3162,9 @@ async function lobbyAction(kind, payload) {
         await new Promise((res) => setTimeout(res, 120));
       }
       audio.playSfx('placeTower');
+    } else if (kind === 'gear' && hasJoined && ws && ws.readyState === 1) {
+      send({ type: 'guest_meta', action: 'gear', gear: payload });
+      await new Promise((res) => setTimeout(res, 180));
     } else if (hasJoined && ws && ws.readyState === 1) {
       send({ type: 'guest_meta', action: kind === 'upgrade' ? 'upgrade' : payload.action, nodeId: payload.nodeId, skinId: payload.skinId });
       await new Promise((res) => setTimeout(res, 250));
@@ -3089,6 +3199,20 @@ lobbyEl.addEventListener('click', (e) => {
   }
   const up = e.target.closest('button[data-upgrade]');
   if (up) { lobbyAction('upgrade', { nodeId: up.dataset.upgrade }); return; }
+  const gt = e.target.closest('button[data-gtower]');
+  if (gt) { selectedGearTower = gt.dataset.gtower; renderLobbyGearPane(); return; }
+  const bulk = e.target.closest('#gearBulkDismantle');
+  if (bulk) { lobbyAction('gear', { action: 'dismantle_bulk', maxRarity: 'rare' }); return; }
+  const ga = e.target.closest('button[data-gact]');
+  if (ga) {
+    const act = ga.dataset.gact;
+    const gid = ga.dataset.gid;
+    if (act === 'equip') lobbyAction('gear', { action: 'equip', gearId: gid, towerType: selectedGearTower });
+    else if (act === 'unequip') lobbyAction('gear', { action: 'unequip', gearId: gid });
+    else if (act === 'upgrade') lobbyAction('gear', { action: 'upgrade', gearId: gid });
+    else if (act === 'dismantle') lobbyAction('gear', { action: 'dismantle', gearId: gid });
+    return;
+  }
   const sk = e.target.closest('button[data-skin]');
   if (sk) lobbyAction('skin', { skinId: sk.dataset.skin, action: sk.dataset.skinact });
 });
@@ -3252,8 +3376,7 @@ function updateLocal(dt) {
   if (heightAt(nx, me.pos.z) - me.pos.y <= stepUp && !blocked(nx, me.pos.z, me.pos.y)) me.pos.x = nx;
   if (heightAt(me.pos.x, nz) - me.pos.y <= stepUp && !blocked(me.pos.x, nz, me.pos.y)) me.pos.z = nz;
 
-  if ((keys.Space || touchJumpQueued) && me.onGround) { me.vy = 8.2; me.onGround = false; }
-  touchJumpQueued = false;
+  if (keys.Space && me.onGround) { me.vy = 8.2; me.onGround = false; }
   me.vy -= 22 * dt;
   me.pos.y += me.vy * dt;
   const g = groundHeight(me.pos.x, me.pos.z);
@@ -3408,8 +3531,7 @@ function tick() {
 
   updateLootViews(dt, elapsed);
   updateTowerPrompt(dt);
-  if (touchControlsReady) updateTouchUI();
-  for (let i = 0; i < particles.length; i++) {
+    for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
     if (!p.active) continue;
     p.life -= dt;
@@ -3448,16 +3570,16 @@ const lootViews = new Map();
 function makeLootView(d) {
   const it = d.item;
   const r = RARITIES[it.level] || RARITIES[1];
-  const isAttr = it.kind === 'attribute' || it.kind === 'tower_core';
+  const isGear = it.kind === 'tower_gear';
   const isHammer = it.kind === 'hammer';
-  const isBlade = !isAttr && !isHammer && (it.weaponType === 'blade' || it.slot === 'blade');
-  const ac = isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).hex : null;
-  const tint = isHammer ? 0xffc107 : isAttr ? ac : r.hex;
+  const isBlade = !isGear && !isHammer && (it.weaponType === 'blade' || it.slot === 'blade');
+  const gc = isGear ? (GEAR_RARITIES[it.rarity] || GEAR_RARITIES.uncommon).hex : null;
+  const tint = isHammer ? 0xffc107 : isGear ? gc : r.hex;
   const grp = new THREE.Group();
   const spinner = new THREE.Group();
   let orbit = null;
   const metal = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
-  const accent = metal(tint, { emissive: tint, emissiveIntensity: it.level >= 2 || isAttr || isHammer ? 0.45 : 0.08 });
+  const accent = metal(tint, { emissive: tint, emissiveIntensity: it.level >= 2 || isGear || isHammer ? 0.45 : 0.08 });
   if (isHammer) {
     // 木柄 + 金色錘頭 + 兩端金屬蓋
     spinner.add(voxel(0.11, 0.86, 0.11, 0x7a4b25, 0, -0.16, 0));
@@ -3469,12 +3591,12 @@ function makeLootView(d) {
     spinner.add(voxel(0.07, 0.38, 0.38, 0xcfd8dc, -0.35, 0.36, 0));
     spinner.add(voxel(0.07, 0.38, 0.38, 0xcfd8dc, 0.35, 0.36, 0));
     spinner.rotation.z = 0.25;
-  } else if (isAttr) {
-    // 雙層發光水晶 + 環繞光環
-    const outerMat = new THREE.MeshLambertMaterial({ color: ac, emissive: ac, emissiveIntensity: 0.75, transparent: true, opacity: 0.82 });
-    const outer = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), outerMat); outer.scale.y = 1.35; spinner.add(outer);
+  } else if (isGear) {
+    // 防禦塔裝備：品質發光核心水晶 + 環繞光環
+    const outerMat = new THREE.MeshLambertMaterial({ color: gc, emissive: gc, emissiveIntensity: 0.8, transparent: true, opacity: 0.85 });
+    const outer = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), outerMat); outer.scale.y = 1.35; spinner.add(outer);
     const innerC = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0xffffff })); innerC.scale.y = 1.35; spinner.add(innerC);
-    orbit = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 28), new THREE.MeshBasicMaterial({ color: ac, transparent: true, opacity: 0.9 }));
+    orbit = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.04, 6, 28), new THREE.MeshBasicMaterial({ color: gc, transparent: true, opacity: 0.92 }));
     orbit.rotation.x = Math.PI / 2; spinner.add(orbit);
     const sat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     sat.position.set(0.62, 0, 0); orbit.add(sat);
@@ -3511,7 +3633,7 @@ function makeLootView(d) {
   spinner.position.y = 0.85;
   grp.add(spinner);
   // 柔和細光柱
-  const pillarMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: it.level === 1 && !isHammer && !isAttr ? 0.14 : 0.24, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const pillarMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: it.level === 1 && !isHammer && !isGear ? 0.14 : 0.24, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 4.2, 12, 1, true), pillarMat);
   pillar.position.y = 2.1; grp.add(pillar);
   // 地面發光環
@@ -3519,8 +3641,10 @@ function makeLootView(d) {
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; grp.add(disc);
   const discIn = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.18, depthWrite: false }));
   discIn.rotation.x = -Math.PI / 2; discIn.position.y = 0.025; grp.add(discIn);
-  const tagColor = isHammer ? '#ffe082' : isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).color : r.color;
-  const tagText = isHammer ? '🔨' : (isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).icon + ' ' + (ATTRIBUTES[it.element] || ATTRIBUTES.fire).name.replace('屬性', '') : 'Lv' + it.level);
+  const gr = isGear ? (GEAR_RARITIES[it.rarity] || GEAR_RARITIES.uncommon) : null;
+  const gt = isGear ? (GEAR_TEMPLATES[it.templateId] || {}) : null;
+  const tagColor = isHammer ? '#ffe082' : isGear ? gr.color : r.color;
+  const tagText = isHammer ? '🔨' : isGear ? ((gt.icon || '⚙') + ' ' + gr.name) : 'Lv' + it.level;
   const tag = makeLabel(tagText, tagColor); tag.position.y = 1.62; tag.scale.set(1.3, 0.5, 1); grp.add(tag);
   grp.position.set(d.x, d.y, d.z);
   scene.add(grp);
@@ -3568,70 +3692,168 @@ function updateLootViews(dt, t) {
   }
 }
 
-// ---------- 防禦塔提示：E 裝入屬性 / U 鎚子升級 ----------
-let socketTarget = null;
+// ---------- 面對防禦塔按 E 查看詳情與數值介面 ----------
+let inspectTarget = null;
+let inspectTowerId = null;
+const inspectorEl = $('towerInspector');
 const promptEl = document.createElement('div');
 promptEl.id = 'socketPrompt'; promptEl.className = 'hidden';
 document.body.appendChild(promptEl);
-const isAttrItem = (it) => it && (it.kind === 'attribute' || it.kind === 'tower_core');
-const attrOf = (it) => ATTRIBUTES[it.element] || ATTRIBUTES.fire;
+
 function itemHex(it) {
   if (!it) return 0xffffff;
   if (it.kind === 'hammer') return 0xffc107;
-  if (isAttrItem(it)) return attrOf(it).hex;
+  if (it.kind === 'tower_gear') return (GEAR_RARITIES[it.rarity] || GEAR_RARITIES.uncommon).hex;
   return (RARITIES[it.level] || RARITIES[1]).hex;
 }
-function bestCore() {
-  const cores = inv.items.filter(isAttrItem);
-  if (!cores.length) return null;
-  const pref = cores.find((c) => c.id === inv.preferredCoreId);
-  if (pref) return pref;
-  return cores[0]; // 純屬性：沒設定優先時用背包第一個屬性
-}
 const hammerCount = () => inv.items.filter((it) => it.kind === 'hammer').length;
-function towerDesc(tv) {
-  const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
-  return '目前 Lv' + tv.level + (a ? ' · ' + a.icon + a.name : ' · 無屬性');
-}
-function updateTowerPrompt() {
-  socketTarget = null;
-  if (!me.id || invOpen) { promptEl.classList.add('hidden'); return; }
-  let bd = 6.0;
-  for (const tv of towerViews.values()) {
-    const d = Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z);
-    if (d <= bd) { bd = d; socketTarget = tv; }
+
+// 找出玩家正在面對的防禦塔：先判斷準心瞄準（距離 <= 10），再退回玩家面向前方錐形區域（距離 <= 8）
+function findInspectTarget() {
+  if (!me.id || !towerViews.size) return null;
+  const aimedId = aimedTowerId();
+  if (aimedId) {
+    const tv = towerViews.get(aimedId);
+    if (tv && Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z) <= 10.0) return tv;
   }
-  if (!socketTarget) { promptEl.classList.add('hidden'); return; }
-  const core = bestCore();
-  const hc = hammerCount();
-  const tv = socketTarget;
-  const ta = tv.attrKey && ATTRIBUTES[tv.attrKey];
-  const eItem = core
-    ? '<span class="pItem" title="裝入 ' + esc(core.name) + '"><span class="pIco">' + icon('attr_' + (attrOf(core).id || core.element || 'fire')) + '</span><kbd>E</kbd><b style="color:' + attrOf(core).color + '">' + attrOf(core).name.replace('屬性', '') + '</b></span>'
-    : '<span class="pItem off" title="背包沒有屬性"><span class="pIco">' + icon('attr_fire') + '</span><kbd>E</kbd><b>—</b></span>';
-  const maxed = tv.level >= TOWER_MAX_LEVEL;
-  const uItem = '<span class="pItem' + (hc > 0 && !maxed ? '' : ' off') + '" title="鎚子升級防禦塔"><span class="pIco">' + icon('hammer') + '</span><kbd>U</kbd><b>×' + hc + '</b>'
-    + '<b class="lv">' + (maxed ? 'Lv' + TOWER_MAX_LEVEL + ' MAX' : 'Lv' + tv.level + '→' + (tv.level + 1)) + '</b></span>';
-  const cur = '<span class="cur"><b class="lv">Lv' + tv.level + '</b>' + (ta ? '<span class="pIco sm">' + icon('attr_' + tv.attrKey) + '</span><span style="color:' + ta.color + '">' + ta.name.replace('屬性', '') + '</span>' : '') + '</span>';
-  promptEl.innerHTML = '<div class="pRow">' + eItem + uItem + '</div>' + cur;
-  promptEl.style.borderColor = core ? attrOf(core).color : '#cbd5e1';
+  const fwd = forwardFlat();
+  let best = null, bestScore = Infinity;
+  for (const tv of towerViews.values()) {
+    const dx = tv.group.position.x - me.pos.x;
+    const dz = tv.group.position.z - me.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 8.0) continue;
+    const dot = dist < 0.5 ? 1 : (dx * fwd.x + dz * fwd.z) / dist;
+    if (dot < 0.52) continue;
+    const score = dist * (1.4 - dot);
+    if (score < bestScore) { bestScore = score; best = tv; }
+  }
+  return best;
+}
+
+function updateTowerPrompt() {
+  inspectTarget = null;
+  if (!me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId) { promptEl.classList.add('hidden'); return; }
+  inspectTarget = findInspectTarget();
+  if (!inspectTarget) { promptEl.classList.add('hidden'); return; }
+  const tv = inspectTarget;
+  const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
+  const topR = topGearRarityOf(tv.gears);
+  const gearCnt = (tv.gears || []).length;
+  promptEl.innerHTML = '<div class="pRow"><span class="pItem"><span class="pIco">' + icon(def.icon) + '</span><kbd>E</kbd><b>查看 ' + esc(def.name) + '</b><b class="lv">Lv.' + tv.level + '</b>'
+    + (gearCnt ? '<span style="font-size:12px;color:' + (topR ? topR.color : '#7dd3fc') + '">⚙' + gearCnt + '/3</span>' : '')
+    + '</span></div>';
+  promptEl.style.borderColor = topR ? topR.color : '#38bdf8';
   promptEl.classList.remove('hidden');
 }
-function nearTower() {
-  for (const tv of towerViews.values()) if (Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z) <= 6.0) return true;
-  return false;
+
+function openTowerInspector(tv) {
+  if (!tv || !inspectorEl) return;
+  inspectTowerId = tv.id;
+  clearHeldButtons();
+  keysClear();
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  promptEl.classList.add('hidden');
+  renderTowerInspector();
+  inspectorEl.classList.remove('hidden');
 }
-function trySocketCore() {
-  if (!socketTarget) { if (nearTower()) showMsg('背包裡沒有屬性核心（打怪會掉落）'); return; }
-  const core = bestCore();
-  if (!core) { showMsg('背包裡沒有屬性核心（打怪會掉落）'); return; }
-  send({ type: 'socket_tower_core', towerId: socketTarget.id, itemId: core.id });
+
+function closeTowerInspector() {
+  if (!inspectTowerId) return;
+  inspectTowerId = null;
+  if (inspectorEl) inspectorEl.classList.add('hidden');
 }
-function tryUpgradeTower() {
-  if (!socketTarget) { showMsg(nearTower() ? '離防禦塔太遠' : (touchMode ? '請走到防禦塔旁邊（6 格內）再點「強化」升級' : '請走到防禦塔旁邊（6 格內）再按 [U] 升級')); return; }
-  if (socketTarget.level >= TOWER_MAX_LEVEL) { showMsg('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL); return; }
-  if (!hammerCount()) { showMsg('背包裡沒有強化鎚（打怪會掉落）'); return; }
-  send({ type: 'upgrade_tower', towerId: socketTarget.id });
+
+function toggleTowerInspector() {
+  if (inspectTowerId) { closeTowerInspector(); return; }
+  const tv = inspectTarget || findInspectTarget();
+  if (tv) openTowerInspector(tv);
+}
+
+function renderTowerInspector() {
+  if (!inspectTowerId || !inspectorEl) return;
+  const tv = towerViews.get(inspectTowerId);
+  if (!tv) { closeTowerInspector(); return; }
+  const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
+  const gears = Array.isArray(tv.gears) ? tv.gears : [];
+  const st = computeTowerCombatStats(tv.type, tv.level, gears);
+  const maxed = tv.level >= TOWER_MAX_LEVEL;
+  const nextSt = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears);
+  const hc = hammerCount();
+  const refundGold = Math.round((tv.paidCost || def.cost || 0) * 0.7);
+
+  const statCards = tv.type === 'barracks'
+    ? [
+        ['士兵數量', st.soldierCount + ' 名'],
+        ['士兵血量', st.soldierHp],
+        ['士兵傷害', st.soldierDmg],
+        ['攻擊速度', (1 / st.soldierAtkCd).toFixed(2) + '/秒'],
+        ['暴擊率 / 暴傷', Math.round(st.critChance * 100) + '% / ×' + st.critMult],
+        ['近戰反傷', Math.round(st.thornsPct * 100) + '%'],
+      ]
+    : [
+        ['攻擊傷害', st.damage],
+        ['攻擊速度', st.aps + '/秒'],
+        ['攻擊射程', st.range],
+        ['暴擊率', Math.round(st.critChance * 100) + '%'],
+        ['暴擊傷害', '×' + st.critMult],
+        tv.type === 'cannon' || st.splash > 0 ? ['濺射半徑', st.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(st.slow * 100) + '%'] : ['攻擊間隔', st.cooldown + 's']),
+      ];
+
+  let gearHtml = '';
+  for (let i = 0; i < TOWER_GEAR_SLOTS; i++) {
+    const g = gears[i];
+    if (g) {
+      const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+      const tpl = GEAR_TEMPLATES[g.templateId] || {};
+      const gs = computeGearStats(g, tv.type);
+      gearHtml += '<div class="tiGear" style="border-color:' + r.color + '">'
+        + '<b style="color:' + r.color + '">' + (tpl.icon || '⚙') + ' ' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b>'
+        + '<small>' + gs.tags.map(esc).join('<br>') + '</small></div>';
+    } else {
+      gearHtml += '<div class="tiGear empty">空槽位 ' + (i + 1) + '<br><small>可於大廳配置</small></div>';
+    }
+  }
+
+  let upSub = '';
+  if (maxed) upSub = '已達最高等級 Lv.' + TOWER_MAX_LEVEL;
+  else if (!hc) upSub = '需要 1 把強化鎚（目前持有 ×0，打怪會掉落）';
+  else {
+    const previews = tv.type === 'barracks'
+      ? ['士兵血 ' + st.soldierHp + '→' + nextSt.soldierHp, '士兵傷 ' + st.soldierDmg + '→' + nextSt.soldierDmg]
+      : ['傷害 ' + st.damage + '→' + nextSt.damage, '攻速 ' + st.aps + '→' + nextSt.aps + '/秒', '射程 ' + st.range + '→' + nextSt.range];
+    upSub = '持有強化鎚 ×' + hc + ' · ' + previews.join(' · ');
+  }
+
+  inspectorEl.innerHTML = '<div class="tiCard">'
+    + '<div class="tiHead"><div class="tiIco">' + icon(def.icon) + '</div>'
+    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span></h2>'
+    + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
+    + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
+    + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
+    + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
+    + '</div>'
+    + (st.effects.length ? '<div class="tiEffects">' + st.effects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
+    + '</div>'
+    + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
+    + '<div class="tiActions">'
+    + '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || !hc ? ' disabled' : '') + '>🔨 ' + (maxed ? '已達滿級' : '強化升級（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>'
+    + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
+    + '</div>'
+    + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p>'
+    + '</div>';
+}
+
+if (inspectorEl) {
+  inspectorEl.addEventListener('mousedown', (e) => e.stopPropagation());
+  inspectorEl.addEventListener('click', (e) => {
+    if (e.target === inspectorEl) { closeTowerInspector(); return; }
+    const b = e.target.closest('button[data-ti]');
+    if (!b || !inspectTowerId) return;
+    if (b.dataset.ti === 'close') closeTowerInspector();
+    else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
+    else if (b.dataset.ti === 'remove') { send({ type: 'remove_tower', towerId: inspectTowerId }); closeTowerInspector(); }
+  });
 }
 
 // ---------- 背包 UI ----------
@@ -3677,33 +3899,12 @@ function itemRow(it, action, label) {
     + '<div class="invStats"><span>⚔ ' + it.damage + '</span>' + (it.slot === 'gun' ? '<span>▮ ' + it.maxAmmo + '</span>' : '') + (wd.fireCd ? '<span>⏱ ' + wd.fireCd + 's</span>' : '') + '</div>'
     + '<div class="invBtns"><button class="equipBtn" data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button>' + sellBtn(it) + '</div></div>';
 }
-function attrRow(list) {
-  const it = list.find((x) => x.id === inv.preferredCoreId) || list[0];
-  const a = attrOf(it);
-  const count = list.length;
-  const pref = list.some((x) => x.id === inv.preferredCoreId);
-  const el = a.id || it.element || 'fire';
-  const tag = ATTRIBUTE_TAGS[el] || '';
-  return '<div class="invItem attrCard' + (pref ? ' pref' : '') + '" style="--rc:' + a.color + ';border-left-color:' + a.color + '" title="' + esc(a.name) + ' · ' + esc(a.desc) + '">'
-    + (pref ? '<span class="starBadge">★</span>' : '') + (count > 1 ? '<span class="cntBadge attrCnt" style="background:' + a.color + '">' + '×' + count + '</span>' : '')
-    + '<div class="cardIco">' + icon('attr_' + el) + '</div>'
-    + '<div class="invName" style="color:' + a.color + '">' + esc(a.name) + (count > 1 ? ' ×' + count : '') + '</div>'
-    + '<div class="invStats"><span class="attrTag" style="border-color:' + a.color + ';color:' + a.color + '">' + tag + '</span></div>'
-    + '<div class="invBtns"><button class="prefBtn' + (pref ? ' on' : '') + '" data-act="prefer" data-id="' + esc(it.id) + '">' + (pref ? '★ 優先' : '設優先') + '</button>' + sellBtn(it) + '</div></div>';
-}
-function attrGroups() {
-  const out = [];
-  for (const el of ATTRIBUTE_IDS) { const list = inv.items.filter((it) => isAttrItem(it) && attrOf(it).id === el); if (list.length) out.push(list); }
-  const other = inv.items.filter((it) => isAttrItem(it) && !ATTRIBUTE_IDS.includes(attrOf(it).id));
-  if (other.length) out.push(other);
-  return out;
-}
 function hammerRow(count) {
   const it = inv.items.find((x) => x.kind === 'hammer');
-  return '<div class="invItem" style="--rc:#ffc107;border-left-color:#ffc107" title="' + (touchMode ? '走到防禦塔旁點「強化」升級' : '走到防禦塔旁按 [U] 升級') + '"><span class="cntBadge">×' + count + '</span>'
+  return '<div class="invItem" style="--rc:#ffc107;border-left-color:#ffc107" title="面對防禦塔按 [E] 開啟介面即可使用強化鎚升級"><span class="cntBadge">×' + count + '</span>'
     + '<div class="cardIco">' + icon('hammer') + '</div>'
     + '<div class="invName" style="color:#ffe082">強化鎚 ×' + count + '</div>'
-    + '<div class="invStats"><span><kbd>U</kbd> 升級塔</span></div>'
+    + '<div class="invStats"><span><kbd>E</kbd> 介面內升級</span></div>'
     + '<div class="invBtns">' + sellBtn(it) + '</div></div>';
 }
 function equippedRow(it, slotName) {
@@ -3717,7 +3918,7 @@ function applyInventory(m) {
   if (m.inventory) inv.items = m.inventory;
   if (m.equippedGun) inv.gun = m.equippedGun;
   if (m.equippedBlade) inv.blade = m.equippedBlade;
-  if (m.preferredCoreId !== undefined) inv.preferredCoreId = m.preferredCoreId;
+  if (inspectTowerId) renderTowerInspector();
   if (m.gold !== undefined) me.gold = m.gold;
   if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; updateDiamondUI(); }
   if (inv.gun) {
@@ -3735,14 +3936,12 @@ let invTab = 'equip'; // 'equip' | 'towers'
 function renderInventory() {
   if (!invOpen) return;
   const weapons = inv.items.filter((it) => it.kind === 'weapon').sort((a, b) => b.level - a.level);
-  const cores = inv.items.filter(isAttrItem);
-  const groups = attrGroups();
   const hammers = hammerCount();
   const slots = [...activeSlots()];
 
   const tabBar = '<div class="invTabs">'
-    + '<button type="button" class="invTab' + (invTab === 'equip' ? ' active' : '') + '" data-invtab="equip">⚔️ 裝備 (' + weapons.length + ')</button>'
-    + '<button type="button" class="invTab' + (invTab === 'towers' ? ' active' : '') + '" data-invtab="towers">🏰 防禦塔 (' + (hammers + cores.length) + ')</button>'
+    + '<button type="button" class="invTab' + (invTab === 'equip' ? ' active' : '') + '" data-invtab="equip">⚔️ 武器裝備 (' + weapons.length + ')</button>'
+    + '<button type="button" class="invTab' + (invTab === 'towers' ? ' active' : '') + '" data-invtab="towers">🏰 防禦塔 (' + hammers + ')</button>'
     + '</div>';
 
   let bodyHtml = '';
@@ -3757,9 +3956,8 @@ function renderInventory() {
       return '<div class="invTowerCard"><div class="tIco">' + icon(def.icon) + '</div><div class="tMeta"><b>[' + (i + 1) + '] ' + def.name + '</b><small>' + esc(def.desc || '') + '</small></div></div>';
     }).join('') + '</div>';
     bodyHtml = '<h3>本次攜帶防禦塔</h3>' + towerStrip
-      + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">' + (touchMode ? '還沒有強化鎚（打怪會掉落，走到塔旁點「強化」升級）' : '還沒有強化鎚（打怪會掉落，走到塔旁按 [U] 升級）') + '</div>') + '</div>'
-      + '<h3>元素屬性 <span class="n">' + cores.length + '</span></h3><div class="invList">' + (groups.length ? groups.map(attrRow).join('') : '<div class="invEmpty">還沒有元素屬性（🔥火焰 ❄️寒冰 ⚡雷電 ☠️劇毒）</div>') + '</div>'
-      + '<div class="invFoot"><span><kbd>E</kbd>' + icon('attr_fire').replace('<svg', '<svg class="pIco"') + '裝屬性</span><span><kbd>U</kbd>' + icon('hammer').replace('<svg', '<svg class="pIco"') + '強化鎚升級塔</span></div>';
+      + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">還沒有強化鎚（打怪會掉落，面對防禦塔按 [E] 開啟介面升級）</div>') + '</div>'
+      + '<div class="invFoot"><span><kbd>E</kbd> 面對防禦塔開啟詳情與強化鎚升級介面 · ⚙️ 防禦塔裝備請至大廳「防禦塔裝備」分頁穿戴與強化</span></div>';
   }
 
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
@@ -3774,13 +3972,12 @@ invEl.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]');
   if (!b) return;
   if (b.dataset.act === 'equip') send({ type: 'equip_weapon', itemId: b.dataset.id });
-  if (b.dataset.act === 'prefer') send({ type: 'prefer_core', itemId: inv.preferredCoreId === b.dataset.id ? null : b.dataset.id });
   if (b.dataset.act === 'sell') send({ type: 'sell_item', itemId: b.dataset.id });
   if (b.dataset.act === 'sellall') send({ type: 'sell_all_unused' });
   if (b.dataset.act === 'close') toggleInventory(false);
 });
 invEl.addEventListener('mousedown', (e) => e.stopPropagation());
-invEl.addEventListener('click', (e) => { if (touchMode && e.target === invEl) toggleInventory(false); }); // 手機：點背包外的暗色區域關閉
+invEl.addEventListener('click', (e) => { if (e.target === invEl) toggleInventory(false); });
 tick();
 
 
@@ -3819,7 +4016,7 @@ for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute']) $(id).
 $('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
 $('restartGameBtn').addEventListener('click', () => { send({ type: 'restart' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
-$('setClose').addEventListener('click', () => { closeSettings(); if (!touchMode && me.id && !invOpen) canvas.requestPointerLock()?.catch?.(() => {}); });
+$('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen && !inspectTowerId) canvas.requestPointerLock()?.catch?.(() => {}); });
 $('settingsBtn').addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); toggleSettings(); });
 $('settingsPanel').addEventListener('mousedown', (e) => { if (e.target === $('settingsPanel')) closeSettings(); });
 function openSettings() {
@@ -3836,18 +4033,18 @@ function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
   if (lobbyOpen) { if (lobbyFromGame) closeLobbyToGame(); return; }
+  if (inspectTowerId) { closeTowerInspector(); escJustClosedInv = performance.now(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
   if (settingsOpen) { if (performance.now() - settingsOpenedAt > 300) closeSettings(); return; }
   // 滑鼠鎖定中按 Esc：瀏覽器會解除鎖定，交給 pointerlockchange 開啟設定
-  if ((!locked || touchMode) && !gs.over) openSettings();
+  if (!locked && !gs.over) openSettings();
 }
 document.addEventListener('pointerlockchange', () => {
   const nowLocked = document.pointerLockElement === canvas;
   if (!nowLocked && locked) {
-    // 剛解除滑鼠鎖定
     setTimeout(() => {
       if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
-      if (invOpen || settingsOpen || lobbyOpen || !me.id || gs.over) return;
+      if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || !me.id || gs.over) return;
       if (performance.now() - escJustClosedInv < 400) return;
       openSettings();
     }, 0);
@@ -3856,256 +4053,3 @@ document.addEventListener('pointerlockchange', () => {
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
 window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });
-
-// ================= 手機／平板觸控操作 =================
-const TOUCH_PREF_KEY = 'voxel_coop_touch_mode';
-function detectTouchDefault() {
-  const q = params.get('touch');
-  if (q === '1') return true;
-  if (q === '0') return false;
-  try { const saved = localStorage.getItem(TOUCH_PREF_KEY); if (saved === '1') return true; if (saved === '0') return false; } catch {}
-  let coarse = false;
-  try { coarse = window.matchMedia('(pointer: coarse)').matches; } catch {}
-  return coarse || ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-}
-const touchUI = $('touchUI');
-let touchActionPointer = null, touchActionBuild = false;
-let rotateHintTimer = 0;
-function touchUnlockAudio() { try { audio.unlock(); audio.start(); } catch {} }
-function syncTouchToggleUI() {
-  const b = $('setTouch');
-  if (b) { b.textContent = touchMode ? '開啟' : '關閉'; b.classList.toggle('on', touchMode); }
-  const hint = $('joinHint');
-  if (hint) hint.textContent = touchMode ? '📱 左手搖桿移動 · 右半邊滑動轉視角 · 建議橫向遊玩' : '點擊畫面鎖定滑鼠 · Esc 解除';
-}
-function applyTouchMode(on) {
-  touchMode = !!on;
-  document.body.classList.toggle('touchMode', touchMode);
-  if (!touchMode) {
-    resetStick();
-    stopTouchAttack();
-    touchMove.x = 0; touchMove.y = 0;
-  } else if (document.pointerLockElement) {
-    suppressUnlockMenu = true; document.exitPointerLock();
-  }
-  syncTouchToggleUI();
-  updateTopHud();
-  if (invOpen) renderInventory();
-  if (touchControlsReady) updateTouchUI();
-  if (touchMode && window.innerWidth < window.innerHeight) showRotateHint();
-}
-function showRotateHint() {
-  const h = $('rotateHint'); if (!h) return;
-  h.classList.remove('hidden');
-  clearTimeout(rotateHintTimer);
-  rotateHintTimer = setTimeout(() => h.classList.add('hidden'), 4500);
-}
-$('setTouch').addEventListener('click', (e) => {
-  e.stopPropagation();
-  const next = !touchMode;
-  try { localStorage.setItem(TOUCH_PREF_KEY, next ? '1' : '0'); } catch {}
-  applyTouchMode(next);
-  $('setTouch').blur();
-});
-
-// ---- 虛擬搖桿 ----
-const stickEl = $('touchStick'), knobEl = $('touchKnob');
-let stickPointer = null;
-function resetStick() {
-  stickPointer = null;
-  touchMove.x = 0; touchMove.y = 0;
-  if (knobEl) knobEl.style.transform = 'translate(0px, 0px)';
-  if (stickEl) stickEl.classList.remove('active');
-}
-function updateStick(cx, cy) {
-  const rect = stickEl.getBoundingClientRect();
-  const ox = rect.left + rect.width / 2, oy = rect.top + rect.height / 2;
-  let dx = cx - ox, dy = cy - oy;
-  const max = rect.width * 0.36;
-  const len = Math.hypot(dx, dy);
-  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
-  knobEl.style.transform = 'translate(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px)';
-  const nx = dx / max, ny = dy / max;
-  const mag = Math.hypot(nx, ny);
-  const DEAD = 0.12;
-  if (mag < DEAD) { touchMove.x = 0; touchMove.y = 0; return; }
-  const scaled = Math.min(1, (mag - DEAD) / (1 - DEAD));
-  touchMove.x = (nx / mag) * scaled;
-  touchMove.y = -(ny / mag) * scaled; // 螢幕往上 = 前進
-}
-stickEl.addEventListener('pointerdown', (e) => {
-  if (!touchMode || stickPointer !== null) return;
-  e.preventDefault(); e.stopPropagation();
-  touchUnlockAudio();
-  stickPointer = e.pointerId;
-  try { stickEl.setPointerCapture(e.pointerId); } catch {}
-  stickEl.classList.add('active');
-  updateStick(e.clientX, e.clientY);
-});
-stickEl.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== stickPointer) return;
-  e.preventDefault();
-  updateStick(e.clientX, e.clientY);
-});
-function endStick(e) { if (e.pointerId === stickPointer) resetStick(); }
-stickEl.addEventListener('pointerup', endStick);
-stickEl.addEventListener('pointercancel', endStick);
-stickEl.addEventListener('lostpointercapture', endStick);
-stickEl.addEventListener('contextmenu', (e) => e.preventDefault());
-
-// ---- 右半螢幕（非 UI 區）拖曳轉視角：直接在畫布上，按鈕／面板在畫布上層不會觸發 ----
-let lookPointer = null, lookX = 0, lookY = 0, lookMoved = 0;
-const TOUCH_LOOK_SENS = 0.0048;
-canvas.addEventListener('pointerdown', (e) => {
-  if (!touchMode || !me.id || lookPointer !== null) return;
-  if (invOpen || settingsOpen || lobbyOpen) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  e.preventDefault();
-  touchUnlockAudio();
-  lookPointer = e.pointerId; lookX = e.clientX; lookY = e.clientY; lookMoved = 0;
-  try { canvas.setPointerCapture(e.pointerId); } catch {}
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!touchMode || e.pointerId !== lookPointer) return;
-  const dx = e.clientX - lookX, dy = e.clientY - lookY;
-  lookX = e.clientX; lookY = e.clientY;
-  lookMoved += Math.abs(dx) + Math.abs(dy);
-  const sens = TOUCH_LOOK_SENS * settings.sensitivity * (window.innerWidth < 700 ? 1.25 : 1);
-  camYaw -= dx * sens;
-  camPitch = Math.max(-0.6, Math.min(1.2, camPitch + dy * sens));
-});
-function endLook(e) { if (e.pointerId === lookPointer) lookPointer = null; }
-canvas.addEventListener('pointerup', endLook);
-canvas.addEventListener('pointercancel', endLook);
-canvas.addEventListener('lostpointercapture', endLook);
-
-// ---- 主操作鍵：戰鬥＝按住連發／連續揮劍；建造＝放置／拆除 ----
-const actionBtn = $('touchAction');
-function stopTouchAttack() {
-  if (touchActionPointer !== null || mouseLeftHeld) { mouseLeftHeld = false; }
-  touchActionPointer = null; touchActionBuild = false;
-  actionBtn.classList.remove('held');
-}
-actionBtn.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  touchUnlockAudio();
-  if (!touchMode || !me.id || invOpen || settingsOpen || lobbyOpen) return;
-  if (touchActionPointer !== null) return; // 已有手指按住攻擊鈕：忽略第二指或重複 pointerdown
-  actionBtn.classList.add('held');
-  if (buildMode) { touchActionBuild = true; touchActionPointer = e.pointerId; tryPlace(); return; }
-  if (me.dead > 0) return;
-  touchActionPointer = e.pointerId;
-  try { actionBtn.setPointerCapture(e.pointerId); } catch {}
-  mouseLeftHeld = true;
-  attack(me.weapon);
-});
-function endAction(e) {
-  if (touchActionPointer !== null && e.pointerId !== touchActionPointer) return;
-  if (touchActionPointer === null && !actionBtn.classList.contains('held')) return;
-  stopTouchAttack();
-}
-actionBtn.addEventListener('pointerup', endAction);
-actionBtn.addEventListener('pointercancel', endAction);
-actionBtn.addEventListener('lostpointercapture', endAction);
-actionBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-
-// ---- 跳躍 / 換彈 ----
-const jumpBtn = $('touchJump');
-jumpBtn.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  touchUnlockAudio();
-  if (!me.id || invOpen || settingsOpen || lobbyOpen || me.dead > 0) return;
-  touchJumpQueued = true;
-  jumpBtn.classList.add('held');
-});
-for (const evn of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpBtn.addEventListener(evn, () => jumpBtn.classList.remove('held'));
-jumpBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-const reloadBtn = $('touchReload');
-reloadBtn.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  touchUnlockAudio();
-  if (!me.id || buildMode || me.weapon === 'blade') return;
-  reload();
-});
-reloadBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-
-// ---- 靠近防禦塔：強化 / 鑲嵌屬性 ----
-for (const [id, fn] of [['touchUpgrade', tryUpgradeTower], ['touchSocket', trySocketCore]]) {
-  const b = $(id);
-  b.addEventListener('pointerdown', (e) => { e.stopPropagation(); touchUnlockAudio(); });
-  b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); b.blur(); if (!me.id || invOpen || settingsOpen) return; fn(); });
-  b.addEventListener('contextmenu', (e) => e.preventDefault());
-}
-
-// ---- 傷害排行榜小按鈕（手機預設收合） ----
-const dmgToggleBtn = $('dmgToggleBtn');
-dmgToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); dmgToggleBtn.blur(); toggleDmgBoard(); updateTouchUI(); });
-$('dmgBoard').addEventListener('click', (e) => { if (!touchMode) return; e.stopPropagation(); if (dmgBoardVisible) { toggleDmgBoard(); updateTouchUI(); } });
-let dmgDefaultApplied = false;
-
-// ---- 顯示狀態同步 ----
-let touchUiSig = '';
-function updateTouchUI() {
-  if (!touchUI) return;
-  const inGame = !!me.id && !hudEl.classList.contains('hidden');
-  const show = touchMode && inGame && !settingsOpen && !invOpen && !lobbyOpen;
-  touchUI.classList.toggle('hidden', !show);
-  dmgToggleBtn.classList.toggle('hidden', !show || dmgBoardVisible); // 排行榜展開時改點排行榜本身收合
-  if (!touchMode) return;
-  if (touchMode && !dmgDefaultApplied && inGame) {
-    dmgDefaultApplied = true;
-    if (window.innerWidth <= 900 || window.innerHeight <= 520) { dmgBoardVisible = false; $('dmgBoard').classList.add('hidden'); }
-  }
-  if (!show) { if (stickPointer !== null) resetStick(); if (touchActionPointer !== null) stopTouchAttack(); return; }
-  // 面板打開時停止攻擊
-  if ((invOpen || settingsOpen || lobbyOpen) && (mouseLeftHeld || touchActionPointer !== null)) stopTouchAttack();
-  const remove = buildMode && (buildType === 'remove' || buildType === 'removeTower');
-  const label = buildMode ? (remove ? '拆除' : '放置') : (me.weapon === 'blade' ? '揮劍' : '攻擊');
-  const near = !!socketTarget && !invOpen && !settingsOpen;
-  const sig = [buildMode, buildType, label, near, hammerCount(), bestCore() ? bestCore().id : '', me.weapon, dmgBoardVisible].join('|');
-  if (sig === touchUiSig) return;
-  touchUiSig = sig;
-  $('touchActionLabel').textContent = label;
-  $('touchActionIco').textContent = buildMode ? (remove ? '✖' : '🧱') : (me.weapon === 'blade' ? '🗡' : '🎯');
-  actionBtn.classList.toggle('build', buildMode && !remove);
-  actionBtn.classList.toggle('remove', remove);
-  reloadBtn.classList.toggle('hidden', buildMode || me.weapon === 'blade');
-  const up = $('touchUpgrade'), so = $('touchSocket');
-  up.classList.toggle('hidden', !near);
-  so.classList.toggle('hidden', !near);
-  if (near) {
-    const hc = hammerCount();
-    $('touchHammerN').textContent = '×' + hc;
-    up.classList.toggle('off', hc === 0 || socketTarget.level >= TOWER_MAX_LEVEL);
-    const core = bestCore();
-    so.classList.toggle('off', !core);
-    const ico = $('touchSockIco');
-    const key = core ? (attrOf(core).id || core.element || 'fire') : 'fire';
-    if (ico.dataset.k !== key) { ico.innerHTML = icon('attr_' + key); ico.dataset.k = key; }
-    so.style.setProperty('--ac', core ? attrOf(core).color : '#67e8f9');
-  }
-  dmgToggleBtn.style.opacity = dmgBoardVisible ? '1' : '.7';
-}
-window.addEventListener('resize', () => { if (touchMode && me.id && window.innerWidth < window.innerHeight && window.innerHeight > 600) showRotateHint(); });
-window.addEventListener('blur', () => { resetStick(); stopTouchAttack(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { resetStick(); stopTouchAttack(); } });
-// 首次觸控解鎖音效（行動瀏覽器自動播放限制）
-window.addEventListener('pointerdown', () => { if (touchMode) touchUnlockAudio(); }, { capture: true, passive: true });
-window.addEventListener('touchstart', () => { if (touchMode) touchUnlockAudio(); }, { capture: true, passive: true });
-document.addEventListener('contextmenu', (e) => { if (touchMode && e.target !== $('nick') && e.target !== $('pw')) e.preventDefault(); });
-applyTouchMode(detectTouchDefault());
-window.__voxelTouch = () => ({ touchMode, touchMove: { ...touchMove }, stickPointer, lookPointer, touchActionPointer, mouseLeftHeld, buildMode, buildType, camYaw, camPitch, pos: me.pos ? { x: me.pos.x, y: me.pos.y, z: me.pos.z } : null, onGround: me.onGround, dmgBoardVisible, socketTarget: socketTarget ? socketTarget.id : null, towers: towerViews.size, locked });
-window.__perfInfo = () => ({
-  calls: renderer.info.render.calls,
-  triangles: renderer.info.render.triangles,
-  geometries: renderer.info.memory.geometries,
-  textures: renderer.info.memory.textures,
-  particlesActive: particles.filter((p) => p.active).length,
-  tracersActive: tracers.filter((t) => t.active).length,
-  floatersActive: floaters.length,
-  voxelBitsActive: voxelBits.filter((b) => b.active).length,
-  mobs: mobViews.size,
-  towers: towerViews.size,
-  tiles: tileMeshes.size,
-});
-touchControlsReady = true;

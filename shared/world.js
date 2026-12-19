@@ -256,31 +256,315 @@ export function towerLevelMult(level) {
   return { dmg: 1 + 0.28 * l, rate: 1 + 0.08 * l, range: 1 + 0.06 * l };
 }
 
-// ---------- 元素屬性核心（原「砲台核心」改成屬性）----------
-export const ATTRIBUTES = {
-  fire: { id: 'fire', name: '火焰屬性', icon: '🔥', color: '#ff5722', hex: 0xff5722, desc: '點燃敵人，持續燃燒 3 秒' },
-  ice: { id: 'ice', name: '寒冰屬性', icon: '❄️', color: '#40c4ff', hex: 0x40c4ff, desc: '冰凍敵人，減速 2.5 秒' },
-  lightning: { id: 'lightning', name: '雷電屬性', icon: '⚡', color: '#e040fb', hex: 0xe040fb, desc: '電擊連鎖附近 2 隻敵人' },
-  poison: { id: 'poison', name: '劇毒屬性', icon: '☠️', color: '#76ff03', hex: 0x76ff03, desc: '中毒持續扣血，並讓敵人多受 15% 傷害' },
+
+// ---------- 防禦塔裝備系統（跨局永久養成，每種塔最多裝備 3 件，強化 +0～+10）----------
+export const TOWER_GEAR_MAX_BAG = 60;
+export const TOWER_GEAR_SLOTS = 3;
+export const TOWER_GEAR_MAX_LEVEL = 10;
+
+export const GEAR_RARITIES = {
+  uncommon:  { id: 'uncommon',  rank: 1, name: '精良', color: '#4ade80', hex: 0x4ade80, mult: 1.0,  dismantleBase: 8,   upgradeBase: 10 },
+  rare:      { id: 'rare',      rank: 2, name: '稀有', color: '#38bdf8', hex: 0x38bdf8, mult: 1.35, dismantleBase: 16,  upgradeBase: 18 },
+  epic:      { id: 'epic',      rank: 3, name: '史詩', color: '#c084fc', hex: 0xc084fc, mult: 1.8,  dismantleBase: 30,  upgradeBase: 30 },
+  legendary: { id: 'legendary', rank: 4, name: '傳說', color: '#facc15', hex: 0xfacc15, mult: 2.35, dismantleBase: 55,  upgradeBase: 48 },
+  mythic:    { id: 'mythic',    rank: 5, name: '神話', color: '#ff5252', hex: 0xff5252, mult: 3.1,  dismantleBase: 100, upgradeBase: 75 },
 };
-export const ATTRIBUTE_IDS = ['fire', 'ice', 'lightning', 'poison'];
-// 純屬性：沒有等級，固定效果
-export const ATTRIBUTE_TAGS = { fire: '燃燒', ice: '減速', lightning: '連鎖', poison: '劇毒+易傷' };
-export function attributePower() { return 1; } // 舊介面保留：純屬性不再有等級倍率
-export function attrLabel(it) {
-  if (!it) return '';
-  const a = ATTRIBUTES[it.element || it.attribute] || ATTRIBUTES.fire;
-  return a.icon + ' ' + a.name;
+export const GEAR_RARITY_IDS = ['uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+
+export const GEAR_TEMPLATES = {
+  split_prism: {
+    id: 'split_prism', name: '分裂稜鏡', icon: '💠',
+    desc: '攻擊有機率額外射出 1 發分裂彈，並提升基礎傷害',
+    dmgPct: 0.10, splitChance: 0.18, splitDmgRatio: 0.65,
+  },
+  chain_coil: {
+    id: 'chain_coil', name: '連鎖線圈', icon: '⚡',
+    desc: '命中時有機率觸發連鎖閃電彈跳至附近 2 名敵人，並提升攻速',
+    ratePct: 0.08, chainChance: 0.20, chainTargets: 2, chainDmgRatio: 0.55,
+  },
+  frost_core: {
+    id: 'frost_core', name: '極寒核心', icon: '❄️',
+    desc: '命中時有機率短暫凍結普通怪（Boss 強力減速），並提升射程',
+    rangePct: 0.08, freezeChance: 0.14, freezeDur: 1.3,
+  },
+  greed_gear: {
+    id: 'greed_gear', name: '貪婪齒輪', icon: '🪙',
+    desc: '此防禦塔擊殺敵人時額外獲得金幣，並提升傷害',
+    dmgPct: 0.08, killGold: 4,
+  },
+  exec_chip: {
+    id: 'exec_chip', name: '處決晶片', icon: '🎯',
+    desc: '對生命低於 35% 的敵人與 Boss 造成額外巨額傷害，並提升暴擊率',
+    critChance: 0.08, execBonus: 0.22,
+  },
+  legion_banner: {
+    id: 'legion_banner', name: '軍團戰旗', icon: '🚩',
+    desc: '士兵血量大幅提升並附帶近戰反傷（裝於其他塔則轉為高額傷害＋攻速）',
+    soldierHpPct: 0.35, thornsPct: 0.30, otherDmgPct: 0.12, otherRatePct: 0.08,
+  },
+  overclock_cap: {
+    id: 'overclock_cap', name: '超頻電容', icon: '🔋',
+    desc: '大幅提升攻擊速度、暴擊率與暴擊傷害',
+    ratePct: 0.15, critChance: 0.10, critDmg: 0.30,
+  },
+  heavy_barrel: {
+    id: 'heavy_barrel', name: '重砲砲管', icon: '💥',
+    desc: '大幅提升傷害、射程與爆炸濺射半徑',
+    dmgPct: 0.18, rangePct: 0.12, splashBonus: 0.55,
+  },
+};
+export const GEAR_TEMPLATE_IDS = Object.keys(GEAR_TEMPLATES);
+
+export function gearLevelMult(level) {
+  const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(level) || 0)));
+  return 1 + 0.15 * lv;
+}
+export function gearUpgradeCost(gear) {
+  const r = GEAR_RARITIES[gear && gear.rarity] || GEAR_RARITIES.uncommon;
+  const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(gear && gear.level) || 0)));
+  return Math.round(r.upgradeBase * (1 + lv * 0.65));
+}
+export function gearDismantleValue(gear) {
+  const r = GEAR_RARITIES[gear && gear.rarity] || GEAR_RARITIES.uncommon;
+  const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(gear && gear.level) || 0)));
+  return Math.round(r.dismantleBase * (1 + lv * 0.35));
+}
+export function makeTowerGear(templateId, rarityId = 'uncommon', level = 0, id = null) {
+  const tpl = GEAR_TEMPLATES[templateId] || GEAR_TEMPLATES[GEAR_TEMPLATE_IDS[Math.floor(Math.random() * GEAR_TEMPLATE_IDS.length)]];
+  const r = GEAR_RARITIES[rarityId] || GEAR_RARITIES.uncommon;
+  const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(level) || 0)));
+  return {
+    id: id || ('tg_' + (lootSeq++) + '_' + Math.floor(Math.random() * 1e7).toString(36)),
+    kind: 'tower_gear',
+    templateId: tpl.id,
+    name: r.name + '·' + tpl.name,
+    rarity: r.id,
+    level: lv,
+  };
+}
+export function makeStarterTowerGear() {
+  return makeTowerGear('overclock_cap', 'uncommon', 0);
+}
+export function rollTowerGear(wave = 1, isBoss = false) {
+  const w = Math.max(1, Math.floor(Number(wave) || 1));
+  // 隨波次與 Boss 提升高品質機率
+  let weights;
+  if (isBoss) {
+    if (w >= 30) weights = [0, 12, 34, 34, 20];
+    else if (w >= 20) weights = [0, 22, 40, 28, 10];
+    else weights = [5, 35, 38, 18, 4];
+  } else {
+    if (w >= 25) weights = [18, 30, 28, 18, 6];
+    else if (w >= 15) weights = [30, 34, 24, 10, 2];
+    else if (w >= 6) weights = [48, 32, 15, 4.5, 0.5];
+    else weights = [68, 24, 7, 1, 0];
+  }
+  const total = weights.reduce((a, b) => a + b, 0);
+  let x = Math.random() * total;
+  let rarityId = 'uncommon';
+  for (let i = 0; i < GEAR_RARITY_IDS.length; i++) {
+    x -= weights[i];
+    if (x < 0) { rarityId = GEAR_RARITY_IDS[i]; break; }
+  }
+  const tplId = GEAR_TEMPLATE_IDS[Math.floor(Math.random() * GEAR_TEMPLATE_IDS.length)];
+  return makeTowerGear(tplId, rarityId, 0);
+}
+export function normalizeTowerGearItem(g) {
+  if (!g || typeof g !== 'object') return null;
+  const tpl = GEAR_TEMPLATES[g.templateId];
+  const r = GEAR_RARITIES[g.rarity];
+  if (!tpl || !r) return null;
+  const id = typeof g.id === 'string' && g.id.trim() ? g.id.trim().slice(0, 48) : ('tg_' + (lootSeq++) + '_' + Math.floor(Math.random() * 1e7).toString(36));
+  const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(g.level) || 0)));
+  return { id, kind: 'tower_gear', templateId: tpl.id, name: r.name + '·' + tpl.name, rarity: r.id, level: lv };
+}
+export function normalizeTowerGearBag(bag) {
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(bag)) return out;
+  for (const raw of bag) {
+    const g = normalizeTowerGearItem(raw);
+    if (!g || seen.has(g.id)) continue;
+    seen.add(g.id);
+    out.push(g);
+    if (out.length >= TOWER_GEAR_MAX_BAG) break;
+  }
+  return out;
+}
+export function normalizeTowerGearEquipped(eq, bag) {
+  const validIds = new Set((bag || []).map((g) => g.id));
+  const used = new Set();
+  const out = {};
+  const src = eq && typeof eq === 'object' ? eq : {};
+  for (const tk of LOADOUT_TOWERS) {
+    const arr = [];
+    if (Array.isArray(src[tk])) {
+      for (const id of src[tk]) {
+        if (typeof id === 'string' && validIds.has(id) && !used.has(id)) {
+          used.add(id);
+          arr.push(id);
+          if (arr.length >= TOWER_GEAR_SLOTS) break;
+        }
+      }
+    }
+    out[tk] = arr;
+  }
+  return out;
+}
+export function findGearEquippedTower(equipped, gearId) {
+  if (!equipped || !gearId) return null;
+  for (const tk of LOADOUT_TOWERS) {
+    if (Array.isArray(equipped[tk]) && equipped[tk].includes(gearId)) return tk;
+  }
+  return null;
+}
+export function getEquippedGearsForTower(bag, equipped, towerType) {
+  const ids = equipped && Array.isArray(equipped[towerType]) ? equipped[towerType] : [];
+  if (!ids.length || !Array.isArray(bag)) return [];
+  const map = new Map(bag.map((g) => [g.id, g]));
+  return ids.map((id) => map.get(id)).filter(Boolean).slice(0, TOWER_GEAR_SLOTS);
 }
 
-export function makeLootItem(kind, level, weaponType, element) {
+// 計算單件防禦塔裝備的實際數值與說明標籤
+export function computeGearStats(gear, towerType = null) {
+  const tpl = GEAR_TEMPLATES[gear && gear.templateId];
+  const r = GEAR_RARITIES[gear && gear.rarity] || GEAR_RARITIES.uncommon;
+  if (!tpl) return { tags: [] };
+  const s = r.mult * gearLevelMult(gear.level || 0);
+  const st = {
+    dmgPct: 0, ratePct: 0, rangePct: 0, critChance: 0, critDmg: 0, splashBonus: 0,
+    splitChance: 0, splitDmgRatio: 0,
+    chainChance: 0, chainTargets: 0, chainDmgRatio: 0,
+    freezeChance: 0, freezeDur: 0,
+    killGold: 0, execBonus: 0,
+    soldierHpPct: 0, thornsPct: 0,
+    tags: [],
+  };
+  if (tpl.dmgPct) { st.dmgPct = +(tpl.dmgPct * s).toFixed(3); st.tags.push('傷害 +' + Math.round(st.dmgPct * 100) + '%'); }
+  if (tpl.ratePct) { st.ratePct = +(tpl.ratePct * s).toFixed(3); st.tags.push('攻速 +' + Math.round(st.ratePct * 100) + '%'); }
+  if (tpl.rangePct) { st.rangePct = +(tpl.rangePct * Math.min(2.2, 0.7 + 0.3 * s)).toFixed(3); st.tags.push('射程 +' + Math.round(st.rangePct * 100) + '%'); }
+  if (tpl.critChance) { st.critChance = Math.min(0.45, +(tpl.critChance * (0.75 + 0.25 * s)).toFixed(3)); st.tags.push('暴擊率 +' + Math.round(st.critChance * 100) + '%'); }
+  if (tpl.critDmg) { st.critDmg = +(tpl.critDmg * (0.75 + 0.25 * s)).toFixed(3); st.tags.push('暴擊傷害 +' + Math.round(st.critDmg * 100) + '%'); }
+  if (tpl.splashBonus) { st.splashBonus = +(tpl.splashBonus * (0.75 + 0.25 * s)).toFixed(2); st.tags.push('濺射範圍 +' + st.splashBonus.toFixed(1)); }
+  if (tpl.splitChance) {
+    st.splitChance = Math.min(0.65, +(tpl.splitChance * (0.75 + 0.25 * s)).toFixed(3));
+    st.splitDmgRatio = Math.min(1.0, +(tpl.splitDmgRatio + 0.04 * (r.rank - 1) + 0.015 * (gear.level || 0)).toFixed(2));
+    st.tags.push('分裂彈 ' + Math.round(st.splitChance * 100) + '%（' + Math.round(st.splitDmgRatio * 100) + '%傷）');
+  }
+  if (tpl.chainChance) {
+    st.chainChance = Math.min(0.65, +(tpl.chainChance * (0.75 + 0.25 * s)).toFixed(3));
+    st.chainTargets = tpl.chainTargets + (r.rank >= 4 ? 1 : 0);
+    st.chainDmgRatio = Math.min(0.95, +(tpl.chainDmgRatio + 0.04 * (r.rank - 1) + 0.015 * (gear.level || 0)).toFixed(2));
+    st.tags.push('連鎖閃電 ' + Math.round(st.chainChance * 100) + '%（' + st.chainTargets + '目標）');
+  }
+  if (tpl.freezeChance) {
+    st.freezeChance = Math.min(0.50, +(tpl.freezeChance * (0.75 + 0.25 * s)).toFixed(3));
+    st.freezeDur = +(tpl.freezeDur + 0.12 * (r.rank - 1) + 0.04 * (gear.level || 0)).toFixed(2);
+    st.tags.push('凍結 ' + Math.round(st.freezeChance * 100) + '%（' + st.freezeDur.toFixed(1) + '秒）');
+  }
+  if (tpl.killGold) {
+    st.killGold = Math.max(1, Math.round(tpl.killGold * s));
+    st.tags.push('擊殺 +' + st.killGold + 'G');
+  }
+  if (tpl.execBonus) {
+    st.execBonus = +(tpl.execBonus * (0.75 + 0.25 * s)).toFixed(3);
+    st.tags.push('殘血/Boss 增傷 +' + Math.round(st.execBonus * 100) + '%');
+  }
+  if (tpl.soldierHpPct) {
+    const hpPct = +(tpl.soldierHpPct * s).toFixed(3);
+    const thPct = +(tpl.thornsPct * (0.75 + 0.25 * s)).toFixed(3);
+    const oDmg = +(tpl.otherDmgPct * s).toFixed(3);
+    const oRate = +(tpl.otherRatePct * s).toFixed(3);
+    if (towerType === 'barracks') {
+      st.soldierHpPct = hpPct; st.thornsPct = thPct;
+      st.tags.push('士兵血量 +' + Math.round(hpPct * 100) + '%', '近戰反傷 ' + Math.round(thPct * 100) + '%');
+    } else if (towerType && towerType !== 'barracks') {
+      st.dmgPct += oDmg; st.ratePct += oRate;
+      st.tags.push('傷害 +' + Math.round(oDmg * 100) + '%', '攻速 +' + Math.round(oRate * 100) + '%');
+    } else {
+      st.soldierHpPct = hpPct; st.thornsPct = thPct;
+      st.tags.push('士兵血 +' + Math.round(hpPct * 100) + '% / 反傷 ' + Math.round(thPct * 100) + '%（他塔 傷+' + Math.round(oDmg * 100) + '% 速+' + Math.round(oRate * 100) + '%）');
+    }
+  }
+  return st;
+}
+
+// 計算防禦塔在指定等級＋裝備下的完整實戰數值（伺服器戰鬥與前端介面共用，確保 100% 一致）
+export function computeTowerCombatStats(towerType, level = 1, equippedGears = []) {
+  const def = TOWER_DEFS[towerType] || TOWER_DEFS.mg;
+  const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  const lm = towerLevelMult(lv);
+  let dmgPct = 0, ratePct = 0, rangePct = 0, critChance = 0, critDmg = 0, splashBonus = 0;
+  let splitChance = 0, splitDmgRatio = 0;
+  let chainChance = 0, chainTargets = 0, chainDmgRatio = 0;
+  let freezeChance = 0, freezeDur = 0;
+  let killGold = 0, execBonus = 0;
+  let soldierHpPct = 0, thornsPct = 0;
+
+  for (const g of equippedGears || []) {
+    const st = computeGearStats(g, towerType);
+    dmgPct += st.dmgPct || 0;
+    ratePct += st.ratePct || 0;
+    rangePct += st.rangePct || 0;
+    critChance += st.critChance || 0;
+    critDmg += st.critDmg || 0;
+    splashBonus += st.splashBonus || 0;
+    if (st.splitChance) { splitChance += st.splitChance; splitDmgRatio = Math.max(splitDmgRatio, st.splitDmgRatio || 0); }
+    if (st.chainChance) { chainChance += st.chainChance; chainTargets = Math.max(chainTargets, st.chainTargets || 0); chainDmgRatio = Math.max(chainDmgRatio, st.chainDmgRatio || 0); }
+    if (st.freezeChance) { freezeChance += st.freezeChance; freezeDur = Math.max(freezeDur, st.freezeDur || 0); }
+    killGold += st.killGold || 0;
+    execBonus += st.execBonus || 0;
+    soldierHpPct += st.soldierHpPct || 0;
+    thornsPct += st.thornsPct || 0;
+  }
+
+  critChance = Math.min(0.85, +critChance.toFixed(3));
+  const critMult = +(1.5 + critDmg).toFixed(2);
+  splitChance = Math.min(0.85, +splitChance.toFixed(3));
+  chainChance = Math.min(0.85, +chainChance.toFixed(3));
+  freezeChance = Math.min(0.70, +freezeChance.toFixed(3));
+
+  const damage = Math.max(1, Math.round(def.damage * lm.dmg * (1 + dmgPct)));
+  const totalRate = lm.rate * (1 + ratePct);
+  const cooldown = Math.max(0.08, +(def.cooldown / totalRate).toFixed(3));
+  const aps = +(1 / cooldown).toFixed(2);
+  const baseRange = towerType === 'spikes'
+    ? def.range * (1 + 0.03 * (lv - 1))
+    : def.range * lm.range;
+  const range = +(baseRange * (1 + rangePct) + (towerType === 'spikes' ? splashBonus * 0.45 : 0)).toFixed(2);
+  const splash = +((def.splash || 0) + (towerType === 'cannon' ? splashBonus : splashBonus > 0 ? splashBonus * 0.85 : 0)).toFixed(2);
+
+  const soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : 0;
+  const soldierHp = towerType === 'barracks' ? Math.max(10, Math.round((def.soldierHp || 70) * lm.dmg * (1 + soldierHpPct))) : 0;
+  const soldierDmg = towerType === 'barracks' ? damage : 0;
+  const soldierAtkCd = towerType === 'barracks' ? Math.max(0.28, +((def.soldierAtkCd || 0.85) / Math.min(2.6, totalRate)).toFixed(3)) : 0;
+
+  const effects = [];
+  if (splitChance > 0) effects.push('💠 分裂彈 ' + Math.round(splitChance * 100) + '%（' + Math.round(splitDmgRatio * 100) + '%傷）');
+  if (chainChance > 0) effects.push('⚡ 連鎖閃電 ' + Math.round(chainChance * 100) + '%（彈跳 ' + chainTargets + ' 目標）');
+  if (freezeChance > 0) effects.push('❄️ 凍結 ' + Math.round(freezeChance * 100) + '%（' + freezeDur.toFixed(1) + '秒）');
+  if (killGold > 0) effects.push('🪙 擊殺額外 +' + killGold + 'G');
+  if (execBonus > 0) effects.push('🎯 殘血 / Boss 處決 +' + Math.round(execBonus * 100) + '% 傷害');
+  if (thornsPct > 0 && towerType === 'barracks') effects.push('🚩 士兵反傷 ' + Math.round(thornsPct * 100) + '%');
+  if (splash > 0 && towerType !== 'cannon' && towerType !== 'spikes' && towerType !== 'barracks') effects.push('💥 附帶範圍濺射（半徑 ' + splash.toFixed(1) + '）');
+
+  return {
+    towerType, level: lv, damage, cooldown, aps, range, splash,
+    critChance, critMult,
+    splitChance, splitDmgRatio,
+    chainChance, chainTargets, chainDmgRatio,
+    freezeChance, freezeDur,
+    killGold, execBonus,
+    soldierCount, soldierHp, soldierDmg, soldierAtkCd, thornsPct,
+    slow: def.slow || 0, slowTime: def.slowTime || 0,
+    effects,
+  };
+}
+
+export function makeLootItem(kind, level, weaponType) {
   const id = newItemId();
   if (kind === 'hammer') return { id, kind: 'hammer', level: 1, name: HAMMER_NAME };
-  if (kind === 'attribute' || kind === 'tower_core') {
-    const el = ATTRIBUTE_IDS.includes(element) ? element : ATTRIBUTE_IDS[Math.floor(Math.random() * 4)];
-    const a = ATTRIBUTES[el];
-    return { id, kind: 'attribute', element: el, name: a.icon + ' ' + a.name };
-  }
+  if (kind === 'tower_gear') return makeTowerGear(weaponType, typeof level === 'string' ? level : 'uncommon', 0, id);
   const r = RARITIES[level] || RARITIES[1];
   const def = WEAPON_DEFS[weaponType] || WEAPON_DEFS.rifle;
   return {
@@ -289,17 +573,10 @@ export function makeLootItem(kind, level, weaponType, element) {
     fireCd: def.fireCd, maxAmmo: def.maxAmmo || 0,
   };
 }
-// 舊存檔相容：tower_core -> attribute；舊的帶 level（Lv1–5）屬性 -> 純屬性（拿掉 level）
+// 舊存檔相容：已移除的屬性石（tower_core / attribute）安全忽略回傳 null
 export function normalizeItem(it) {
   if (!it || typeof it !== 'object') return null;
-  if (it.kind === 'tower_core' || it.kind === 'attribute') {
-    let el = it.element || it.attribute;
-    if (!ATTRIBUTES[el]) {
-      el = ATTRIBUTE_IDS.find((k) => typeof it.name === 'string' && it.name.includes(ATTRIBUTES[k].name)) || 'fire';
-    }
-    const a = ATTRIBUTES[el];
-    return { id: it.id || newItemId(), kind: 'attribute', element: el, name: a.icon + ' ' + a.name };
-  }
+  if (it.kind === 'tower_core' || it.kind === 'attribute') return null;
   return it;
 }
 function rollLevel(wts) {
@@ -308,18 +585,12 @@ function rollLevel(wts) {
   for (let i = 0; i < wts.length; i++) { x -= wts[i]; if (x < 0) { level = i + 1; break; } }
   return level;
 }
-// 掉落：約 22% 強化鎚、35% 屬性核心、其餘武器
-export const HAMMER_DROP_SHARE = 0.22;
-export const ATTR_DROP_SHARE = 0.35;
+export const HAMMER_DROP_SHARE = 0.25;
 export function rollLootDrop(difficulty, guaranteedHigh = false) {
   const wts = guaranteedHigh ? LEVEL_WEIGHTS.high : (LEVEL_WEIGHTS[difficulty] || LEVEL_WEIGHTS.easy);
   const x = Math.random();
   if (!guaranteedHigh && x < HAMMER_DROP_SHARE) return makeLootItem('hammer', 1);
-  let level = rollLevel(wts);
-  if (x < HAMMER_DROP_SHARE + ATTR_DROP_SHARE || (guaranteedHigh && Math.random() < 0.45)) {
-    if (Math.random() < 0.08) level = Math.min(5, level + 1);
-    return makeLootItem('attribute', level);
-  }
+  const level = rollLevel(wts);
   const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
   return makeLootItem('weapon', Math.min(4, level), guns[Math.floor(Math.random() * guns.length)]);
 }
@@ -327,11 +598,9 @@ export function rollLootDrop(difficulty, guaranteedHigh = false) {
 // ---------- 賣出價格 ----------
 export const SELL_PRICES = { 1: 25, 2: 50, 3: 90, 4: 150, 5: 240 };
 export const HAMMER_SELL_PRICE = 40;
-export const ATTRIBUTE_SELL_PRICE = 60;
 export function sellPrice(it) {
   if (!it) return 0;
   if (it.kind === 'hammer') return HAMMER_SELL_PRICE;
-  if (it.kind === 'attribute' || it.kind === 'tower_core') return ATTRIBUTE_SELL_PRICE;
   return SELL_PRICES[it.level] || SELL_PRICES[1];
 }
 

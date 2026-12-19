@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { refundRemovedPlayerTowerTech } from './shared/world.js';
+import {
+  refundRemovedPlayerTowerTech, makeStarterTowerGear,
+  normalizeTowerGearBag, normalizeTowerGearEquipped,
+} from './shared/world.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
@@ -36,14 +39,16 @@ export async function initDb() {
         inventory JSONB,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       )`);
-      // 自動遷移：鑽石 / 科技樹 / 造型（只新增欄位，不動既有帳號資料）
+      // 自動遷移：鑽石 / 科技樹 / 造型 / 防禦塔配裝 / 防禦塔裝備（只新增欄位，不動既有帳號資料）
       await pool.query(`ALTER TABLE players
         ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS tech_tree JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS owned_skins JSONB NOT NULL DEFAULT '["default"]'::jsonb,
         ADD COLUMN IF NOT EXISTS equipped_skin TEXT NOT NULL DEFAULT 'default',
-        ADD COLUMN IF NOT EXISTS tower_loadout JSONB NOT NULL DEFAULT '["mg","ice"]'::jsonb`);
-      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout)');
+        ADD COLUMN IF NOT EXISTS tower_loadout JSONB NOT NULL DEFAULT '["mg","ice","cannon"]'::jsonb,
+        ADD COLUMN IF NOT EXISTS tower_gear_bag JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS tower_gear_equipped JSONB NOT NULL DEFAULT '{}'::jsonb`);
+      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
       return mode;
@@ -91,6 +96,8 @@ function applyPtRefund(meta) {
 
 function rowToProfile(r) {
   if (!r) return null;
+  const bag = normalizeTowerGearBag(parseJsonField(r.tower_gear_bag, []));
+  const eq = normalizeTowerGearEquipped(parseJsonField(r.tower_gear_equipped, {}), bag);
   return {
     username: r.display_name || r.username,
     key: r.username,
@@ -105,6 +112,8 @@ function rowToProfile(r) {
     ownedSkins: parseJsonField(r.owned_skins, ['default']),
     equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
     towerLoadout: parseJsonField(r.tower_loadout, ['mg', 'ice', 'cannon']),
+    towerGearBag: bag,
+    towerGearEquipped: eq,
   };
 }
 
@@ -129,29 +138,51 @@ export async function getAccount(key) {
 }
 
 export async function createAccount(key, displayName, passwordHash) {
+  const starterBag = [makeStarterTowerGear()];
+  const starterEq = normalizeTowerGearEquipped({}, starterBag);
   if (mode === 'postgres') {
     const res = await pool.query(
-      'INSERT INTO players (username, display_name, password_hash) VALUES ($1, $2, $3) ON CONFLICT (username) DO NOTHING RETURNING *',
-      [key, displayName, passwordHash]);
+      'INSERT INTO players (username, display_name, password_hash, tower_gear_bag, tower_gear_equipped) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (username) DO NOTHING RETURNING *',
+      [key, displayName, passwordHash, JSON.stringify(starterBag), JSON.stringify(starterEq)]);
     return res.rows[0] ? rowToProfile(res.rows[0]) : null; // null = 已被註冊
   }
   const db = loadJson();
   if (db[key]) return null;
-  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [], diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default', tower_loadout: ['mg', 'ice', 'cannon'] };
+  db[key] = {
+    username: key, display_name: displayName, password_hash: passwordHash,
+    best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [],
+    diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default',
+    tower_loadout: ['mg', 'ice', 'cannon'],
+    tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
+  };
   await saveJson();
   return rowToProfile(db[key]);
 }
 
-// 儲存進度：裝備/背包直接覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined }) {
+// 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined }) {
   const hasDia = diamonds !== undefined && diamonds !== null;
+  const hasGear = Array.isArray(towerGearBag);
+  const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
+  const normEq = hasGear ? normalizeTowerGearEquipped(towerGearEquipped || {}, normBag) : null;
   if (mode === 'postgres') {
     await pool.query(
       `UPDATE players SET
         best_wave = GREATEST(best_wave, $2), best_kills = GREATEST(best_kills, $3), best_damage = GREATEST(best_damage, $4),
-        equipped_gun = $5, equipped_blade = $6, inventory = $7, diamonds = CASE WHEN $8::boolean THEN $9::integer ELSE diamonds END, updated_at = NOW()
+        equipped_gun = $5, equipped_blade = $6, inventory = $7,
+        diamonds = CASE WHEN $8::boolean THEN $9::integer ELSE diamonds END,
+        tower_gear_bag = CASE WHEN $10::boolean THEN $11::jsonb ELSE tower_gear_bag END,
+        tower_gear_equipped = CASE WHEN $10::boolean THEN $12::jsonb ELSE tower_gear_equipped END,
+        updated_at = NOW()
        WHERE username = $1`,
-      [key, bestWave | 0, bestKills | 0, Math.round(bestDamage), equippedGun ? JSON.stringify(equippedGun) : null, equippedBlade ? JSON.stringify(equippedBlade) : null, JSON.stringify(inventory || []), hasDia, hasDia ? Math.max(0, Math.round(diamonds)) : 0]);
+      [
+        key, bestWave | 0, bestKills | 0, Math.round(bestDamage),
+        equippedGun ? JSON.stringify(equippedGun) : null,
+        equippedBlade ? JSON.stringify(equippedBlade) : null,
+        JSON.stringify(inventory || []),
+        hasDia, hasDia ? Math.max(0, Math.round(diamonds)) : 0,
+        hasGear, hasGear ? JSON.stringify(normBag) : '[]', hasGear ? JSON.stringify(normEq) : '{}',
+      ]);
     return;
   }
   const db = loadJson();
@@ -162,11 +193,11 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   r.best_damage = Math.max(Number(r.best_damage) || 0, Math.round(bestDamage));
   r.equipped_gun = equippedGun; r.equipped_blade = equippedBlade; r.inventory = inventory || [];
   if (hasDia) r.diamonds = Math.max(0, Math.round(diamonds));
+  if (hasGear) { r.tower_gear_bag = normBag; r.tower_gear_equipped = normEq; }
   await saveJson();
 }
 
-// ---------- 大廳：鑽石 / 科技樹 / 造型 ----------
-// 以「列鎖」方式讀取→修改→寫回，避免同時購買造成鑽石錯亂。mutator(meta) 回傳 { ok, error } 或直接修改 meta。
+// ---------- 大廳：鑽石 / 科技樹 / 造型 / 防禦塔配裝與裝備 ----------
 export async function updateMeta(key, mutator) {
   if (mode === 'postgres') {
     const client = await pool.connect();
@@ -175,21 +206,35 @@ export async function updateMeta(key, mutator) {
       const { rows } = await client.query('SELECT * FROM players WHERE username = $1 FOR UPDATE', [key]);
       if (!rows[0]) { await client.query('ROLLBACK'); return { ok: false, error: '找不到帳號', missing: true }; }
       const prof = rowToProfile(rows[0]);
-      const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'] };
+      const meta = {
+        diamonds: prof.diamonds,
+        techTree: { ...(prof.techTree || {}) },
+        ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'],
+        equippedSkin: prof.equippedSkin,
+        towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'],
+        towerGearBag: normalizeTowerGearBag(prof.towerGearBag),
+        towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, prof.towerGearBag),
+      };
       const ptRefund = applyPtRefund(meta);
       const r = mutator(meta) || { ok: true };
       if (!r.ok && ptRefund === null) { await client.query('ROLLBACK'); return { ...r, profile: prof }; }
       if (!r.ok) {
-        // 交易失敗但有舊玩家塔科技待退款：仍把退款寫入
         const up0 = await client.query(
           'UPDATE players SET diamonds = $2, tech_tree = $3, updated_at = NOW() WHERE username = $1 RETURNING *',
           [key, meta.diamonds, JSON.stringify(meta.techTree)]);
         await client.query('COMMIT');
         return { ...r, profile: rowToProfile(up0.rows[0]) };
       }
+      meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
+      meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, updated_at = NOW() WHERE username = $1 RETURNING *',
-        [key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree), JSON.stringify(meta.ownedSkins), meta.equippedSkin, JSON.stringify(meta.towerLoadout || ['mg', 'ice', 'cannon'])]);
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, updated_at = NOW() WHERE username = $1 RETURNING *',
+        [
+          key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
+          JSON.stringify(meta.ownedSkins), meta.equippedSkin,
+          JSON.stringify(meta.towerLoadout || ['mg', 'ice', 'cannon']),
+          JSON.stringify(meta.towerGearBag), JSON.stringify(meta.towerGearEquipped),
+        ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
     } catch (e) {
@@ -201,7 +246,15 @@ export async function updateMeta(key, mutator) {
   const row = db[key];
   if (!row) return { ok: false, error: '找不到帳號', missing: true };
   const prof = rowToProfile(row);
-  const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'] };
+  const meta = {
+    diamonds: prof.diamonds,
+    techTree: { ...(prof.techTree || {}) },
+    ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'],
+    equippedSkin: prof.equippedSkin,
+    towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'],
+    towerGearBag: normalizeTowerGearBag(prof.towerGearBag),
+    towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, prof.towerGearBag),
+  };
   const ptRefund = applyPtRefund(meta);
   const r = mutator(meta) || { ok: true };
   if (!r.ok && ptRefund === null) return { ...r, profile: prof };
@@ -210,8 +263,13 @@ export async function updateMeta(key, mutator) {
     await saveJson();
     return { ...r, profile: rowToProfile(row) };
   }
+  meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
+  meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
   row.diamonds = Math.max(0, Math.round(meta.diamonds));
-  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin; row.tower_loadout = meta.towerLoadout || ['mg', 'ice', 'cannon'];
+  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin;
+  row.tower_loadout = meta.towerLoadout || ['mg', 'ice', 'cannon'];
+  row.tower_gear_bag = meta.towerGearBag;
+  row.tower_gear_equipped = meta.towerGearEquipped;
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

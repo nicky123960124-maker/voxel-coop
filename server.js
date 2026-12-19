@@ -766,7 +766,7 @@ function fullReset() {
   initWorld();
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
-    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {};
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
     send(p.ws, invPayload(p));
@@ -800,8 +800,22 @@ function creditPlayer(by) {
   }
   return null;
 }
+// 每位玩家當局各防禦塔傷害統計：towerStats[type] = { total, maxHit }（含護盾吸收，與傷害排行榜同一計法）
+function recordTowerDamage(by, amount) {
+  if (!(amount > 0) || typeof by !== 'string' || !by.startsWith('tower:')) return;
+  const t = towerById.get(Number(by.slice(6)));
+  if (!t || !t.type) return;
+  const owner = players.get(t.ownerId);
+  if (!owner) return;
+  if (!owner.towerStats) owner.towerStats = {};
+  const n = Math.round(amount);
+  const st = owner.towerStats[t.type] || (owner.towerStats[t.type] = { total: 0, maxHit: 0 });
+  st.total += n;
+  if (n > st.maxHit) st.maxHit = n;
+}
 function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
   if (!m || m._dead) return 0;
+  const _tsBefore = (m.hp || 0) + (m.shield || 0);
   dmg = Math.max(1, Math.round(dmg));
   if (m.boss && m.shield > 0) {
     // 極寒護盾：先扣護盾，護盾吸收的傷害也算進傷害排行榜
@@ -823,6 +837,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
   if (kb > 0) { m.progress = Math.max(0, m.progress - kb); placeMob(m); }
   emitHit({ mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) });
   if (m.hp <= 0) killMob(m, by);
+  recordTowerDamage(by, _tsBefore - ((m.hp || 0) + (m.shield || 0)));
   return dealt;
 }
 // ---------- 掉落物 ----------
@@ -1007,19 +1022,13 @@ function killMob(m, by) {
   const i = mobs.indexOf(m);
   if (i >= 0) mobs.splice(i, 1);
   const killer = typeof by === 'number' ? players.get(by) : null;
-  // 🏰 防禦塔擊殺：賞金與擊殺數只歸建造該塔的玩家（套用建塔者自己的賞金科技）；玩家本人擊殺維持全員分賞金
+  // 擊殺賞金：不管是玩家或任何玩家的塔擊殺，房內所有在線玩家都各自套用自己的賞金科技獲得賞金；擊殺數（塔擊殺）記給建塔者
   const towerKill = typeof by === 'string' && by.startsWith('tower:');
   const towerOwner = towerKill ? creditPlayer(by) : null;
   if (killer) killer.kills++;
   else if (towerOwner && players.get(towerOwner.id) === towerOwner) towerOwner.kills++;
   let bountyShown = m.gold;
-  if (towerKill) {
-    if (towerOwner && players.get(towerOwner.id) === towerOwner) {
-      const bp = techOf(towerOwner).bountyPct || 0;
-      const g = bp > 0 ? Math.round(m.gold * (1 + bp)) : m.gold;
-      towerOwner.gold += g; bountyShown = g; scheduleSave(towerOwner);
-    }
-  } else for (const p of players.values()) {
+  for (const p of players.values()) {
     const bp = techOf(p).bountyPct || 0;
     const g = bp > 0 ? Math.round(m.gold * (1 + bp)) : m.gold;
     p.gold += g;
@@ -1502,7 +1511,7 @@ function removeTower(p, msg) {
   if (idx < 0) return reject('找不到這座砲台（可能已經被拆了）');
   const t = towers[idx];
   const isFree = !!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].free);
-  const countOfType = towers.filter((tw) => tw.type === t.type).length;
+  const countOfType = towers.filter((tw) => tw.type === t.type && tw.ownerId === t.ownerId).length;
   const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
   const refund = isFree ? 0 : towerRefundGold(base, p.techTree);
   towers.splice(idx, 1); towerById.delete(t.id);
@@ -1535,7 +1544,7 @@ function placeTower(p, msg) {
   if (!allowed.includes(type)) {
     return reject('本次未攜帶「' + def.name + '」，請先在大廳配裝');
   }
-  const cost = getTowerCost(type, towers);
+  const cost = getTowerCost(type, towers.filter((tw) => tw.ownerId === p.id)); // 漲價只看自己蓋的同種塔
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
   const others = towers;
   if (!Number.isInteger(x) || !Number.isInteger(z)) return reject('這裡不能建造');
@@ -2231,7 +2240,7 @@ function grantGear(p, gear) {
 
 function resetPlayersForNewRun() {
   for (const p of players.values()) {
-    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {};
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
   }
@@ -2481,7 +2490,7 @@ wss.on('connection', (ws) => {
       const guestStarter = [makeStarterTowerGear()];
       me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'rifle', hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
         inventory: [], equippedGun: makeLootItem('weapon', 1, 'rifle'), equippedBlade: makeLootItem('weapon', 1, 'blade'),
-        damageDealt: 0, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
+        damageDealt: 0, towerStats: {}, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
         towerGearBag: guestStarter, towerGearEquipped: normalizeTowerGearEquipped({}, guestStarter), maxHp: 100, chilled: false,
         clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 },
@@ -2798,6 +2807,10 @@ setInterval(() => {
   }
 
   flushTickFx();
+  for (const p of players.values()) {
+    const sig = JSON.stringify(p.towerStats || {});
+    if (sig !== p._tsSig) { p._tsSig = sig; send(p.ws, { type: 'tower_stats', stats: p.towerStats || {} }); }
+  }
   broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
   } finally {
     inTick = false;

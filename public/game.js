@@ -1797,6 +1797,7 @@ function setBuildMode(on) {
     buildType = activeSlots()[0];
   }
   ghost.visible = on;
+  buildHold = false;
   if (!on) hideRangeRing();
   $('buildBar').classList.toggle('on', on);
   document.body.classList.toggle('buildOn', on);
@@ -1819,7 +1820,7 @@ function updateBuildBar() {
         const icoEl = btn.querySelector('.slotIco');
         if (icoEl && icoEl.dataset.icoKey !== def.icon) { icoEl.innerHTML = icon(def.icon); icoEl.dataset.icoKey = def.icon; }
         const pr = btn.querySelector('.price');
-          const cost = getTowerCost(tKey, list);
+          const cost = getTowerCost(tKey, list.filter((t) => t.ownerId === me.id));
           if (pr && pr.textContent !== '$' + cost) pr.textContent = '$' + cost;
           btn.classList.toggle('poor', me.gold < cost);
       }
@@ -1930,7 +1931,7 @@ function updateGhost() {
   const tList = towerList();
   const def = TOWER_DEFS[buildType];
   const others = tList;
-  const cost = getTowerCost(buildType, tList);
+  const cost = getTowerCost(buildType, tList.filter((t) => t.ownerId === me.id));
   const { gx: cgx, gz: cgz } = worldToTile(x, z);
   const ck = tkey(cgx, cgz);
   // 自動補地板：該格沒地板但緊鄰玩家島 → 視為合法，預覽會同時顯示半透明底座地板
@@ -1990,21 +1991,22 @@ function removeCheck(gx, gz) {
   }
   return { ok: canRemoveTile(gx, gz, playerTiles, monsterTiles, tt), reason: '這裡不能拆除' };
 }
-function tryPlace() {
-  if (!ghostCell) { if (buildType === 'removeTower') showMsg(towerViews.size ? '請把準心對準要拆的砲台' : '場上沒有砲台'); return; }
+function tryPlace(quiet = false) {
+  const warn = (t) => { if (!quiet) showMsg(t); };
+  if (!ghostCell) { if (buildType === 'removeTower') warn(towerViews.size ? '請把準心對準要拆的砲台' : '場上沒有砲台'); return; }
   if (buildType === 'removeTower') {
-    if (!towerViews.has(ghostCell.towerId)) { showMsg('請把準心對準要拆的砲台'); return; }
+    if (!towerViews.has(ghostCell.towerId)) { warn('請把準心對準要拆的砲台'); return; }
     send({ type: 'remove_tower', towerId: ghostCell.towerId });
     return;
   }
   if (buildType === 'remove') {
     const chk = removeCheck(ghostCell.gx, ghostCell.gz);
-    if (!chk.ok) { showMsg(chk.reason); return; }
+    if (!chk.ok) { warn(chk.reason); return; }
     send({ type: 'remove_tile', gx: ghostCell.gx, gz: ghostCell.gz });
     return;
   }
   if (buildType === 'floor') {
-    if (!ghostValid) { showMsg(me.gold < FLOOR_COST ? '金幣不足' : '這裡不能擴建（要接在自己的島或已擴建地板旁的海面）'); return; }
+    if (!ghostValid) { warn(me.gold < FLOOR_COST ? '金幣不足' : '這裡不能擴建（要接在自己的島或已擴建地板旁的海面）'); return; }
     send({ type: 'place_tile', gx: ghostCell.gx, gz: ghostCell.gz });
     // 0ms 本地即時回饋：先在本地長出地板並播音效，等伺服器確認
     const pk = tkey(ghostCell.gx, ghostCell.gz);
@@ -2013,7 +2015,7 @@ function tryPlace() {
     return;
   }
   if (!ghostValid) {
-    showMsg(me.gold < getTowerCost(buildType, towerList()) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList()) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）');
+    warn(me.gold < getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）');
     return;
   }
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
@@ -2083,7 +2085,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) { e.preventDefault(); toggleMount(); }
   if (e.code === 'KeyI' && !e.repeat) toggleInventory();
   if (e.code === 'KeyT' && !e.repeat && !isTypingTarget(e.target)) toggleSpeed();
-  if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleDmgBoard(); }
+  if (e.code === 'Tab' && !isTypingTarget(e.target)) { e.preventDefault(); if (!e.repeat) toggleDmgMode(); }
   // 無盡模式：G / Enter / 0 都能開始（建造模式中也可以，蓋完地板不用先按 B 離開）
   if (!e.repeat && !isTypingTarget(e.target) && (e.code === 'KeyG' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Digit0' || e.code === 'Numpad0')) {
     if (e.code === 'Enter' && gs.over) { /* 交給下面的 restart */ }
@@ -2094,12 +2096,12 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && !e.repeat && !isTypingTarget(e.target)) { e.preventDefault(); callNextWave(); }
   if (buildMode) {
     const sl = activeSlots();
-    if (e.code === 'Digit1') { buildType = sl[0]; updateBuildBar(); }
-    if (e.code === 'Digit2') { buildType = sl[1]; updateBuildBar(); }
-    if (e.code === 'Digit3') { buildType = sl[2]; updateBuildBar(); }
-    if (e.code === 'Digit4') { buildType = 'floor'; updateBuildBar(); }
-    if (e.code === 'Digit5') { buildType = 'remove'; updateBuildBar(); }
-    if (e.code === 'Digit6') { buildType = 'removeTower'; updateBuildBar(); }
+    if (e.code === 'Digit1') { buildHold = false; buildType = sl[0]; updateBuildBar(); }
+    if (e.code === 'Digit2') { buildHold = false; buildType = sl[1]; updateBuildBar(); }
+    if (e.code === 'Digit3') { buildHold = false; buildType = sl[2]; updateBuildBar(); }
+    if (e.code === 'Digit4') { buildHold = false; buildType = 'floor'; updateBuildBar(); }
+    if (e.code === 'Digit5') { buildHold = false; buildType = 'remove'; updateBuildBar(); }
+    if (e.code === 'Digit6') { buildHold = false; buildType = 'removeTower'; updateBuildBar(); }
   } else {
     if (e.code === 'Digit1') setLocalWeapon('rifle');
     if (e.code === 'Digit2') setLocalWeapon('blade');
@@ -2110,15 +2112,38 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let mouseLeftHeld = false, mouseRightHeld = false;
-function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; }
+// 建造模式：按住左鍵連續鋪設地板 / 連續拆除地板（蓋塔、拆塔維持單次點擊）
+let buildHold = false, buildHoldKey = '', buildHoldAt = 0;
+const BUILD_HOLD_MS = 80;
+function stopBuildHold() { buildHold = false; }
+function buildHoldTick() {
+  if (!buildHold) return;
+  if (!buildMode || (buildType !== 'floor' && buildType !== 'remove') || !locked || !me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId) { buildHold = false; return; }
+  if (!ghostCell || ghostCell.gx === undefined || !ghostValid) return;
+  const k = buildType + ':' + ghostCell.gx + ',' + ghostCell.gz;
+  const now = performance.now();
+  if (k === buildHoldKey) return; // 同一格不重複送
+  if (now - buildHoldAt < BUILD_HOLD_MS) return;
+  buildHoldKey = k; buildHoldAt = now;
+  tryPlace(true);
+}
+function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; }
 canvas.addEventListener('mousedown', (e) => {
   if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId) return;
-  if (buildMode) { if (e.button === 0) tryPlace(); return; }
+  if (buildMode) {
+    if (e.button === 0) {
+      tryPlace();
+      if ((buildType === 'floor' || buildType === 'remove') && ghostCell && ghostCell.gx !== undefined) {
+        buildHold = true; buildHoldKey = buildType + ':' + ghostCell.gx + ',' + ghostCell.gz; buildHoldAt = performance.now();
+      }
+    }
+    return;
+  }
   if (e.button === 0) { mouseLeftHeld = true; attack(me.weapon); }
   if (e.button === 2) { mouseRightHeld = true; attack('blade'); }
 });
 window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) mouseLeftHeld = false;
+  if (e.button === 0) { mouseLeftHeld = false; buildHold = false; }
   if (e.button === 2) mouseRightHeld = false;
 });
 window.addEventListener('blur', clearHeldButtons);
@@ -2388,6 +2413,7 @@ function updateTopHud() {
 function handle(m) {
   switch (m.type) {
     case 'pong': updatePingBadge(Math.max(0, performance.now() - Number(m.t || 0))); break;
+    case 'tower_stats': myTowerStats = m.stats || {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); break;
     case 'welcome': {
       hasJoined = true;
       if (reconnecting) {
@@ -2689,7 +2715,7 @@ function handle(m) {
       break;
     }
     case 'hub_returned': {
-      clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
+      myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
       gs.over = false;
       $('gameover').classList.add('hidden');
       $('stageResult').classList.add('hidden');
@@ -2830,7 +2856,7 @@ function handle(m) {
       openLobby({ fromGame: true, postGame: true, tab: 'tech', banner });
       break;
     }
-    case 'game_restart': clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false); {
+    case 'game_restart': myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false); {
       gs.over = false;
       $('gameover').classList.add('hidden');
       for (const [, tv] of towerViews) scene.remove(tv.group);
@@ -3089,7 +3115,7 @@ for (const btn of document.querySelectorAll('#hotbar .slot, #buildBar .bslot')) 
     else if (h === 'blade' && !buildMode) setLocalWeapon('blade');
     else if (h === 'build') setBuildMode(!buildMode);
     else if (h === 'inv') toggleInventory();
-    if (btn.dataset.build && buildMode) { buildType = btn.dataset.build; updateBuildBar(); }
+    if (btn.dataset.build && buildMode) { buildType = btn.dataset.build; buildHold = false; updateBuildBar(); }
   });
 }
 $('buildExitBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); $('buildExitBtn').blur(); if (buildMode) setBuildMode(false); });
@@ -3810,8 +3836,42 @@ function toggleSpeed() { if (me.id) send({ type: 'toggle_speed' }); }
 $('speedBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleSpeed(); });
 $('speedBtn').addEventListener('mousedown', (e) => e.stopPropagation());
 function toggleDmgBoard() { dmgBoardVisible = !dmgBoardVisible; $('dmgBoard').classList.toggle('hidden', !dmgBoardVisible); }
+// ---------- Tab：玩家總傷 ⇄ 我的砲台（當局各塔總傷 / 單發最高）----------
+let dmgMode = 'players', myTowerStats = {}, _lastTowerDmgHtml = '', _lastDmgBoardMsg = null;
+function toggleDmgMode() {
+  dmgMode = dmgMode === 'players' ? 'towers' : 'players';
+  $('dmgBoard').classList.remove('hidden'); dmgBoardVisible = true;
+  renderDmgMode();
+}
+function renderDmgMode() {
+  const tw = dmgMode === 'towers';
+  $('dmgList').classList.toggle('hidden', tw);
+  $('towerDmgList').classList.toggle('hidden', !tw);
+  const bar = $('dmgTitleBar');
+  const ico = bar.querySelector('.hudIco'), lab = bar.querySelector('span:not(.hudIco)');
+  if (ico) ico.innerHTML = tw ? '🏰' : icon('trophy');
+  if (lab) lab.textContent = tw ? '我的砲台' : '玩家總傷';
+  if (tw) { $('dmgTotal').textContent = ''; renderTowerDmgList(); }
+  else if (_lastDmgBoardMsg) { _lastDmgHtml = ''; updateDmgBoard(_lastDmgBoardMsg); }
+}
+function renderTowerDmgList() {
+  const keys = [...activeSlots()];
+  for (const k of Object.keys(myTowerStats)) if (!keys.includes(k) && TOWER_DEFS[k]) keys.push(k);
+  const html = keys.map((k) => {
+    const d = TOWER_DEFS[k] || { name: k, icon: '' };
+    const st = myTowerStats[k] || { total: 0, maxHit: 0 };
+    return '<div class="dmgRow towerDmgRow"><span class="tdName">' + (d.icon ? icon(d.icon) : '') + esc(d.name) + '</span><b>' + Number(st.total || 0).toLocaleString() + '</b><i>最高 ' + Number(st.maxHit || 0).toLocaleString() + '</i></div>';
+  }).join('') || '<div class="dmgRow"><span>尚無防禦塔</span></div>';
+  if (html === _lastTowerDmgHtml) return;
+  _lastTowerDmgHtml = html;
+  $('towerDmgList').innerHTML = html;
+}
+$('dmgTitleBar').addEventListener('click', (e) => { e.stopPropagation(); toggleDmgMode(); });
+$('dmgTitleBar').addEventListener('mousedown', (e) => e.stopPropagation());
 let _lastDmgHtml = '';
+renderDmgMode();
 function updateDmgBoard(m) {
+  if (m.damageBoard) _lastDmgBoardMsg = m;
   if (m.gameSpeed !== undefined && m.gameSpeed !== gameSpeed) { gameSpeed = m.gameSpeed; updateSpeedBtn(); }
   else if (m.gameSpeed !== undefined) gameSpeed = m.gameSpeed;
   if (!m.damageBoard) return;
@@ -3936,6 +3996,7 @@ function tick() {
   if (me.id) {
     updateLocal(dt);
     holdAttackTick();
+    buildHoldTick();
     updateCamera();
     updateGhost();
 

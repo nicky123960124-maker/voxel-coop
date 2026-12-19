@@ -24,6 +24,7 @@ const ROUTES = {
   '/index.html': ['public/index.html', 'text/html; charset=utf-8'],
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/game.js': ['public/game.js', 'text/javascript; charset=utf-8'],
+  '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],

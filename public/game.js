@@ -7,10 +7,13 @@ import {
   RARITIES, WEAPON_DEFS, ATTRIBUTES, sellPrice, TOWER_MAX_LEVEL,
 } from '/shared/world.js';
 import audio from '/audio.js';
+import { icon } from '/icons.js';
 
 // ---------------- DOM ----------------
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
+for (const el of document.querySelectorAll('[data-ico]')) el.innerHTML = icon(el.dataset.ico);
+$('slotBladeIco').innerHTML = icon('blade');
 const joinEl = $('join'), hudEl = $('hud');
 const params = new URLSearchParams(location.search);
 
@@ -483,6 +486,9 @@ function makeTower(t) {
     head.add(voxel(0.66, 0.66, 0.2, 0x3e2723, 0, 0.82, 1.35));
   }
   g.add(head);
+  // 底座飾邊
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.1, 2.08), lambert(0x4b5563)); trim.position.y = 0.5; g.add(trim);
+  const trim2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.3), lambert(0xb0b6c0)); trim2.position.y = 1.42; g.add(trim2);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.09, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
   ring.rotation.x = Math.PI / 2; ring.position.y = 0.56; ring.visible = false; g.add(ring);
   const coreGem = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x000000 }));
@@ -641,23 +647,27 @@ function setBuildMode(on) {
   clearHeldButtons();
   ghost.visible = on;
   $('buildBar').classList.toggle('on', on);
+  document.body.classList.toggle('buildOn', on);
   $('crosshair').classList.toggle('build', on);
   updateBuildBar();
 }
 function updateBuildBar() {
-  const items = [['1', 'mg'], ['2', 'ice'], ['3', 'cannon']];
-  const parts = items.map(([k, t]) => {
-    const s = `[${k}] ${TOWER_DEFS[t].name} ${getTowerCost(t, towerList())}G`;
-    return buildMode && buildType === t ? `<span class="sel">${s}</span>` : s;
-  });
-  const f = FLOOR_COST > 0 ? `[4] 擴建地板 ${FLOOR_COST}G` : `[4] 擴建地板 免費`;
-  parts.push(buildMode && buildType === 'floor' ? `<span class="sel">${f}</span>` : f);
-  const rm = '[5] 拆地板';
-  parts.push(buildMode && buildType === 'remove' ? `<span class="sel">${rm}</span>` : rm);
-  const rt = '[6] 拆砲台';
-  parts.push(buildMode && buildType === 'removeTower' ? `<span class="sel">${rt}</span>` : rt);
-  const act = buildType === 'remove' ? '左鍵 拆地板' : buildType === 'removeTower' ? '左鍵 拆砲台（退 70%）' : '左鍵 放置';
-  $('buildBar').innerHTML = (buildMode ? '<b>建造模式 ON</b> · ' : '[B] 建造模式 · ') + parts.join(' · ') + (buildMode ? ' · ' + act + ' · [B] 離開' : '');
+  const list = towerList();
+  const hb = $('hotbar');
+  if (hb) hb.classList.toggle('hidden', buildMode);
+  for (const btn of $('buildBar').querySelectorAll('.bslot')) {
+    const t = btn.dataset.build;
+    btn.classList.toggle('sel', buildMode && buildType === t);
+    if (t === 'mg' || t === 'ice' || t === 'cannon') {
+      const cost = getTowerCost(t, list);
+      const pr = btn.querySelector('.price');
+      if (pr.textContent !== '$' + cost) pr.textContent = '$' + cost;
+      btn.classList.toggle('poor', me.gold < cost);
+    }
+  }
+  const fb = $('buildBar').querySelector('[data-build="floor"] .slotStat');
+  if (fb) fb.textContent = FLOOR_COST > 0 ? '$' + FLOOR_COST : '免費';
+  updateHotbar();
 }
 
 // 拆砲台：沿準心射線找瞄到的砲台
@@ -1443,7 +1453,52 @@ function updateHud() {
   $('ammoText').textContent = me.weapon !== 'blade' ? (me.reloading > 0 ? '換彈中…' : me.ammo + ' / ' + maxAmmo()) : '—';
   $('killsText').textContent = me.kills;
   $('goldText').textContent = me.gold + 'G';
+  updateHotbar();
 }
+
+// ---------- 戰鬥快捷列（圖示） ----------
+let hotSig = '';
+function updateHotbar() {
+  const gEl = $('slotGun'); if (!gEl) return;
+  const invN = inv.items.length;
+  const sig = [me.weapon, me.gunType, me.gunLevel, me.bladeLevel, me.ammo, me.reloading > 0 ? 1 : 0, invN, gameSpeed, buildMode].join('|');
+  if (sig === hotSig) return;
+  hotSig = sig;
+  const gr = RARITIES[me.gunLevel] || RARITIES[1];
+  const br = RARITIES[me.bladeLevel] || RARITIES[1];
+  const gIco = icon('gun', { variant: me.gunType, color: me.gunLevel === 1 ? '#cbd5e1' : gr.color });
+  if (gEl.dataset.icoSig !== gIco) { $('slotGunIco').innerHTML = gIco; gEl.dataset.icoSig = gIco; }
+  const bIco = icon('blade', { color: me.bladeLevel === 1 ? '#bae6fd' : br.color });
+  if ($('slotBlade').dataset.icoSig !== bIco) { $('slotBladeIco').innerHTML = bIco; $('slotBlade').dataset.icoSig = bIco; }
+  gEl.style.setProperty('--rc', me.gunLevel === 1 ? '#e2e8f0' : gr.color);
+  $('slotBlade').style.setProperty('--rc', me.bladeLevel === 1 ? '#e2e8f0' : br.color);
+  $('slotGunLv').textContent = 'Lv' + me.gunLevel;
+  $('slotGunAmmo').textContent = me.reloading > 0 ? 'R…' : me.ammo + '/' + maxAmmo();
+  $('slotBladeLv').textContent = 'Lv' + me.bladeLevel;
+  gEl.classList.toggle('active', !buildMode && me.weapon !== 'blade');
+  $('slotBlade').classList.toggle('active', !buildMode && me.weapon === 'blade');
+  const c = $('slotInvCount'); c.textContent = invN; c.classList.toggle('zero', invN === 0);
+  const sp = $('slotSpeedIco'); const fast = gameSpeed === 2;
+  if (sp.dataset.fast !== String(fast)) { sp.innerHTML = icon('speed', { fast }); sp.dataset.fast = String(fast); }
+}
+// 快捷列點擊（滑鼠未鎖定時可用）
+for (const btn of document.querySelectorAll('#hotbar .slot, #buildBar .bslot')) {
+  btn.addEventListener('mousedown', (e) => e.stopPropagation());
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation(); e.preventDefault();
+    btn.blur();
+    if (!me.id || settingsOpen) return;
+    const h = btn.dataset.hot;
+    if (h === 'gun' && !buildMode) setLocalWeapon('rifle');
+    else if (h === 'blade' && !buildMode) setLocalWeapon('blade');
+    else if (h === 'build') setBuildMode(!buildMode);
+    else if (h === 'inv') toggleInventory();
+    if (btn.dataset.build && buildMode) { buildType = btn.dataset.build; updateBuildBar(); }
+  });
+}
+const helpBtn = $('helpBtn'), helpPop = $('helpPop');
+helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
 // ---------- 登入 / 註冊 ----------
 let authMode = 'login';
@@ -1520,8 +1575,10 @@ if (params.get('autojoin')) { $('guestBtn').click(); }
 let gameSpeed = 1, dmgBoardVisible = true;
 function updateSpeedBtn() {
   const b = $('speedBtn');
-  b.textContent = '⏩ 速度：' + gameSpeed + 'x [T]';
+  b.textContent = '';
+  b.insertAdjacentHTML('beforeend', '<kbd>T</kbd><span class="slotIco" id="slotSpeedIco"></span><span class="slotStat"><b id="speedText">' + gameSpeed + 'x</b></span>');
   b.classList.toggle('fast', gameSpeed === 2);
+  hotSig = ''; updateHotbar();
 }
 function toggleSpeed() { if (me.id) send({ type: 'toggle_speed' }); }
 $('speedBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleSpeed(); });
@@ -1531,7 +1588,7 @@ function updateDmgBoard(m) {
   if (m.gameSpeed !== undefined && m.gameSpeed !== gameSpeed) { gameSpeed = m.gameSpeed; updateSpeedBtn(); }
   else if (m.gameSpeed !== undefined) gameSpeed = m.gameSpeed;
   if (!m.damageBoard) return;
-  $('dmgTotal').textContent = '全隊總傷害：' + Number(m.totalDamage || 0).toLocaleString();
+  $('dmgTotal').textContent = Number(m.totalDamage || 0).toLocaleString();
   $('dmgList').innerHTML = m.damageBoard.slice(0, 6).map((r, i) => '<div class="dmgRow' + (r.id === me.id ? ' me' : '') + '"><span>#' + (i + 1) + ' ' + esc(r.name) + '</span><b>' + Number(r.damage || 0).toLocaleString() + '</b></div>').join('');
 }
 function updateRecordHud() {
@@ -1712,43 +1769,85 @@ function tick() {
 // ================= 掉落物光柱 / 背包 / 砲台核心 =================
 const lootViews = new Map();
 function makeLootView(d) {
-  const r = RARITIES[d.item.level] || RARITIES[1];
+  const it = d.item;
+  const r = RARITIES[it.level] || RARITIES[1];
+  const isAttr = it.kind === 'attribute' || it.kind === 'tower_core';
+  const isHammer = it.kind === 'hammer';
+  const isBlade = !isAttr && !isHammer && (it.weaponType === 'blade' || it.slot === 'blade');
+  const ac = isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).hex : null;
+  const tint = isHammer ? 0xffc107 : isAttr ? ac : r.hex;
   const grp = new THREE.Group();
   const spinner = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color: r.hex, emissive: r.hex, emissiveIntensity: 0.85 });
-  if (d.item.kind === 'hammer') {
-    spinner.add(voxel(0.1, 0.1, 0.8, 0x8d6e63, 0, -0.1, 0));
-    spinner.add(voxel(0.55, 0.3, 0.3, 0xb0bec5, 0, 0.3, 0));
-    spinner.add(voxel(0.57, 0.08, 0.32, 0xffc107, 0, 0.3, 0));
-  } else if (d.item.kind === 'attribute' || d.item.kind === 'tower_core') {
-    const ac = (ATTRIBUTES[d.item.element] || ATTRIBUTES.fire).hex;
-    mat.color.setHex(ac); mat.emissive.setHex(ac);
-    const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat); spinner.add(c);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 6, 16), new THREE.MeshBasicMaterial({ color: 0x37474f }));
-    ring.rotation.x = Math.PI / 2; spinner.add(ring);
-    for (const a of [0, Math.PI / 2]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.12), new THREE.MeshLambertMaterial({ color: 0x455a64 })); f.rotation.y = a; spinner.add(f); }
+  let orbit = null;
+  const metal = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
+  const accent = metal(tint, { emissive: tint, emissiveIntensity: it.level >= 2 || isAttr || isHammer ? 0.45 : 0.08 });
+  if (isHammer) {
+    // 木柄 + 金色錘頭 + 兩端金屬蓋
+    spinner.add(voxel(0.11, 0.86, 0.11, 0x7a4b25, 0, -0.16, 0));
+    spinner.add(voxel(0.15, 0.1, 0.15, 0x5d3b22, 0, -0.58, 0));
+    spinner.add(voxel(0.15, 0.12, 0.15, 0x9c6b3c, 0, 0.12, 0));
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.34, 0.34), metal(0xf5b700, { emissive: 0xffa000, emissiveIntensity: 0.25 }));
+    head.position.y = 0.36; head.castShadow = true; spinner.add(head);
+    spinner.add(voxel(0.68, 0.1, 0.36, 0xffe082, 0, 0.5, 0));
+    spinner.add(voxel(0.07, 0.38, 0.38, 0xcfd8dc, -0.35, 0.36, 0));
+    spinner.add(voxel(0.07, 0.38, 0.38, 0xcfd8dc, 0.35, 0.36, 0));
+    spinner.rotation.z = 0.25;
+  } else if (isAttr) {
+    // 雙層發光水晶 + 環繞光環
+    const outerMat = new THREE.MeshLambertMaterial({ color: ac, emissive: ac, emissiveIntensity: 0.75, transparent: true, opacity: 0.82 });
+    const outer = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), outerMat); outer.scale.y = 1.35; spinner.add(outer);
+    const innerC = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0xffffff })); innerC.scale.y = 1.35; spinner.add(innerC);
+    orbit = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 6, 28), new THREE.MeshBasicMaterial({ color: ac, transparent: true, opacity: 0.9 }));
+    orbit.rotation.x = Math.PI / 2; spinner.add(orbit);
+    const sat = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    sat.position.set(0.62, 0, 0); orbit.add(sat);
+  } else if (isBlade) {
+    // 光劍：握柄 + 護手 + 發光劍身，傾斜 35°
+    const tilt = new THREE.Group(); tilt.rotation.z = -35 * Math.PI / 180;
+    tilt.add(voxel(0.1, 0.42, 0.1, 0x5d4037, 0, -0.42, 0));
+    tilt.add(voxel(0.13, 0.06, 0.13, 0x90a4ae, 0, -0.66, 0));
+    tilt.add(voxel(0.12, 0.05, 0.12, tint, 0, -0.5, 0));
+    tilt.add(voxel(0.46, 0.07, 0.14, 0xb0bec5, 0, -0.18, 0));
+    const bladeMat = new THREE.MeshLambertMaterial({ color: tint, emissive: tint, emissiveIntensity: 1.1 });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.95, 0.07), bladeMat); blade.position.y = 0.34; tilt.add(blade);
+    const coreB = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.9, 0.08), new THREE.MeshBasicMaterial({ color: 0xffffff })); coreB.position.y = 0.34; tilt.add(coreB);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.06), bladeMat); tip.position.y = 0.84; tip.rotation.z = Math.PI / 4; tilt.add(tip);
+    spinner.add(tilt);
   } else {
-    const c = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), mat); c.rotation.set(0.5, 0.6, 0.2); spinner.add(c);
-    const wt = d.item.weaponType;
-    if (wt === 'blade') spinner.add(voxel(0.08, 0.08, 0.9, 0xe8eef5, 0, 0.0, 0.1));
-    else spinner.add(voxel(wt === 'shotgun' ? 0.2 : 0.12, 0.12, wt === 'sniper' ? 1.1 : 0.8, 0x2b2f36, 0, 0, 0.05));
+    // 迷你體素步槍（依槍種調整比例），以稀有度顏色點綴
+    const wt = it.weaponType;
+    const long = wt === 'sniper', wide = wt === 'shotgun';
+    const body = metal(0x4b5568), dark = metal(0x2b3242), wood = metal(wide ? 0x8a5a34 : 0x6b4a2b);
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.2, wide ? 0.2 : 0.17), body); rec.castShadow = true; spinner.add(rec);
+    spinner.add(voxel(0.64, 0.05, wide ? 0.21 : 0.18, 0x6b7689, 0, 0.11, 0));
+    const bl = long ? 0.72 : 0.46;
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(bl, wide ? 0.11 : 0.08, wide ? 0.11 : 0.08), dark); barrel.position.set(0.31 + bl / 2, 0.03, 0); spinner.add(barrel);
+    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.12), accent); muzzle.position.set(0.31 + bl + 0.02, 0.03, 0); spinner.add(muzzle);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.14), wt === 'rifle' ? body : wood); stock.position.set(-0.45, -0.04, 0); spinner.add(stock);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.11), dark); grip.position.set(-0.16, -0.2, 0); grip.rotation.z = -0.25; spinner.add(grip);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(wide ? 0.2 : 0.14, long ? 0.2 : 0.3, 0.1), wide ? wood : accent); mag.position.set(0.08, -0.22, 0); mag.rotation.z = 0.12; spinner.add(mag);
+    if (long) { spinner.add(voxel(0.34, 0.1, 0.1, 0x111827, -0.04, 0.18, 0)); spinner.add(voxel(0.05, 0.12, 0.12, tint, -0.2, 0.18, 0)); }
+    else spinner.add(voxel(0.2, 0.07, 0.08, tint, -0.05, 0.16, 0));
+    spinner.rotation.z = 0.12;
   }
-  spinner.position.y = 0.75;
+  spinner.scale.setScalar(1.3);
+  spinner.position.y = 0.85;
   grp.add(spinner);
-  const pillarMat = new THREE.MeshBasicMaterial({ color: r.hex, transparent: true, opacity: d.item.level === 1 ? 0.45 : 0.72, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide });
-  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 7, 12, 1, true), pillarMat);
-  pillar.position.y = 3.5; grp.add(pillar);
-  const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.NormalBlending, depthWrite: false }));
-  inner.position.y = 3.5; grp.add(inner);
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.75, 20), new THREE.MeshBasicMaterial({ color: r.hex, transparent: true, opacity: 0.6, depthWrite: false }));
+  // 柔和細光柱
+  const pillarMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: it.level === 1 && !isHammer && !isAttr ? 0.14 : 0.24, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 4.2, 12, 1, true), pillarMat);
+  pillar.position.y = 2.1; grp.add(pillar);
+  // 地面發光環
+  const disc = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.62, 28), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; grp.add(disc);
-  const tagColor = d.item.kind === 'hammer' ? '#ffe082' : (d.item.kind === 'attribute' ? (ATTRIBUTES[d.item.element] || ATTRIBUTES.fire).color : r.color);
-  if (d.item.kind === 'attribute') { const ac = (ATTRIBUTES[d.item.element] || ATTRIBUTES.fire).hex; pillarMat.color.setHex(ac); disc.material.color.setHex(ac); }
-  if (d.item.kind === 'hammer') { pillarMat.color.setHex(0xffc107); disc.material.color.setHex(0xffc107); }
-  const tag = makeLabel(d.item.kind === 'hammer' ? '🔨 ' + d.item.name : d.item.name, tagColor); tag.position.y = 1.75; tag.scale.set(3.0, 0.75, 1); grp.add(tag);
+  const discIn = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.18, depthWrite: false }));
+  discIn.rotation.x = -Math.PI / 2; discIn.position.y = 0.025; grp.add(discIn);
+  const tagColor = isHammer ? '#ffe082' : isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).color : r.color;
+  const tagText = isHammer ? '🔨' : (isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).icon + ' Lv' + (it.level || 1) : 'Lv' + it.level);
+  const tag = makeLabel(tagText, tagColor); tag.position.y = 1.62; tag.scale.set(1.3, 0.5, 1); grp.add(tag);
   grp.position.set(d.x, d.y, d.z);
   scene.add(grp);
-  return { group: grp, spinner, pillar, level: d.item.level, phase: Math.random() * 6 };
+  return { group: grp, spinner, pillar, orbit, level: it.level, phase: Math.random() * 6 };
 }
 function addLootView(d) { if (!d || lootViews.has(d.id)) return; lootViews.set(d.id, makeLootView(d)); }
 function removeLootView(id) { const v = lootViews.get(id); if (v) { scene.remove(v.group); lootViews.delete(id); } }
@@ -1762,7 +1861,8 @@ function updateLootViews(dt, t) {
   for (const v of lootViews.values()) {
     v.spinner.rotation.y += dt * 1.8;
     v.spinner.position.y = 0.75 + Math.sin(t * 2.5 + v.phase) * 0.15;
-    v.pillar.material.opacity = (v.level === 1 ? 0.4 : 0.68) + Math.sin(t * 3 + v.phase) * 0.1;
+    v.pillar.material.opacity = (v.level === 1 ? 0.14 : 0.24) + Math.sin(t * 3 + v.phase) * 0.05;
+    if (v.orbit) v.orbit.rotation.z += dt * 2.4;
   }
 }
 
@@ -1802,11 +1902,16 @@ function updateTowerPrompt() {
   if (!socketTarget) { promptEl.classList.add('hidden'); return; }
   const core = bestCore();
   const hc = hammerCount();
-  const eLine = core ? '按 <b>[E]</b> 裝入 ' + esc(core.name) : '<span class="cur">[E] 裝入屬性（背包沒有屬性核心）</span>';
-  const uLine = socketTarget.level >= TOWER_MAX_LEVEL ? '<span class="up">已達最高等級 Lv' + TOWER_MAX_LEVEL + '</span>'
-    : hc > 0 ? '<span class="up">按 <b>[U]</b> 用鎚子升級防禦塔 (Lv' + socketTarget.level + '→Lv' + (socketTarget.level + 1) + ')　🔨×' + hc + '</span>'
-    : '<span class="cur">[U] 鎚子升級（背包沒有強化鎚）</span>';
-  promptEl.innerHTML = eLine + '　｜　' + uLine + '<br><span class="cur">' + towerDesc(socketTarget) + '</span>';
+  const tv = socketTarget;
+  const ta = tv.attrKey && ATTRIBUTES[tv.attrKey];
+  const eItem = core
+    ? '<span class="pItem" title="裝入 ' + esc(core.name) + '"><span class="pIco">' + icon('attr_' + (attrOf(core).id || core.element || 'fire')) + '</span><kbd>E</kbd><b style="color:' + attrOf(core).color + '">Lv' + (core.level || 1) + '</b></span>'
+    : '<span class="pItem off" title="背包沒有屬性"><span class="pIco">' + icon('attr_fire') + '</span><kbd>E</kbd><b>—</b></span>';
+  const maxed = tv.level >= TOWER_MAX_LEVEL;
+  const uItem = '<span class="pItem' + (hc > 0 && !maxed ? '' : ' off') + '" title="鎚子升級防禦塔"><span class="pIco">' + icon('hammer') + '</span><kbd>U</kbd><b>×' + hc + '</b>'
+    + '<b class="lv">' + (maxed ? 'Lv' + TOWER_MAX_LEVEL + ' MAX' : 'Lv' + tv.level + '→' + (tv.level + 1)) + '</b></span>';
+  const cur = '<span class="cur"><b class="lv">Lv' + tv.level + '</b>' + (ta ? '<span class="pIco sm">' + icon('attr_' + tv.attrKey) + '</span><span style="color:' + ta.color + '">Lv' + (tv.attrLevel || 1) + '</span>' : '') + '</span>';
+  promptEl.innerHTML = '<div class="pRow">' + eItem + uItem + '</div>' + cur;
   promptEl.style.borderColor = core ? attrOf(core).color : '#cbd5e1';
   promptEl.classList.remove('hidden');
 }
@@ -1852,37 +1957,46 @@ function toggleInventory(force) {
   if (invOpen) { if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } renderInventory(); }
 }
 function esc(s) { return String(s).replace(/[<>&"]/g, ''); }
-function sellBtn(it) { return '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '">賣出 (+' + sellPrice(it) + 'G)</button>'; }
+const coinSm = () => icon('coin').replace('<svg', '<svg style="width:15px;height:15px;display:inline-block;vertical-align:-3px"');
+function sellBtn(it) { return '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '" title="賣出">' + coinSm() + ' +' + sellPrice(it) + 'G</button>'; }
+function weaponIco(it) {
+  const r = RARITIES[it.level] || RARITIES[1];
+  return it.slot === 'blade' || it.weaponType === 'blade' ? icon('blade', { color: it.level === 1 ? '#bae6fd' : r.color }) : icon('gun', { variant: it.weaponType, color: it.level === 1 ? '#cbd5e1' : r.color });
+}
 function itemRow(it, action, label) {
   const r = RARITIES[it.level] || RARITIES[1];
-  const pref = isAttrItem(it) && it.id === inv.preferredCoreId;
-  const detail = '傷害 ' + it.damage + (it.slot === 'gun' ? ' · 彈匣 ' + it.maxAmmo : '');
-  return '<div class="invItem' + (pref ? ' pref' : '') + '" style="border-left-color:' + r.color + '">'
-    + '<div class="invIcon" style="background:' + r.color + '"></div>'
-    + '<div class="invInfo"><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</b><small>' + detail + '</small></div>'
-    + '<button data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button>' + sellBtn(it) + '</div>';
+  const wd = WEAPON_DEFS[it.weaponType] || {};
+  return '<div class="invItem" style="--rc:' + r.color + ';border-left-color:' + r.color + '" title="' + esc(it.name) + '">'
+    + '<span class="lvBadge">Lv' + it.level + '</span><div class="cardIco">' + weaponIco(it) + '</div>'
+    + '<div class="invName" style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</div>'
+    + '<div class="invStats"><span>⚔ ' + it.damage + '</span>' + (it.slot === 'gun' ? '<span>▮ ' + it.maxAmmo + '</span>' : '') + (wd.fireCd ? '<span>⏱ ' + wd.fireCd + 's</span>' : '') + '</div>'
+    + '<div class="invBtns"><button class="equipBtn" data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button>' + sellBtn(it) + '</div></div>';
 }
 function attrRow(it) {
   const a = attrOf(it);
   const pref = it.id === inv.preferredCoreId;
   const pw = 1 + 0.35 * (Math.max(1, it.level || 1) - 1);
-  return '<div class="invItem' + (pref ? ' pref' : '') + '" style="border-left-color:' + a.color + '">'
-    + '<div class="invIcon" style="background:' + a.color + '"></div>'
-    + '<div class="invInfo"><b style="color:' + a.color + '">' + esc(it.name) + (pref ? ' ★' : '') + '</b><small>' + a.desc + ' · 威力 ×' + pw.toFixed(2) + '</small></div>'
-    + '<button data-act="prefer" data-id="' + esc(it.id) + '">' + (pref ? '已設優先' : '設為優先') + '</button>' + sellBtn(it) + '</div>';
+  return '<div class="invItem' + (pref ? ' pref' : '') + '" style="--rc:' + a.color + ';border-left-color:' + a.color + '" title="' + esc(it.name) + ' · ' + esc(a.desc) + '">'
+    + (pref ? '<span class="starBadge">★</span>' : '') + '<span class="lvBadge">Lv' + (it.level || 1) + '</span>'
+    + '<div class="cardIco">' + icon('attr_' + (a.id || it.element || 'fire')) + '</div>'
+    + '<div class="invName" style="color:' + a.color + '">' + esc(it.name) + '</div>'
+    + '<div class="invStats"><span>威力 ×' + pw.toFixed(2) + '</span></div>'
+    + '<div class="invBtns"><button class="prefBtn' + (pref ? ' on' : '') + '" data-act="prefer" data-id="' + esc(it.id) + '">' + (pref ? '★ 優先' : '設優先') + '</button>' + sellBtn(it) + '</div></div>';
 }
 function hammerRow(count) {
   const it = inv.items.find((x) => x.kind === 'hammer');
-  return '<div class="invItem" style="border-left-color:#ffc107"><div class="invIcon" style="background:#ffc107"></div>'
-    + '<div class="invInfo"><b style="color:#ffe082">🔨 強化鎚 ×' + count + '</b><small>走到防禦塔旁按 [U]，消耗 1 把讓防禦塔升 1 級（最高 Lv' + TOWER_MAX_LEVEL + '）</small></div>'
-    + '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '">賣出 1 把 (+' + sellPrice(it) + 'G)</button></div>';
+  return '<div class="invItem" style="--rc:#ffc107;border-left-color:#ffc107" title="走到防禦塔旁按 [U] 升級"><span class="cntBadge">×' + count + '</span>'
+    + '<div class="cardIco">' + icon('hammer') + '</div>'
+    + '<div class="invName" style="color:#ffe082">強化鎚 ×' + count + '</div>'
+    + '<div class="invStats"><span><kbd>U</kbd> 升級塔</span></div>'
+    + '<div class="invBtns">' + sellBtn(it) + '</div></div>';
 }
 function equippedRow(it, slotName) {
   if (!it) return '';
   const r = RARITIES[it.level] || RARITIES[1];
-  return '<div class="invItem eq" style="border-left-color:' + r.color + '"><div class="invIcon" style="background:' + r.color + '"></div>'
-    + '<div class="invInfo"><small>' + slotName + '</small><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</b></div>'
-    + '<span class="eqTag">裝備中（不可賣出）</span></div>';
+  return '<div class="invItem eq" style="--rc:' + r.color + ';border-left-color:' + r.color + '"><span class="lvBadge">Lv' + it.level + '</span><div class="cardIco">' + weaponIco(it) + '</div>'
+    + '<div class="invInfo"><small>' + slotName + '</small><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</b><span class="invStats"><span>⚔ ' + it.damage + '</span></span></div>'
+    + '<span class="eqTag">裝備中</span></div>';
 }
 function applyInventory(m) {
   if (m.inventory) inv.items = m.inventory;
@@ -1906,7 +2020,14 @@ function renderInventory() {
   const weapons = inv.items.filter((it) => it.kind === 'weapon').sort((a, b) => b.level - a.level);
   const cores = inv.items.filter(isAttrItem).sort((a, b) => b.level - a.level);
   const hammers = hammerCount();
-  invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>背包</h2><span>[I] 或 Esc 關閉　·　金幣 ' + me.gold + 'G</span></div>'
+  invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
+    + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span>'
+    + '<button class="sellAllBtn" data-act="sellall">一鍵賣出多餘裝備</button><span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span></div></div>'
+    + '<h3>目前裝備</h3><div class="invList eqList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
+    + '<h3>武器 <span class="n">' + weapons.length + '</span></h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">—</div>') + '</div>'
+    + '<h3>屬性 <span class="n">' + cores.length + '</span></h3><div class="invList">' + (cores.length ? cores.map(attrRow).join('') : '<div class="invEmpty">—</div>') + '</div>'
+    + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">—</div>') + '</div>'
+    + '<div class="invFoot"><span><kbd>E</kbd>' + icon('attr_fire').replace('<svg', '<svg class="pIco"') + '裝屬性</span><span><kbd>U</kbd>' + icon('hammer').replace('<svg', '<svg class="pIco"') + '升級塔</span></div></div>';
     + '<h3>目前裝備</h3><div class="invList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
     + '<h3>武器（' + weapons.length + '）</h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">還沒有武器掉落物</div>') + '</div>'
     + '<h3>屬性核心（' + cores.length + '）</h3><div class="invList">' + (cores.length ? cores.map(attrRow).join('') : '<div class="invEmpty">還沒有屬性核心（🔥火焰 ❄️寒冰 ⚡雷電 ☠️劇毒）</div>') + '</div>'

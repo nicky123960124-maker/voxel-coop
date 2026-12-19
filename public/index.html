@@ -14,9 +14,10 @@
 
 <div id="hud" class="hidden">
   <div id="crosshair"></div>
-  <div class="panel top-center">
+
+  <div class="panel glass top-center">
     <div class="waveBadge" id="crystalText">怪物水晶：沉睡中</div>
-    <div class="row"><span>核心生命</span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
+    <div class="row coreRow"><span class="hudIco" data-ico="crystal"></span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
     <div class="waveInfo" id="crystalInfo">準備中…</div>
   </div>
   <div id="diffBanner" class="hidden">
@@ -26,24 +27,74 @@
     </div>
     <div id="diffSub">若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可</div>
   </div>
-  <button id="nextWaveBtn" type="button" class="hidden">⏩ 呼叫下一波 [N]</button>
-  <div class="panel top-left">
-    <div class="row"><span>生命</span><div class="bar"><div id="hpFill"></div></div><b id="hpText">100</b></div>
-    <div class="row"><span>金幣</span><b id="goldText" class="gold">250G</b></div>
-    <div class="row"><span>武器</span><b id="weaponText">突擊步槍 Lv1</b><span id="ammoText">30 / 30</span></div>
+  <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd></button>
+
+  <div class="panel glass top-left">
+    <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
+    <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
+    <div class="row legacyWeapon"><span>武器</span><b id="weaponText">突擊步槍 Lv1</b><span id="ammoText">30 / 30</span></div>
   </div>
-  <button id="speedBtn" type="button" class="speedBtn">⏩ 速度：1x [T]</button>
-  <div class="panel top-right">
-    <div>擊殺：<b id="killsText">0</b></div>
-    <div>在線：<b id="onlineText">1</b></div>
-    <div>砲台：<b id="towerCountText">0</b></div>
-    <div id="pingBadge">Ping --</div>
-    <button id="settingsBtn" class="settingsBtn" type="button">⚙ 設定 (Esc)</button>
+
+  <div class="panel glass top-right">
+    <div class="statPills">
+      <span class="pill" title="擊殺"><span class="hudIco" data-ico="skull"></span><b id="killsText">0</b></span>
+      <span class="pill" title="在線"><span class="hudIco" data-ico="players"></span><b id="onlineText">1</b></span>
+      <span class="pill" title="砲台"><span class="hudIco" data-ico="turret"></span><b id="towerCountText">0</b></span>
+    </div>
+    <div class="statPills sub">
+      <span class="pill pingPill"><span class="pingDot"></span><span id="pingBadge">Ping --</span></span>
+      <button id="settingsBtn" class="settingsBtn" type="button" title="設定 (Esc)"><span class="hudIco" data-ico="gear"></span><kbd>Esc</kbd></button>
+    </div>
     <div id="recordHud" class="recordHud hidden"></div>
   </div>
-  <div id="dmgBoard" class="panel dmgBoard"><div class="dmgTitle">⚔ 傷害排行榜</div><div id="dmgTotal">全隊總傷害：0</div><div id="dmgList"></div><div class="dmgHint">[Tab] 顯示 / 隱藏</div></div>
-  <div id="buildBar" class="panel buildbar">[B] 建造模式 · [1] 機槍塔 100G · [2] 寒冰塔 140G · [3] 加農砲 190G · [4] 擴建地板 免費 · [5] 拆地板 · [6] 拆砲台</div>
-  <div id="hint" class="panel bottom">WASD 移動 · 滑鼠 視角 · 空白鍵 跳躍 · 左鍵 射擊/揮刀 · 右鍵 快速揮刀 · 1 步槍 / 2 方塊刀 · R 換彈 · B 建造模式 · G 開始無盡模式 · N 呼叫下一波 · I 背包 · E 裝入屬性 · U 鎚子升級防禦塔 · T 2倍速 · Tab 傷害榜 · Esc 設定</div>
+
+  <div id="dmgBoard" class="panel glass dmgBoard">
+    <div class="dmgTitle" title="全隊總傷害"><span class="hudIco" data-ico="trophy"></span><span>總傷</span><b id="dmgTotal">全隊總傷害：0</b><kbd>Tab</kbd></div>
+    <div id="dmgList"></div>
+    <div class="dmgHint hidden">[Tab] 顯示 / 隱藏</div>
+  </div>
+
+  <!-- 戰鬥快捷列 -->
+  <div id="hotbar" class="hotbar">
+    <button class="slot" type="button" data-hot="gun" id="slotGun" title="槍械 [1]">
+      <kbd>1</kbd><span class="slotIco" id="slotGunIco"></span><span class="slotStat"><b id="slotGunLv">Lv1</b><i id="slotGunAmmo">30/30</i></span>
+    </button>
+    <button class="slot" type="button" data-hot="blade" id="slotBlade" title="體素光劍 [2]">
+      <kbd>2</kbd><span class="slotIco" id="slotBladeIco"></span><span class="slotStat"><b id="slotBladeLv">Lv1</b></span>
+    </button>
+    <span class="hotDiv"></span>
+    <button class="slot util" type="button" data-hot="build" id="slotBuild" title="建造模式 [B]">
+      <kbd>B</kbd><span class="slotIco" data-ico="build"></span><span class="slotStat"><b>建造</b></span>
+    </button>
+    <button class="slot util" type="button" data-hot="inv" id="slotInv" title="背包 [I]">
+      <kbd>I</kbd><span class="slotIco" data-ico="backpack"></span><span class="cnt" id="slotInvCount">0</span>
+    </button>
+    <button id="speedBtn" type="button" class="slot util speedBtn" title="速度 [T]">
+      <kbd>T</kbd><span class="slotIco" id="slotSpeedIco"></span><span class="slotStat"><b id="speedText">1x</b></span>
+    </button>
+  </div>
+
+  <!-- 建造快捷列 -->
+  <div id="buildBar" class="panel buildbar">
+    <button class="slot bslot" type="button" data-build="mg" title="機槍塔"><kbd>1</kbd><span class="slotIco" data-ico="turret"></span><span class="slotStat price" data-price="mg">$100</span></button>
+    <button class="slot bslot" type="button" data-build="ice" title="寒冰塔"><kbd>2</kbd><span class="slotIco" data-ico="frost"></span><span class="slotStat price" data-price="ice">$140</span></button>
+    <button class="slot bslot" type="button" data-build="cannon" title="加農砲"><kbd>3</kbd><span class="slotIco" data-ico="cannon"></span><span class="slotStat price" data-price="cannon">$190</span></button>
+    <span class="hotDiv"></span>
+    <button class="slot bslot" type="button" data-build="floor" title="擴建地板"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat">免費</span></button>
+    <button class="slot bslot" type="button" data-build="remove" title="拆地板"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆地</span></button>
+    <button class="slot bslot" type="button" data-build="removeTower" title="拆砲台（退 70%）"><kbd>6</kbd><span class="slotIco" data-ico="tower_dismantle"></span><span class="slotStat">拆塔</span></button>
+    <span class="exitBadge"><kbd>B</kbd>✕</span>
+  </div>
+
+  <div id="hint" class="helpWrap">
+    <button id="helpBtn" class="helpBtn" type="button" title="操作說明">?</button>
+    <div id="helpPop" class="helpPop hidden">
+      <span><kbd>WASD</kbd>移動</span><span><kbd>滑鼠</kbd>視角</span><span><kbd>空白鍵</kbd>跳躍</span><span><kbd>左鍵</kbd>射擊/揮刀</span><span><kbd>右鍵</kbd>快速揮刀</span>
+      <span><kbd>1</kbd>步槍</span><span><kbd>2</kbd>方塊刀</span><span><kbd>R</kbd>換彈</span><span><kbd>B</kbd>建造模式</span><span><kbd>G</kbd>開始無盡模式</span>
+      <span><kbd>N</kbd>呼叫下一波</span><span><kbd>I</kbd>背包</span><span><kbd>E</kbd>裝入屬性</span><span><kbd>U</kbd>鎚子升級防禦塔</span><span><kbd>T</kbd>2倍速</span>
+      <span><kbd>Tab</kbd>傷害榜</span><span><kbd>Esc</kbd>設定</span>
+    </div>
+  </div>
   <div id="msg"></div>
   <div id="dead" class="hidden">你倒下了…<br><small>3 秒後在核心附近重生</small></div>
   <div id="gameover" class="hidden">核心被摧毀了！<br><small id="gameoverSub">按 Enter 重新開始</small></div>
@@ -68,9 +119,10 @@
 </div>
 
 <div id="join">
-  <div class="card">
+  <div class="card loginCard">
+    <div class="loginEmblem" data-ico="crystal"></div>
     <h1>方塊小島 · 動作塔防</h1>
-    <p>第三人稱體素多人合作 · 擴建地板連通怪物水晶，選難度迎戰，守住核心並清空怪物</p>
+    <p>多人合作 · 擴建地板連通怪物水晶 · 守住核心</p>
     <div class="authTabs">
       <button id="tabLogin" type="button" class="authTab active">登入</button>
       <button id="tabRegister" type="button" class="authTab">註冊新帳號</button>
@@ -81,7 +133,7 @@
     <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
     <div id="recordBox" class="recordBox hidden"></div>
     <p id="joinErr" class="err"></p>
-    <p class="small">進入後點擊畫面鎖定滑鼠，Esc 解除</p>
+    <p class="small">點擊畫面鎖定滑鼠 · Esc 解除</p>
   </div>
 </div>
 

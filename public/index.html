@@ -88,7 +88,7 @@
   <div id="buildBar" class="panel buildbar">
     <button class="slot bslot" type="button" data-slot="0" data-build="mg" title="機槍塔"><kbd>1</kbd><span class="slotIco" data-ico="turret"></span><span class="slotStat price" data-price="slot0">$100</span></button>
     <button class="slot bslot" type="button" data-slot="1" data-build="ice" title="寒冰塔"><kbd>2</kbd><span class="slotIco" data-ico="frost"></span><span class="slotStat price" data-price="slot1">$140</span></button>
-    <button class="slot bslot ptSlot" type="button" data-slot="2" data-build="player_tower" title="玩家塔（免費・限 1 座）"><kbd>3</kbd><span class="slotIco" data-ico="player_tower"></span><span class="slotStat price" data-price="player_tower">免費 0/1</span></button>
+    <button class="slot bslot" type="button" data-slot="2" data-build="cannon" title="加農砲"><kbd>3</kbd><span class="slotIco" data-ico="cannon"></span><span class="slotStat price" data-price="slot2">$190</span></button>
     <span class="hotDiv"></span>
     <button class="slot bslot" type="button" data-build="floor" title="擴建地板"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat">免費</span></button>
     <button class="slot bslot" type="button" data-build="remove" title="拆地板"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆地</span></button>
@@ -171,14 +171,12 @@
       <div class="lobbyPane hidden" data-pane="loadout">
         <div id="loadoutSlots" class="loadoutSlots"></div>
         <div id="loadoutGrid" class="loadoutGrid"></div>
-        <p class="small">開局前 5 選 2 帶上場（[1]、[2] 號槽），第 [3] 槽固定為免費「玩家塔」（限 1 座，可自由拆放遷移）。</p>
+        <p class="small" id="loadoutHint">選擇 <b>3</b> 座防禦塔上陣（已選 <span id="loadoutCount">3</span>/3）。點卡片選取，再點一次取消；[1]、[2]、[3] 號建造槽依選取順序排列。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="tech">
         <div class="techGroupTitle">👤 角色科技</div>
         <div id="techGridPlayer" class="techGrid"></div>
-        <div class="techGroupTitle">🗼 玩家塔科技</div>
-        <div id="techGridPTower" class="techGrid"></div>
-        <p class="small">科技樹為永久升級，角色與玩家塔加成在遊戲中自動生效。</p>
+        <p class="small">科技樹為永久升級，角色加成在遊戲中自動生效。已點過的舊「玩家塔」科技鑽石會自動全額退還。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="skins"><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
     </div>

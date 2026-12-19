@@ -34,27 +34,26 @@ export const TOWER_DEFS = {
   cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 26, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
   barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '士兵固定駐守在旁邊一格陸地擋怪，敵人要先打倒士兵才能通過（Lv5 起 3 名）' },
   spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
-  player_tower: { key: 'player_tower', name: '玩家塔', icon: 'player_tower', cost: 0, range: 9.5, cooldown: 0.65, damage: 12, free: true, limitPerPlayer: 1, desc: '免費全能光束塔（限 1 座，自由拆放與遷移，吃科技樹）' },
 };
 export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes'];
-export const DEFAULT_LOADOUT = ['mg', 'ice'];
-export const PLAYER_TOWER_TYPE = 'player_tower';
+export const LOADOUT_SIZE = 3; // 5 選 3：一次帶 3 座防禦塔上陣
+export const DEFAULT_LOADOUT = ['mg', 'ice', 'cannon'];
 export function normalizeLoadout(list) {
   const out = [];
   if (Array.isArray(list)) {
     for (const k of list) {
       if (typeof k === 'string' && LOADOUT_TOWERS.includes(k) && !out.includes(k)) {
         out.push(k);
-        if (out.length === 2) break;
+        if (out.length === LOADOUT_SIZE) break;
       }
     }
   }
   for (const k of DEFAULT_LOADOUT) {
-    if (out.length >= 2) break;
+    if (out.length >= LOADOUT_SIZE) break;
     if (!out.includes(k)) out.push(k);
   }
   for (const k of LOADOUT_TOWERS) {
-    if (out.length >= 2) break;
+    if (out.length >= LOADOUT_SIZE) break;
     if (!out.includes(k)) out.push(k);
   }
   return out;
@@ -381,20 +380,37 @@ export const TECH_NODES = {
   spd: { id: 'spd', group: 'player', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
   gold: { id: 'gold', group: 'player', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
   luck: { id: 'luck', group: 'player', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
-  pt_dmg: { id: 'pt_dmg', group: 'ptower', name: '光束威力', icon: '⚡', max: 10, base: 15, step: 15, per: 0.12, desc: '玩家塔傷害 +12% / 級' },
-  pt_spd: { id: 'pt_spd', group: 'ptower', name: '超頻射速', icon: '⏩', max: 8, base: 15, step: 15, per: 0.08, desc: '玩家塔攻速 +8% / 級' },
-  pt_rng: { id: 'pt_rng', group: 'ptower', name: '遠距鎖定', icon: '🎯', max: 5, base: 20, step: 20, per: 0.8, desc: '玩家塔射程 +0.8 格 / 級' },
-  pt_spl: { id: 'pt_spl', group: 'ptower', name: '能量濺射', icon: '💥', max: 5, base: 25, step: 25, per: 0.15, desc: '玩家塔命中濺射周圍敵人（15%×等級）' },
 };
 export const PLAYER_TECH_IDS = ['atk', 'hp', 'spd', 'gold', 'luck'];
-export const PTOWER_TECH_IDS = ['pt_dmg', 'pt_spd', 'pt_rng', 'pt_spl'];
-export const TECH_IDS = [...PLAYER_TECH_IDS, ...PTOWER_TECH_IDS];
+export const TECH_IDS = [...PLAYER_TECH_IDS];
 export function techLevel(tree, id) {
   const n = TECH_NODES[id]; if (!n) return 0;
   const v = tree && typeof tree === 'object' ? Number(tree[id]) : 0;
   return Math.max(0, Math.min(n.max, Math.floor(v) || 0));
 }
 export function techCost(id, lv) { const n = TECH_NODES[id]; return n ? n.base + lv * n.step : Infinity; }
+// 已移除的「玩家塔」科技節點（原公式 base/step/max 保留，用來精準計算退還鑽石）
+export const REMOVED_PTOWER_TECH = {
+  pt_dmg: { max: 10, base: 15, step: 15 },
+  pt_spd: { max: 8, base: 15, step: 15 },
+  pt_rng: { max: 5, base: 20, step: 20 },
+  pt_spl: { max: 5, base: 25, step: 25 },
+};
+// 若科技樹含舊玩家塔節點：依原公式 cost(lv)=base+lv*step 加總已花費鑽石並移除這些 key。
+// 回傳 { changed, refund, tree }；沒有舊節點時 changed=false。
+export function refundRemovedPlayerTowerTech(tree) {
+  const src = tree && typeof tree === 'object' ? tree : {};
+  const out = { ...src };
+  let refund = 0, changed = false;
+  for (const [id, n] of Object.entries(REMOVED_PTOWER_TECH)) {
+    if (!(id in out)) continue;
+    const lv = Math.max(0, Math.min(n.max, Math.floor(Number(out[id])) || 0));
+    for (let k = 0; k < lv; k++) refund += n.base + k * n.step;
+    delete out[id];
+    changed = true;
+  }
+  return { changed, refund, tree: out };
+}
 export function techBonuses(tree) {
   const L = (id) => techLevel(tree, id);
   return {
@@ -403,23 +419,6 @@ export function techBonuses(tree) {
     speedMult: 1 + TECH_NODES.spd.per * L('spd'),
     startGold: START_GOLD + TECH_NODES.gold.per * L('gold'),
     luckMult: 1 + TECH_NODES.luck.per * L('luck'),
-    ptDmgMult: 1 + TECH_NODES.pt_dmg.per * L('pt_dmg'),
-    ptRateMult: 1 + TECH_NODES.pt_spd.per * L('pt_spd'),
-    ptRangeAdd: TECH_NODES.pt_rng.per * L('pt_rng'),
-    ptSplashRatio: TECH_NODES.pt_spl.per * L('pt_spl'),
-    ptSplashLv: L('pt_spl'),
-  };
-}
-export function playerTowerStats(level, tree) {
-  const def = TOWER_DEFS.player_tower;
-  const lm = towerLevelMult(level || 1);
-  const b = techBonuses(tree);
-  return {
-    damage: Math.round(def.damage * lm.dmg * b.ptDmgMult),
-    cooldown: def.cooldown / (lm.rate * b.ptRateMult),
-    range: def.range * lm.range + b.ptRangeAdd,
-    splashRatio: b.ptSplashRatio,
-    splashRadius: b.ptSplashLv > 0 ? 2.4 + 0.25 * b.ptSplashLv : 0,
   };
 }
 

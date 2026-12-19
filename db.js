@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { refundRemovedPlayerTowerTech } from './shared/world.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
@@ -79,6 +80,15 @@ function parseJsonField(v, d) {
   return v;
 }
 
+// 舊玩家塔科技退鑽：若 tech_tree 含已移除的 pt_* 節點，計算退款並清掉 key（回傳是否有變更）
+function applyPtRefund(meta) {
+  const rr = refundRemovedPlayerTowerTech(meta.techTree);
+  if (!rr.changed) return null;
+  meta.techTree = rr.tree;
+  meta.diamonds = Math.max(0, Math.round(meta.diamonds || 0)) + rr.refund;
+  return rr.refund;
+}
+
 function rowToProfile(r) {
   if (!r) return null;
   return {
@@ -94,8 +104,17 @@ function rowToProfile(r) {
     techTree: parseJsonField(r.tech_tree, {}),
     ownedSkins: parseJsonField(r.owned_skins, ['default']),
     equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
-    towerLoadout: parseJsonField(r.tower_loadout, ['mg', 'ice']),
+    towerLoadout: parseJsonField(r.tower_loadout, ['mg', 'ice', 'cannon']),
   };
+}
+
+// 讀取帳號時自動退還舊玩家塔科技鑽石並存檔（只在真的有舊節點時寫入）
+async function migratePtRefund(key, prof) {
+  if (!prof) return prof;
+  if (!refundRemovedPlayerTowerTech(prof.techTree).changed) return prof;
+  const r = await updateMeta(key, (meta) => { applyPtRefund(meta); return { ok: true }; });
+  if (r && r.profile) return { ...r.profile, passwordHash: prof.passwordHash };
+  return prof;
 }
 
 export const accountKey = (name) => String(name || '').trim().toLowerCase();
@@ -103,10 +122,10 @@ export const accountKey = (name) => String(name || '').trim().toLowerCase();
 export async function getAccount(key) {
   if (mode === 'postgres') {
     const { rows } = await pool.query('SELECT * FROM players WHERE username = $1', [key]);
-    return rows[0] ? { ...rowToProfile(rows[0]), passwordHash: rows[0].password_hash } : null;
+    return migratePtRefund(key, rows[0] ? { ...rowToProfile(rows[0]), passwordHash: rows[0].password_hash } : null);
   }
   const r = loadJson()[key];
-  return r ? { ...rowToProfile(r), passwordHash: r.password_hash } : null;
+  return migratePtRefund(key, r ? { ...rowToProfile(r), passwordHash: r.password_hash } : null);
 }
 
 export async function createAccount(key, displayName, passwordHash) {
@@ -118,7 +137,7 @@ export async function createAccount(key, displayName, passwordHash) {
   }
   const db = loadJson();
   if (db[key]) return null;
-  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [], diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default', tower_loadout: ['mg', 'ice'] };
+  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [], diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default', tower_loadout: ['mg', 'ice', 'cannon'] };
   await saveJson();
   return rowToProfile(db[key]);
 }
@@ -156,12 +175,21 @@ export async function updateMeta(key, mutator) {
       const { rows } = await client.query('SELECT * FROM players WHERE username = $1 FOR UPDATE', [key]);
       if (!rows[0]) { await client.query('ROLLBACK'); return { ok: false, error: '找不到帳號', missing: true }; }
       const prof = rowToProfile(rows[0]);
-      const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice'] };
+      const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'] };
+      const ptRefund = applyPtRefund(meta);
       const r = mutator(meta) || { ok: true };
-      if (!r.ok) { await client.query('ROLLBACK'); return { ...r, profile: prof }; }
+      if (!r.ok && ptRefund === null) { await client.query('ROLLBACK'); return { ...r, profile: prof }; }
+      if (!r.ok) {
+        // 交易失敗但有舊玩家塔科技待退款：仍把退款寫入
+        const up0 = await client.query(
+          'UPDATE players SET diamonds = $2, tech_tree = $3, updated_at = NOW() WHERE username = $1 RETURNING *',
+          [key, meta.diamonds, JSON.stringify(meta.techTree)]);
+        await client.query('COMMIT');
+        return { ...r, profile: rowToProfile(up0.rows[0]) };
+      }
       const up = await client.query(
         'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, updated_at = NOW() WHERE username = $1 RETURNING *',
-        [key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree), JSON.stringify(meta.ownedSkins), meta.equippedSkin, JSON.stringify(meta.towerLoadout || ['mg', 'ice'])]);
+        [key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree), JSON.stringify(meta.ownedSkins), meta.equippedSkin, JSON.stringify(meta.towerLoadout || ['mg', 'ice', 'cannon'])]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
     } catch (e) {
@@ -173,11 +201,17 @@ export async function updateMeta(key, mutator) {
   const row = db[key];
   if (!row) return { ok: false, error: '找不到帳號', missing: true };
   const prof = rowToProfile(row);
-  const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice'] };
+  const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'] };
+  const ptRefund = applyPtRefund(meta);
   const r = mutator(meta) || { ok: true };
-  if (!r.ok) return { ...r, profile: prof };
+  if (!r.ok && ptRefund === null) return { ...r, profile: prof };
+  if (!r.ok) {
+    row.diamonds = meta.diamonds; row.tech_tree = meta.techTree;
+    await saveJson();
+    return { ...r, profile: rowToProfile(row) };
+  }
   row.diamonds = Math.max(0, Math.round(meta.diamonds));
-  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin; row.tower_loadout = meta.towerLoadout || ['mg', 'ice'];
+  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin; row.tower_loadout = meta.towerLoadout || ['mg', 'ice', 'cannon'];
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

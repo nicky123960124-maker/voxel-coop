@@ -11,7 +11,7 @@ import {
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   ATTRIBUTES, ATTRIBUTE_IDS, attributePower, towerLevelMult, BOSS_DEFS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
-  blockingTowerTilesOf, LOADOUT_TOWERS, DEFAULT_LOADOUT, PLAYER_TOWER_TYPE, normalizeLoadout, playerTowerStats,
+  blockingTowerTilesOf, LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -127,10 +127,6 @@ function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.
 function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, attribute: s.attribute || null, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item, targetPlayerId: d.targetPlayerId ?? null, phase: d.phase || 'idle' }; }
 function towerDamage(t) {
-  if (t.type === PLAYER_TOWER_TYPE) {
-    const owner = players.get(t.ownerId) || t.ownerRef;
-    return playerTowerStats(t.level || 1, owner ? owner.techTree : null).damage;
-  }
   return TOWER_DEFS[t.type].damage * towerLevelMult(t.level || 1).dmg;
 }
 function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, preferredCoreId: p.preferredCoreId || null, gold: p.gold, diamonds: p.diamonds || 0 }; }
@@ -968,6 +964,7 @@ function guestMeta(p, msg) {
   p.ownedSkins = normalizeOwnedSkins(p.ownedSkins);
   p.techTree = cleanTech(p.techTree);
   if (msg.action === 'loadout') {
+    if (!validLoadoutInput(msg.loadout)) return send(p.ws, { type: 'meta_rejected', reason: LOADOUT_ERR });
     p.towerLoadout = normalizeLoadout(msg.loadout);
     if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
       p.activeLoadout = [...p.towerLoadout];
@@ -1171,7 +1168,6 @@ function removeTower(p, msg) {
   const idx = towers.findIndex((tw) => tw.id === msg.towerId);
   if (idx < 0) return reject('找不到這座砲台（可能已經被拆了）');
   const t = towers[idx];
-  if (t.type === PLAYER_TOWER_TYPE && t.ownerId !== p.id) return reject('只能拆除自己的玩家塔');
   const isFree = !!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].free);
   const countOfType = towers.filter((tw) => tw.type === t.type).length;
   const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
@@ -1194,16 +1190,16 @@ function placeTower(p, msg) {
   const x = msg.x, z = msg.z, type = msg.towerType;
   const def = TOWER_DEFS[type];
   const reject = (reason) => send(p.ws, { type: 'tower_rejected', reason, gold: p.gold });
+  if (type === 'player_tower') return reject('玩家塔已取消，請改用大廳配裝攜帶的 3 座防禦塔');
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
   const allowed = normalizeLoadout(p.activeLoadout);
-  if (type !== PLAYER_TOWER_TYPE && !allowed.includes(type)) {
+  if (!allowed.includes(type)) {
     return reject('本次未攜帶「' + def.name + '」，請先在大廳配裝');
   }
-  const existingPT = type === PLAYER_TOWER_TYPE ? towers.find((tw) => tw.type === PLAYER_TOWER_TYPE && tw.ownerId === p.id) : null;
-  const cost = existingPT ? 0 : getTowerCost(type, towers);
+  const cost = getTowerCost(type, towers);
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
-  const others = existingPT ? towers.filter((tw) => tw.id !== existingPT.id) : towers;
+  const others = towers;
   if (!Number.isInteger(x) || !Number.isInteger(z)) return reject('這裡不能建造');
   const { gx: tgx, gz: tgz } = worldToTile(x, z);
   const tKey = tkey(tgx, tgz);
@@ -1213,10 +1209,6 @@ function placeTower(p, msg) {
     if (!canPlaceTile(tgx, tgz, game.playerTiles, game.monsterTiles)) return reject('請蓋在地板上或緊鄰小島的空位');
   } else if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
   const planTiles = autoFloor ? new Set(game.playerTiles).add(tKey) : game.playerTiles;
-  if (existingPT) {
-    const oldPos = worldToTile(existingPT.x, existingPT.z);
-    if (oldPos.gx === tgx && oldPos.gz === tgz) return reject('玩家塔已經在這個位置了');
-  }
   const curOcc = new Set();
   for (const tw of others) { const { gx, gz } = worldToTile(tw.x, tw.z); curOcc.add(tkey(gx, gz)); }
   if (curOcc.has(tKey)) return reject('這塊地板已經有砲台或陷阱了');
@@ -1237,14 +1229,6 @@ function placeTower(p, msg) {
   if (autoFloor) {
     game.playerTiles.add(tKey);
     broadcast({ type: 'tile_placed', gx: tgx, gz: tgz, by: p.id, gold: p.gold, auto: true, playerTiles: [...game.playerTiles] });
-  }
-  if (existingPT) {
-    existingPT.x = x; existingPT.z = z; existingPT.ownerRef = p;
-    recomputePath();
-    broadcast({ type: 'tower_placed', tower: publicTower(existingPT), relocated: true, towers: towers.map(publicTower), by: p.id, gold: p.gold });
-    broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink, towers: towers.map(publicTower) });
-    markCrystalReadyIfConnected(wasAllConnected);
-    return;
   }
   p.gold -= cost;
   const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, attrItem: null, attribute: null, attrLevel: 0, hammersUsed: 0, paidCost: cost };
@@ -1321,38 +1305,6 @@ function towerTick(dt, now) {
         damageMob(by, m, dmg, false);
         if (t.attribute) applyAttribute(t, m, dmg, by);
       }
-      continue;
-    }
-
-    // 玩家塔：全能光束塔（套用玩家塔科技樹）
-    if (t.type === PLAYER_TOWER_TYPE) {
-      const st = playerTowerStats(t.level || 1, owner ? owner.techTree : null);
-      let target = null;
-      for (const m of mobs) {
-        if (Math.hypot(m.x - t.x, m.z - t.z) > st.range) continue;
-        if (!target || m.progress > target.progress) target = m;
-      }
-      if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
-      t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
-      if (!target || t.cd > 0) continue;
-      t.cd = st.cooldown;
-      const dmg = st.damage;
-      const from = { x: t.x, y: r2(t.y + 3.0), z: t.z };
-      const to = { x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) };
-      emitTowerShot({ towerId: t.id, towerType: PLAYER_TOWER_TYPE, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splashRadius || 0, attribute: t.attribute || null });
-      const hit = [target];
-      damageMob(by, target, dmg, false);
-      if (st.splashRatio > 0 && st.splashRadius > 0) {
-        const spDmg = Math.max(1, Math.round(dmg * st.splashRatio));
-        for (const m of [...mobs]) {
-          if (m === target) continue;
-          if (Math.hypot(m.x - target.x, m.z - target.z) <= st.splashRadius) {
-            hit.push(m);
-            damageMob(by, m, spDmg, false);
-          }
-        }
-      }
-      if (t.attribute) for (const m of hit) applyAttribute(t, m, dmg, by);
       continue;
     }
 
@@ -1537,6 +1489,13 @@ function profileOut(a) {
     towerLoadout: normalizeLoadout(a.towerLoadout),
   };
 }
+// set_loadout 嚴格驗證：必須剛好 3 座、不重複、且都是 5 種可選防禦塔之一
+function validLoadoutInput(list) {
+  if (!Array.isArray(list) || list.length !== LOADOUT_SIZE) return false;
+  const set = new Set(list);
+  return set.size === LOADOUT_SIZE && list.every((k) => typeof k === 'string' && LOADOUT_TOWERS.includes(k));
+}
+const LOADOUT_ERR = '請選擇 ' + LOADOUT_SIZE + ' 座不重複的防禦塔（機槍塔、寒冰塔、加農砲、士兵塔、地刺）';
 function cleanTech(tree) {
   const out = {};
   for (const id of Object.keys(TECH_NODES)) { const lv = techLevel(tree, id); if (lv > 0) out[id] = lv; }
@@ -1614,6 +1573,7 @@ async function handleMeta(req, res, kind) {
         meta.techTree = cleanTech(meta.techTree);
         meta.towerLoadout = normalizeLoadout(meta.towerLoadout);
         if (kind === 'loadout') {
+          if (!validLoadoutInput(body.loadout)) { outcome = LOADOUT_ERR; return { ok: false, error: LOADOUT_ERR }; }
           meta.towerLoadout = normalizeLoadout(body.loadout);
           outcome = { action: 'loadout', towerLoadout: meta.towerLoadout };
           return { ok: true };

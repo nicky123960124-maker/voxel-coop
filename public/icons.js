@@ -109,12 +109,6 @@ const DRAW = {
     + cube(-2.5, 0.9, 1.4, 1.1, 2.6, 1.1, '#cbd5e1', { top: '#ffffff' })
     + cube(-0.55, 0.9, 1.4, 1.1, 3.0, 1.1, '#e2e8f0', { top: '#ffffff' })
     + cube(1.4, 0.9, 1.4, 1.1, 2.6, 1.1, '#cbd5e1', { top: '#ffffff' }),
-  player_tower: () => glow('#38bdf8', 22, 0.5)
-    + cube(-3.2, 0, -3.2, 6.4, 1.1, 6.4, '#1e293b', { top: '#334155' })
-    + cube(-2.0, 1.1, -2.0, 4.0, 1.5, 4.0, '#e2e8f0', { top: '#f8fafc' })
-    + cube(-2.6, 2.3, -2.6, 5.2, 0.45, 5.2, '#38bdf8', { top: '#7dd3fc' })
-    + cube(-1.2, 3.2, -1.2, 2.4, 3.6, 2.4, '#38bdf8', { top: '#e0f2fe', left: '#0284c7', right: '#0ea5e9' })
-    + cube(-0.65, 6.8, -0.65, 1.3, 1.4, 1.3, '#c084fc', { top: '#f3e8ff' }),
   tile_add: (o) => cube(-3, 0, -3, 6, 3.2, 6, '#8a5a34', { top: '#6cc04a', left: '#7a4e2c', right: '#8a5a34' })
     + cube(-1.2, 3.2, -1.2, 2.4, 0.25, 2.4, '#86d95e', { stroke: false }) + badge(o.badge === false ? '' : 'plus'),
   tile_remove: () => cube(-3, 0, -3, 6, 3.2, 6, '#7d7f85', { top: '#a3a6ad', left: '#5f6168', right: '#6f727a' })

@@ -10,6 +10,7 @@ import {
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
+  STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -34,7 +35,8 @@ scene.background = new THREE.Color(0xd8f1fb);
 scene.fog = new THREE.Fog(0xd6eef8, 110, 260);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
 
-scene.add(new THREE.HemisphereLight(0xd6ecff, 0x7a9a55, 0.82));
+const hemiLight = new THREE.HemisphereLight(0xd6ecff, 0x7a9a55, 0.82);
+scene.add(hemiLight);
 const sun = new THREE.DirectionalLight(0xfff1d0, 2.45);
 sun.position.set(40, 70, 25);
 sun.castShadow = true;
@@ -203,6 +205,7 @@ function buildSea() {
   seaMesh.position.y = 1.0;
   scene.add(seaMesh);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), lambert(0x1f5f9e));
+  seaFloorMesh = floor;
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.5;
   scene.add(floor);
@@ -265,20 +268,21 @@ function rebuildTileInstanced() {
   trimInst.receiveShadow = false; trimInst.castShadow = false;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
   let bi = 0, ti = 0;
+  const BD = biomeDef();
   for (const t of tileMeshes.values()) {
     const c = tileToWorld(t.gx, t.gz);
     for (let ix = 0; ix < offs.length; ix++) for (let iz = 0; iz < offs.length; iz++) {
       const x = c.x + offs[ix], z = c.z + offs[iz];
       if (t.kind === 'monster') col.setHex((ix + iz) % 2 === 0 ? 0x3a3340 : 0x2a2430);
-      else if (t.kind === 'expansion') col.setHex((ix + iz) % 2 === 0 ? 0xd8b170 : 0xc99c58);
-      else col.setHex(COL.grass).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
+      else if (t.kind === 'expansion') col.setHex((ix + iz) % 2 === 0 ? BD.expTop[0] : BD.expTop[1]);
+      else col.setHex(BD.islandTop[0]).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
       s.set(1, 1, 1);
       p.set(x, FLOOR_Y - 0.5, z); m4.compose(p, q, s); topInst.setMatrixAt(bi, m4); topInst.setColorAt(bi, col);
-      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'expansion' ? 0x9c6b3c : COL.dirt);
+      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'expansion' ? BD.expSide : BD.islandSide);
       p.set(x, FLOOR_Y - 1.5, z); m4.compose(p, q, s); sideInst.setMatrixAt(bi, m4); sideInst.setColorAt(bi, col);
       bi++;
     }
-    col.setHex(t.kind === 'monster' ? 0x120e16 : t.kind === 'expansion' ? 0x8a5a2e : 0x3f7a2c);
+    col.setHex(t.kind === 'monster' ? 0x120e16 : t.kind === 'expansion' ? BD.expSide : BD.trim);
     for (const [ox, oz, w, d] of [[0, H_TILE, TILE_SIZE, 0.07], [0, -H_TILE, TILE_SIZE, 0.07], [H_TILE, 0, 0.07, TILE_SIZE], [-H_TILE, 0, 0.07, TILE_SIZE]]) {
       p.set(c.x + ox, FLOOR_Y + 0.004, c.z + oz); s.set(w, 1, d); m4.compose(p, q, s);
       trimInst.setMatrixAt(ti, m4); trimInst.setColorAt(ti, col);
@@ -1612,6 +1616,8 @@ function updateOverheadLabels() {
 // ---------- 視覺升級：環境動畫（雲、海浪、浪花、天空跟隨鏡頭） ----------
 function updateEnvironment(dt, t) {
   skyDome.position.copy(camera.position);
+  updateWeather(dt, t);
+  updateHubVisuals(dt, t);
   for (const c of clouds) {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > 180) c.position.x = -180;
@@ -1675,6 +1681,7 @@ const towerList = () => [...towerViews.values()].map((tv) => ({ id: tv.id, x: tv
 const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoadout);
 
 function setBuildMode(on) {
+  if (on && hub.phase !== 'combat') { showMsg('主城安全島不能建造，請先面向中央 💎 核心按 [E] 選擇關卡出征'); on = false; }
   buildMode = on;
   clearHeldButtons();
   if (on && !['floor', 'remove', 'removeTower', ...activeSlots()].includes(buildType)) {
@@ -1928,7 +1935,7 @@ function isTypingTarget(t) { return !!t && (t.tagName === 'INPUT' || t.tagName =
 const keys = {};
 let locked = false;
 const canControl = () => locked;
-canvas.addEventListener('click', () => { if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId) canvas.requestPointerLock(); });
+canvas.addEventListener('click', () => { if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && $('stageResult').classList.contains('hidden')) canvas.requestPointerLock(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
 document.addEventListener('mousemove', (e) => {
   if (!locked) return;
@@ -1941,6 +1948,7 @@ document.addEventListener('keydown', (e) => {
   if (settingsOpen) return;
   if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) {
     e.preventDefault();
+    if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
     toggleTowerInspector();
     return;
   }
@@ -2145,7 +2153,12 @@ function connect(name) {
 }
 
 function syncTiles(m, animate) {
-  if (m.monsterTiles) monsterTiles = new Set(m.monsterTiles);
+  if (m.monsterTiles) {
+    const nm = new Set(m.monsterTiles);
+    for (const k of [...tileMeshes.keys()]) if (monsterTiles.has(k) && !nm.has(k)) tileMeshes.delete(k);
+    monsterTiles = nm;
+    markTilesDirty();
+  }
   if (m.playerTiles) {
     const next = new Set(m.playerTiles);
     for (const k of next) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, animate); }
@@ -2168,6 +2181,7 @@ function applyGame(m) {
   else if (m.path !== undefined) setMobPath(m.path);
   if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
+  if (m.phase !== undefined) applyPhase(m);
   if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
   if (m.remainingMobs !== undefined) gs.remainingMobs = m.remainingMobs;
   if (m.totalMobs !== undefined) gs.totalMobs = m.totalMobs;
@@ -2179,6 +2193,7 @@ function applyGame(m) {
   const self = m.players && m.players.find((p) => p.id === me.id);
   if (self && self.gold !== undefined) me.gold = self.gold;
   if (monsterCrystalGroup && gs.crystalState !== 'shattered' && !monsterCrystalGroup.visible) setMonsterCrystalVisible(true);
+  if (hubActive()) for (const v of monsterCrystalViews.values()) v.root.visible = false;
   audio.setMode(gs.crystalState === 'active' && !gs.awaitingIslandLink ? 'battle' : 'peace');
   updateTopHud();
 }
@@ -2188,11 +2203,13 @@ function updateTopHud() {
   const dl = gs.difficulty && DIFFICULTIES[gs.difficulty] ? DIFFICULTIES[gs.difficulty].label : '';
   const badge = $('crystalText');
   let info = '';
-  if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
-  else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = '按 [G] 或 [Enter] 開始無盡模式'; }
+  const stHud = hub.stage && STAGES[hub.stage];
+  if (hubActive()) { badge.textContent = hub.phase === 'launching' ? '🚀 出征倒數中' : '🏝️ 主城安全島'; info = '面向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心按 [E] 互動'; }
+  else if (gs.crystalState === 'dormant') { badge.textContent = (stHud ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
+  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '按 [G] 或 [Enter] 開始' + (stHud ? stHud.short : '無盡模式'); }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
     const sideTag = gs.unlockedIslands > 1 ? ' · ' + gs.unlockedIslands + '邊出怪' : '';
-    badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波' + sideTag;
+    badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short : '無盡模式') + ' · 第 ' + gs.endlessWave + ' 波' + (stHud && stHud.waves ? ' / ' + stHud.waves : '') + sideTag;
     const left = gs.nextWaveIn ? Math.max(0, gs.nextWaveIn - (performance.now() - (gs.nextWaveSeen || performance.now())) / 1000) : 0;
     if (gs.awaitingIslandLink) {
       const newest = MONSTER_ISLANDS[(gs.unlockedIslands || 2) - 1] || MONSTER_ISLANDS[1];
@@ -2212,7 +2229,7 @@ function updateTopHud() {
   const banner = $('diffBanner');
   if (canPickDifficulty()) {
     banner.classList.remove('hidden');
-    $('diffTitle').textContent = '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
+    $('diffTitle').textContent = '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始' + (hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].short : '無盡模式');
     $('diffSub').textContent = '若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可';
   } else banner.classList.add('hidden');
   const ib = $('islandBanner');
@@ -2269,6 +2286,7 @@ function handle(m) {
       setWeaponVisible(avatar, 'rifle');
       applyInventory(m);
       accountInfo = m.account || null;
+      applyMeta({ towerGearBag: m.towerGearBag, towerGearEquipped: m.towerGearEquipped, clearedStages: m.clearedStages, supplyBuffs: m.supplyBuffs });
       applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
       if (m.soldiers) syncSoldiers(m.soldiers);
       if (self && self.skin) buildPlayerMesh(avatar, self.skin);
@@ -2508,6 +2526,66 @@ function handle(m) {
       break;
     }
     case 'meta_rejected': $('lobbyErr').textContent = m.reason || '無法完成'; break;
+    case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; audio.playSfx('lootPickup', { level: 3 }); } if (lobbyOpen) renderLobby(); break;
+    case 'gear_reforged': if (m.result) showMsg('🎲 重鑄成功！變成「' + ((GEAR_TEMPLATES[m.result.to] || {}).name || m.result.to) + '」'); break;
+    case 'stage_cards': if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages); if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
+    case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
+    case 'launch_cancelled': applyGame(m); showMsg('✖ ' + (m.byName || '玩家') + ' 取消了出征'); break;
+    case 'stage_started': {
+      applyGame(m);
+      syncMonsterIslands(gs.unlockedIslands, gs.islands);
+      for (const v of monsterCrystalViews.values()) v.root.visible = true;
+      setMonsterCrystalVisible(true);
+      audio.playSfx('victory');
+      const mine = (m.supplies || []).find((s) => s.id === me.id);
+      showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！鋪地板連通怪物水晶後按 [G] 開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
+      break;
+    }
+    case 'stage_victory': {
+      applyGame(m);
+      hub.result = m.result; hub.resultLeft = m.resultLeft || 8; hub.resultSeen = performance.now();
+      audio.setMode('peace'); audio.setBossBgm(null); audio.playSfx('victory');
+      setBuildMode(false); clearHeldButtons(); keysClear();
+      if (inspectTowerId) closeTowerInspector();
+      if (invOpen) toggleInventory(false);
+      if (lobbyOpen) closeLobbyToGame();
+      closeSettings();
+      showVictoryChest(true);
+      srSig = ''; updateStageResult();
+      break;
+    }
+    case 'hub_returned': {
+      clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
+      gs.over = false;
+      $('gameover').classList.add('hidden');
+      $('stageResult').classList.add('hidden');
+      showVictoryChest(false);
+      for (const [, tv] of towerViews) { scene.remove(tv.group); disposeObject3D(tv.group); }
+      towerViews.clear();
+      for (const [, sv] of soldierViews) { scene.remove(sv.group); disposeObject3D(sv.group); }
+      soldierViews.clear();
+      for (const [, mv] of mobViews) { scene.remove(mv.group); disposeObject3D(mv.group); }
+      mobViews.clear();
+      clearPendingTiles();
+      gs.unlockedIslands = 1; gs.awaitingIslandLink = false; gs.allIslandsConnected = false; gs.islands = [];
+      clearExpansionTiles();
+      monsterTiles = new Set();
+      for (const [k, rec] of [...tileMeshes.entries()]) if (rec.kind === 'monster') tileMeshes.delete(k);
+      buildInitialTiles();
+      for (const [id, v] of [...monsterCrystalViews.entries()]) { scene.remove(v.root); if (v.label) disposeSprite(v.label); monsterCrystalViews.delete(id); }
+      monsterCrystalGroup = null;
+      localPathSig = '';
+      setMobPaths([]);
+      me.hp = me.maxHp || 100; me.dead = 0; $('dead').classList.add('hidden');
+      hub.result = null;
+      applyGame(m);
+      if (lobbyOpen && lobbyStation !== 'account') closeLobbyToGame();
+      showMsg('🏠 已返回主城安全島');
+      updateHud(); updateBuildBar();
+      break;
+    }
+    case 'retreat_update': hub.retreatVotes = m.votes || []; hubBannerSig = ''; updateHubBanner(); showMsg(m.cancelled ? (m.byName + ' 取消了返回主城') : '🏠 ' + m.byName + ' 提議返回主城安全島（' + hub.retreatVotes.length + '/' + m.need + '）'); break;
+    case 'stage_rejected': showMsg(m.reason); break;
     case 'speed_changed': {
       gameSpeed = m.gameSpeed === 2 ? 2 : 1;
       updateSpeedBtn();
@@ -2605,6 +2683,10 @@ function handle(m) {
       if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
       $('gameover').classList.add('hidden');
       updateTopHud();
+      hub.result = m.result || { kind: 'defeat', stage: hub.stage, stageName: hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].name : '', wave: m.endlessWave || 0 };
+      hub.phase = 'gameover'; hub.resultLeft = m.resultLeft || 8; hub.resultSeen = performance.now();
+      srSig = ''; updateStageResult();
+      break;
       const wv = m.endlessWave || gs.endlessWave || 0;
       const banner = wv > 0
         ? '🏁 第 ' + wv + ' 波防守結束！本局紀錄與 💎 鑽石已保存 — 可先升級科技、買造型或更換防禦塔搭配，再開始下一局'
@@ -2840,6 +2922,8 @@ function applyMeta(m) {
   if (m.towerGearEquipped) meta.towerGearEquipped = normalizeTowerGearEquipped(m.towerGearEquipped, meta.towerGearBag);
   if (m.maxHp) me.maxHp = m.maxHp;
   if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
+  if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
+  if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs);
   if (avatar && m.skin) buildPlayerMesh(avatar, meta.skin);
   updateDiamondUI();
 }
@@ -2915,6 +2999,7 @@ function setLobbyTab(t) {
 for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click', () => setLobbyTab(b.dataset.tab));
 function renderLobby() {
   if (!lobbyEl) return;
+  applyStationTabs();
   const logged = !!authToken;
   meta.loggedIn = logged;
   $('lobbyWho').textContent = logged ? '👤 ' + ((lobbyProfile && lobbyProfile.username) || joinedName || '玩家') : '👤 訪客（鑽石與購買只保留到本次遊玩結束）';
@@ -2937,7 +3022,7 @@ function renderLobby() {
   if (bEl) { bEl.textContent = lobbyBannerText || ''; bEl.classList.toggle('hidden', !lobbyBannerText); }
   const postBar = $('lobbyPostBar');
   if (postBar) postBar.classList.toggle('hidden', !lobbyPostGame);
-  $('lobbyEnterBtn').textContent = lobbyPostGame ? '▶ 開始下一局' : (lobbyFromGame ? '▶ 回到遊戲' : '▶ 進入世界');
+  $('lobbyEnterBtn').textContent = '▶ 回到主城';
   $('lobbySwitchBtn').classList.toggle('hidden', lobbyFromGame);
   $('lobbyGuestNote').textContent = logged ? '' : '訪客提示：在遊戲中賣武器得到的鑽石可以在本次大廳使用，但關閉或重新整理後不會保存。';
   // home loadout preview strip
@@ -2994,6 +3079,7 @@ function renderLobby() {
       + '<button type="button" class="techBuy' + (maxed ? ' maxed' : '') + '" data-upgrade="' + id + '"' + (maxed || !afford || lobbyBusy ? ' disabled' : '') + '>' + (maxed ? '★ 已滿級' : '升級 💎 ' + cost) + '</button></div></div>';
   };
   if ($('techGridPlayer')) $('techGridPlayer').innerHTML = PLAYER_TECH_IDS.map(renderTechCard).join('');
+  renderHubPanes();
   // skins
   const owned = meta.ownedSkins || ['default'];
   $('skinGrid').innerHTML = SKIN_IDS.map((id) => {
@@ -3239,7 +3325,20 @@ $('lobbySwitchBtn').addEventListener('click', () => {
   try { localStorage.removeItem(LS_TOKEN); } catch {}
   joinEl.classList.remove('hidden');
 });
-$('toLobbyBtn').addEventListener('click', () => { if (!me.id) return; openLobby({ fromGame: true }); });
+$('toLobbyBtn').addEventListener('click', () => {
+  if (!me.id) return;
+  if (hub.phase === 'hub') { closeSettings(); showMsg('你已經在主城安全島了'); return; }
+  if (hub.phase === 'combat' && remotes.size > 0 && !game_retreatArmed) { game_retreatArmed = true; $('toLobbyBtn').textContent = '⚠️ 再按一次確認發起返回主城投票'; return; }
+  game_retreatArmed = false; $('toLobbyBtn').textContent = '🏠 返回主城安全島';
+  send({ type: 'return_hub' }); closeSettings();
+});
+let game_retreatArmed = false;
+$('accountInfoBtn').addEventListener('click', () => { if (!me.id) return; closeSettings(); openStation('account'); });
+function logoutToLogin() {
+  try { localStorage.removeItem(LS_TOKEN); } catch {}
+  location.reload();
+}
+$('logoutBtn').addEventListener('click', logoutToLogin);
 
 // ---------- 登入 / 註冊 ----------
 let authMode = 'login';
@@ -3283,7 +3382,8 @@ async function doAuth() {
     lobbyProfile = res.profile || { username };
     applyMeta(lobbyProfile);
     $('joinErr').textContent = '';
-    openLobby({ tab: 'home' });
+    $('joinBtn').disabled = true;
+    connect(lobbyProfile.username || username); // 登入後直接落地 3D 主城安全島
   } catch { $('joinErr').textContent = '無法連線到伺服器'; }
   finally { authBusy = false; if (!hasJoined) $('joinBtn').disabled = false; }
 }
@@ -3305,7 +3405,7 @@ $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); })
     const tok = localStorage.getItem(LS_TOKEN);
     if (tok) {
       const r = await fetch('/api/auth/profile', { headers: { Authorization: 'Bearer ' + tok } });
-      if (r.ok) { const d = await r.json(); if (d.ok && d.profile && !hasJoined && !lobbyOpen) { authToken = tok; lobbyProfile = d.profile; applyMeta(d.profile); openLobby({ tab: 'home' }); } }
+      if (r.ok) { const d = await r.json(); if (d.ok && d.profile && !hasJoined && !lobbyOpen) { authToken = tok; lobbyProfile = d.profile; applyMeta(d.profile); $('joinBtn').disabled = true; connect(d.profile.username); } } // 記住的登入：直接落地 3D 主城安全島
 
       else if (r.status === 401 || r.status === 404) localStorage.removeItem(LS_TOKEN);
     }
@@ -3422,6 +3522,7 @@ function updateCamera() {
 }
 
 function tick() {
+  if (me.id) { updateHubBanner(); if (hub.phase === 'victory' || hub.phase === 'gameover') updateStageResult(); }
   requestAnimationFrame(tick);
   floatersThisFrame = 0;
   const dt = Math.min(0.05, clock.getDelta());
@@ -3733,7 +3834,13 @@ function findInspectTarget() {
 
 function updateTowerPrompt() {
   inspectTarget = null;
+  hubTarget = null;
   if (!me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId) { promptEl.classList.add('hidden'); return; }
+  if (hubActive()) {
+    hubTarget = findHubTarget();
+    if (hubTarget) { showHubPrompt(hubTarget); return; }
+    promptEl.classList.add('hidden'); return;
+  }
   inspectTarget = findInspectTarget();
   if (!inspectTarget) { promptEl.classList.add('hidden'); return; }
   const tv = inspectTarget;
@@ -3978,7 +4085,6 @@ invEl.addEventListener('click', (e) => {
 });
 invEl.addEventListener('mousedown', (e) => e.stopPropagation());
 invEl.addEventListener('click', (e) => { if (e.target === invEl) toggleInventory(false); });
-tick();
 
 
 // ---------- 設定（滑鼠靈敏度 / 音量）與 Esc 選單 ----------
@@ -4014,7 +4120,7 @@ function onSettingInput() {
 }
 for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute']) $(id).addEventListener('input', onSettingInput);
 $('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
-$('restartGameBtn').addEventListener('click', () => { send({ type: 'restart' }); closeSettings(); });
+if ($('restartGameBtn')) $('restartGameBtn').addEventListener('click', () => { if (hub.phase === 'combat') send({ type: 'return_hub' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
 $('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen && !inspectTowerId) canvas.requestPointerLock()?.catch?.(() => {}); });
 $('settingsBtn').addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); toggleSettings(); });
@@ -4032,7 +4138,7 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
-  if (lobbyOpen) { if (lobbyFromGame) closeLobbyToGame(); return; }
+  if (lobbyOpen) { closeLobbyToGame(); return; }
   if (inspectTowerId) { closeTowerInspector(); escJustClosedInv = performance.now(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
   if (settingsOpen) { if (performance.now() - settingsOpenedAt > 300) closeSettings(); return; }
@@ -4053,3 +4159,466 @@ document.addEventListener('pointerlockchange', () => {
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
 window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });
+
+// ==================== 主城安全島 / 主題關卡（前端）====================
+const hub = { phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchSeen: 0, result: null, resultLeft: 0, resultSeen: 0, cleared: [], supply: { hammer: 0, gold: 0 }, retreatVotes: [] };
+const hubActive = () => hub.phase === 'hub' || hub.phase === 'launching';
+
+// ---------- 生物群系視覺 ----------
+const BIOMES = {
+  hub:     { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd6eef8, hemiSky: 0xd6ecff, hemiGround: 0x7a9a55, hemiInt: 0.82, sun: 0xfff1d0, sunInt: 2.45, sea: 0xffffff, seaEmissive: 0x000000, seaEmissiveInt: 0, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
+  plains:  { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd6eef8, hemiSky: 0xd6ecff, hemiGround: 0x7a9a55, hemiInt: 0.82, sun: 0xfff1d0, sunInt: 2.45, sea: 0xffffff, seaEmissive: 0x000000, seaEmissiveInt: 0, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
+  tundra:  { top: 0x0b1f4d, mid: 0x2f6fa8, horizon: 0xa8e6d8, fog: 0xbcd8ea, hemiSky: 0xcfe8ff, hemiGround: 0x9fb6c9, hemiInt: 0.9, sun: 0xdcebff, sunInt: 1.9, sea: 0xbfe6f5, seaEmissive: 0x1d4e6b, seaEmissiveInt: 0.12, floor: 0x2b5d80, islandTop: [0xeef6fb, 0xdceaf4], islandSide: 0x9fb6c9, expTop: [0xd3ecf7, 0xbcdcea], expSide: 0x8fb0c4, trim: 0x8fd3f4, weather: 'snow', clouds: 0xe8f1f8 },
+  hell:    { top: 0x1a0505, mid: 0x5a1208, horizon: 0xc2410c, fog: 0x5a1a0e, hemiSky: 0xffb38a, hemiGround: 0x3b0d0d, hemiInt: 0.8, sun: 0xff9a5c, sunInt: 1.8, sea: 0xff7a1a, seaEmissive: 0xff3d00, seaEmissiveInt: 0.75, floor: 0x7a1d05, islandTop: [0x3a2a33, 0x4a1f22], islandSide: 0x221419, expTop: [0x4a2a2e, 0x3a1f24], expSide: 0x2a1518, trim: 0xff5722, weather: 'ember', clouds: 0x6b2a22 },
+  endless: { top: 0x120a2e, mid: 0x3b2470, horizon: 0x6d4bb0, fog: 0x2a1d4d, hemiSky: 0xd8ccff, hemiGround: 0x3a3060, hemiInt: 0.85, sun: 0xe6dcff, sunInt: 1.9, sea: 0x6d4bc4, seaEmissive: 0x2a1060, seaEmissiveInt: 0.25, floor: 0x241548, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xcfc4f0 },
+};
+let currentBiome = 'hub';
+const biomeDef = () => BIOMES[currentBiome] || BIOMES.hub;
+let seaFloorMesh = null;
+
+// 天氣粒子：單一 Points，數量固定且很少（飄雪 420 / 火星 260），不用時隱藏
+const WEATHER_N = 420;
+const weather = (() => {
+  const pos = new Float32Array(WEATHER_N * 3);
+  for (let i = 0; i < WEATHER_N; i++) { pos[i * 3] = (Math.random() - 0.5) * 70; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = (Math.random() - 0.5) * 70; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.85, depthWrite: false });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.visible = false;
+  scene.add(pts);
+  return { pts, geo, mat, kind: null };
+})();
+function setWeather(kind) {
+  weather.kind = kind;
+  weather.pts.visible = !!kind;
+  if (kind === 'snow') { weather.mat.color.setHex(0xffffff); weather.mat.size = 0.3; weather.mat.blending = THREE.NormalBlending; weather.mat.opacity = 0.85; }
+  else if (kind === 'ember') { weather.mat.color.setHex(0xff8a2a); weather.mat.size = 0.34; weather.mat.blending = THREE.AdditiveBlending; weather.mat.opacity = 0.9; }
+  weather.mat.needsUpdate = true;
+}
+function updateWeather(dt, t) {
+  if (!weather.kind) return;
+  const arr = weather.geo.attributes.position.array;
+  const cx = camera.position.x, cz = camera.position.z;
+  const ember = weather.kind === 'ember';
+  for (let i = 0; i < WEATHER_N; i++) {
+    const k = i * 3;
+    if (ember) { arr[k + 1] += dt * (1.2 + (i % 5) * 0.35); arr[k] += Math.sin(t * 1.3 + i) * dt * 0.6; }
+    else { arr[k + 1] -= dt * (1.6 + (i % 4) * 0.4); arr[k] += Math.sin(t * 0.7 + i) * dt * 0.5; arr[k + 2] += dt * 0.4; }
+    if (arr[k + 1] < 0 || arr[k + 1] > 30) {
+      arr[k] = cx + (Math.random() - 0.5) * 70; arr[k + 2] = cz + (Math.random() - 0.5) * 70;
+      arr[k + 1] = ember ? 0.2 : 28 + Math.random() * 2;
+    }
+    if (Math.abs(arr[k] - cx) > 40) arr[k] = cx + (Math.random() - 0.5) * 70;
+    if (Math.abs(arr[k + 2] - cz) > 40) arr[k + 2] = cz + (Math.random() - 0.5) * 70;
+  }
+  weather.geo.attributes.position.needsUpdate = true;
+}
+function applyBiome(name) {
+  const b = BIOMES[name] ? name : 'hub';
+  if (b === currentBiome && applyBiome.done) return;
+  currentBiome = b; applyBiome.done = true;
+  const d = BIOMES[b];
+  const u = skyDome.material.uniforms;
+  u.topColor.value.setHex(d.top); u.midColor.value.setHex(d.mid); u.horizonColor.value.setHex(d.horizon);
+  if (scene.fog) scene.fog.color.setHex(d.fog);
+  scene.background = new THREE.Color(d.fog);
+  hemiLight.color.setHex(d.hemiSky); hemiLight.groundColor.setHex(d.hemiGround); hemiLight.intensity = d.hemiInt;
+  sun.color.setHex(d.sun); sun.intensity = d.sunInt;
+  cloudMat.color.setHex(d.clouds);
+  if (seaMesh) {
+    seaMesh.material.color.setHex(d.sea);
+    seaMesh.material.emissive.setHex(d.seaEmissive);
+    seaMesh.material.emissiveIntensity = d.seaEmissiveInt;
+  }
+  if (seaFloorMesh) seaFloorMesh.material.color.setHex(d.floor);
+  setWeather(d.weather);
+  markTilesDirty();
+}
+
+// ---------- 主城 3D 互動點：鐵匠 / 商店 / 戰術台 ----------
+const hubGroup = new THREE.Group();
+scene.add(hubGroup);
+const hubStations = [];
+function hubBox(parent, w, h, d, color, x, y, z, emissive = 0) {
+  const mat = emissive ? new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: 0.7 }) : sharedLambert(color);
+  const m = new THREE.Mesh(boxGeo, mat);
+  m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function hubNpcBody(g, cloth, skin, hair) {
+  hubBox(g, 0.36, 0.75, 0.36, 0x34495e, -0.2, 0.38, 0);
+  hubBox(g, 0.36, 0.75, 0.36, 0x34495e, 0.2, 0.38, 0);
+  hubBox(g, 0.8, 0.85, 0.45, cloth, 0, 1.18, 0);
+  hubBox(g, 0.24, 0.75, 0.26, cloth, -0.53, 1.16, 0);
+  hubBox(g, 0.24, 0.75, 0.26, cloth, 0.53, 1.16, 0);
+  hubBox(g, 0.62, 0.62, 0.62, skin, 0, 1.92, 0);
+  hubBox(g, 0.66, 0.2, 0.66, hair, 0, 2.28, 0);
+  hubBox(g, 0.09, 0.09, 0.04, 0x1a1a1a, -0.14, 1.95, 0.32);
+  hubBox(g, 0.09, 0.09, 0.04, 0x1a1a1a, 0.14, 1.95, 0.32);
+}
+function buildHubStations() {
+  if (hubStations.length) return;
+  const mk = (id, x, z, label, color) => {
+    const g = new THREE.Group();
+    g.position.set(x, FLOOR_Y, z);
+    g.rotation.y = Math.atan2(-x, -z); // 面向中央核心
+    const lab = makeCapsuleLabel(label, color);
+    lab.position.y = 3.35; lab.scale.set(3.4, 1.05, 1);
+    g.add(lab);
+    hubGroup.add(g);
+    hubStations.push({ id, x, z, group: g, label: lab });
+    return g;
+  };
+  // 🔨 鐵匠：工匠 + 鐵砧 + 火爐
+  const bs = mk('blacksmith', -4.2, 0, '🔨 鐵匠鋪 [E]', '#fdba74');
+  const smith = new THREE.Group(); smith.position.set(-0.2, 0, -0.7); bs.add(smith);
+  hubNpcBody(smith, 0x6b3e26, 0xe0ac82, 0x3b2416);
+  hubBox(smith, 0.72, 0.55, 0.1, 0x3f3f46, 0, 1.05, 0.26); // 圍裙
+  hubBox(smith, 0.12, 0.7, 0.12, 0x8a5a34, 0.62, 1.35, 0.25).rotation.x = -0.5; // 鐵鎚柄
+  hubBox(smith, 0.42, 0.22, 0.22, 0x9ca3af, 0.62, 1.72, 0.42);
+  hubBox(bs, 0.5, 0.45, 0.5, 0x4b5563, 0.1, 0.22, 0.55);
+  hubBox(bs, 1.15, 0.28, 0.5, 0x6b7280, 0.1, 0.58, 0.55); // 鐵砧
+  hubBox(bs, 1.0, 1.3, 0.9, 0x57534e, -0.9, 0.65, -1.35); // 火爐
+  hubBox(bs, 0.6, 0.4, 0.06, 0xff7a1a, -0.9, 0.55, -0.88, 0xff5722);
+  // 🛒 商店：商人 + 小貨攤
+  const sh = mk('shop', 4.2, 0, '🛒 商店 [E]', '#86efac');
+  const merch = new THREE.Group(); merch.position.set(0.1, 0, -0.75); sh.add(merch);
+  hubNpcBody(merch, 0x15803d, 0xf1c9a5, 0x7c2d12);
+  hubBox(merch, 0.8, 0.12, 0.8, 0xca8a04, 0, 2.4, 0); // 帽子
+  hubBox(sh, 1.9, 0.12, 0.8, 0xb45309, 0, 0.95, 0.35); // 攤位桌面
+  hubBox(sh, 0.14, 0.9, 0.14, 0x78350f, -0.85, 0.45, 0.35);
+  hubBox(sh, 0.14, 0.9, 0.14, 0x78350f, 0.85, 0.45, 0.35);
+  hubBox(sh, 0.36, 0.36, 0.36, 0xfacc15, -0.5, 1.2, 0.35, 0xa16207);
+  hubBox(sh, 0.32, 0.32, 0.32, 0xc084fc, 0.05, 1.18, 0.35, 0x6b21a8);
+  hubBox(sh, 0.3, 0.42, 0.3, 0x38bdf8, 0.55, 1.22, 0.35, 0x0369a1);
+  for (const sx of [-1.0, 1.0]) hubBox(sh, 0.12, 2.4, 0.12, 0x78350f, sx, 1.2, -0.05);
+  for (let i = 0; i < 6; i++) hubBox(sh, 0.38, 0.08, 1.1, i % 2 ? 0xfef3c7 : 0xdc2626, -0.95 + i * 0.38, 2.42, 0.2); // 條紋棚頂
+  // 📘 戰術台：戰術桌 + 配裝石碑
+  const tc = mk('tactics', 0, 4.2, '📘 戰術台 [E]', '#93c5fd');
+  hubBox(tc, 2.0, 0.16, 1.3, 0x92400e, 0, 1.0, 0.1);
+  for (const [lx, lz] of [[-0.85, -0.4], [0.85, -0.4], [-0.85, 0.6], [0.85, 0.6]]) hubBox(tc, 0.16, 1.0, 0.16, 0x78350f, lx, 0.5, lz);
+  hubBox(tc, 1.5, 0.04, 0.95, 0xd6c39a, 0, 1.1, 0.1); // 地圖
+  hubBox(tc, 0.18, 0.2, 0.18, 0x2563eb, -0.4, 1.2, 0.0);
+  hubBox(tc, 0.18, 0.2, 0.18, 0xdc2626, 0.35, 1.2, 0.25);
+  hubBox(tc, 0.9, 1.9, 0.25, 0x64748b, 1.45, 0.95, -0.55); // 石碑
+  hubBox(tc, 0.6, 0.9, 0.04, 0x38bdf8, 1.45, 1.25, -0.41, 0x0c4a6e);
+}
+buildHubStations();
+hubStations.push({ id: 'core', x: 0, z: 0, group: null, label: null }); // 中央核心水晶：hub 狀態下按 E 選關
+
+// ---------- 通關大寶箱 ----------
+let victoryChest = null;
+function showVictoryChest(on) {
+  if (on && !victoryChest) {
+    const g = new THREE.Group();
+    hubBox(g, 1.6, 0.9, 1.1, 0xa16207, 0, 0.45, 0);
+    const lid = hubBox(g, 1.7, 0.45, 1.2, 0xca8a04, 0, 1.1, -0.1);
+    lid.rotation.x = -0.35;
+    hubBox(g, 1.7, 0.14, 1.2, 0xfacc15, 0, 0.9, 0, 0xf59e0b);
+    hubBox(g, 0.3, 0.36, 0.1, 0xfde047, 0, 0.82, 0.58, 0xf59e0b);
+    const glow = new THREE.PointLight(0xfde047, 14, 14);
+    glow.position.y = 1.6; g.add(glow);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 16, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
+    beam.position.y = 8; g.add(beam);
+    g.position.set(3.0, FLOOR_Y, 3.0);
+    scene.add(g);
+    victoryChest = g;
+    burst(3.0, FLOOR_Y + 1.4, 3.0, 0xfde047, 40, 7);
+  } else if (!on && victoryChest) {
+    scene.remove(victoryChest);
+    disposeObject3D(victoryChest);
+    victoryChest = null;
+  }
+}
+
+let hubAnimT = 0;
+function updateHubVisuals(dt, t) {
+  const showNpc = hubActive();
+  if (hubGroup.visible !== showNpc) hubGroup.visible = showNpc;
+  if (showNpc) {
+    hubAnimT += dt;
+    for (const s of hubStations) if (s.label) s.label.position.y = 3.35 + Math.sin(hubAnimT * 2 + s.x) * 0.08;
+  }
+  if (victoryChest) victoryChest.rotation.y += dt * 0.6;
+  // 主城 / 出征倒數期間隱藏怪物島地標（怪物島尚未升起）
+  const hideIslands = hubActive();
+  for (const v of monsterCrystalViews.values()) if (v.root.visible === hideIslands) v.root.visible = !hideIslands;
+}
+
+// ---------- 面向主城互動點 ----------
+let hubTarget = null;
+function findHubTarget() {
+  if (!me.id || !hubActive() || !hubGroup.visible) return null;
+  const fwd = forwardFlat();
+  let best = null, bestScore = Infinity;
+  for (const s of hubStations) {
+    const dx = s.x - me.pos.x, dz = s.z - me.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const maxD = s.id === 'core' ? 4.6 : 3.8;
+    if (dist > maxD) continue;
+    const dot = dist < 0.9 ? 1 : (dx * fwd.x + dz * fwd.z) / dist;
+    if (dot < 0.35) continue;
+    const score = dist * (1.4 - dot);
+    if (score < bestScore) { bestScore = score; best = s; }
+  }
+  return best;
+}
+const HUB_PROMPT = {
+  blacksmith: '🔨 開啟鐵匠鋪（裝備穿脫・強化・重鑄・分解）',
+  shop: '🛒 開啟商店（裝備盲盒・開局補給・造型）',
+  tactics: '📘 開啟戰術台（5 選 3 配裝・角色科技）',
+  core: '💎 選擇關卡出征',
+};
+function showHubPrompt(s) {
+  promptEl.innerHTML = '<div class="pRow"><span class="pItem"><kbd>E</kbd><b>' + HUB_PROMPT[s.id] + '</b></span></div>';
+  promptEl.style.borderColor = '#facc15';
+  promptEl.classList.remove('hidden');
+}
+
+// ---------- 階段同步 ----------
+function applyPhase(m) {
+  if (!m) return;
+  const prevPhase = hub.phase;
+  if (m.phase !== undefined) hub.phase = m.phase || 'hub';
+  if (m.stage !== undefined) hub.stage = m.stage;
+  if (m.launchStage !== undefined) hub.launchStage = m.launchStage;
+  if (m.launchLeft !== undefined) { hub.launchLeft = m.launchLeft || 0; hub.launchSeen = performance.now(); }
+  if (m.resultLeft !== undefined) { hub.resultLeft = m.resultLeft || 0; hub.resultSeen = performance.now(); }
+  if (m.result !== undefined) hub.result = m.result;
+  if (Array.isArray(m.retreatVotes)) hub.retreatVotes = m.retreatVotes;
+  let biome = m.biome;
+  if (biome === undefined) biome = hub.phase === 'hub' ? 'hub' : (hub.launchStage && STAGES[hub.launchStage] ? STAGES[hub.launchStage].biome : (hub.stage || 'hub'));
+  applyBiome(biome || 'hub');
+  if (prevPhase !== hub.phase) onPhaseChanged(prevPhase, hub.phase);
+  updateHubBanner();
+  updateStageResult();
+}
+function onPhaseChanged(prev, next) {
+  if (next === 'hub') {
+    showVictoryChest(false);
+    $('stageResult').classList.add('hidden');
+    if (lobbyOpen && lobbyStation === 'stages') closeLobbyToGame();
+  }
+  if (next === 'combat') {
+    showVictoryChest(false);
+    $('stageResult').classList.add('hidden');
+    if (lobbyOpen && lobbyStation !== 'account') closeLobbyToGame();
+  }
+  if (next !== 'combat') setBuildModeSafe();
+}
+function setBuildModeSafe() { if (buildMode) setBuildMode(false); }
+
+function launchLeftNow() { return hub.launchLeft ? Math.max(0, hub.launchLeft - (performance.now() - hub.launchSeen) / 1000) : 0; }
+function resultLeftNow() { return hub.resultLeft ? Math.max(0, hub.resultLeft - (performance.now() - hub.resultSeen) / 1000) : 0; }
+
+let hubBannerSig = '';
+function updateHubBanner() {
+  const el = $('hubBanner');
+  if (!el) return;
+  let title = '', sub = '', cancel = false, info = false;
+  if (hub.phase === 'launching') {
+    const st = STAGES[hub.launchStage] || STAGES.endless;
+    title = '即將前往 ' + st.icon + ' ' + st.name + ' — ' + Math.max(1, Math.ceil(launchLeftNow())) + ' 秒後出征！';
+    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡 · ' : '') + '倒數結束後怪物島升起，鋪地板連通怪物水晶並按 [G] 開戰';
+    cancel = true;
+  } else if (hub.phase === 'combat' && hub.retreatVotes.length) {
+    title = '🏠 返回主城投票：' + hub.retreatVotes.length + ' 人同意';
+    sub = '全隊都在 Esc 選單按下「返回主城安全島」才會撤退（再按一次可取消）';
+    info = true;
+  } else if (hub.phase === 'hub' && me.id) {
+    title = '🏝️ 主城安全島';
+    sub = '走向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心，面向它按 [E] 互動';
+    info = true;
+  }
+  const sig = title + '|' + sub;
+  if (sig === hubBannerSig) return;
+  hubBannerSig = sig;
+  if (!title) { el.classList.add('hidden'); return; }
+  $('hubBannerTitle').textContent = title;
+  $('hubBannerSub').textContent = sub;
+  $('hubBannerCancel').classList.toggle('hidden', !cancel);
+  el.classList.toggle('info', info);
+  el.classList.remove('hidden');
+}
+$('hubBannerCancel').addEventListener('click', () => send({ type: 'cancel_launch' }));
+
+function gearLine(g) {
+  if (!g) return '';
+  const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+  const tpl = GEAR_TEMPLATES[g.templateId] || {};
+  return '<span class="srGear" style="color:' + r.color + '">' + (tpl.icon || '⚙') + ' ' + esc(g.name) + '</span>';
+}
+let srSig = '';
+function updateStageResult() {
+  const el = $('stageResult');
+  if (!el) return;
+  const show = (hub.phase === 'victory' || hub.phase === 'gameover') && !!hub.result;
+  if (!show) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); srSig = ''; return; }
+  const res = hub.result;
+  const left = Math.ceil(resultLeftNow());
+  const sig = hub.phase + '|' + left + '|' + (res.rewards ? res.rewards.length : 0);
+  if (sig !== srSig) {
+    srSig = sig;
+    const card = el.querySelector('.stageResultCard');
+    if (res.kind === 'victory') {
+      card.classList.remove('defeat');
+      $('srTitle').textContent = '🏆 關卡通關！' + (res.icon || '') + ' ' + (res.stageName || '');
+      const mine = (res.rewards || []).find((r) => r.id === me.id) || (res.rewards || [])[0];
+      let body = '<div class="srReward"><span>🎁 通關寶箱：</span>' + (mine && mine.gear ? gearLine(mine.gear) : '—') + (mine && mine.autoDismantled ? '<small>（倉庫已滿，自動分解 +' + mine.autoDismantled + '💎）</small>' : '') + '</div>';
+      body += '<div class="srReward"><span>通關獎勵</span><span class="srDia">💎 +' + (res.diamonds || 0) + '</span></div>';
+      if (res.nextStage && STAGES[res.nextStage]) body += '<div class="srUnlock">🔓 已解鎖下一關：' + STAGES[res.nextStage].icon + ' ' + STAGES[res.nextStage].name + '</div>';
+      else if (res.stage === 'hell') body += '<div class="srUnlock">👑 恭喜通關全部主題關卡！可以挑戰 🌌 無盡模式</div>';
+      body += '<p class="small">裝備與鑽石已永久存入帳號，回主城後可到鐵匠鋪整理。</p>';
+      $('srBody').innerHTML = body;
+    } else {
+      card.classList.add('defeat');
+      $('srTitle').textContent = '💥 核心被摧毀了！';
+      $('srBody').innerHTML = '<p>' + (res.icon || '') + ' ' + esc(res.stageName || '') + (res.wave ? ' · 撐到第 ' + res.wave + ' 波' : '') + '</p><p class="small">本局撿到的防禦塔裝備與鑽石都已保存，回主城整備後再挑戰！</p>';
+    }
+  }
+  $('srAuto').textContent = left > 0 ? left + ' 秒後自動返回主城安全島' : '正在返回主城安全島…';
+  if (el.classList.contains('hidden')) {
+    if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+    el.classList.remove('hidden');
+  }
+}
+$('srReturnBtn').addEventListener('click', () => send({ type: 'return_hub' }));
+
+// ---------- 大廳面板改為主城 NPC 介面 ----------
+let lobbyStation = 'account';
+const STATION_TABS = {
+  blacksmith: ['gear'],
+  shop: ['shop', 'skins'],
+  tactics: ['loadout', 'tech'],
+  core: ['stages'],
+  account: ['home'],
+};
+const STATION_TITLE = { blacksmith: '🔨 鐵匠鋪', shop: '🛒 主城商店', tactics: '📘 戰術與科技', core: '💎 關卡出征', account: '👤 帳號資訊' };
+function openStation(station) {
+  if (!me.id) return;
+  lobbyStation = station;
+  openLobby({ fromGame: true, tab: STATION_TABS[station][0] });
+}
+function applyStationTabs() {
+  const tabs = STATION_TABS[lobbyStation] || STATION_TABS.account;
+  for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.classList.toggle('hidden', !tabs.includes(b.dataset.tab));
+  const h1 = lobbyEl.querySelector('.lobbyTitle h1');
+  if (h1) h1.textContent = STATION_TITLE[lobbyStation] || '主城';
+  $('lobbyEnterBtn').classList.add('hidden');
+  $('lobbySwitchBtn').classList.toggle('hidden', lobbyStation !== 'account');
+  $('lobbyCloseBtn').classList.remove('hidden');
+}
+$('lobbyCloseBtn').addEventListener('click', () => closeLobbyToGame());
+
+// ---------- 鐵匠：重鑄按鈕 ----------
+function addReforgeButtons() {
+  const bagEl = $('gearBagGrid');
+  if (!bagEl) return;
+  const bag = normalizeTowerGearBag(meta.towerGearBag);
+  for (const btn of bagEl.querySelectorAll('button[data-gact="dismantle"]')) {
+    const g = bag.find((x) => x.id === btn.dataset.gid);
+    if (!g) continue;
+    const cost = gearReforgeCost(g);
+    const rb = document.createElement('button');
+    rb.type = 'button'; rb.className = 'gearBtnRf'; rb.dataset.greforge = g.id;
+    rb.textContent = '🎲 重鑄 💎' + cost;
+    rb.title = '花費鑽石重洗裝備類型（保留品質與強化等級）';
+    if ((meta.diamonds || 0) < cost || lobbyBusy) rb.disabled = true;
+    btn.parentNode.insertBefore(rb, btn);
+  }
+}
+
+// ---------- 商店 ----------
+let lastChestResult = null;
+function renderShopPane() {
+  const cg = $('chestGrid'), sg = $('supplyGrid');
+  if (!cg || !sg) return;
+  const dia = meta.diamonds || 0;
+  cg.innerHTML = Object.values(CHEST_DEFS).map((c) => '<div class="chestCard ' + c.id + '"><div class="cIco">' + c.icon + '</div><b>' + esc(c.name) + '</b><small>' + esc(c.desc) + '</small>'
+    + '<button type="button" data-chest="' + c.id + '"' + (dia < c.cost || lobbyBusy ? ' disabled' : '') + '>開啟 💎 ' + c.cost + '</button></div>').join('');
+  const sb = normalizeSupplyBuffs(hub.supply);
+  sg.innerHTML = Object.values(SUPPLY_DEFS).map((d) => {
+    const n = sb[d.id] || 0;
+    const full = n >= d.max;
+    return '<div class="supplyCard"><div class="cIco">' + d.icon + '</div><b>' + esc(d.name) + '</b><small>' + esc(d.desc) + '</small>'
+      + '<div class="supplyCount">已預購 ' + n + ' / ' + d.max + '</div>'
+      + '<button type="button" data-supply="' + d.id + '"' + (full || dia < d.cost || lobbyBusy ? ' disabled' : '') + '>' + (full ? '已達上限' : '購買 💎 ' + d.cost) + '</button></div>';
+  }).join('');
+  const cr = $('chestResult');
+  if (cr) {
+    if (lastChestResult && lastChestResult.gear) {
+      const g = lastChestResult.gear;
+      const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+      const tpl = GEAR_TEMPLATES[g.templateId] || {};
+      const big = (r.rank || 1) >= 4;
+      cr.innerHTML = '<div>' + esc(lastChestResult.chestName || '寶箱') + ' 開出了' + (big ? ' 🎉 大獎！' : '') + '</div><div class="crIco">' + (tpl.icon || '⚙') + '</div>'
+        + '<div class="crName" style="color:' + r.color + '">' + esc(g.name) + '</div><div class="small">' + r.name + ' · 已存入防禦塔裝備庫' + (lastChestResult.autoDismantled ? '（倉庫已滿，自動分解 +' + lastChestResult.autoDismantled + '💎）' : '') + '</div>';
+      cr.style.borderColor = r.color;
+      cr.classList.remove('hidden');
+    } else cr.classList.add('hidden');
+  }
+}
+
+// ---------- 關卡選擇 ----------
+const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', endless: '#c084fc' };
+function renderStagePane() {
+  const grid = $('stageGrid');
+  if (!grid) return;
+  const cleared = normalizeClearedStages(hub.cleared);
+  grid.innerHTML = STAGE_IDS.map((id) => {
+    const st = STAGES[id];
+    const unlocked = stageUnlocked(id, cleared);
+    const done = cleared.includes(id);
+    const req = st.requires && STAGES[st.requires];
+    const state = !unlocked ? '🔒 通關' + (req ? req.short : '') + '解鎖' : done ? '✅ 已通關' : id === 'endless' ? '♾️ 隨時可挑戰' : '🟢 可出征';
+    return '<div class="stageCard' + (unlocked ? '' : ' locked') + '" data-stagecard="' + id + '" style="--sc:' + STAGE_COLORS[id] + '">'
+      + '<div class="stIco">' + st.icon + '</div><b class="stName">' + esc(st.name) + '</b>'
+      + '<div class="stRow">' + (st.waves ? '🌊 ' + st.waves + ' 波通關' : '🌊 無限波數 · 30/60/90 波開放多面怪物島') + '</div>'
+      + '<div class="stRow">🎁 ' + esc(st.dropText) + '</div>'
+      + '<div class="stRow">👹 關底 Boss：' + esc(st.bossName) + '</div>'
+      + (st.clearDiamonds ? '<div class="stRow">🏆 通關 +' + st.clearDiamonds + '💎 與保底高階裝備</div>' : '')
+      + '<div class="stState">' + state + '</div>'
+      + '<button type="button" data-stage="' + id + '"' + (!unlocked || lobbyBusy || hub.phase !== 'hub' ? ' disabled' : '') + '>⚔️ 出征</button></div>';
+  }).join('');
+}
+
+function renderHubPanes() { addReforgeButtons(); renderShopPane(); renderStagePane(); }
+
+async function hubShopAction(payload) {
+  if (lobbyBusy) return;
+  lobbyBusy = true; $('lobbyErr').textContent = '';
+  renderLobby();
+  try {
+    if (authToken) {
+      const r = await fetch('/api/meta/shop', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken }, body: JSON.stringify({ token: authToken, ...payload }) });
+      let d = {};
+      try { d = await r.json(); } catch {}
+      if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
+      if (!d.ok) $('lobbyErr').textContent = d.error || '無法完成，請稍後再試';
+      else { if (d.result && d.result.action === 'chest') { lastChestResult = d.result; audio.playSfx('lootPickup', { level: 3 }); } else audio.playSfx('socketCore', { level: 3 }); }
+    } else if (hasJoined && ws && ws.readyState === 1) {
+      send({ type: 'guest_meta', action: 'shop', shop: payload });
+      await new Promise((res) => setTimeout(res, 200));
+    }
+  } catch { $('lobbyErr').textContent = '無法連線到伺服器'; }
+  finally { lobbyBusy = false; renderLobby(); }
+}
+lobbyEl.addEventListener('click', (e) => {
+  const rf = e.target.closest('button[data-greforge]');
+  if (rf) { lobbyAction('gear', { action: 'reforge', gearId: rf.dataset.greforge }); return; }
+  const ch = e.target.closest('button[data-chest]');
+  if (ch) { hubShopAction({ action: 'chest', chestId: ch.dataset.chest }); return; }
+  const sp = e.target.closest('button[data-supply]');
+  if (sp) { hubShopAction({ action: 'supply', supplyId: sp.dataset.supply }); return; }
+  const stg = e.target.closest('button[data-stage]');
+  if (stg) {
+    send({ type: 'select_stage', stage: stg.dataset.stage });
+    closeLobbyToGame();
+  }
+});
+
+tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
+if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });

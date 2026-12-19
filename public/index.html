@@ -122,14 +122,20 @@
     <div class="setBtns">
       <button id="setTest" type="button">測試音效</button>
       <button id="setReset" type="button">恢復預設</button>
-      <button id="restartGameBtn" type="button">🔄 重新開始遊戲</button>
-      <button id="toLobbyBtn" type="button" class="lobbyBtn">💎 返回大廳（防禦塔裝備／科技樹）</button>
+      
+      <button id="toLobbyBtn" type="button" class="lobbyBtn">🏠 返回主城安全島</button>
+      <button id="accountInfoBtn" type="button" class="lobbyBtn">👤 帳號資訊</button>
+      <button id="logoutBtn" type="button" class="guestBtn">🚪 登出 / 切換帳號</button>
       <button id="setClose" type="button" class="primary">繼續遊戲 / 關閉</button>
     </div>
     <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
   </div>
 </div>
 
+
+<div id="hubBanner" class="hidden"><div id="hubBannerTitle"></div><div id="hubBannerSub"></div><button id="hubBannerCancel" type="button">✖ 取消出征</button></div>
+<div id="stageResult" class="hidden"><div class="stageResultCard"><h2 id="srTitle"></h2><div id="srBody"></div><div class="srBtns"><button id="srReturnBtn" type="button" class="lobbyEnter">🏠 返回主城安全島</button></div><p id="srAuto" class="small"></p></div></div>
+<div id="hubHint" class="hidden"></div>
 <div id="frostTint" class="hidden"><span>❄️ 寒霜光環：移動速度 -25%</span></div>
 
 <div id="lobby" class="hidden">
@@ -140,18 +146,20 @@
     </div>
     <div id="lobbyBanner" class="lobbyBanner hidden"></div>
     <div class="lobbyTabs">
-      <button type="button" class="lobbyTab active" data-tab="home">🏠 開始遊戲</button>
+      <button type="button" class="lobbyTab" data-tab="home">👤 帳號資訊</button>
       <button type="button" class="lobbyTab" data-tab="loadout">🏰 防禦塔配裝</button>
       <button type="button" class="lobbyTab" data-tab="gear">⚙️ 防禦塔裝備</button>
       <button type="button" class="lobbyTab" data-tab="tech">🧬 科技樹</button>
       <button type="button" class="lobbyTab" data-tab="skins">🎨 造型商店</button>
+      <button type="button" class="lobbyTab" data-tab="shop">🛒 商店</button>
+      <button type="button" class="lobbyTab" data-tab="stages">🗺️ 關卡出征</button>
     </div>
     <div class="lobbyBody">
       <div class="lobbyPane" data-pane="home">
         <div id="lobbyRecord" class="recordBox"></div>
         <div id="lobbyLoadoutBar" class="lobbyLoadoutBar"></div>
         <div class="lobbySummary" id="lobbySummary"></div>
-        <button id="lobbyEnterBtn" type="button" class="lobbyEnter">▶ 進入世界</button>
+        <button id="lobbyEnterBtn" type="button" class="lobbyEnter">▶ 回到主城</button>
         <button id="lobbySwitchBtn" type="button" class="guestBtn">切換帳號 / 登出</button>
         <p class="small" id="lobbyGuestNote"></p>
       </div>
@@ -184,10 +192,23 @@
         <p class="small">科技樹為永久升級，角色加成在遊戲中自動生效。已點過的舊「玩家塔」科技鑽石會自動全額退還。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="skins"><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
+      <div class="lobbyPane hidden" data-pane="shop">
+        <div class="techGroupTitle">📦 防禦塔裝備盲盒</div>
+        <div id="chestGrid" class="chestGrid"></div>
+        <div id="chestResult" class="chestResult hidden"></div>
+        <div class="techGroupTitle">🎒 開局補給道具</div>
+        <div id="supplyGrid" class="supplyGrid"></div>
+        <p class="small">補給道具會在下一場出征開始時自動生效並消耗。</p>
+      </div>
+      <div class="lobbyPane hidden" data-pane="stages">
+        <p class="small">選擇要出征的關卡。任一玩家選擇後，全房會進入 5 秒出征倒數。</p>
+        <div id="stageGrid" class="stageGrid"></div>
+      </div>
     </div>
     <div id="lobbyPostBar" class="lobbyPostBar hidden">
       <button id="lobbyNextMatchBtn" type="button" class="lobbyEnter">▶ 開始下一局</button>
     </div>
+    <div class="lobbyFoot"><button id="lobbyCloseBtn" type="button" class="lobbyEnter">✖ 關閉（Esc）</button></div>
     <p id="lobbyErr" class="err"></p>
   </div>
 </div>
@@ -203,7 +224,7 @@
     </div>
     <input id="nick" maxlength="12" placeholder="帳號 / 名字" autocomplete="username" />
     <input id="pw" type="password" maxlength="64" placeholder="密碼（至少 4 個字）" autocomplete="current-password" />
-    <button id="joinBtn">登入並進入大廳</button>
+    <button id="joinBtn">登入並進入主城</button>
     <div id="diaLoginHint" class="diaLoginHint">💎 打怪與 Boss 掉落「防禦塔裝備」，登入後永久保存並可在大廳強化配裝</div>
     <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
     <div id="recordBox" class="recordBox hidden"></div>

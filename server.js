@@ -15,6 +15,9 @@ import {
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
   gearUpgradeCost, gearDismantleValue, makeTowerGear, makeStarterTowerGear, rollTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped, findGearEquippedTower, getEquippedGearsForTower, computeTowerCombatStats,
+  STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN, normalizeClearedStages, stageUnlocked, nextStageOf,
+  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, gearReforgeCost, rollChestGear, rollStageGear, makeStageClearGear,
+  GEAR_TEMPLATE_IDS, GEAR_RARITY_IDS,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -63,6 +66,9 @@ const game = {
   coreHp: MAX_CORE_HP,
   endlessWave: 0, nextWaveIn: 0,
   gameSpeed: 1,
+  // 主城安全島流程：hub → launching（5 秒出征倒數）→ combat → victory / gameover → hub
+  phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '',
+  result: null, resultLeft: 0, retreatVotes: new Set(),
 };
 function initWorld() {
   const t = createInitialTiles();
@@ -77,7 +83,15 @@ function initWorld() {
   game.endlessWave = 0; game.nextWaveIn = 0;
   game.gameSpeed = 1;
   killCounter = 0; // reset
+  // 開機 / 重開一律回到主城安全島：怪物島尚未升起
+  game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = '';
+  game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
+  game.monsterTiles = new Set();
+  game.difficulty = null;
 }
+const inHub = () => game.phase === 'hub' || game.phase === 'launching';
+const stageDef = () => STAGES[game.stage] || null;
+const isStageRun = () => !!game.stage && game.stage !== 'endless';
 initWorld();
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -114,7 +128,7 @@ const spawningWaves = () => game.activeSpawners.filter((sp) => sp.queue.length).
 function publicMob(m) {
   const o = { id: m.id, kind: m.kind, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), hp: m.hp, maxHp: m.maxHp };
   if (m.islandId) o.islandId = m.islandId;
-  if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); o.wave = m.wave || 0; }
+  if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; if (m.finalBoss) o.finalBoss = true; o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); o.wave = m.wave || 0; }
   if (m.slowLeft > 0) o.slowed = true;
   if (m.freezeLeft > 0) o.frozen = true;
   return o;
@@ -159,6 +173,7 @@ function metaPayload(p) {
     towerLoadout: normalizeLoadout(p.towerLoadout), activeLoadout: normalizeLoadout(p.activeLoadout),
     towerGearBag: bag, towerGearEquipped: eq,
     maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
+    clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
   };
 }
 function damageBoard() {
@@ -176,6 +191,7 @@ function gameInfo() {
     coreHp: game.coreHp, maxCoreHp: MAX_CORE_HP, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
+    ...phaseInfo(),
   };
 }
 
@@ -189,7 +205,10 @@ function lightGameInfo() {
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: MAX_CORE_HP,
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
+    phase: game.phase, stage: game.stage, biome: game.biome,
   };
+  if (game.phase === 'launching') { out.launchLeft = launchLeftSec(); out.launchStage = game.launchStage; }
+  if (game.phase === 'victory' || game.phase === 'gameover') out.resultLeft = resultLeftSec();
   const sw = spawningWaves();
   if (sw.length) out.spawningWaves = sw;
   const db = damageBoard();
@@ -374,8 +393,9 @@ function spawnMob(kind, wave, opts = null) {
   const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
   const w = wave || game.endlessWave || 1;
   const hpScale = isEndless() ? endlessHpScale(w) : diff.hpScale;
-  const hp = Math.round(t.hp * hpScale);
-  const spd = isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed;
+  const sd = stageDef();
+  const hp = Math.round(t.hp * hpScale * (sd ? sd.hpMult : 1));
+  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * (sd ? sd.speedMult : 1);
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const islandId = pickSpawnIslandId(opts);
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
@@ -403,17 +423,20 @@ function spawnBoss(w, kindOverride) {
   const kind = kindOverride && BOSS_DEFS[kindOverride] ? kindOverride : info.kind;
   const def = BOSS_DEFS[kind];
   const tier = info.tier;
-  const hp = bossHpFor(w, tier);
-  const speed = (kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08);
+  const sdB = stageDef();
+  const hp = Math.round(bossHpFor(w, tier) * (sdB ? sdB.bossHpMult : 1));
+  const speed = (kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * (sdB && sdB.id === 'tundra' ? 1.1 : 1);
   const ids = connectedIslandIds();
   const islandId = ids.length ? ids[Math.max(0, Math.floor(w / 10 - 1)) % ids.length] : 0;
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
-  const m = { id: nextMobId++, kind, islandId, boss: true, bossName: def.name, tier, progress: 0, lane: 0, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
+  const finalBoss = !!(sdB && isStageRun() && w >= sdB.waves);
+  const bossName = finalBoss ? sdB.bossName : def.name;
+  const m = { id: nextMobId++, kind, islandId, boss: true, bossName, finalBoss, tier, progress: 0, lane: 0, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
     shield: 0, shieldMax: 0, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0 };
   placeMob(m);
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
-  broadcast({ type: 'boss_spawn', boss: publicMob(m), wave: w, kind, name: def.name, tier });
+  broadcast({ type: 'boss_spawn', boss: publicMob(m), wave: w, kind, name: bossName, tier, finalBoss });
 }
 function bossSkillEvent(m, skill, extra = {}) {
   broadcast({ type: 'boss_skill', skill, bossId: m.id, kind: m.kind, name: m.bossName, x: r2(m.x), y: r2(m.y), z: r2(m.z), ...extra });
@@ -486,7 +509,7 @@ function bossDeathRewards(m) {
   const q = quotaFor(w);
   const before = q.hammer + q.weapon;
   put(tryWaveDrop(w, makeLootItem('hammer'), m.x + 0.9, m.z + 0.7));
-  put(spawnLoot(rollTowerGear(w, true), m.x, m.z - 1.0));
+  put(spawnLoot(rollStageGear(game.stage, w, true), m.x, m.z - 1.0));
   q.gear = Math.max(q.gear + 1, q.gearCap);
   const wlv = 3 + Math.floor(Math.random() * 3); // Lv3–Lv5
   const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
@@ -513,13 +536,19 @@ function endlessQueue(w) {
 // 生怪間隔：第 1 波 0.8 秒（原 1.1 秒），每波再縮 0.05 秒，最短 0.4 秒
 function endlessSpawnInterval(w) { return Math.max(0.4, 0.8 - ((w || 1) - 1) * 0.05); }
 function makeSpawner(w, queue, interval) { return { wave: w, queue, timer: 0.3, interval }; }
+// 關卡最終波：固定出現該關的關底 Boss（並使用關底 Boss 名稱）；其餘 Boss 波沿用原本每 10 波的元素領主
+function spawnWaveBoss(w) {
+  const st = stageDef();
+  if (st && isStageRun() && w >= st.waves) { spawnBoss(w, st.bossKind); return; }
+  if (bossForWave(w)) spawnBoss(w);
+}
 function startEndlessWave(w) {
   game.endlessWave = w;
   game.nextWaveIn = 0;
   const q = endlessQueue(w);
   game.activeSpawners = [makeSpawner(w, q, endlessSpawnInterval(w))];
   game.totalMobs = q.length;
-  if (bossForWave(w)) spawnBoss(w);
+  spawnWaveBoss(w);
 }
 // 開戰中呼叫下一波：新增一個「並行」的出怪器，和還在出怪的波次同時出怪（不會排隊等待、也不會跳過）
 let lastNextWaveAt = 0;
@@ -528,6 +557,8 @@ function callNextWave(p) {
   const reject = (reason) => send(p.ws, { type: 'next_wave_rejected', reason });
   if (!(isEndless() && game.crystalState === 'active' && !game.gameover)) return reject('無盡模式開戰中才能呼叫下一波');
   if (game.awaitingIslandLink) return reject('新怪物島已出現！請先鋪地板連接並按下「繼續挑戰」');
+  const stN = stageDef();
+  if (stN && isStageRun() && game.endlessWave >= stN.waves) return reject('已經是本關最終波了');
   const now = Date.now();
   if (now - lastNextWaveAt < 800) return;
   lastNextWaveAt = now;
@@ -538,12 +569,16 @@ function callNextWave(p) {
   game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   game.activeSpawners.push(makeSpawner(w, add, endlessSpawnInterval(w)));
   game.totalMobs += add.length;
-  if (bossForWave(w)) spawnBoss(w);
+  spawnWaveBoss(w);
   for (const q of players.values()) q.gold += NEXT_WAVE_BONUS;
   broadcast({ type: 'next_wave_called', wave: w, added: add.length, bonus: NEXT_WAVE_BONUS, by: p.id, byName: p.name, ...gameInfo() });
 }
 function endlessWaveCleared() {
+  if (game.phase !== 'combat') return;
   const w = game.endlessWave;
+  const stRun = stageDef();
+  // 關卡最終波清完但關底 Boss 已不在場上（保險）：直接判定通關
+  if (stRun && isStageRun() && w >= stRun.waves) { stageVictory(); return; }
   const reward = 80 + w * 30;
   for (const p of players.values()) p.gold += reward;
   const lvl = w % 3 === 0 ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 2 : 3);
@@ -561,7 +596,10 @@ function endlessWaveCleared() {
   for (const p of players.values()) scheduleSave(p);
 
   // 每滿 30 波解鎖一座新方向的怪物島（最多 4 座），暫停自動倒數等待玩家連上並按「繼續挑戰」
-  const targetIslands = Math.min(MONSTER_ISLANDS.length, 1 + Math.floor(w / 30));
+  // 地獄關卡：第 10 波起開啟雙面怪物島夾擊
+  const targetIslands = stRun && isStageRun()
+    ? (stRun.twoSidesAtWave && w >= stRun.twoSidesAtWave ? 2 : 1)
+    : Math.min(MONSTER_ISLANDS.length, 1 + Math.floor(w / 30));
   if (targetIslands > game.unlockedIslands) {
     game.unlockedIslands = Math.min(MONSTER_ISLANDS.length, game.unlockedIslands + 1);
     const newIsl = MONSTER_ISLANDS[game.unlockedIslands - 1];
@@ -622,6 +660,7 @@ function removeTile(p, msg) {
 function placeTile(p, msg) {
   const gx = msg.gx, gz = msg.gz;
   const reject = (reason) => send(p.ws, { type: 'tile_rejected', reason, gold: p.gold });
+  if (game.phase !== 'combat') return reject('主城安全島不能擴建地板，請先點中央核心選擇關卡出征');
   if (game.gameover) return reject('遊戲已結束');
   if (!canPlaceTile(gx, gz, game.playerTiles, game.monsterTiles)) return reject('這裡不能擴建（要接在自己的島或已擴建的地板旁）');
   if (p.gold < FLOOR_COST) return reject('金幣不足');
@@ -642,6 +681,7 @@ function startChallenge(p, msg) {
   const diff = DIFFICULTIES[msg.difficulty || 'endless'] || DIFFICULTIES.endless; // 只留無盡模式：未指定難度時預設 endless
   const reject = (reason) => send(p.ws, { type: 'challenge_rejected', reason });
   if (!diff) return reject('未知的難度');
+  if (game.phase !== 'combat') return reject('請先在主城點中央核心選擇關卡出征');
   if (game.gameover || game.coreHp <= 0) return reject('遊戲已結束');
   if (!(game.crystalState === 'ready' || game.crystalState === 'shattered')) return reject('怪物水晶尚未連通或挑戰進行中');
   if (!game.currentPath) return reject('尚未連通怪物水晶');
@@ -895,6 +935,7 @@ function killMob(m, by) {
   const luckOwner = killer || null;
   const luck = luckOwner ? (luckOwner.luckMult || 1) : 1;
   if (m.boss) bossDeathRewards(m);
+  if (m.boss && m.finalBoss && game.phase === 'combat' && isStageRun()) stageVictory();
   else if (!m.summoned) {
     // 普通怪掉落（每殺期望）：武器 5.5%、強化鎚 2.75%、防禦塔裝備 3.2%；幸運尋寶按比例加成
     const r = Math.random();
@@ -908,7 +949,7 @@ function killMob(m, by) {
       tryWaveDrop(m.wave, it, m.x, m.z);
     } else if (r < wW + wH) tryWaveDrop(m.wave, makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
     else if (r < wW + wH + wG) {
-      tryWaveDrop(m.wave, rollTowerGear(m.wave || game.endlessWave || 1, false), m.x, m.z);
+      tryWaveDrop(m.wave, rollStageGear(game.stage, m.wave || game.endlessWave || 1, false), m.x, m.z);
     }
   }
   if (killer && killer.accountKey) scheduleSave(killer);
@@ -1068,11 +1109,24 @@ function guestMeta(p, msg) {
   if (msg.action === 'loadout') {
     if (!validLoadoutInput(msg.loadout)) return send(p.ws, { type: 'meta_rejected', reason: LOADOUT_ERR });
     p.towerLoadout = normalizeLoadout(msg.loadout);
-    if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
+    if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
       p.activeLoadout = [...p.towerLoadout];
     }
+  } else if (msg.action === 'shop') {
+    const sr = mutateShop(p, msg.shop || msg);
+    if (!sr.ok) return send(p.ws, { type: 'meta_rejected', reason: sr.error });
+    send(p.ws, { type: 'shop_result', result: sr.outcome });
   } else if (msg.action === 'gear') {
-    const gr = mutateTowerGear(p, msg.gear || msg);
+    const gbody = msg.gear || msg;
+    if (gbody.action === 'reforge') {
+      const rf = reforgeGear(p, gbody);
+      if (!rf.ok) return send(p.ws, { type: 'meta_rejected', reason: rf.error });
+      syncPlayerTowersGear(p);
+      send(p.ws, metaPayload(p));
+      send(p.ws, { type: 'gear_reforged', result: rf.outcome });
+      return;
+    }
+    const gr = mutateTowerGear(p, gbody);
     if (!gr.ok) return send(p.ws, { type: 'meta_rejected', reason: gr.error });
     syncPlayerTowersGear(p);
   } else if (msg.action === 'upgrade') {
@@ -1291,6 +1345,7 @@ function placeTower(p, msg) {
   const x = msg.x, z = msg.z, type = msg.towerType;
   const def = TOWER_DEFS[type];
   const reject = (reason) => send(p.ws, { type: 'tower_rejected', reason, gold: p.gold });
+  if (game.phase !== 'combat') return reject('主城安全島不能建造防禦塔，請先點中央核心選擇關卡出征');
   if (type === 'player_tower') return reject('玩家塔已取消，請改用大廳配裝攜帶的 3 座防禦塔');
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
@@ -1623,6 +1678,8 @@ function profileOut(a) {
     towerLoadout: normalizeLoadout(a.towerLoadout),
     towerGearBag,
     towerGearEquipped,
+    clearedStages: normalizeClearedStages(a.clearedStages),
+    supplyBuffs: normalizeSupplyBuffs(a.supplyBuffs),
   };
 }
 // set_loadout 嚴格驗證：必須剛好 3 座、不重複、且都是 5 種可選防禦塔之一
@@ -1714,7 +1771,19 @@ async function handleMeta(req, res, kind) {
           outcome = { action: 'loadout', towerLoadout: meta.towerLoadout };
           return { ok: true };
         }
+        if (kind === 'shop') {
+          const sr = mutateShop(meta, body);
+          if (!sr.ok) { outcome = sr.error; return { ok: false, error: sr.error }; }
+          outcome = sr.outcome;
+          return { ok: true };
+        }
         if (kind === 'gear') {
+          if (body.action === 'reforge') {
+            const rf = reforgeGear(meta, body);
+            if (!rf.ok) { outcome = rf.error; return { ok: false, error: rf.error }; }
+            outcome = rf.outcome;
+            return { ok: true };
+          }
           const gr = mutateTowerGear(meta, body);
           if (!gr.ok) { outcome = gr.error; return { ok: false, error: gr.error }; }
           outcome = gr.outcome;
@@ -1768,7 +1837,10 @@ async function handleMeta(req, res, kind) {
       q.towerLoadout = normalizeLoadout(profile.towerLoadout);
       q.towerGearBag = normalizeTowerGearBag(profile.towerGearBag);
       q.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, q.towerGearBag);
-      if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
+      q.clearedStages = normalizeClearedStages(profile.clearedStages);
+      q.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
+      sendStageCards(q);
+      if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
         q.activeLoadout = [...q.towerLoadout];
       }
       syncPlayerTowersGear(q);
@@ -1796,10 +1868,218 @@ async function savePlayer(p) {
   p.bestKills = Math.max(p.bestKills || 0, p.kills || 0);
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {} });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
+
+
+// ==================== 主城安全島 / 主題關卡流程 ====================
+function launchLeftSec() { return game.phase === 'launching' ? Math.max(0, Math.ceil(game.launchLeft)) : 0; }
+function resultLeftSec() { return (game.phase === 'victory' || game.phase === 'gameover') ? Math.max(0, Math.ceil(game.resultLeft)) : 0; }
+function phaseInfo() {
+  return {
+    phase: game.phase, stage: game.stage, biome: game.biome,
+    launchStage: game.launchStage, launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
+    result: game.result, resultLeft: resultLeftSec(),
+    retreatVotes: [...game.retreatVotes],
+  };
+}
+function stageCardsFor(p) {
+  const cleared = normalizeClearedStages(p && p.clearedStages);
+  return STAGE_IDS.map((id) => {
+    const st = STAGES[id];
+    return { id, unlocked: stageUnlocked(id, cleared), cleared: cleared.includes(id), requires: st.requires };
+  });
+}
+function sendStageCards(p) { send(p.ws, { type: 'stage_cards', cards: stageCardsFor(p), clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) }); }
+
+// 發一件防禦塔裝備進帳號倉庫（滿 60 件自動分解換鑽）
+function grantGear(p, gear) {
+  if (!gear) return { gear: null, autoDismantled: 0 };
+  p.towerGearBag = normalizeTowerGearBag(p.towerGearBag);
+  let autoDismantled = 0;
+  if (p.towerGearBag.length < TOWER_GEAR_MAX_BAG) p.towerGearBag.push(gear);
+  else { autoDismantled = gearDismantleValue(gear); p.diamonds = (p.diamonds || 0) + autoDismantled; }
+  return { gear, autoDismantled };
+}
+
+function resetPlayersForNewRun() {
+  for (const p of players.values()) {
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
+    p.activeLoadout = normalizeLoadout(p.towerLoadout);
+    if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
+  }
+}
+
+// 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
+function returnToHub(reason = '') {
+  const prevPhase = game.phase;
+  initWorld();
+  resetPlayersForNewRun();
+  for (const p of players.values()) {
+    send(p.ws, invPayload(p));
+    send(p.ws, metaPayload(p));
+    sendStageCards(p);
+    savePlayer(p);
+  }
+  broadcast({ type: 'hub_returned', reason, prevPhase, ...gameInfo() });
+}
+
+function selectStage(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'stage_rejected', reason });
+  const id = String(msg.stage || '');
+  const st = STAGES[id];
+  if (!st) return reject('未知的關卡');
+  if (game.phase !== 'hub') return reject(game.phase === 'launching' ? '已經有人選擇關卡，正在出征倒數中' : '目前不在主城安全島');
+  if (!stageUnlocked(id, p.clearedStages)) {
+    const req = STAGES[st.requires];
+    return reject('尚未解鎖：請先通關「' + (req ? req.icon + ' ' + req.name : st.requires) + '」');
+  }
+  game.phase = 'launching';
+  game.launchStage = id;
+  game.launchLeft = LAUNCH_COUNTDOWN;
+  game.launchBy = p.name;
+  game.biome = st.biome; // 選關後先預覽主題氛圍
+  broadcast({ type: 'launch_countdown', stage: id, launchLeft: LAUNCH_COUNTDOWN, by: p.id, byName: p.name, ...phaseInfo() });
+}
+
+function cancelLaunch(p) {
+  if (game.phase !== 'launching') return send(p.ws, { type: 'stage_rejected', reason: '目前沒有出征倒數可以取消' });
+  const st = STAGES[game.launchStage];
+  game.phase = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.biome = 'hub';
+  broadcast({ type: 'launch_cancelled', by: p.id, byName: p.name, stageName: st ? st.name : '', ...phaseInfo() });
+}
+
+// 倒數結束：進入關卡戰鬥，怪物島升起，套用開局補給
+function beginStageCombat() {
+  const id = game.launchStage;
+  const st = STAGES[id] || STAGES.endless;
+  initWorld();
+  game.phase = 'combat';
+  game.stage = st.id;
+  game.biome = st.biome;
+  game.launchStage = null; game.launchLeft = 0;
+  game.monsterTiles = monsterTilesForCount(1);
+  game.unlockedIslands = 1;
+  game.difficulty = 'endless'; // 關卡沿用無盡模式的波次系統（自動倒數進下一波）
+  game.crystalState = 'dormant';
+  setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
+  resetPlayersForNewRun();
+  const supplies = [];
+  for (const p of players.values()) {
+    const sb = normalizeSupplyBuffs(p.supplyBuffs);
+    const got = { id: p.id, hammers: 0, gold: 0 };
+    for (let k = 0; k < sb.hammer; k++) p.inventory.push(makeLootItem('hammer', 1));
+    got.hammers = sb.hammer;
+    if (sb.gold > 0) { p.gold += 150 * sb.gold; got.gold = 150 * sb.gold; }
+    if (sb.hammer || sb.gold) { p.supplyBuffs = { hammer: 0, gold: 0 }; supplies.push(got); }
+    send(p.ws, invPayload(p));
+    send(p.ws, metaPayload(p));
+    savePlayer(p);
+  }
+  broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, ...gameInfo() });
+}
+
+function stageVictory() {
+  const st = stageDef();
+  if (!st || game.phase !== 'combat') return;
+  game.phase = 'victory';
+  game.crystalState = 'shattered';
+  mobs = []; game.activeSpawners = []; game.nextWaveIn = 0;
+  const clearedNow = st.id;
+  const nextId = nextStageOf(clearedNow);
+  const perPlayer = [];
+  for (const p of players.values()) {
+    const before = normalizeClearedStages(p.clearedStages);
+    const firstClear = !before.includes(clearedNow);
+    p.clearedStages = normalizeClearedStages([...before, clearedNow]);
+    const gear = makeStageClearGear(clearedNow);
+    const g = grantGear(p, gear);
+    p.diamonds = (p.diamonds || 0) + st.clearDiamonds;
+    scheduleSave(p, 200);
+    send(p.ws, metaPayload(p));
+    sendStageCards(p);
+    perPlayer.push({ id: p.id, name: p.name, gear: g.gear, autoDismantled: g.autoDismantled, diamonds: st.clearDiamonds });
+  }
+  const unlockedNow = nextId && perPlayer.length ? nextId : null;
+  game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: st.clearDiamonds, nextStage: unlockedNow, rewards: perPlayer };
+  game.resultLeft = RESULT_AUTO_RETURN;
+  broadcast({ type: 'stage_victory', result: game.result, ...gameInfo() });
+  for (const p of players.values()) savePlayer(p);
+}
+
+function stageGameOver() {
+  const st = stageDef();
+  game.phase = 'gameover';
+  game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0 };
+  game.resultLeft = RESULT_AUTO_RETURN;
+}
+
+function requestReturnHub(p) {
+  if (game.phase === 'hub') return;
+  if (game.phase === 'launching') { cancelLaunch(p); return; }
+  if (game.phase === 'victory' || game.phase === 'gameover') { returnToHub('result'); return; }
+  // 戰鬥中：單人直接回城；多人需要全隊都同意撤退
+  const online = onlinePlayers();
+  if (online.length <= 1) { returnToHub('retreat'); return; }
+  if (game.retreatVotes.has(p.id)) { game.retreatVotes.delete(p.id); broadcast({ type: 'retreat_update', votes: [...game.retreatVotes], need: online.length, byName: p.name, cancelled: true }); return; }
+  game.retreatVotes.add(p.id);
+  const voters = online.filter((q) => game.retreatVotes.has(q.id));
+  if (voters.length >= online.length) { returnToHub('retreat'); return; }
+  broadcast({ type: 'retreat_update', votes: [...game.retreatVotes], need: online.length, byName: p.name });
+}
+
+function phaseTick(dt) {
+  if (game.phase === 'launching') {
+    game.launchLeft -= dt;
+    if (game.launchLeft <= 0) beginStageCombat();
+  } else if (game.phase === 'victory' || game.phase === 'gameover') {
+    game.resultLeft -= dt;
+    if (game.resultLeft <= 0) returnToHub(game.phase);
+  }
+}
+
+// ---------- 鐵匠重鑄 / 商店盲盒與補給（登入帳號與訪客共用規則）----------
+function mutateShop(meta, body) {
+  meta.supplyBuffs = normalizeSupplyBuffs(meta.supplyBuffs);
+  meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
+  const act = String(body.action || '');
+  if (act === 'chest') {
+    const c = CHEST_DEFS[String(body.chestId || '')];
+    if (!c) return { ok: false, error: '未知的寶箱' };
+    if ((meta.diamonds || 0) < c.cost) return { ok: false, error: '鑽石不足（需要 ' + c.cost + '💎）' };
+    meta.diamonds -= c.cost;
+    const gear = rollChestGear(c.id);
+    const g = grantGear(meta, gear);
+    return { ok: true, outcome: { action: 'chest', chestId: c.id, chestName: c.name, gear, autoDismantled: g.autoDismantled, cost: c.cost } };
+  }
+  if (act === 'supply') {
+    const d = SUPPLY_DEFS[String(body.supplyId || '')];
+    if (!d) return { ok: false, error: '未知的補給道具' };
+    if ((meta.supplyBuffs[d.id] || 0) >= d.max) return { ok: false, error: '「' + d.name + '」已達購買上限（' + d.max + ' 次），出征後會自動生效' };
+    if ((meta.diamonds || 0) < d.cost) return { ok: false, error: '鑽石不足（需要 ' + d.cost + '💎）' };
+    meta.diamonds -= d.cost;
+    meta.supplyBuffs[d.id] = (meta.supplyBuffs[d.id] || 0) + 1;
+    return { ok: true, outcome: { action: 'supply', supplyId: d.id, count: meta.supplyBuffs[d.id], cost: d.cost } };
+  }
+  return { ok: false, error: '未知的商店操作' };
+}
+function reforgeGear(meta, body) {
+  meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
+  const gearId = typeof body.gearId === 'string' ? body.gearId : '';
+  const g = meta.towerGearBag.find((x) => x.id === gearId);
+  if (!g) return { ok: false, error: '找不到這件防禦塔裝備' };
+  const cost = gearReforgeCost(g);
+  if ((meta.diamonds || 0) < cost) return { ok: false, error: '鑽石不足（需要 ' + cost + '💎）' };
+  const others = GEAR_TEMPLATE_IDS.filter((t) => t !== g.templateId);
+  const tpl = others[Math.floor(Math.random() * others.length)];
+  const from = g.templateId;
+  const fresh = makeTowerGear(tpl, g.rarity, g.level || 0, g.id); // 保留品質、強化等級與 id（裝備中的參照不變）
+  g.templateId = fresh.templateId; g.name = fresh.name;
+  meta.diamonds -= cost;
+  return { ok: true, outcome: { action: 'reforge', gearId, from, to: g.templateId, cost, gear: { ...g } } };
+}
 
 const server = http.createServer(async (req, res) => {
   const url = (req.url || '/').split('?')[0];
@@ -1810,13 +2090,14 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/meta/skin') return handleMeta(req, res, 'skin');
   if (url === '/api/meta/loadout') return handleMeta(req, res, 'loadout');
   if (url === '/api/meta/gear') return handleMeta(req, res, 'gear');
+  if (url === '/api/meta/shop') return handleMeta(req, res, 'shop');
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
   }
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ playerCount: players.size, mobCount: mobs.length, seed: SEED, crystalState: game.crystalState, difficulty: game.difficulty, coreHp: game.coreHp, towerCount: towers.length, tileCount: game.playerTiles.size }));
+    res.end(JSON.stringify({ phase: game.phase, stage: game.stage, biome: game.biome, playerCount: players.size, mobCount: mobs.length, seed: SEED, crystalState: game.crystalState, difficulty: game.difficulty, coreHp: game.coreHp, towerCount: towers.length, tileCount: game.playerTiles.size }));
     return;
   }
   if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
@@ -1851,7 +2132,8 @@ wss.on('connection', (ws) => {
         inventory: [], equippedGun: makeLootItem('weapon', 1, 'rifle'), equippedBlade: makeLootItem('weapon', 1, 'blade'),
         damageDealt: 0, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
-        towerGearBag: guestStarter, towerGearEquipped: normalizeTowerGearEquipped({}, guestStarter), maxHp: 100, chilled: false };
+        towerGearBag: guestStarter, towerGearEquipped: normalizeTowerGearEquipped({}, guestStarter), maxHp: 100, chilled: false,
+        clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 } };
       applyTech(me, {});
       const pending = me;
       (async () => {
@@ -1875,6 +2157,8 @@ wss.on('connection', (ws) => {
               pending.activeLoadout = [...pending.towerLoadout];
               pending.towerGearBag = normalizeTowerGearBag(profile.towerGearBag);
               pending.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, pending.towerGearBag);
+              pending.clearedStages = normalizeClearedStages(profile.clearedStages);
+              pending.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
               pending.gold = pending.startGold;
@@ -1903,6 +2187,7 @@ wss.on('connection', (ws) => {
         send(ws, { type: 'welcome', id, seed: SEED, players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(), inventory: pending.inventory, equippedGun: pending.equippedGun, equippedBlade: pending.equippedBlade,
           account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null,
           diamonds: pending.diamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
+          clearedStages: normalizeClearedStages(pending.clearedStages), supplyBuffs: normalizeSupplyBuffs(pending.supplyBuffs),
           towerLoadout: normalizeLoadout(pending.towerLoadout), activeLoadout: normalizeLoadout(pending.activeLoadout),
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD });
@@ -1923,13 +2208,21 @@ wss.on('connection', (ws) => {
     // 訪客在大廳購買科技 / 造型：只存在本次連線（不寫入資料庫）
     if (msg.type === 'guest_meta') { guestMeta(me, msg); return; }
     if (msg.type === 'sync_loadout') {
-      if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
+      if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
         me.activeLoadout = normalizeLoadout(me.towerLoadout);
         send(me.ws, metaPayload(me));
       }
       return;
     }
-    if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; fullReset(); } return; }
+    if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; returnToHub('restart'); } return; }
+    if (msg.type === 'select_stage') { selectStage(me, msg); return; }
+    if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
+    if (msg.type === 'return_hub') { requestReturnHub(me); return; }
+    if (msg.type === 'stage_cards') { sendStageCards(me); return; }
+    if (DEBUG && msg.type === 'debug_set_cleared') { me.clearedStages = normalizeClearedStages(msg.cleared); scheduleSave(me, 200); sendStageCards(me); return; }
+    if (DEBUG && msg.type === 'debug_skip_launch') { if (game.phase === 'launching') beginStageCombat(); return; }
+    if (DEBUG && msg.type === 'debug_victory') { if (game.phase === 'combat') stageVictory(); return; }
+    if (DEBUG && msg.type === 'debug_hub') { returnToHub('debug'); return; }
     if (msg.type === 'reset_crystal') { resetCrystal(me); return; }
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }
@@ -1971,6 +2264,7 @@ wss.on('connection', (ws) => {
     if (DEBUG && msg.type === 'debug_gold') { me.gold = Math.max(0, Math.round(Number(msg.amount) || 0)); send(me.ws, invPayload(me)); return; }
     if (DEBUG && msg.type === 'debug_gameover') {
       game.coreHp = 0; game.gameover = true; mobs = []; game.activeSpawners = [];
+      stageGameOver();
       broadcast({ type: 'game_over', ...gameInfo() });
       for (const q of players.values()) savePlayer(q);
       return;
@@ -2017,7 +2311,13 @@ wss.on('connection', (ws) => {
     if (!me) return;
     if (me.accountKey) savePlayer(me);
     players.delete(me.id);
+    game.retreatVotes.delete(me.id);
     broadcast({ type: 'player_leave', id: me.id });
+    // 多人撤退投票中有人離線：剩下的人都同意就回城
+    if (game.phase === 'combat' && game.retreatVotes.size) {
+      const online = onlinePlayers();
+      if (online.length && online.every((q) => game.retreatVotes.has(q.id))) returnToHub('retreat');
+    }
   });
   ws.on('error', () => {});
 });
@@ -2064,6 +2364,7 @@ setInterval(() => {
       if (game.coreHp <= 0 && !game.gameover) {
         game.gameover = true;
         mobs = []; game.activeSpawners = [];
+        stageGameOver();
         broadcast({ type: 'game_over', ...gameInfo() });
         for (const q of players.values()) savePlayer(q);
       }
@@ -2080,6 +2381,7 @@ setInterval(() => {
 
   if (!game.gameover) { bossTick(sdt); towerTick(sdt, now); statusTick(sdt); }
   pickupTick(dt);
+  phaseTick(dt);
 
   if (game.crystalState === 'active' && isEndless() && game.nextWaveIn > 0 && !game.gameover) {
     game.nextWaveIn -= sdt;

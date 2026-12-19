@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   refundRemovedPlayerTowerTech, makeStarterTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped,
+  normalizeClearedStages, normalizeSupplyBuffs,
 } from './shared/world.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -47,8 +48,10 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS equipped_skin TEXT NOT NULL DEFAULT 'default',
         ADD COLUMN IF NOT EXISTS tower_loadout JSONB NOT NULL DEFAULT '["mg","ice","cannon"]'::jsonb,
         ADD COLUMN IF NOT EXISTS tower_gear_bag JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ADD COLUMN IF NOT EXISTS tower_gear_equipped JSONB NOT NULL DEFAULT '{}'::jsonb`);
-      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped)');
+        ADD COLUMN IF NOT EXISTS tower_gear_equipped JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS cleared_stages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS supply_buffs JSONB NOT NULL DEFAULT '{}'::jsonb`);
+      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
       return mode;
@@ -114,6 +117,8 @@ function rowToProfile(r) {
     towerLoadout: parseJsonField(r.tower_loadout, ['mg', 'ice', 'cannon']),
     towerGearBag: bag,
     towerGearEquipped: eq,
+    clearedStages: normalizeClearedStages(parseJsonField(r.cleared_stages, [])),
+    supplyBuffs: normalizeSupplyBuffs(parseJsonField(r.supply_buffs, {})),
   };
 }
 
@@ -154,17 +159,20 @@ export async function createAccount(key, displayName, passwordHash) {
     diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default',
     tower_loadout: ['mg', 'ice', 'cannon'],
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
+    cleared_stages: [], supply_buffs: {},
   };
   await saveJson();
   return rowToProfile(db[key]);
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined }) {
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
   const normEq = hasGear ? normalizeTowerGearEquipped(towerGearEquipped || {}, normBag) : null;
+  const hasCleared = Array.isArray(clearedStages);
+  const hasSupply = supplyBuffs !== undefined && supplyBuffs !== null;
   if (mode === 'postgres') {
     await pool.query(
       `UPDATE players SET
@@ -173,6 +181,8 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         diamonds = CASE WHEN $8::boolean THEN $9::integer ELSE diamonds END,
         tower_gear_bag = CASE WHEN $10::boolean THEN $11::jsonb ELSE tower_gear_bag END,
         tower_gear_equipped = CASE WHEN $10::boolean THEN $12::jsonb ELSE tower_gear_equipped END,
+        cleared_stages = CASE WHEN $13::boolean THEN $14::jsonb ELSE cleared_stages END,
+        supply_buffs = CASE WHEN $15::boolean THEN $16::jsonb ELSE supply_buffs END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -182,6 +192,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         JSON.stringify(inventory || []),
         hasDia, hasDia ? Math.max(0, Math.round(diamonds)) : 0,
         hasGear, hasGear ? JSON.stringify(normBag) : '[]', hasGear ? JSON.stringify(normEq) : '{}',
+        hasCleared, JSON.stringify(hasCleared ? normalizeClearedStages(clearedStages) : []), hasSupply, JSON.stringify(hasSupply ? normalizeSupplyBuffs(supplyBuffs) : {}),
       ]);
     return;
   }
@@ -194,6 +205,8 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   r.equipped_gun = equippedGun; r.equipped_blade = equippedBlade; r.inventory = inventory || [];
   if (hasDia) r.diamonds = Math.max(0, Math.round(diamonds));
   if (hasGear) { r.tower_gear_bag = normBag; r.tower_gear_equipped = normEq; }
+  if (hasCleared) r.cleared_stages = normalizeClearedStages(clearedStages);
+  if (hasSupply) r.supply_buffs = normalizeSupplyBuffs(supplyBuffs);
   await saveJson();
 }
 
@@ -214,6 +227,8 @@ export async function updateMeta(key, mutator) {
         towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'],
         towerGearBag: normalizeTowerGearBag(prof.towerGearBag),
         towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, prof.towerGearBag),
+        clearedStages: normalizeClearedStages(prof.clearedStages),
+        supplyBuffs: normalizeSupplyBuffs(prof.supplyBuffs),
       };
       const ptRefund = applyPtRefund(meta);
       const r = mutator(meta) || { ok: true };
@@ -228,12 +243,13 @@ export async function updateMeta(key, mutator) {
       meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
       meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, updated_at = NOW() WHERE username = $1 RETURNING *',
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, updated_at = NOW() WHERE username = $1 RETURNING *',
         [
           key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
           JSON.stringify(meta.ownedSkins), meta.equippedSkin,
           JSON.stringify(meta.towerLoadout || ['mg', 'ice', 'cannon']),
           JSON.stringify(meta.towerGearBag), JSON.stringify(meta.towerGearEquipped),
+          JSON.stringify(normalizeClearedStages(meta.clearedStages)), JSON.stringify(normalizeSupplyBuffs(meta.supplyBuffs)),
         ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
@@ -254,6 +270,8 @@ export async function updateMeta(key, mutator) {
     towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice', 'cannon'],
     towerGearBag: normalizeTowerGearBag(prof.towerGearBag),
     towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, prof.towerGearBag),
+    clearedStages: normalizeClearedStages(prof.clearedStages),
+    supplyBuffs: normalizeSupplyBuffs(prof.supplyBuffs),
   };
   const ptRefund = applyPtRefund(meta);
   const r = mutator(meta) || { ok: true };
@@ -270,6 +288,8 @@ export async function updateMeta(key, mutator) {
   row.tower_loadout = meta.towerLoadout || ['mg', 'ice', 'cannon'];
   row.tower_gear_bag = meta.towerGearBag;
   row.tower_gear_equipped = meta.towerGearEquipped;
+  row.cleared_stages = normalizeClearedStages(meta.clearedStages);
+  row.supply_buffs = normalizeSupplyBuffs(meta.supplyBuffs);
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

@@ -708,3 +708,98 @@ export function normalizeOwnedSkins(list) {
   if (Array.isArray(list)) for (const s of list) if (typeof s === 'string' && SKINS[s] && !out.includes(s)) out.push(s);
   return out;
 }
+
+// ---------- 主城安全島 + 主題關卡 ----------
+export const HUB_STATIONS = [
+  { id: 'blacksmith', label: '🔨 鐵匠鋪', x: -4.2, z: 0 },
+  { id: 'shop', label: '🛒 商店', x: 4.2, z: 0 },
+  { id: 'tactics', label: '📘 戰術台', x: 0, z: 4.2 },
+  { id: 'core', label: '💎 核心・選擇關卡', x: 0, z: 0 },
+];
+export const LAUNCH_COUNTDOWN = 5;
+export const RESULT_AUTO_RETURN = 8;
+export const STAGES = {
+  plains: {
+    id: 'plains', icon: '🌿', name: '平原・翡翠浮島', short: '平原', waves: 10, requires: null, biome: 'plains',
+    hpMult: 1.0, speedMult: 1.0, bossHpMult: 0.8, clearDiamonds: 40, clearGearMin: 2, twoSidesAtWave: 0,
+    dropText: '精良～稀有（Boss 有機率史詩）', bossName: '草原石魔領主', bossKind: 'boss_void',
+    normalWeights: [62, 32, 6, 0, 0], bossWeights: [8, 52, 34, 6, 0],
+  },
+  tundra: {
+    id: 'tundra', icon: '❄️', name: '冰原・極寒冰島', short: '冰原', waves: 15, requires: 'plains', biome: 'tundra',
+    hpMult: 1.25, speedMult: 1.15, bossHpMult: 1.0, clearDiamonds: 80, clearGearMin: 3, twoSidesAtWave: 0,
+    dropText: '稀有～史詩（Boss 有機率傳說）', bossName: '極寒巨像', bossKind: 'boss_frost',
+    normalWeights: [22, 46, 28, 4, 0], bossWeights: [0, 30, 48, 20, 2],
+  },
+  hell: {
+    id: 'hell', icon: '🔥', name: '地獄・熔岩煉獄', short: '地獄', waves: 20, requires: 'tundra', biome: 'hell',
+    hpMult: 1.7, speedMult: 1.0, bossHpMult: 1.15, clearDiamonds: 150, clearGearMin: 4, twoSidesAtWave: 10,
+    dropText: '史詩～傳說（Boss 高機率神話）', bossName: '煉獄魔王', bossKind: 'boss_lava',
+    normalWeights: [0, 22, 48, 26, 4], bossWeights: [0, 0, 34, 40, 26],
+  },
+  endless: {
+    id: 'endless', icon: '🌌', name: '無盡模式', short: '無盡', waves: 0, requires: null, biome: 'endless',
+    hpMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, clearDiamonds: 0, clearGearMin: 0, twoSidesAtWave: 0,
+    dropText: '隨波數提升品質', bossName: '元素領主輪替', bossKind: '',
+    normalWeights: null, bossWeights: null,
+  },
+};
+export const STAGE_IDS = ['plains', 'tundra', 'hell', 'endless'];
+export const CLEARABLE_STAGES = ['plains', 'tundra', 'hell'];
+export function normalizeClearedStages(list) {
+  if (!Array.isArray(list)) return [];
+  return CLEARABLE_STAGES.filter((s) => list.includes(s));
+}
+export function stageUnlocked(stageId, cleared) {
+  const st = STAGES[stageId];
+  if (!st) return false;
+  if (!st.requires) return true;
+  return normalizeClearedStages(cleared).includes(st.requires);
+}
+export function nextStageOf(stageId) {
+  return stageId === 'plains' ? 'tundra' : stageId === 'tundra' ? 'hell' : null;
+}
+export const SUPPLY_DEFS = {
+  hammer: { id: 'hammer', name: '開局強化鎚 ×1', icon: '🔨', cost: 25, max: 2, desc: '下一場出征開局多帶 1 把強化鎚（最多買 2 次）' },
+  gold: { id: 'gold', name: '戰前軍費包 +150G', icon: '🎒', cost: 20, max: 1, desc: '下一場出征開局額外 +150G（最多買 1 次）' },
+};
+export function normalizeSupplyBuffs(s) {
+  const o = s && typeof s === 'object' ? s : {};
+  const clamp = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  return { hammer: clamp(o.hammer, SUPPLY_DEFS.hammer.max), gold: clamp(o.gold, SUPPLY_DEFS.gold.max) };
+}
+export const CHEST_DEFS = {
+  fine: { id: 'fine', name: '精良補給箱', icon: '📦', cost: 40, desc: '保底精良，高機率稀有／史詩', weights: [35, 45, 20, 0, 0] },
+  epic: { id: 'epic', name: '史詩秘寶箱', icon: '🎁', cost: 120, desc: '保底史詩，有機率開出傳說／神話！', weights: [0, 0, 68, 26, 6] },
+};
+export const GEAR_REFORGE_COST = { uncommon: 5, rare: 10, epic: 18, legendary: 30, mythic: 50 };
+export function gearReforgeCost(gear) {
+  return GEAR_REFORGE_COST[gear && gear.rarity] || GEAR_REFORGE_COST.uncommon;
+}
+function pickRarityByWeights(weights) {
+  const total = weights.reduce((a, b) => a + b, 0);
+  let x = Math.random() * total;
+  for (let i = 0; i < GEAR_RARITY_IDS.length; i++) {
+    x -= weights[i];
+    if (x < 0) return GEAR_RARITY_IDS[i];
+  }
+  return 'uncommon';
+}
+const randomTemplate = () => GEAR_TEMPLATE_IDS[Math.floor(Math.random() * GEAR_TEMPLATE_IDS.length)];
+export function rollChestGear(chestId) {
+  const c = CHEST_DEFS[chestId] || CHEST_DEFS.fine;
+  return makeTowerGear(randomTemplate(), pickRarityByWeights(c.weights), 0);
+}
+export function rollStageGear(stageId, wave = 1, isBoss = false) {
+  const st = STAGES[stageId];
+  if (!st || !st.normalWeights) return rollTowerGear(wave, isBoss);
+  return makeTowerGear(randomTemplate(), pickRarityByWeights(isBoss ? st.bossWeights : st.normalWeights), 0);
+}
+export function makeStageClearGear(stageId) {
+  const st = STAGES[stageId];
+  if (!st || !st.clearGearMin) return null;
+  const w = st.bossWeights;
+  let rarityId = pickRarityByWeights(w);
+  if (GEAR_RARITY_IDS.indexOf(rarityId) < st.clearGearMin - 1) rarityId = GEAR_RARITY_IDS[st.clearGearMin - 1];
+  return makeTowerGear(randomTemplate(), rarityId, 0);
+}

@@ -647,3 +647,51 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   background: rgba(185, 28, 28, .35); border: 2px solid rgba(248, 113, 113, .6); }
 .tiRemoveBtn:hover { background: rgba(220, 38, 38, .75); color: #fff; }
 .tiHint { margin: 10px 0 0; text-align: center; font-size: 12px; color: #94a3b8; }
+
+/* ===== 主城安全島 / 主題關卡 ===== */
+#hubBanner { position: fixed; top: 86px; left: 50%; transform: translateX(-50%); z-index: 40; min-width: 420px; max-width: 90vw; padding: 12px 22px; text-align: center; color: #fff; background: linear-gradient(135deg, rgba(30, 27, 75, .92), rgba(88, 28, 135, .9)); border: 2px solid #facc15; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.5); pointer-events: auto; }
+#hubBanner.hidden { display: none; }
+#hubBannerTitle { font-size: 22px; font-weight: 800; text-shadow: 0 2px 6px rgba(0,0,0,.6); }
+#hubBannerSub { font-size: 13px; color: #fde68a; margin-top: 4px; }
+#hubBannerCancel { margin-top: 8px; padding: 5px 14px; border-radius: 10px; border: 1px solid #fca5a5; background: rgba(127, 29, 29, .8); color: #fff; cursor: pointer; font-weight: 700; }
+#hubBanner.info { border-color: #67e8f9; background: linear-gradient(135deg, rgba(8, 47, 73, .92), rgba(21, 94, 117, .9)); }
+#stageResult { position: fixed; inset: 0; z-index: 58; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 16, .62); }
+#stageResult.hidden { display: none; }
+.stageResultCard { width: min(560px, 92vw); padding: 22px 26px; color: #e2e8f0; text-align: center; background: linear-gradient(160deg, rgba(15, 23, 42, .96), rgba(30, 27, 75, .96)); border: 2px solid #facc15; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.stageResultCard.defeat { border-color: #f87171; }
+.stageResultCard h2 { margin: 0 0 12px; font-size: 28px; color: #fde047; }
+.stageResultCard.defeat h2 { color: #fca5a5; }
+.srReward { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 10px 0; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.06); }
+.srGear { font-size: 18px; font-weight: 800; }
+.srDia { font-size: 20px; font-weight: 800; color: #67e8f9; }
+.srUnlock { margin-top: 8px; color: #86efac; font-weight: 700; }
+.srBtns { margin-top: 14px; }
+#hubHint { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 20; padding: 6px 14px; border-radius: 12px; background: rgba(10,16,30,.62); color: #e0f2fe; font-size: 14px; pointer-events: none; }
+#hubHint.hidden { display: none; }
+.lobbyFoot { display: flex; justify-content: flex-end; margin-top: 8px; }
+.lobbyFoot button { padding: 7px 16px; font-size: 14px; }
+.chestGrid, .supplyGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 8px 0 14px; }
+.chestCard, .supplyCard { padding: 14px; border-radius: 14px; border: 1px solid rgba(148,163,184,.35); background: rgba(255,255,255,.05); text-align: center; }
+.chestCard .cIco, .supplyCard .cIco { font-size: 38px; }
+.chestCard.epic { border-color: #c084fc; box-shadow: 0 0 18px rgba(192,132,252,.25) inset; }
+.chestCard b, .supplyCard b { display: block; margin: 4px 0; font-size: 16px; }
+.chestCard small, .supplyCard small { color: #cbd5e1; display: block; min-height: 32px; }
+.chestCard button, .supplyCard button { margin-top: 8px; padding: 7px 14px; border-radius: 10px; border: 1px solid #67e8f9; background: linear-gradient(180deg, #0e7490, #155e75); color: #ecfeff; font-weight: 700; cursor: pointer; }
+.chestCard button:disabled, .supplyCard button:disabled { opacity: .45; cursor: not-allowed; }
+.supplyCount { color: #fde68a; font-weight: 700; }
+.chestResult { margin: 6px 0 14px; padding: 14px; border-radius: 16px; text-align: center; border: 2px solid #facc15; background: radial-gradient(circle, rgba(250,204,21,.18), rgba(15,23,42,.6)); animation: chestPop .45s ease-out; }
+.chestResult.hidden { display: none; }
+.chestResult .crIco { font-size: 44px; }
+.chestResult .crName { font-size: 22px; font-weight: 900; }
+@keyframes chestPop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); } 100% { transform: scale(1); opacity: 1; } }
+.stageGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 8px; }
+.stageCard { position: relative; padding: 14px 12px; border-radius: 16px; border: 2px solid var(--sc, #94a3b8); background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(0,0,0,.25)); text-align: center; color: #e2e8f0; }
+.stageCard.locked { filter: grayscale(.7); opacity: .75; }
+.stageCard .stIco { font-size: 40px; }
+.stageCard b.stName { display: block; font-size: 17px; margin: 4px 0; }
+.stageCard .stRow { font-size: 13px; color: #cbd5e1; margin: 2px 0; }
+.stageCard .stState { margin-top: 6px; font-weight: 800; font-size: 13px; }
+.stageCard button { margin-top: 8px; padding: 7px 16px; border-radius: 10px; border: 1px solid #fde047; background: linear-gradient(180deg, #b45309, #92400e); color: #fffbeb; font-weight: 800; cursor: pointer; }
+.stageCard button:disabled { opacity: .45; cursor: not-allowed; }
+.gearBtnRf { padding: 4px 8px; border-radius: 8px; border: 1px solid #c4b5fd; background: rgba(91, 33, 182, .7); color: #f5f3ff; cursor: pointer; font-size: 12px; }
+.gearBtnRf:disabled { opacity: .45; cursor: not-allowed; }

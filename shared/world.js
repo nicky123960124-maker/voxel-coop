@@ -22,10 +22,36 @@ export const DIFFICULTIES = {
 };
 
 export const TOWER_DEFS = {
-  mg: { key: 'mg', name: '機槍塔', cost: 100, range: 9, cooldown: 0.3, damage: 6 },
-  ice: { key: 'ice', name: '寒冰塔', cost: 140, range: 8, cooldown: 0.9, damage: 4, slow: 0.45, slowTime: 2.5 },
-  cannon: { key: 'cannon', name: '加農砲', cost: 190, range: 11, cooldown: 2.0, damage: 26, splash: 2.8 },
+  mg: { key: 'mg', name: '機槍塔', icon: 'turret', cost: 100, range: 9, cooldown: 0.3, damage: 6, desc: '高速單體連射，穩定壓制小怪' },
+  ice: { key: 'ice', name: '寒冰塔', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 4, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間' },
+  cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 26, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
+  barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '召喚駐守士兵攔截卡怪並近戰攻擊（Lv5 起 3 名）' },
+  spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
+  player_tower: { key: 'player_tower', name: '玩家塔', icon: 'player_tower', cost: 0, range: 9.5, cooldown: 0.65, damage: 12, free: true, limitPerPlayer: 1, desc: '免費全能光束塔（限 1 座，自由拆放與遷移，吃科技樹）' },
 };
+export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes'];
+export const DEFAULT_LOADOUT = ['mg', 'ice'];
+export const PLAYER_TOWER_TYPE = 'player_tower';
+export function normalizeLoadout(list) {
+  const out = [];
+  if (Array.isArray(list)) {
+    for (const k of list) {
+      if (typeof k === 'string' && LOADOUT_TOWERS.includes(k) && !out.includes(k)) {
+        out.push(k);
+        if (out.length === 2) break;
+      }
+    }
+  }
+  for (const k of DEFAULT_LOADOUT) {
+    if (out.length >= 2) break;
+    if (!out.includes(k)) out.push(k);
+  }
+  for (const k of LOADOUT_TOWERS) {
+    if (out.length >= 2) break;
+    if (!out.includes(k)) out.push(k);
+  }
+  return out;
+}
 
 export const tkey = (gx, gz) => gx + ',' + gz;
 export const parseKey = (k) => { const [gx, gz] = k.split(',').map(Number); return { gx, gz }; };
@@ -79,6 +105,16 @@ export function canRemoveTile(gx, gz, playerTiles, monsterTiles, towerTiles) {
 export function towerTilesOf(towers) {
   const s = new Set();
   for (const t of towers || []) { const { gx, gz } = worldToTile(t.x, t.z); s.add(tkey(gx, gz)); }
+  return s;
+}
+// 只含會阻擋尋路的砲台（排除地刺等 walkable 陷阱）
+export function blockingTowerTilesOf(towers) {
+  const s = new Set();
+  for (const t of towers || []) {
+    if (TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable) continue;
+    const { gx, gz } = worldToTile(t.x, t.z);
+    s.add(tkey(gx, gz));
+  }
   return s;
 }
 
@@ -267,6 +303,7 @@ export const TOWER_MAX_COST = 800;
 export function getTowerCost(type, towers) {
   const def = TOWER_DEFS[type];
   if (!def) return Infinity;
+  if (def.free || def.cost === 0) return 0;
   let count = 0;
   if (towers) {
     const list = Array.isArray(towers) ? towers : (typeof towers.values === 'function' ? towers.values() : towers);
@@ -301,13 +338,19 @@ export function sellDiamondPrice(it) {
 // ---------- 角色科技樹（永久，遊戲外大廳升級）----------
 // cost(lv) = base + lv*step，lv 為目前等級
 export const TECH_NODES = {
-  atk: { id: 'atk', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '槍械與近戰傷害 +6% / 級' },
-  hp: { id: 'hp', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
-  spd: { id: 'spd', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
-  gold: { id: 'gold', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
-  luck: { id: 'luck', name: '幸運尋寶', icon: '🍀', max: 5, base: 20 + 5, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
+  atk: { id: 'atk', group: 'player', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '槍械與近戰傷害 +6% / 級' },
+  hp: { id: 'hp', group: 'player', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
+  spd: { id: 'spd', group: 'player', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
+  gold: { id: 'gold', group: 'player', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
+  luck: { id: 'luck', group: 'player', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
+  pt_dmg: { id: 'pt_dmg', group: 'ptower', name: '光束威力', icon: '⚡', max: 10, base: 15, step: 15, per: 0.12, desc: '玩家塔傷害 +12% / 級' },
+  pt_spd: { id: 'pt_spd', group: 'ptower', name: '超頻射速', icon: '⏩', max: 8, base: 15, step: 15, per: 0.08, desc: '玩家塔攻速 +8% / 級' },
+  pt_rng: { id: 'pt_rng', group: 'ptower', name: '遠距鎖定', icon: '🎯', max: 5, base: 20, step: 20, per: 0.8, desc: '玩家塔射程 +0.8 格 / 級' },
+  pt_spl: { id: 'pt_spl', group: 'ptower', name: '能量濺射', icon: '💥', max: 5, base: 25, step: 25, per: 0.15, desc: '玩家塔命中濺射周圍敵人（15%×等級）' },
 };
-export const TECH_IDS = ['atk', 'hp', 'spd', 'gold', 'luck'];
+export const PLAYER_TECH_IDS = ['atk', 'hp', 'spd', 'gold', 'luck'];
+export const PTOWER_TECH_IDS = ['pt_dmg', 'pt_spd', 'pt_rng', 'pt_spl'];
+export const TECH_IDS = [...PLAYER_TECH_IDS, ...PTOWER_TECH_IDS];
 export function techLevel(tree, id) {
   const n = TECH_NODES[id]; if (!n) return 0;
   const v = tree && typeof tree === 'object' ? Number(tree[id]) : 0;
@@ -322,6 +365,23 @@ export function techBonuses(tree) {
     speedMult: 1 + TECH_NODES.spd.per * L('spd'),
     startGold: START_GOLD + TECH_NODES.gold.per * L('gold'),
     luckMult: 1 + TECH_NODES.luck.per * L('luck'),
+    ptDmgMult: 1 + TECH_NODES.pt_dmg.per * L('pt_dmg'),
+    ptRateMult: 1 + TECH_NODES.pt_spd.per * L('pt_spd'),
+    ptRangeAdd: TECH_NODES.pt_rng.per * L('pt_rng'),
+    ptSplashRatio: TECH_NODES.pt_spl.per * L('pt_spl'),
+    ptSplashLv: L('pt_spl'),
+  };
+}
+export function playerTowerStats(level, tree) {
+  const def = TOWER_DEFS.player_tower;
+  const lm = towerLevelMult(level || 1);
+  const b = techBonuses(tree);
+  return {
+    damage: Math.round(def.damage * lm.dmg * b.ptDmgMult),
+    cooldown: def.cooldown / (lm.rate * b.ptRateMult),
+    range: def.range * lm.range + b.ptRangeAdd,
+    splashRatio: b.ptSplashRatio,
+    splashRadius: b.ptSplashLv > 0 ? 2.4 + 0.25 * b.ptSplashLv : 0,
   };
 }
 

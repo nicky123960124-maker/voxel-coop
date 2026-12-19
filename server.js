@@ -10,6 +10,7 @@ import {
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   ATTRIBUTES, ATTRIBUTE_IDS, attributePower, towerLevelMult, BOSS_DEFS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
+  blockingTowerTilesOf, LOADOUT_TOWERS, DEFAULT_LOADOUT, PLAYER_TOWER_TYPE, normalizeLoadout, playerTowerStats,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -38,7 +39,8 @@ const players = new Map();
 let killCounter = 0;
 let mobs = [];
 let towers = [];
-let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1;
+let soldiers = [];
+let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1, nextSoldierId = 1;
 let lootDrops = [];
 const DROP_CHANCE = process.env.LOOT_DROP_CHANCE !== undefined ? Number(process.env.LOOT_DROP_CHANCE) : LOOT_DROP_CHANCE;
 const DEBUG = process.env.VOXEL_DEBUG === '1';
@@ -58,7 +60,7 @@ function initWorld() {
   game.currentPath = null; game.poly = null;
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP;
-  mobs = []; towers = []; lootDrops = [];
+  mobs = []; towers = []; soldiers = []; lootDrops = [];
   game.endlessWave = 0; game.nextWaveIn = 0;
   game.gameSpeed = 1;
   killCounter = 0; // reset
@@ -71,6 +73,7 @@ function vec(v) { return v && typeof v === 'object' ? { x: num(v.x), y: num(v.y)
 function norm(v) { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }
 const allTiles = () => unionTiles(game.playerTiles, game.monsterTiles);
 const towerTileSet = () => { const s = new Set(); for (const t of towers) { const { gx, gz } = worldToTile(t.x, t.z); s.add(tkey(gx, gz)); } return s; };
+const blockingTowerTileSet = () => blockingTowerTilesOf(towers);
 const pathWith = (ptiles, blocked) => findPath(ptiles, game.monsterTiles, blocked);
 const isEndless = () => game.difficulty === 'endless';
 const queuedCount = () => game.activeSpawners.reduce((a, sp) => a + sp.queue.length, 0);
@@ -85,8 +88,15 @@ function publicPlayer(p) {
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled };
 }
 function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, attribute: t.attribute || null, attrItem: t.attrItem || null, stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, damage: r2(towerDamage(t)), paidCost: t.paidCost }; }
+function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, attribute: s.attribute || null, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item }; }
-function towerDamage(t) { return TOWER_DEFS[t.type].damage * towerLevelMult(t.level || 1).dmg; }
+function towerDamage(t) {
+  if (t.type === PLAYER_TOWER_TYPE) {
+    const owner = players.get(t.ownerId) || t.ownerRef;
+    return playerTowerStats(t.level || 1, owner ? owner.techTree : null).damage;
+  }
+  return TOWER_DEFS[t.type].damage * towerLevelMult(t.level || 1).dmg;
+}
 function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, preferredCoreId: p.preferredCoreId || null, gold: p.gold, diamonds: p.diamonds || 0 }; }
 // 科技樹加成套用到玩家（大廳升級後也會即時套用）
 function applyTech(p, tree) {
@@ -97,7 +107,7 @@ function applyTech(p, tree) {
   if (p.maxHp > oldMax && p.hp > 0) p.hp += p.maxHp - oldMax;
   if (p.hp > p.maxHp) p.hp = p.maxHp;
 }
-function metaPayload(p) { return { type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {}, skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD }; }
+function metaPayload(p) { return { type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {}, skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], towerLoadout: normalizeLoadout(p.towerLoadout), activeLoadout: normalizeLoadout(p.activeLoadout), maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD }; }
 function damageBoard() {
   const list = [...players.values()].map((p) => ({ id: p.id, name: p.name, damage: Math.round(p.damageDealt || 0), kills: p.kills }));
   list.sort((a, b) => b.damage - a.damage || b.kills - a.kills);
@@ -108,7 +118,7 @@ function gameInfo() {
     playerTiles: [...game.playerTiles], monsterTiles: [...game.monsterTiles],
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
-    coreHp: game.coreHp, maxCoreHp: MAX_CORE_HP, towers: towers.map(publicTower),
+    coreHp: game.coreHp, maxCoreHp: MAX_CORE_HP, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
   };
@@ -122,6 +132,7 @@ function lightGameInfo() {
     coreHp: game.coreHp, maxCoreHp: MAX_CORE_HP,
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
     towerFx: towers.filter((t) => t.stunLeft > 0 || t.frosted).map((t) => [t.id, t.stunLeft > 0 ? 1 : 0, t.frosted ? 1 : 0]),
+    soldiers: soldiers.map(publicSoldier),
   };
 }
 function nextWaveIn() { return game.nextWaveIn > 0 ? Math.max(0, Math.ceil(game.nextWaveIn)) : 0; }
@@ -168,7 +179,7 @@ function remapMobsToPath() {
 }
 function recomputePath() {
   const old = game.currentPath;
-  setPath(pathWith(game.playerTiles, towerTileSet()));
+  setPath(pathWith(game.playerTiles, blockingTowerTileSet()));
   // 挑戰中若路線改變（新增捷徑），把怪物映射到新路線最近點
   if (game.crystalState === 'active' && game.currentPath && old && game.currentPath !== old) {
     for (const m of mobs) {
@@ -390,9 +401,9 @@ function removeTile(p, msg) {
   if (game.monsterTiles.has(key)) return reject('怪物島的地板不能拆除');
   if (isStarterPlayerTile(gx, gz)) return reject('初始島的地板不能拆除');
   const tt = towerTileSet();
-  if (tt.has(key)) return reject('上面有砲台，不能拆除');
+  if (tt.has(key)) return reject('上面有砲台或陷阱，不能拆除');
   const nextTiles = new Set(game.playerTiles); nextTiles.delete(key);
-  const nextPath = pathWith(nextTiles, tt);
+  const nextPath = pathWith(nextTiles, blockingTowerTileSet());
   if (game.crystalState === 'active' && !nextPath) return reject('戰鬥中不能把怪物路線拆斷');
   game.playerTiles.delete(key);
   setPath(nextPath);
@@ -442,8 +453,10 @@ function fullReset() {
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
     p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
+    p.activeLoadout = normalizeLoadout(p.towerLoadout);
     if (!p.accountKey) { p.inventory = []; p.preferredCoreId = null; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
     send(p.ws, invPayload(p));
+    send(p.ws, metaPayload(p));
   }
   broadcast({ type: 'game_restart', ...gameInfo() });
 }
@@ -551,6 +564,7 @@ function socketTowerCore(p, msg) {
   const old = t.attrItem || null;
   if (old) p.inventory.push(old); // 換下的舊屬性退回背包
   t.attrItem = core; t.attribute = core.element; t.attrLevel = 1;
+  if (t.type === 'barracks') syncBarracksSoldiers(t);
   send(p.ws, invPayload(p));
   broadcast({ type: 'tower_updated', tower: publicTower(t), by: p.id, returnedCore: old, reason: 'attribute' });
 }
@@ -572,6 +586,7 @@ function upgradeTower(p, msg) {
   p.inventory.splice(hi, 1);
   t.level = (t.level || 1) + 1;
   t.hammersUsed = (t.hammersUsed || 0) + 1;
+  if (t.type === 'barracks') syncBarracksSoldiers(t);
   send(p.ws, invPayload(p));
   broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name });
 }
@@ -688,7 +703,12 @@ function guestMeta(p, msg) {
   if (p.accountKey) return send(p.ws, { type: 'meta_rejected', reason: '登入帳號請使用大廳購買' });
   p.ownedSkins = normalizeOwnedSkins(p.ownedSkins);
   p.techTree = cleanTech(p.techTree);
-  if (msg.action === 'upgrade') {
+  if (msg.action === 'loadout') {
+    p.towerLoadout = normalizeLoadout(msg.loadout);
+    if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
+      p.activeLoadout = [...p.towerLoadout];
+    }
+  } else if (msg.action === 'upgrade') {
     const node = TECH_NODES[String(msg.nodeId || '')];
     if (!node) return send(p.ws, { type: 'meta_rejected', reason: '未知的科技項目' });
     const lv = techLevel(p.techTree, node.id);
@@ -711,16 +731,69 @@ function guestMeta(p, msg) {
   send(p.ws, metaPayload(p));
 }
 
+function barracksMaxSoldiers(t) { return (t.level || 1) >= 5 ? 3 : (TOWER_DEFS.barracks.soldierCount || 2); }
+function pickSoldierHome(t, slotIdx) {
+  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+  const { gx, gz } = worldToTile(t.x, t.z);
+  const candidates = [];
+  for (const [dx, dz] of dirs) {
+    if (game.playerTiles.has(tkey(gx + dx, gz + dz))) {
+      candidates.push({ x: t.x + dx * 1.45, z: t.z + dz * 1.45 });
+    }
+  }
+  if (!candidates.length) candidates.push({ x: t.x + 1.1, z: t.z }, { x: t.x - 1.1, z: t.z }, { x: t.x, z: t.z + 1.1 });
+  return candidates[slotIdx % candidates.length];
+}
+function spawnOneSoldier(t, slotIdx) {
+  const def = TOWER_DEFS.barracks;
+  const lm = towerLevelMult(t.level || 1);
+  const home = pickSoldierHome(t, slotIdx);
+  const maxHp = Math.round(def.soldierHp * lm.dmg);
+  const dmg = Math.round(def.damage * lm.dmg);
+  const s = {
+    id: nextSoldierId++, towerId: t.id, ownerId: t.ownerId, slotIdx,
+    homeX: home.x, homeZ: home.z, x: home.x, y: FLOOR_Y, z: home.z, yaw: 0,
+    hp: maxHp, maxHp, dmg, atkCd: 0.2, engagedMobId: null,
+    attribute: t.attribute || null, level: t.level || 1,
+  };
+  soldiers.push(s);
+  return s;
+}
+function syncBarracksSoldiers(t) {
+  const def = TOWER_DEFS.barracks;
+  const lm = towerLevelMult(t.level || 1);
+  const newMaxHp = Math.round(def.soldierHp * lm.dmg);
+  const newDmg = Math.round(def.damage * lm.dmg);
+  const mine = soldiers.filter((s) => s.towerId === t.id);
+  for (const s of mine) {
+    const ratio = s.maxHp > 0 ? s.hp / s.maxHp : 1;
+    s.maxHp = newMaxHp;
+    s.hp = Math.min(newMaxHp, Math.max(1, Math.round(newMaxHp * ratio)));
+    s.dmg = newDmg;
+    s.attribute = t.attribute || null;
+    s.level = t.level || 1;
+  }
+  const want = barracksMaxSoldiers(t);
+  while (soldiers.filter((s) => s.towerId === t.id).length < want) {
+    const used = new Set(soldiers.filter((s) => s.towerId === t.id).map((s) => s.slotIdx));
+    let slot = 0; while (used.has(slot)) slot++;
+    spawnOneSoldier(t, slot);
+  }
+}
+
 function removeTower(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'tower_remove_rejected', reason });
   if (game.gameover) return reject('遊戲已結束');
   const idx = towers.findIndex((tw) => tw.id === msg.towerId);
   if (idx < 0) return reject('找不到這座砲台（可能已經被拆了）');
   const t = towers[idx];
+  if (t.type === PLAYER_TOWER_TYPE && t.ownerId !== p.id) return reject('只能拆除自己的玩家塔');
+  const isFree = !!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].free);
   const countOfType = towers.filter((tw) => tw.type === t.type).length;
-  const base = t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type })));
-  const refund = Math.round(base * 0.7);
+  const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
+  const refund = isFree ? 0 : Math.round(base * 0.7);
   towers.splice(idx, 1);
+  if (t.type === 'barracks') soldiers = soldiers.filter((s) => s.towerId !== t.id);
   p.gold += refund;
   let returnedCore = null;
   if (t.attrItem) { returnedCore = t.attrItem; p.inventory.push(returnedCore); }
@@ -739,22 +812,44 @@ function placeTower(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'tower_rejected', reason, gold: p.gold });
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
-  const cost = getTowerCost(type, towers);
+  const allowed = normalizeLoadout(p.activeLoadout);
+  if (type !== PLAYER_TOWER_TYPE && !allowed.includes(type)) {
+    return reject('本次未攜帶「' + def.name + '」，請先在大廳配裝');
+  }
+  const existingPT = type === PLAYER_TOWER_TYPE ? towers.find((tw) => tw.type === PLAYER_TOWER_TYPE && tw.ownerId === p.id) : null;
+  const cost = existingPT ? 0 : getTowerCost(type, towers);
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
-  if (!canBuildTower(x, z, game.playerTiles, towers)) return reject('這裡不能建造');
+  const others = existingPT ? towers.filter((tw) => tw.id !== existingPT.id) : towers;
+  if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
   const { gx: tgx, gz: tgz } = worldToTile(x, z);
   const tKey = tkey(tgx, tgz);
-  const cur = towerTileSet();
-  if (cur.has(tKey)) return reject('這塊地板已經有砲台了');
-  if (tKey === '0,0' || tKey === '9,0') return reject('這裡不能建造');
-  const hadPath = !!pathWith(game.playerTiles, cur) || game.crystalState === 'active';
-  if (hadPath) {
-    const next = new Set(cur); next.add(tKey);
-    if (!pathWith(game.playerTiles, next)) return reject('不能完全封死怪物路線，至少要留一條路');
+  if (existingPT) {
+    const oldPos = worldToTile(existingPT.x, existingPT.z);
+    if (oldPos.gx === tgx && oldPos.gz === tgz) return reject('玩家塔已經在這個位置了');
+  }
+  const curOcc = new Set();
+  for (const tw of others) { const { gx, gz } = worldToTile(tw.x, tw.z); curOcc.add(tkey(gx, gz)); }
+  if (curOcc.has(tKey)) return reject('這塊地板已經有砲台或陷阱了');
+  if (tKey === '0,0' || tKey === '14,0') return reject('這裡不能建造');
+  if (!def.walkable) {
+    const curBlock = blockingTowerTilesOf(others);
+    const hadPath = !!pathWith(game.playerTiles, blockingTowerTileSet()) || game.crystalState === 'active';
+    if (hadPath) {
+      const next = new Set(curBlock); next.add(tKey);
+      if (!pathWith(game.playerTiles, next)) return reject('不能完全封死怪物路線，至少要留一條路');
+    }
+  }
+  if (existingPT) {
+    existingPT.x = x; existingPT.z = z; existingPT.ownerRef = p;
+    recomputePath();
+    broadcast({ type: 'tower_placed', tower: publicTower(existingPT), relocated: true, towers: towers.map(publicTower), by: p.id, gold: p.gold });
+    broadcast({ type: 'path_updated', path: game.currentPath, towers: towers.map(publicTower) });
+    return;
   }
   p.gold -= cost;
-  const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, yaw: 0, cd: 0.3, level: 1, attrItem: null, attribute: null, attrLevel: 0, hammersUsed: 0, paidCost: cost };
+  const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, attrItem: null, attribute: null, attrLevel: 0, hammersUsed: 0, paidCost: cost };
   towers.push(t);
+  if (type === 'barracks') syncBarracksSoldiers(t);
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold });
   recomputePath();
   broadcast({ type: 'path_updated', path: game.currentPath, towers: towers.map(publicTower) });
@@ -786,9 +881,64 @@ function applyAttribute(t, target, dmg, by) {
 }
 function towerTick(dt, now) {
   for (const t of towers) {
+    if (t.type === 'barracks') continue; // 士兵塔由 soldierTick 處理
     if (t.stunLeft > 0) continue; // 被熔岩巨像震地麻痺：暫停射擊
     const def = TOWER_DEFS[t.type];
     const lm = towerLevelMult(t.level || 1);
+    const owner = players.get(t.ownerId) || t.ownerRef;
+    if (owner) t.ownerRef = owner;
+    const by = 'tower:' + t.id;
+
+    // 地刺：對格內所有經過的敵人造成穿刺傷害
+    if (t.type === 'spikes') {
+      t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
+      if (t.cd > 0) continue;
+      const range = def.range * (1 + 0.03 * ((t.level || 1) - 1));
+      const inRange = mobs.filter((m) => Math.hypot(m.x - t.x, m.z - t.z) <= range);
+      if (!inRange.length) continue;
+      t.cd = def.cooldown / lm.rate;
+      const dmg = Math.round(def.damage * lm.dmg);
+      broadcast({ type: 'tower_shot', towerId: t.id, towerType: 'spikes', from: { x: t.x, y: r2(t.y + 0.1), z: t.z }, to: { x: t.x, y: r2(t.y + 0.8), z: t.z }, attribute: t.attribute || null });
+      for (const m of [...inRange]) {
+        damageMob(by, m, dmg, false);
+        if (t.attribute) applyAttribute(t, m, dmg, by);
+      }
+      continue;
+    }
+
+    // 玩家塔：全能光束塔（套用玩家塔科技樹）
+    if (t.type === PLAYER_TOWER_TYPE) {
+      const st = playerTowerStats(t.level || 1, owner ? owner.techTree : null);
+      let target = null;
+      for (const m of mobs) {
+        if (Math.hypot(m.x - t.x, m.z - t.z) > st.range) continue;
+        if (!target || m.progress > target.progress) target = m;
+      }
+      if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
+      t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
+      if (!target || t.cd > 0) continue;
+      t.cd = st.cooldown;
+      const dmg = st.damage;
+      const from = { x: t.x, y: r2(t.y + 2.35), z: t.z };
+      const to = { x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) };
+      broadcast({ type: 'tower_shot', towerId: t.id, towerType: PLAYER_TOWER_TYPE, from, to, targetId: target.id, splash: st.splashRadius || 0, attribute: t.attribute || null });
+      const hit = [target];
+      damageMob(by, target, dmg, false);
+      if (st.splashRatio > 0 && st.splashRadius > 0) {
+        const spDmg = Math.max(1, Math.round(dmg * st.splashRatio));
+        for (const m of [...mobs]) {
+          if (m === target) continue;
+          if (Math.hypot(m.x - target.x, m.z - target.z) <= st.splashRadius) {
+            hit.push(m);
+            damageMob(by, m, spDmg, false);
+          }
+        }
+      }
+      if (t.attribute) for (const m of hit) applyAttribute(t, m, dmg, by);
+      continue;
+    }
+
+    // 一般砲台：mg / ice / cannon
     const range = def.range * lm.range;
     let target = null;
     for (const m of mobs) {
@@ -803,9 +953,6 @@ function towerTick(dt, now) {
     const from = { x: t.x, y: r2(t.y + (t.type === 'ice' ? 2.4 : 1.8)), z: t.z };
     const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     broadcast({ type: 'tower_shot', towerId: t.id, towerType: t.type, from, to, targetId: target.id, splash: def.splash || 0, attribute: t.attribute || null });
-    const by = 'tower:' + t.id;
-    const owner = players.get(t.ownerId);
-    if (owner) t.ownerRef = owner;
     const hit = [];
     if (t.type === 'cannon') {
       for (const m of [...mobs]) if (Math.hypot(m.x - target.x, m.z - target.z) <= def.splash) { hit.push(m); damageMob(by, m, dmg, false); }
@@ -821,6 +968,117 @@ function towerTick(dt, now) {
       if (t.attribute === 'lightning' || t.attribute === 'fire' || t.attribute === 'ice' || t.attribute === 'poison') {
         for (const m of hit) applyAttribute(t, m, dmg, by);
       }
+    }
+  }
+}
+
+function soldierTick(sdt) {
+  for (const m of mobs) m.blockedBySoldier = false;
+  const towerMap = new Map(towers.map((t) => [t.id, t]));
+  soldiers = soldiers.filter((s) => towerMap.has(s.towerId) && s.hp > 0);
+
+  // 兵營重生計時
+  for (const t of towers) {
+    if (t.type !== 'barracks') continue;
+    const def = TOWER_DEFS.barracks;
+    const lm = towerLevelMult(t.level || 1);
+    const want = barracksMaxSoldiers(t);
+    const mine = soldiers.filter((s) => s.towerId === t.id);
+    if (mine.length < want) {
+      const respawnCd = Math.max(3.5, def.cooldown / lm.rate);
+      if (!(t.spawnCd > 0)) t.spawnCd = respawnCd;
+      t.spawnCd -= sdt;
+      if (t.spawnCd <= 0) {
+        const used = new Set(mine.map((s) => s.slotIdx));
+        let slot = 0; while (used.has(slot)) slot++;
+        spawnOneSoldier(t, slot);
+        t.spawnCd = mine.length + 1 < want ? respawnCd : 0;
+      }
+    } else {
+      t.spawnCd = 0;
+    }
+  }
+
+  const engagedCount = new Map();
+  for (const s of soldiers) if (s.engagedMobId) engagedCount.set(s.engagedMobId, (engagedCount.get(s.engagedMobId) || 0) + 1);
+
+  for (const s of [...soldiers]) {
+    if (s.hp <= 0) continue;
+    const t = towerMap.get(s.towerId);
+    if (!t) continue;
+    const def = TOWER_DEFS.barracks;
+    const lm = towerLevelMult(t.level || 1);
+    const guardRange = def.range * lm.range;
+    const owner = players.get(t.ownerId) || t.ownerRef;
+    if (owner) t.ownerRef = owner;
+    const by = 'tower:' + t.id;
+
+    let target = s.engagedMobId ? mobs.find((m) => m.id === s.engagedMobId) : null;
+    if (target && Math.hypot(target.x - t.x, target.z - t.z) > guardRange + 2.5) target = null;
+    if (!target) {
+      s.engagedMobId = null;
+      // 優先攔截尚未被其他士兵卡住的普通怪，其次再支援打 Boss 或其他怪
+      let best = null, bestScore = -Infinity;
+      for (const m of mobs) {
+        const distT = Math.hypot(m.x - t.x, m.z - t.z);
+        if (distT > guardRange) continue;
+        const ec = engagedCount.get(m.id) || 0;
+        const score = (m.boss ? -20 : 0) - ec * 15 + m.progress * 0.5 - Math.hypot(m.x - s.x, m.z - s.z) * 0.3;
+        if (score > bestScore) { bestScore = score; best = m; }
+      }
+      if (best) {
+        target = best;
+        s.engagedMobId = best.id;
+        engagedCount.set(best.id, (engagedCount.get(best.id) || 0) + 1);
+      }
+    }
+
+    if (s.atkCd > 0) s.atkCd -= sdt;
+
+    if (target) {
+      const dx = target.x - s.x, dz = target.z - s.z;
+      const dist = Math.hypot(dx, dz);
+      s.yaw = Math.atan2(dx, dz);
+      const stopDist = target.boss ? 2.1 : 1.15;
+      if (dist > stopDist) {
+        const step = Math.min(dist - stopDist, 4.4 * sdt);
+        s.x += (dx / (dist || 1)) * step;
+        s.z += (dz / (dist || 1)) * step;
+      }
+      const engageDist = target.boss ? 2.5 : 1.5;
+      if (dist <= engageDist) {
+        if (!target.boss) target.blockedBySoldier = true;
+        if (s.atkCd <= 0 && !(t.stunLeft > 0)) {
+          s.atkCd = (def.soldierAtkCd || 0.85) / Math.min(1.8, lm.rate);
+          damageMob(by, target, s.dmg, false);
+          broadcast({ type: 'soldier_hit', soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z), attribute: t.attribute || null });
+          if (t.attribute && mobs.includes(target)) applyAttribute(t, target, s.dmg, by);
+        }
+        // 怪物反擊士兵
+        if (mobs.includes(target)) {
+          target.soldierHitCd = (target.soldierHitCd || 0) - sdt;
+          if (target.soldierHitCd <= 0) {
+            target.soldierHitCd = target.boss ? 0.85 : 1.05;
+            const mDmg = target.boss ? 28 : target.kind === 'golem' ? 14 : target.kind === 'goblin' ? 8 : 6;
+            s.hp -= mDmg;
+            if (s.hp <= 0) {
+              soldiers = soldiers.filter((x) => x.id !== s.id);
+              continue;
+            }
+          }
+        }
+      }
+    } else {
+      // 回到駐守點並緩慢回血
+      const dx = s.homeX - s.x, dz = s.homeZ - s.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.15) {
+        s.yaw = Math.atan2(dx, dz);
+        const step = Math.min(dist, 3.6 * sdt);
+        s.x += (dx / dist) * step;
+        s.z += (dz / dist) * step;
+      }
+      if (s.hp < s.maxHp) s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.08 * sdt);
     }
   }
 }
@@ -876,6 +1134,7 @@ function profileOut(a) {
     techTree: cleanTech(a.techTree),
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
     equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
+    towerLoadout: normalizeLoadout(a.towerLoadout),
   };
 }
 function cleanTech(tree) {
@@ -953,6 +1212,12 @@ async function handleMeta(req, res, kind) {
       const r = await db.updateMeta(key, (meta) => {
         meta.ownedSkins = normalizeOwnedSkins(meta.ownedSkins);
         meta.techTree = cleanTech(meta.techTree);
+        meta.towerLoadout = normalizeLoadout(meta.towerLoadout);
+        if (kind === 'loadout') {
+          meta.towerLoadout = normalizeLoadout(body.loadout);
+          outcome = { action: 'loadout', towerLoadout: meta.towerLoadout };
+          return { ok: true };
+        }
         if (kind === 'upgrade') {
           const id = String(body.nodeId || '');
           const node = TECH_NODES[id];
@@ -998,6 +1263,10 @@ async function handleMeta(req, res, kind) {
       applyTech(q, profile.techTree);
       q.ownedSkins = profile.ownedSkins;
       q.skin = profile.equippedSkin;
+      q.towerLoadout = normalizeLoadout(profile.towerLoadout);
+      if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
+        q.activeLoadout = [...q.towerLoadout];
+      }
       send(q.ws, metaPayload(q));
     }
     return json(res, 200, { ok: true, profile, result: outcome });
@@ -1034,6 +1303,7 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/auth/profile') return handleProfile(req, res);
   if (url === '/api/meta/upgrade') return handleMeta(req, res, 'upgrade');
   if (url === '/api/meta/skin') return handleMeta(req, res, 'skin');
+  if (url === '/api/meta/loadout') return handleMeta(req, res, 'loadout');
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
@@ -1073,7 +1343,7 @@ wss.on('connection', (ws) => {
       me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'rifle', hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
         inventory: [], equippedGun: makeLootItem('weapon', 1, 'rifle'), equippedBlade: makeLootItem('weapon', 1, 'blade'), preferredCoreId: null,
         damageDealt: 0, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
-        diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], maxHp: 100, chilled: false };
+        diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], maxHp: 100, chilled: false };
       applyTech(me, {});
       const pending = me;
       (async () => {
@@ -1093,11 +1363,17 @@ wss.on('connection', (ws) => {
               pending.diamonds = profile.diamonds || 0;
               pending.ownedSkins = profile.ownedSkins;
               pending.skin = profile.equippedSkin;
+              pending.towerLoadout = normalizeLoadout(profile.towerLoadout);
+              pending.activeLoadout = [...pending.towerLoadout];
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
               pending.gold = pending.startGold;
             }
           } catch (e) { console.error('[db] load failed:', e.message); }
+        }
+        if (!pending.accountKey && Array.isArray(msg.loadout)) {
+          pending.towerLoadout = normalizeLoadout(msg.loadout);
+          pending.activeLoadout = [...pending.towerLoadout];
         }
         pending.joining = false;
         if (ws.readyState !== 1) return;
@@ -1117,6 +1393,7 @@ wss.on('connection', (ws) => {
         send(ws, { type: 'welcome', id, seed: SEED, players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(), inventory: pending.inventory, equippedGun: pending.equippedGun, equippedBlade: pending.equippedBlade,
           account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null,
           diamonds: pending.diamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
+          towerLoadout: normalizeLoadout(pending.towerLoadout), activeLoadout: normalizeLoadout(pending.activeLoadout),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD });
         broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
       })();
@@ -1134,6 +1411,13 @@ wss.on('connection', (ws) => {
     if (msg.type === 'respawn') { me.hp = me.maxHp || 100; return; }
     // 訪客在大廳購買科技 / 造型：只存在本次連線（不寫入資料庫）
     if (msg.type === 'guest_meta') { guestMeta(me, msg); return; }
+    if (msg.type === 'sync_loadout') {
+      if (game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover) {
+        me.activeLoadout = normalizeLoadout(me.towerLoadout);
+        send(me.ws, metaPayload(me));
+      }
+      return;
+    }
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; fullReset(); } return; }
     if (msg.type === 'reset_crystal') { resetCrystal(me); return; }
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
@@ -1164,7 +1448,14 @@ wss.on('connection', (ws) => {
       send(me.ws, invPayload(me));
       return;
     }
-    if (DEBUG && msg.type === 'debug_spawn_boss') { if (!game.poly) setPath(pathWith(game.playerTiles, towerTileSet())); spawnBoss(Number(msg.wave) || 10, msg.kind); return; }
+    if (DEBUG && msg.type === 'debug_spawn_boss') { if (!game.poly) setPath(pathWith(game.playerTiles, blockingTowerTileSet())); spawnBoss(Number(msg.wave) || 10, msg.kind); return; }
+    if (DEBUG && msg.type === 'debug_gold') { me.gold = Math.max(0, Math.round(Number(msg.amount) || 0)); send(me.ws, invPayload(me)); return; }
+    if (DEBUG && msg.type === 'debug_gameover') {
+      game.coreHp = 0; game.gameover = true; mobs = []; game.activeSpawners = [];
+      broadcast({ type: 'game_over', ...gameInfo() });
+      for (const q of players.values()) savePlayer(q);
+      return;
+    }
     if (DEBUG && msg.type === 'debug_boss_hp') { for (const b of mobs) if (b.boss && (!msg.kind || b.kind === msg.kind)) { b.hp = Math.max(1, Math.round(b.maxHp * Number(msg.ratio))); if (msg.clearShield) { b.shield = 0; } } return; }
     if (DEBUG && msg.type === 'debug_clear_trash') { game.activeSpawners = []; for (const mm of mobs.filter((x) => !x.boss)) mobs.splice(mobs.indexOf(mm), 1); return; }
     if (DEBUG && msg.type === 'debug_boss_progress') { for (const b of mobs) if (b.boss) { b.progress = Number(msg.progress) || 0; placeMob(b); } return; }
@@ -1225,12 +1516,15 @@ setInterval(() => {
     if (game.activeSpawners.some((sp) => !sp.queue.length)) game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   }
 
+  if (!game.gameover) soldierTick(sdt);
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   for (const m of [...mobs]) {
     let slow = m.slowLeft > 0 ? 0.45 : 1;
     if (m.chillLeft > 0) slow = Math.min(slow, m.chillFactor || 0.6);
-    m.progress += m.speed * slow * sdt;
-    placeMob(m);
+    if (!m.blockedBySoldier) {
+      m.progress += m.speed * slow * sdt;
+      placeMob(m);
+    }
     if (game.poly && m.progress >= game.poly.total - 0.6) {
       mobs.splice(mobs.indexOf(m), 1);
       game.coreHp = Math.max(0, game.coreHp - m.coreDmg);

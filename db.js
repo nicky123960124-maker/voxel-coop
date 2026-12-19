@@ -40,8 +40,9 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS tech_tree JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS owned_skins JSONB NOT NULL DEFAULT '["default"]'::jsonb,
-        ADD COLUMN IF NOT EXISTS equipped_skin TEXT NOT NULL DEFAULT 'default'`);
-      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin)');
+        ADD COLUMN IF NOT EXISTS equipped_skin TEXT NOT NULL DEFAULT 'default',
+        ADD COLUMN IF NOT EXISTS tower_loadout JSONB NOT NULL DEFAULT '["mg","ice"]'::jsonb`);
+      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
       return mode;
@@ -93,6 +94,7 @@ function rowToProfile(r) {
     techTree: parseJsonField(r.tech_tree, {}),
     ownedSkins: parseJsonField(r.owned_skins, ['default']),
     equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
+    towerLoadout: parseJsonField(r.tower_loadout, ['mg', 'ice']),
   };
 }
 
@@ -116,7 +118,7 @@ export async function createAccount(key, displayName, passwordHash) {
   }
   const db = loadJson();
   if (db[key]) return null;
-  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [], diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default' };
+  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [], diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default', tower_loadout: ['mg', 'ice'] };
   await saveJson();
   return rowToProfile(db[key]);
 }
@@ -154,12 +156,12 @@ export async function updateMeta(key, mutator) {
       const { rows } = await client.query('SELECT * FROM players WHERE username = $1 FOR UPDATE', [key]);
       if (!rows[0]) { await client.query('ROLLBACK'); return { ok: false, error: '找不到帳號', missing: true }; }
       const prof = rowToProfile(rows[0]);
-      const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin };
+      const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice'] };
       const r = mutator(meta) || { ok: true };
       if (!r.ok) { await client.query('ROLLBACK'); return { ...r, profile: prof }; }
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, updated_at = NOW() WHERE username = $1 RETURNING *',
-        [key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree), JSON.stringify(meta.ownedSkins), meta.equippedSkin]);
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, updated_at = NOW() WHERE username = $1 RETURNING *',
+        [key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree), JSON.stringify(meta.ownedSkins), meta.equippedSkin, JSON.stringify(meta.towerLoadout || ['mg', 'ice'])]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
     } catch (e) {
@@ -171,11 +173,11 @@ export async function updateMeta(key, mutator) {
   const row = db[key];
   if (!row) return { ok: false, error: '找不到帳號', missing: true };
   const prof = rowToProfile(row);
-  const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin };
+  const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin, towerLoadout: Array.isArray(prof.towerLoadout) ? [...prof.towerLoadout] : ['mg', 'ice'] };
   const r = mutator(meta) || { ok: true };
   if (!r.ok) return { ...r, profile: prof };
   row.diamonds = Math.max(0, Math.round(meta.diamonds));
-  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin;
+  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin; row.tower_loadout = meta.towerLoadout || ['mg', 'ice'];
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

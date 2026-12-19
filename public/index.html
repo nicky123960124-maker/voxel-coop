@@ -79,9 +79,9 @@
 
   <!-- 建造快捷列 -->
   <div id="buildBar" class="panel buildbar">
-    <button class="slot bslot" type="button" data-build="mg" title="機槍塔"><kbd>1</kbd><span class="slotIco" data-ico="turret"></span><span class="slotStat price" data-price="mg">$100</span></button>
-    <button class="slot bslot" type="button" data-build="ice" title="寒冰塔"><kbd>2</kbd><span class="slotIco" data-ico="frost"></span><span class="slotStat price" data-price="ice">$140</span></button>
-    <button class="slot bslot" type="button" data-build="cannon" title="加農砲"><kbd>3</kbd><span class="slotIco" data-ico="cannon"></span><span class="slotStat price" data-price="cannon">$190</span></button>
+    <button class="slot bslot" type="button" data-slot="0" data-build="mg" title="機槍塔"><kbd>1</kbd><span class="slotIco" data-ico="turret"></span><span class="slotStat price" data-price="slot0">$100</span></button>
+    <button class="slot bslot" type="button" data-slot="1" data-build="ice" title="寒冰塔"><kbd>2</kbd><span class="slotIco" data-ico="frost"></span><span class="slotStat price" data-price="slot1">$140</span></button>
+    <button class="slot bslot ptSlot" type="button" data-slot="2" data-build="player_tower" title="玩家塔（免費・限 1 座）"><kbd>3</kbd><span class="slotIco" data-ico="player_tower"></span><span class="slotStat price" data-price="player_tower">免費 0/1</span></button>
     <span class="hotDiv"></span>
     <button class="slot bslot" type="button" data-build="floor" title="擴建地板"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat">免費</span></button>
     <button class="slot bslot" type="button" data-build="remove" title="拆地板"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆地</span></button>
@@ -145,21 +145,38 @@
       <div class="lobbyTitle"><span class="loginEmblem small" data-ico="crystal"></span><div><h1>大廳</h1><small id="lobbyWho">—</small></div></div>
       <div class="lobbyDia" title="鑽石餘額"><span class="diaIco">💎</span><b id="lobbyDiaText">0</b></div>
     </div>
+    <div id="lobbyBanner" class="lobbyBanner hidden"></div>
     <div class="lobbyTabs">
       <button type="button" class="lobbyTab active" data-tab="home">🏠 開始遊戲</button>
-      <button type="button" class="lobbyTab" data-tab="tech">🧬 角色科技樹</button>
+      <button type="button" class="lobbyTab" data-tab="loadout">🏰 防禦塔配裝</button>
+      <button type="button" class="lobbyTab" data-tab="tech">🧬 科技樹</button>
       <button type="button" class="lobbyTab" data-tab="skins">🎨 造型商店</button>
     </div>
     <div class="lobbyBody">
       <div class="lobbyPane" data-pane="home">
         <div id="lobbyRecord" class="recordBox"></div>
+        <div id="lobbyLoadoutBar" class="lobbyLoadoutBar"></div>
         <div class="lobbySummary" id="lobbySummary"></div>
         <button id="lobbyEnterBtn" type="button" class="lobbyEnter">▶ 進入世界</button>
         <button id="lobbySwitchBtn" type="button" class="guestBtn">切換帳號 / 登出</button>
         <p class="small" id="lobbyGuestNote"></p>
       </div>
-      <div class="lobbyPane hidden" data-pane="tech"><div id="techGrid" class="techGrid"></div><p class="small">科技樹為永久升級，效果在遊戲中自動生效。</p></div>
+      <div class="lobbyPane hidden" data-pane="loadout">
+        <div id="loadoutSlots" class="loadoutSlots"></div>
+        <div id="loadoutGrid" class="loadoutGrid"></div>
+        <p class="small">開局前 5 選 2 帶上場（[1]、[2] 號槽），第 [3] 槽固定為免費「玩家塔」（限 1 座，可自由拆放遷移）。</p>
+      </div>
+      <div class="lobbyPane hidden" data-pane="tech">
+        <div class="techGroupTitle">👤 角色科技</div>
+        <div id="techGridPlayer" class="techGrid"></div>
+        <div class="techGroupTitle">🗼 玩家塔科技</div>
+        <div id="techGridPTower" class="techGrid"></div>
+        <p class="small">科技樹為永久升級，角色與玩家塔加成在遊戲中自動生效。</p>
+      </div>
       <div class="lobbyPane hidden" data-pane="skins"><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
+    </div>
+    <div id="lobbyPostBar" class="lobbyPostBar hidden">
+      <button id="lobbyNextMatchBtn" type="button" class="lobbyEnter">▶ 開始下一局</button>
     </div>
     <p id="lobbyErr" class="err"></p>
   </div>

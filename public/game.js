@@ -1126,8 +1126,13 @@ function isTypingTarget(t) { return !!t && (t.tagName === 'INPUT' || t.tagName =
 
 // ---------------- input ----------------
 const keys = {};
+let touchJumpQueued = false;
 let locked = false;
-canvas.addEventListener('click', () => { if (me.id && !locked) canvas.requestPointerLock(); });
+// ---------- 手機觸控模式：不需要 Pointer Lock 也能操作 ----------
+let touchMode = false;
+let touchControlsReady = false;
+const canControl = () => locked || touchMode;
+canvas.addEventListener('click', () => { if (touchMode) return; if (me.id && !locked) canvas.requestPointerLock(); });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
 document.addEventListener('mousemove', (e) => {
   if (!locked) return;
@@ -1185,7 +1190,7 @@ window.addEventListener('blur', clearHeldButtons);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldButtons(); });
 function holdAttackTick() {
   if (!mouseLeftHeld && !mouseRightHeld) return;
-  if (!locked || buildMode || invOpen || settingsOpen || !me.id || me.dead > 0) { clearHeldButtons(); return; }
+  if (!canControl() || buildMode || invOpen || settingsOpen || lobbyOpen || !me.id || me.dead > 0) { clearHeldButtons(); return; }
   if (mouseLeftHeld) attack(me.weapon);
   if (mouseRightHeld) attack('blade');
 }
@@ -1211,6 +1216,7 @@ function reload() {
 }
 
 function forwardFlat() { return new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw)); }
+const touchMove = { x: 0, y: 0 }; // 虛擬搖桿：x 右為正、y 上為正，長度 0–1
 function moveInput() {
   const f = forwardFlat(), r = new THREE.Vector3(-f.z, 0, f.x);
   const v = new THREE.Vector3();
@@ -1218,7 +1224,10 @@ function moveInput() {
   if (keys.KeyS) v.sub(f);
   if (keys.KeyD) v.add(r);
   if (keys.KeyA) v.sub(r);
-  return v.lengthSq() > 0 ? v.normalize() : v;
+  if (touchMode && (touchMove.x !== 0 || touchMove.y !== 0)) { v.addScaledVector(f, touchMove.y); v.addScaledVector(r, touchMove.x); }
+  if (v.lengthSq() === 0) return v;
+  const mag = Math.min(1, v.length()); // 搖桿推一半就走一半速度
+  return v.normalize().multiplyScalar(mag);
 }
 
 const raycaster = new THREE.Raycaster();
@@ -1876,6 +1885,7 @@ for (const btn of document.querySelectorAll('#hotbar .slot, #buildBar .bslot')) 
     if (btn.dataset.build && buildMode) { buildType = btn.dataset.build; updateBuildBar(); }
   });
 }
+$('buildExitBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); $('buildExitBtn').blur(); if (buildMode) setBuildMode(false); });
 const helpBtn = $('helpBtn'), helpPop = $('helpPop');
 helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
@@ -2216,7 +2226,8 @@ function updateLocal(dt) {
   if (heightAt(nx, me.pos.z) - me.pos.y <= stepUp && !blocked(nx, me.pos.z, me.pos.y)) me.pos.x = nx;
   if (heightAt(me.pos.x, nz) - me.pos.y <= stepUp && !blocked(me.pos.x, nz, me.pos.y)) me.pos.z = nz;
 
-  if (keys.Space && me.onGround) { me.vy = 8.2; me.onGround = false; }
+  if ((keys.Space || touchJumpQueued) && me.onGround) { me.vy = 8.2; me.onGround = false; }
+  touchJumpQueued = false;
   me.vy -= 22 * dt;
   me.pos.y += me.vy * dt;
   const g = groundHeight(me.pos.x, me.pos.z);
@@ -2339,6 +2350,7 @@ function tick() {
 
   updateLootViews(dt, elapsed);
   updateTowerPrompt(dt);
+  if (touchControlsReady) updateTouchUI();
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life -= dt; p.v.y -= 14 * dt;
@@ -2635,7 +2647,7 @@ function renderInventory() {
   const hammers = hammerCount();
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
     + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span><span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span>'
-    + '<button class="sellAllBtn" data-act="sellall">一鍵賣出多餘裝備</button><span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span></div></div>'
+    + '<button class="sellAllBtn" data-act="sellall">一鍵賣出多餘裝備</button><span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span><button type="button" class="invCloseBtn" data-act="close" title="關閉背包">✕</button></div></div>'
     + '<h3>目前裝備</h3><div class="invList eqList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
     + '<h3>武器 <span class="n">' + weapons.length + '</span></h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">—</div>') + '</div>'
     + '<h3>屬性 <span class="n">' + cores.length + '</span></h3><div class="invList">' + (groups.length ? groups.map(attrRow).join('') : '<div class="invEmpty">—</div>') + '</div>'
@@ -2655,8 +2667,10 @@ invEl.addEventListener('click', (e) => {
   if (b.dataset.act === 'prefer') send({ type: 'prefer_core', itemId: inv.preferredCoreId === b.dataset.id ? null : b.dataset.id });
   if (b.dataset.act === 'sell') send({ type: 'sell_item', itemId: b.dataset.id });
   if (b.dataset.act === 'sellall') send({ type: 'sell_all_unused' });
+  if (b.dataset.act === 'close') toggleInventory(false);
 });
 invEl.addEventListener('mousedown', (e) => e.stopPropagation());
+invEl.addEventListener('click', (e) => { if (touchMode && e.target === invEl) toggleInventory(false); }); // 手機：點背包外的暗色區域關閉
 tick();
 
 
@@ -2695,7 +2709,7 @@ for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute']) $(id).
 $('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
 $('restartGameBtn').addEventListener('click', () => { send({ type: 'restart' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
-$('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen) canvas.requestPointerLock()?.catch?.(() => {}); });
+$('setClose').addEventListener('click', () => { closeSettings(); if (!touchMode && me.id && !invOpen) canvas.requestPointerLock()?.catch?.(() => {}); });
 $('settingsBtn').addEventListener('click', (e) => { e.stopPropagation(); audio.unlock(); toggleSettings(); });
 $('settingsPanel').addEventListener('mousedown', (e) => { if (e.target === $('settingsPanel')) closeSettings(); });
 function openSettings() {
@@ -2715,7 +2729,7 @@ function handleEscapeKey() {
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
   if (settingsOpen) { if (performance.now() - settingsOpenedAt > 300) closeSettings(); return; }
   // 滑鼠鎖定中按 Esc：瀏覽器會解除鎖定，交給 pointerlockchange 開啟設定
-  if (!locked && !gs.over) openSettings();
+  if ((!locked || touchMode) && !gs.over) openSettings();
 }
 document.addEventListener('pointerlockchange', () => {
   const nowLocked = document.pointerLockElement === canvas;
@@ -2732,3 +2746,240 @@ document.addEventListener('pointerlockchange', () => {
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
 window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });
+
+// ================= 手機／平板觸控操作 =================
+const TOUCH_PREF_KEY = 'voxel_coop_touch_mode';
+function detectTouchDefault() {
+  const q = params.get('touch');
+  if (q === '1') return true;
+  if (q === '0') return false;
+  try { const saved = localStorage.getItem(TOUCH_PREF_KEY); if (saved === '1') return true; if (saved === '0') return false; } catch {}
+  let coarse = false;
+  try { coarse = window.matchMedia('(pointer: coarse)').matches; } catch {}
+  return coarse || ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+}
+const touchUI = $('touchUI');
+let touchActionPointer = null, touchActionBuild = false;
+let rotateHintTimer = 0;
+function touchUnlockAudio() { try { audio.unlock(); audio.start(); } catch {} }
+function syncTouchToggleUI() {
+  const b = $('setTouch');
+  if (b) { b.textContent = touchMode ? '開啟' : '關閉'; b.classList.toggle('on', touchMode); }
+  const hint = $('joinHint');
+  if (hint) hint.textContent = touchMode ? '📱 左手搖桿移動 · 右半邊滑動轉視角 · 建議橫向遊玩' : '點擊畫面鎖定滑鼠 · Esc 解除';
+}
+function applyTouchMode(on) {
+  touchMode = !!on;
+  document.body.classList.toggle('touchMode', touchMode);
+  if (!touchMode) {
+    resetStick();
+    stopTouchAttack();
+    touchMove.x = 0; touchMove.y = 0;
+  } else if (document.pointerLockElement) {
+    suppressUnlockMenu = true; document.exitPointerLock();
+  }
+  syncTouchToggleUI();
+  if (touchControlsReady) updateTouchUI();
+  if (touchMode && window.innerWidth < window.innerHeight) showRotateHint();
+}
+function showRotateHint() {
+  const h = $('rotateHint'); if (!h) return;
+  h.classList.remove('hidden');
+  clearTimeout(rotateHintTimer);
+  rotateHintTimer = setTimeout(() => h.classList.add('hidden'), 4500);
+}
+$('setTouch').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const next = !touchMode;
+  try { localStorage.setItem(TOUCH_PREF_KEY, next ? '1' : '0'); } catch {}
+  applyTouchMode(next);
+  $('setTouch').blur();
+});
+
+// ---- 虛擬搖桿 ----
+const stickEl = $('touchStick'), knobEl = $('touchKnob');
+let stickPointer = null;
+function resetStick() {
+  stickPointer = null;
+  touchMove.x = 0; touchMove.y = 0;
+  if (knobEl) knobEl.style.transform = 'translate(0px, 0px)';
+  if (stickEl) stickEl.classList.remove('active');
+}
+function updateStick(cx, cy) {
+  const rect = stickEl.getBoundingClientRect();
+  const ox = rect.left + rect.width / 2, oy = rect.top + rect.height / 2;
+  let dx = cx - ox, dy = cy - oy;
+  const max = rect.width * 0.36;
+  const len = Math.hypot(dx, dy);
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  knobEl.style.transform = 'translate(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px)';
+  const nx = dx / max, ny = dy / max;
+  const mag = Math.hypot(nx, ny);
+  const DEAD = 0.12;
+  if (mag < DEAD) { touchMove.x = 0; touchMove.y = 0; return; }
+  const scaled = Math.min(1, (mag - DEAD) / (1 - DEAD));
+  touchMove.x = (nx / mag) * scaled;
+  touchMove.y = -(ny / mag) * scaled; // 螢幕往上 = 前進
+}
+stickEl.addEventListener('pointerdown', (e) => {
+  if (!touchMode || stickPointer !== null) return;
+  e.preventDefault(); e.stopPropagation();
+  touchUnlockAudio();
+  stickPointer = e.pointerId;
+  try { stickEl.setPointerCapture(e.pointerId); } catch {}
+  stickEl.classList.add('active');
+  updateStick(e.clientX, e.clientY);
+});
+stickEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== stickPointer) return;
+  e.preventDefault();
+  updateStick(e.clientX, e.clientY);
+});
+function endStick(e) { if (e.pointerId === stickPointer) resetStick(); }
+stickEl.addEventListener('pointerup', endStick);
+stickEl.addEventListener('pointercancel', endStick);
+stickEl.addEventListener('lostpointercapture', endStick);
+stickEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- 右半螢幕（非 UI 區）拖曳轉視角：直接在畫布上，按鈕／面板在畫布上層不會觸發 ----
+let lookPointer = null, lookX = 0, lookY = 0, lookMoved = 0;
+const TOUCH_LOOK_SENS = 0.0048;
+canvas.addEventListener('pointerdown', (e) => {
+  if (!touchMode || !me.id || lookPointer !== null) return;
+  if (invOpen || settingsOpen || lobbyOpen) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  e.preventDefault();
+  touchUnlockAudio();
+  lookPointer = e.pointerId; lookX = e.clientX; lookY = e.clientY; lookMoved = 0;
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!touchMode || e.pointerId !== lookPointer) return;
+  const dx = e.clientX - lookX, dy = e.clientY - lookY;
+  lookX = e.clientX; lookY = e.clientY;
+  lookMoved += Math.abs(dx) + Math.abs(dy);
+  const sens = TOUCH_LOOK_SENS * settings.sensitivity * (window.innerWidth < 700 ? 1.25 : 1);
+  camYaw -= dx * sens;
+  camPitch = Math.max(-0.6, Math.min(1.2, camPitch + dy * sens));
+});
+function endLook(e) { if (e.pointerId === lookPointer) lookPointer = null; }
+canvas.addEventListener('pointerup', endLook);
+canvas.addEventListener('pointercancel', endLook);
+canvas.addEventListener('lostpointercapture', endLook);
+
+// ---- 主操作鍵：戰鬥＝按住連發／連續揮劍；建造＝放置／拆除 ----
+const actionBtn = $('touchAction');
+function stopTouchAttack() {
+  if (touchActionPointer !== null || mouseLeftHeld) { mouseLeftHeld = false; }
+  touchActionPointer = null; touchActionBuild = false;
+  actionBtn.classList.remove('held');
+}
+actionBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  touchUnlockAudio();
+  if (!touchMode || !me.id || invOpen || settingsOpen || lobbyOpen) return;
+  actionBtn.classList.add('held');
+  if (buildMode) { touchActionBuild = true; touchActionPointer = e.pointerId; tryPlace(); return; }
+  if (me.dead > 0) return;
+  touchActionPointer = e.pointerId;
+  try { actionBtn.setPointerCapture(e.pointerId); } catch {}
+  mouseLeftHeld = true;
+  attack(me.weapon);
+});
+function endAction(e) {
+  if (touchActionPointer !== null && e.pointerId !== touchActionPointer) return;
+  if (touchActionPointer === null && !actionBtn.classList.contains('held')) return;
+  stopTouchAttack();
+}
+actionBtn.addEventListener('pointerup', endAction);
+actionBtn.addEventListener('pointercancel', endAction);
+actionBtn.addEventListener('lostpointercapture', endAction);
+actionBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- 跳躍 / 換彈 ----
+const jumpBtn = $('touchJump');
+jumpBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  touchUnlockAudio();
+  if (!me.id || invOpen || settingsOpen || lobbyOpen || me.dead > 0) return;
+  touchJumpQueued = true;
+  jumpBtn.classList.add('held');
+});
+for (const evn of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpBtn.addEventListener(evn, () => jumpBtn.classList.remove('held'));
+jumpBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+const reloadBtn = $('touchReload');
+reloadBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  touchUnlockAudio();
+  if (!me.id || buildMode || me.weapon === 'blade') return;
+  reload();
+});
+reloadBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- 靠近防禦塔：強化 / 鑲嵌屬性 ----
+for (const [id, fn] of [['touchUpgrade', tryUpgradeTower], ['touchSocket', trySocketCore]]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', (e) => { e.stopPropagation(); touchUnlockAudio(); });
+  b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); b.blur(); if (!me.id || invOpen || settingsOpen) return; fn(); });
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ---- 傷害排行榜小按鈕（手機預設收合） ----
+const dmgToggleBtn = $('dmgToggleBtn');
+dmgToggleBtn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); dmgToggleBtn.blur(); toggleDmgBoard(); updateTouchUI(); });
+$('dmgBoard').addEventListener('click', (e) => { if (!touchMode) return; e.stopPropagation(); if (dmgBoardVisible) { toggleDmgBoard(); updateTouchUI(); } });
+let dmgDefaultApplied = false;
+
+// ---- 顯示狀態同步 ----
+let touchUiSig = '';
+function updateTouchUI() {
+  if (!touchUI) return;
+  const inGame = !!me.id && !hudEl.classList.contains('hidden');
+  const show = touchMode && inGame && !settingsOpen && !invOpen && !lobbyOpen;
+  touchUI.classList.toggle('hidden', !show);
+  dmgToggleBtn.classList.toggle('hidden', !show || dmgBoardVisible); // 排行榜展開時改點排行榜本身收合
+  if (!touchMode) return;
+  if (touchMode && !dmgDefaultApplied && inGame) {
+    dmgDefaultApplied = true;
+    if (window.innerWidth <= 900 || window.innerHeight <= 520) { dmgBoardVisible = false; $('dmgBoard').classList.add('hidden'); }
+  }
+  if (!show) { if (stickPointer !== null) resetStick(); if (touchActionPointer !== null) stopTouchAttack(); return; }
+  // 面板打開時停止攻擊
+  if ((invOpen || settingsOpen || lobbyOpen) && (mouseLeftHeld || touchActionPointer !== null)) stopTouchAttack();
+  const remove = buildMode && (buildType === 'remove' || buildType === 'removeTower');
+  const label = buildMode ? (remove ? '拆除' : '放置') : (me.weapon === 'blade' ? '揮劍' : '攻擊');
+  const near = !!socketTarget && !invOpen && !settingsOpen;
+  const sig = [buildMode, buildType, label, near, hammerCount(), bestCore() ? bestCore().id : '', me.weapon, dmgBoardVisible].join('|');
+  if (sig === touchUiSig) return;
+  touchUiSig = sig;
+  $('touchActionLabel').textContent = label;
+  $('touchActionIco').textContent = buildMode ? (remove ? '✖' : '🧱') : (me.weapon === 'blade' ? '🗡' : '🎯');
+  actionBtn.classList.toggle('build', buildMode && !remove);
+  actionBtn.classList.toggle('remove', remove);
+  reloadBtn.classList.toggle('hidden', buildMode || me.weapon === 'blade');
+  const up = $('touchUpgrade'), so = $('touchSocket');
+  up.classList.toggle('hidden', !near);
+  so.classList.toggle('hidden', !near);
+  if (near) {
+    const hc = hammerCount();
+    $('touchHammerN').textContent = '×' + hc;
+    up.classList.toggle('off', hc === 0 || socketTarget.level >= TOWER_MAX_LEVEL);
+    const core = bestCore();
+    so.classList.toggle('off', !core);
+    const ico = $('touchSockIco');
+    const key = core ? (attrOf(core).id || core.element || 'fire') : 'fire';
+    if (ico.dataset.k !== key) { ico.innerHTML = icon('attr_' + key); ico.dataset.k = key; }
+    so.style.setProperty('--ac', core ? attrOf(core).color : '#67e8f9');
+  }
+  dmgToggleBtn.style.opacity = dmgBoardVisible ? '1' : '.7';
+}
+window.addEventListener('resize', () => { if (touchMode && me.id && window.innerWidth < window.innerHeight && window.innerHeight > 600) showRotateHint(); });
+window.addEventListener('blur', () => { resetStick(); stopTouchAttack(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { resetStick(); stopTouchAttack(); } });
+// 首次觸控解鎖音效（行動瀏覽器自動播放限制）
+window.addEventListener('pointerdown', () => { if (touchMode) touchUnlockAudio(); }, { capture: true, passive: true });
+window.addEventListener('touchstart', () => { if (touchMode) touchUnlockAudio(); }, { capture: true, passive: true });
+document.addEventListener('contextmenu', (e) => { if (touchMode && e.target !== $('nick') && e.target !== $('pw')) e.preventDefault(); });
+applyTouchMode(detectTouchDefault());
+window.__voxelTouch = () => ({ touchMode, touchMove: { ...touchMove }, stickPointer, lookPointer, touchActionPointer, mouseLeftHeld, buildMode, buildType, camYaw, camPitch, pos: me.pos ? { x: me.pos.x, y: me.pos.y, z: me.pos.z } : null, onGround: me.onGround, dmgBoardVisible, socketTarget: socketTarget ? socketTarget.id : null, towers: towerViews.size, locked });
+touchControlsReady = true;

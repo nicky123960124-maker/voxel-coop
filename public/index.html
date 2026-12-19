@@ -2,7 +2,9 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
 <title>方塊小島 · 動作塔防</title>
 <link rel="stylesheet" href="/style.css" />
 <script type="importmap">
@@ -27,7 +29,7 @@
     </div>
     <div id="diffSub">若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可</div>
   </div>
-  <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd></button>
+  <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd><span class="nwTxt">下一波</span></button>
 
   <div class="panel glass top-left">
     <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
@@ -84,7 +86,7 @@
     <button class="slot bslot" type="button" data-build="floor" title="擴建地板"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat">免費</span></button>
     <button class="slot bslot" type="button" data-build="remove" title="拆地板"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆地</span></button>
     <button class="slot bslot" type="button" data-build="removeTower" title="拆砲台（退 70%）"><kbd>6</kbd><span class="slotIco" data-ico="tower_dismantle"></span><span class="slotStat">拆塔</span></button>
-    <span class="exitBadge"><kbd>B</kbd>✕</span>
+    <button class="exitBadge" id="buildExitBtn" type="button" title="離開建造模式 [B]"><kbd>B</kbd>✕</button>
   </div>
 
   <div id="hint" class="helpWrap">
@@ -109,6 +111,7 @@
     <label class="setRow"><span>背景音樂</span><input id="setBgm" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal">45%</b></label>
     <label class="setRow"><span>遊戲音效</span><input id="setSfx" type="range" min="0" max="100" step="1" value="80" /><b id="setSfxVal">80%</b></label>
     <label class="setRow muteRow"><span>全部靜音</span><input id="setMute" type="checkbox" /><b id="setMuteVal">關</b></label>
+    <div class="setRow muteRow touchRow"><span>📱 手機觸控按鈕</span><button id="setTouch" type="button" class="touchToggle">關閉</button></div>
     <div class="setBtns">
       <button id="setTest" type="button">測試音效</button>
       <button id="setReset" type="button">恢復預設</button>
@@ -119,6 +122,20 @@
     <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
   </div>
 </div>
+
+<!-- 手機／平板觸控操作 -->
+<div id="touchUI" class="hidden" aria-hidden="true">
+  <div id="touchStick" class="touchStick"><div id="touchKnob" class="touchKnob"></div></div>
+  <button id="touchAction" type="button" class="touchBtn actionBtn"><span class="tIco" id="touchActionIco">🎯</span><span id="touchActionLabel">攻擊</span></button>
+  <button id="touchJump" type="button" class="touchBtn jumpBtn"><span class="tIco">⤒</span><span>跳</span></button>
+  <button id="touchReload" type="button" class="touchBtn reloadBtn"><span>⟳</span><span>換彈</span></button>
+  <div id="touchCtx" class="touchCtx">
+    <button id="touchUpgrade" type="button" class="ctxBtn up hidden"><span class="ctxIco" data-ico="hammer"></span><span>強化</span><b id="touchHammerN">×0</b></button>
+    <button id="touchSocket" type="button" class="ctxBtn sock hidden"><span class="ctxIco" id="touchSockIco"></span><span>屬性</span></button>
+  </div>
+  <div id="rotateHint" class="rotateHint hidden">📱 建議把手機轉成橫向，操作更順手</div>
+</div>
+<button id="dmgToggleBtn" type="button" class="dmgToggleBtn hidden" title="傷害排行榜">🏆</button>
 
 <div id="frostTint" class="hidden"><span>❄️ 寒霜光環：移動速度 -25%</span></div>
 
@@ -164,7 +181,7 @@
     <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
     <div id="recordBox" class="recordBox hidden"></div>
     <p id="joinErr" class="err"></p>
-    <p class="small">點擊畫面鎖定滑鼠 · Esc 解除</p>
+    <p class="small" id="joinHint">點擊畫面鎖定滑鼠 · Esc 解除</p>
   </div>
 </div>
 

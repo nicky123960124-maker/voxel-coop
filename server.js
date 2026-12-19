@@ -43,6 +43,8 @@ let towers = [];
 let soldiers = [];
 let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1, nextSoldierId = 1;
 let lootDrops = [];
+const waveDropQuota = new Map();
+let settledThrough = 0;
 const NORMAL_DROP_WEAPON = 0.055, NORMAL_DROP_HAMMER = 0.0275, NORMAL_DROP_ATTR = 0.0275;
 const DROP_CHANCE = process.env.LOOT_DROP_CHANCE !== undefined ? Number(process.env.LOOT_DROP_CHANCE) : LOOT_DROP_CHANCE;
 const DEBUG = process.env.VOXEL_DEBUG === '1';
@@ -67,6 +69,7 @@ function initWorld() {
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP;
   mobs = []; towers = []; soldiers = []; lootDrops = [];
+  resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0;
   game.gameSpeed = 1;
   killCounter = 0; // reset
@@ -114,7 +117,7 @@ function publicPlayer(p) {
 }
 function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, attribute: t.attribute || null, attrItem: t.attrItem || null, stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, damage: r2(towerDamage(t)), paidCost: t.paidCost, guardTile: t.type === 'barracks' && t.guardTile ? { gx: t.guardTile.gx, gz: t.guardTile.gz, x: t.guardTile.x, z: t.guardTile.z } : undefined }; }
 function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, attribute: s.attribute || null, level: s.level || 1 }; }
-function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item }; }
+function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item, targetPlayerId: d.targetPlayerId ?? null, phase: d.phase || 'idle' }; }
 function towerDamage(t) {
   if (t.type === PLAYER_TOWER_TYPE) {
     const owner = players.get(t.ownerId) || t.ownerRef;
@@ -386,14 +389,20 @@ function bossTick(sdt) {
 function bossDeathRewards(m) {
   for (const p of players.values()) { p.gold += BOSS_GOLD_BONUS; scheduleSave(p); }
   const drops = [];
-  const put = (item, dx, dz) => drops.push(publicDrop(spawnLoot(item, m.x + dx, m.z + dz)));
-  put(makeLootItem('hammer'), 0.9, 0.7);
-  put(makeLootItem('hammer'), -0.9, 0.7);
-  put(makeLootItem('attribute'), 0, -1.0);
+  const w = m.wave || game.endlessWave || 0;
+  // Boss 關同樣遵守每波配額（最多 1 鎚 / 1 武器 / 屬性 20% 最多 1）；原本多出的強化鎚與屬性改為額外金幣
+  const put = (d) => { if (d) drops.push(publicDrop(d)); };
+  const q = quotaFor(w);
+  const before = q.hammer + q.weapon + q.attribute;
+  put(tryWaveDrop(w, makeLootItem('hammer'), m.x + 0.9, m.z + 0.7));
+  if (q.attrCap >= 1) put(tryWaveDrop(w, makeLootItem('attribute'), m.x, m.z - 1.0));
   const wlv = 3 + Math.floor(Math.random() * 3); // Lv3–Lv5
   const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
-  put(makeLootItem('weapon', wlv, guns[Math.floor(Math.random() * guns.length)]), 0, 1.1);
-  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: BOSS_GOLD_BONUS, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
+  put(tryWaveDrop(w, makeLootItem('weapon', wlv, guns[Math.floor(Math.random() * guns.length)]), m.x, m.z + 1.1));
+  const after = q.hammer + q.weapon + q.attribute;
+  const extraGold = BOSS_REPLACED_ITEM_GOLD * (4 - (after - before)); // 原本 4 件，被配額擋下的每件改為金幣
+  for (const p of players.values()) { p.gold += extraGold; scheduleSave(p); }
+  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: BOSS_GOLD_BONUS + extraGold, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
 }
 
 function endlessQueue(w) {
@@ -446,10 +455,17 @@ function endlessWaveCleared() {
   const reward = 80 + w * 30;
   for (const p of players.values()) p.gold += reward;
   const lvl = w % 3 === 0 ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 2 : 3);
-  const item = Math.random() < 0.5 ? makeLootItem('attribute', lvl) : makeLootItem('weapon', lvl, ['rifle', 'shotgun', 'sniper', 'blade'][Math.floor(Math.random() * 4)]);
-  let bonusHammer = null;
-  const drop = publicDrop(spawnLoot(item, 3.2, 2.4));
-  if (Math.random() < 0.7) bonusHammer = publicDrop(spawnLoot(makeLootItem('hammer', 1), 4.6, -2.2));
+  // 波次通關獎勵與小怪掉落共用每波配額：不再額外多塞武器／強化鎚；本波 20% 允許掉屬性但還沒掉出時，結束時補 1 個屬性 → 每波平均 0.2 個屬性
+  let drop = null;
+  const bonusHammer = null;
+  for (let ww = settledThrough + 1; ww <= w; ww++) {
+    const q = quotaFor(ww);
+    if (q.attrCap >= 1 && q.attribute < 1) {
+      const d = tryWaveDrop(ww, makeLootItem('attribute', lvl), 3.2, 2.4);
+      if (d && !drop) drop = publicDrop(d);
+    }
+  }
+  settledThrough = Math.max(settledThrough, w);
   for (const p of players.values()) scheduleSave(p);
 
   // 每滿 30 波解鎖一座新方向的怪物島（最多 4 座），暫停自動倒數等待玩家連上並按「繼續挑戰」
@@ -616,31 +632,82 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
   return dealt;
 }
 // ---------- 掉落物 ----------
-const MAX_GROUND_DROPS = 10; // 地上掉落物同時上限
+const MAX_GROUND_DROPS = 10; // 地上掉落物同時上限（極端沒有玩家在線時的安全上限）
+const BOSS_REPLACED_ITEM_GOLD = 60;
+// 每波掉落配額：強化鎚最多 1、武器最多 1、屬性每波獨立 20% 機率允許 1 個（否則 0）→ 每波平均 0.2 個屬性
+function quotaFor(wave) {
+  const w = Math.max(0, wave || 0);
+  let q = waveDropQuota.get(w);
+  if (!q) { q = { hammer: 0, weapon: 0, attribute: 0, attrCap: Math.random() < 0.2 ? 1 : 0 }; waveDropQuota.set(w, q); }
+  return q;
+}
+function resetWaveQuotas() { waveDropQuota.clear(); settledThrough = 0; }
+// 在該波配額內才生成掉落物；超過上限回傳 null
+function tryWaveDrop(wave, item, x, z) {
+  const q = quotaFor(wave);
+  const kind = item.kind === 'tower_core' ? 'attribute' : item.kind;
+  if (kind === 'hammer') { if (q.hammer >= 1) return null; q.hammer++; }
+  else if (kind === 'weapon') { if (q.weapon >= 1) return null; q.weapon++; }
+  else if (kind === 'attribute') {
+    if (q.attribute >= q.attrCap) return null;
+    q.attribute++;
+  }
+  return spawnLoot(item, x, z);
+}
+function onlinePlayers() { return [...players.values()].filter((p) => p.ws && p.ws.readyState === 1); }
+function pickLootTarget(d) {
+  const list = onlinePlayers();
+  if (!list.length) { d.targetPlayerId = null; return null; }
+  const p = list[Math.floor(Math.random() * list.length)];
+  d.targetPlayerId = p.id;
+  return p;
+}
 function spawnLoot(item, x, z) {
-  while (lootDrops.length >= MAX_GROUND_DROPS) {
+  // 上限只在「沒有玩家在線、掉落物停在地上」時生效；有玩家時掉落物都會在 1～2 秒內被吸走，不會因同時大量掉落而誤刪飛行中的掉落物
+  while (lootDrops.length >= MAX_GROUND_DROPS && !onlinePlayers().length) {
     const old = lootDrops.shift();
     broadcast({ type: 'loot_expired', dropId: old.id });
   }
-  const d = { id: nextDropId++, x, y: FLOOR_Y, z, item };
+  const d = { id: nextDropId++, x, y: FLOOR_Y, z, item, age: 0, phase: 'pop', targetPlayerId: null };
+  pickLootTarget(d); // 無限距離：隨機指定一名線上玩家
   lootDrops.push(d);
   broadcast({ type: 'loot_spawned', drop: publicDrop(d) });
   return d;
 }
-function pickupTick() {
+function giveLoot(d, best) {
+  const idx = lootDrops.indexOf(d);
+  if (idx >= 0) lootDrops.splice(idx, 1);
+  best.inventory.push(d.item);
+  send(best.ws, invPayload(best));
+  broadcast({ type: 'loot_picked', dropId: d.id, by: best.id, item: d.item });
+}
+const LOOT_POP_TIME = 0.3;     // 出生後先彈起
+const LOOT_PICK_DIST = 1.5;    // 飛抵目標身邊即自動拾取
+const LOOT_MAX_FLIGHT = 2.6;   // 飛行時間上限保護（秒）
+function pickupTick(dt = 0.066) {
   if (!lootDrops.length) return;
   for (const d of [...lootDrops]) {
-    let best = null, bd = PICKUP_RADIUS;
-    for (const p of players.values()) {
-      if (p.hp <= 0) continue;
-      const dist = Math.hypot(p.x - d.x, p.z - d.z);
-      if (dist <= bd && Math.abs(p.y - d.y) < 3) { bd = dist; best = p; }
+    d.age += dt;
+    let target = d.targetPlayerId != null ? players.get(d.targetPlayerId) : null;
+    if (target && !(target.ws && target.ws.readyState === 1)) target = null;
+    if (!target) target = pickLootTarget(d); // 沒玩家 / 目標離線 → 重新隨機鎖定
+    if (!target) { d.phase = 'idle'; d.y += (FLOOR_Y + 0.2 - d.y) * Math.min(1, dt * 4); continue; }
+    if (d.age < LOOT_POP_TIME) {
+      d.phase = 'pop';
+      d.y = FLOOR_Y + Math.sin((d.age / LOOT_POP_TIME) * Math.PI) * 1.5;
+      continue;
     }
-    if (!best) continue;
-    lootDrops.splice(lootDrops.indexOf(d), 1);
-    best.inventory.push(d.item);
-    send(best.ws, invPayload(best));
-    broadcast({ type: 'loot_picked', dropId: d.id, by: best.id, item: d.item });
+    d.phase = 'fly';
+    const tx = target.x, ty = (target.y ?? FLOOR_Y) + 1.0, tz = target.z;
+    const dx = tx - d.x, dy = ty - d.y, dz = tz - d.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (Math.hypot(dx, dz) <= LOOT_PICK_DIST || d.age >= LOOT_POP_TIME + LOOT_MAX_FLIGHT) { giveLoot(d, target); continue; }
+    // 飛行時間越久速度越快（起步 16 格/秒），遠距離也會在約 1～2 秒內抵達
+    const flyT = d.age - LOOT_POP_TIME;
+    const speed = Math.min(60, 16 + flyT * 22 + dist * 0.35);
+    const step = speed * dt;
+    if (step >= dist) { giveLoot(d, target); continue; }
+    d.x += (dx / dist) * step; d.y += (dy / dist) * step; d.z += (dz / dist) * step;
   }
 }
 function equipWeapon(p, msg) {
@@ -767,12 +834,12 @@ function killMob(m, by) {
       let it = rollLootDrop(game.difficulty || 'easy');
       for (let k = 0; k < 20 && it.kind !== 'weapon'; k++) it = rollLootDrop(game.difficulty || 'easy');
       if (it.kind !== 'weapon') { const guns = ['rifle', 'shotgun', 'sniper', 'blade']; it = makeLootItem('weapon', 1, guns[Math.floor(Math.random() * guns.length)]); }
-      spawnLoot(it, m.x, m.z);
-    } else if (r < wW + wH) spawnLoot(makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
+      tryWaveDrop(m.wave, it, m.x, m.z);
+    } else if (r < wW + wH) tryWaveDrop(m.wave, makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
     else if (r < wW + wH + wA) {
       let it = rollLootDrop(game.difficulty || 'easy');
       for (let k = 0; k < 20 && it.kind !== 'attribute'; k++) it = rollLootDrop(game.difficulty || 'easy');
-      spawnLoot(it.kind === 'attribute' ? it : makeLootItem('attribute', 1), m.x, m.z);
+      tryWaveDrop(m.wave, it.kind === 'attribute' ? it : makeLootItem('attribute', 1), m.x, m.z);
     }
   }
   if (killer && killer.accountKey) scheduleSave(killer);
@@ -1718,7 +1785,7 @@ wss.on('connection', (ws) => {
       broadcast({ type: 'path_updated', ...gameInfo() });
       return;
     }
-    if (DEBUG && msg.type === 'debug_state') { send(ws, { type: 'debug_state', unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink, allIslandsConnected: allIslandsConnected(), islands: publicIslands(), spawners: game.activeSpawners.map((sp) => ({ wave: sp.wave, left: sp.queue.length })), mobs: mobs.map((m) => ({ id: m.id, wave: m.wave, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, burn: m.burnLeft, poison: m.poisonLeft, chill: m.chillLeft })), towers: towers.map(publicTower), bosses: mobs.filter((m) => m.boss).map((m) => ({ id: m.id, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, shield: m.shield, shieldMax: m.shieldMax, shieldUsed: m.shieldUsed, skillCd: m.skillCd, wave: m.wave, tier: m.tier, progress: m.progress })), drops: lootDrops.map(publicDrop), gameSpeed: game.gameSpeed, endlessWave: game.endlessWave, inventories: [...players.values()].map((p) => ({ id: p.id, name: p.name, gold: p.gold, inv: p.inventory, gun: p.equippedGun, blade: p.equippedBlade, dmg: p.damageDealt, account: p.accountKey })) }); return; }
+    if (DEBUG && msg.type === 'debug_state') { send(ws, { type: 'debug_state', unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink, allIslandsConnected: allIslandsConnected(), islands: publicIslands(), spawners: game.activeSpawners.map((sp) => ({ wave: sp.wave, left: sp.queue.length })), mobs: mobs.map((m) => ({ id: m.id, wave: m.wave, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, burn: m.burnLeft, poison: m.poisonLeft, chill: m.chillLeft })), towers: towers.map(publicTower), bosses: mobs.filter((m) => m.boss).map((m) => ({ id: m.id, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, shield: m.shield, shieldMax: m.shieldMax, shieldUsed: m.shieldUsed, skillCd: m.skillCd, wave: m.wave, tier: m.tier, progress: m.progress })), drops: lootDrops.map(publicDrop), waveQuotas: [...waveDropQuota.entries()], gameSpeed: game.gameSpeed, endlessWave: game.endlessWave, inventories: [...players.values()].map((p) => ({ id: p.id, name: p.name, gold: p.gold, inv: p.inventory, gun: p.equippedGun, blade: p.equippedBlade, dmg: p.damageDealt, account: p.accountKey })) }); return; }
     if (msg.type === 'remove_tile') { removeTile(me, msg); return; }
     if (msg.type === 'remove_tower') { removeTower(me, msg); return; }
     if (msg.type === 'place_tile') { placeTile(me, msg); return; }
@@ -1807,7 +1874,7 @@ setInterval(() => {
   }
 
   if (!game.gameover) { bossTick(sdt); towerTick(sdt, now); statusTick(sdt); }
-  pickupTick();
+  pickupTick(dt);
 
   if (game.crystalState === 'active' && isEndless() && game.nextWaveIn > 0 && !game.gameover) {
     game.nextWaveIn -= sdt;
@@ -1825,11 +1892,11 @@ setInterval(() => {
     const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
     for (const p of players.values()) p.gold += diff.reward;
     const bonus = [];
-    [[CRYSTAL_POS.x - 1.5, -1.6], [CRYSTAL_POS.x - 2.4, 1.6], [CRYSTAL_POS.x - 0.8, 0.2]].forEach(([x, z]) => bonus.push(publicDrop(spawnLoot(rollLootDrop(diff.id, true), x, z))));
+    [[CRYSTAL_POS.x - 1.5, -1.6], [CRYSTAL_POS.x - 2.4, 1.6], [CRYSTAL_POS.x - 0.8, 0.2]].forEach(([x, z]) => { const bd = tryWaveDrop(0, rollLootDrop(diff.id, true), x, z); if (bd) bonus.push(publicDrop(bd)); });
     broadcast({ type: 'crystal_shattered', difficulty: diff.id, label: diff.label, reward: diff.reward, bonusDrops: bonus, ...gameInfo() });
   }
 
-  broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), t: now });
+  broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
 }, TICK_MS);
 
 // 每 15 秒 WebSocket 協議層 ping，讓通道/代理不會因閒置切斷連線；連續沒回應才斷線

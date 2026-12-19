@@ -2192,6 +2192,7 @@ function handle(m) {
         if (rr) { refreshWeaponModels(rr.avatar, p.gunType, p.gunLevel, p.bladeLevel); setWeaponVisible(rr.avatar, p.weapon); rr.weapon = rr.avatar.weapon; }
       }
       if (m.lootDrops) syncLoot(m.lootDrops);
+      if (m.lootMotion) applyLootMotion(m.lootMotion);
       for (const [id, r] of remotes) if (!seen.has(id)) { scene.remove(r.avatar.group); remotes.delete(id); }
       const seenM = new Set();
       for (const mb of m.mobs) { seenM.add(mb.id); upsertMob(mb); }
@@ -2479,7 +2480,7 @@ function handle(m) {
       bossState.delete(m.bossId);
       setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
-      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・強化鎚 ×2・純屬性 ×1・高稀有度武器 ×1</small>', '#facc15', 4500);
+      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・掉落依每關上限（最多 1 鎚・1 武器・屬性每關 20%）</small>', '#facc15', 4500);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
       burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
       audio.playSfx('victory');
@@ -3353,11 +3354,25 @@ function makeLootView(d) {
   const tag = makeLabel(tagText, tagColor); tag.position.y = 1.62; tag.scale.set(1.3, 0.5, 1); grp.add(tag);
   grp.position.set(d.x, d.y, d.z);
   scene.add(grp);
-  return { group: grp, spinner, pillar, orbit, level: it.level, phase: Math.random() * 6 };
+  // 吸附飛行時的拖尾光點
+  const trailMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const trail = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), trailMat);
+  trail.position.y = 0.9; grp.add(trail);
+  return { group: grp, spinner, pillar, orbit, trail, flying: d.phase === 'fly', level: it.level, phase: Math.random() * 6 };
 }
 function addLootView(d) { if (!d || lootViews.has(d.id)) return; lootViews.set(d.id, makeLootView(d)); }
 function removeLootView(id) { const v = lootViews.get(id); if (v) { scene.remove(v.group); lootViews.delete(id); } }
 function clearLootViews() { for (const id of [...lootViews.keys()]) removeLootView(id); }
+function applyLootMotion(list) {
+  if (!Array.isArray(list)) return;
+  for (const e of list) {
+    const v = lootViews.get(e[0]);
+    if (!v) continue;
+    v.tx = e[1]; v.ty = e[2]; v.tz = e[3];
+    if (v.px !== undefined && Math.hypot(e[1] - v.px, e[3] - v.pz) > 0.05) v.flying = true;
+    v.px = e[1]; v.pz = e[3];
+  }
+}
 function syncLoot(list) {
   const seen = new Set();
   for (const d of list) { seen.add(d.id); addLootView(d); }
@@ -3369,6 +3384,17 @@ function updateLootViews(dt, t) {
     v.spinner.position.y = 0.75 + Math.sin(t * 2.5 + v.phase) * 0.15;
     v.pillar.material.opacity = (v.level === 1 ? 0.14 : 0.24) + Math.sin(t * 3 + v.phase) * 0.05;
     if (v.orbit) v.orbit.rotation.z += dt * 2.4;
+    if (v.tx !== undefined) {
+      const k = 1 - Math.exp(-dt * 16);
+      v.group.position.x += (v.tx - v.group.position.x) * k;
+      v.group.position.y += (v.ty - v.group.position.y) * k;
+      v.group.position.z += (v.tz - v.group.position.z) * k;
+    }
+    if (v.trail) {
+      const goal = v.flying ? 0.55 : 0;
+      v.trail.material.opacity += (goal - v.trail.material.opacity) * Math.min(1, dt * 8);
+      if (v.flying) { v.spinner.rotation.y += dt * 6; v.trail.scale.setScalar(1 + Math.sin(t * 12 + v.phase) * 0.15); }
+    }
   }
 }
 

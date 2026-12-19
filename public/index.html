@@ -32,15 +32,18 @@
     <div class="row"><span>金幣</span><b id="goldText" class="gold">250G</b></div>
     <div class="row"><span>武器</span><b id="weaponText">突擊步槍 Lv1</b><span id="ammoText">30 / 30</span></div>
   </div>
+  <button id="speedBtn" type="button" class="speedBtn">⏩ 速度：1x [T]</button>
   <div class="panel top-right">
     <div>擊殺：<b id="killsText">0</b></div>
     <div>在線：<b id="onlineText">1</b></div>
     <div>砲台：<b id="towerCountText">0</b></div>
     <div id="pingBadge">Ping --</div>
     <button id="settingsBtn" class="settingsBtn" type="button">⚙ 設定 (Esc)</button>
+    <div id="recordHud" class="recordHud hidden"></div>
   </div>
+  <div id="dmgBoard" class="panel dmgBoard"><div class="dmgTitle">⚔ 傷害排行榜</div><div id="dmgTotal">全隊總傷害：0</div><div id="dmgList"></div><div class="dmgHint">[Tab] 顯示 / 隱藏</div></div>
   <div id="buildBar" class="panel buildbar">[B] 建造模式 · [1] 機槍塔 100G · [2] 寒冰塔 140G · [3] 加農砲 190G · [4] 擴建地板 免費 · [5] 拆地板 · [6] 拆砲台</div>
-  <div id="hint" class="panel bottom">WASD 移動 · 滑鼠 視角 · 空白鍵 跳躍 · 左鍵 射擊/揮刀 · 右鍵 快速揮刀 · 1 步槍 / 2 方塊刀 · R 換彈 · B 建造模式 · G 開始無盡模式 · N 呼叫下一波 · I 背包 · E 裝入砲台核心 · Esc 設定</div>
+  <div id="hint" class="panel bottom">WASD 移動 · 滑鼠 視角 · 空白鍵 跳躍 · 左鍵 射擊/揮刀 · 右鍵 快速揮刀 · 1 步槍 / 2 方塊刀 · R 換彈 · B 建造模式 · G 開始無盡模式 · N 呼叫下一波 · I 背包 · E 裝入屬性 · U 鎚子升級防禦塔 · T 2倍速 · Tab 傷害榜 · Esc 設定</div>
   <div id="msg"></div>
   <div id="dead" class="hidden">你倒下了…<br><small>3 秒後在核心附近重生</small></div>
   <div id="gameover" class="hidden">核心被摧毀了！<br><small id="gameoverSub">按 Enter 重新開始</small></div>
@@ -68,8 +71,15 @@
   <div class="card">
     <h1>方塊小島 · 動作塔防</h1>
     <p>第三人稱體素多人合作 · 擴建地板連通怪物水晶，選難度迎戰，守住核心並清空怪物</p>
-    <input id="nick" maxlength="12" placeholder="輸入暱稱" autocomplete="off" />
-    <button id="joinBtn">進入世界</button>
+    <div class="authTabs">
+      <button id="tabLogin" type="button" class="authTab active">登入</button>
+      <button id="tabRegister" type="button" class="authTab">註冊新帳號</button>
+    </div>
+    <input id="nick" maxlength="12" placeholder="帳號 / 名字" autocomplete="username" />
+    <input id="pw" type="password" maxlength="64" placeholder="密碼（至少 4 個字）" autocomplete="current-password" />
+    <button id="joinBtn">登入並進入世界</button>
+    <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
+    <div id="recordBox" class="recordBox hidden"></div>
     <p id="joinErr" class="err"></p>
     <p class="small">進入後點擊畫面鎖定滑鼠，Esc 解除</p>
   </div>

@@ -120,3 +120,30 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #7ec8ff; f
 
 #restartGameBtn { background: #e65100 !important; border-color: #ffb74d !important; }
 #restartGameBtn:hover { background: #f57c00 !important; }
+
+/* 登入 / 註冊 */
+.authTabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.authTab { flex: 1; margin-top: 0 !important; font-size: 16px !important; padding: 6px !important; background: #cfd8dc !important; color: #37474f !important; border-color: #90a4ae !important; }
+.authTab.active { background: #3b6ea5 !important; color: #fff !important; border-color: #2a4f78 !important; }
+.card input + input { margin-top: 8px; }
+.card button.guestBtn { background: #78909c; border-color: #546e7a; font-size: 15px; padding: 7px; }
+.card button.guestBtn:hover { background: #90a4ae; }
+.recordBox { margin-top: 12px; background: #eef5ff; border: 2px solid #90caf9; padding: 8px 10px; font-size: 14px; color: #1a3d6d; text-align: left; }
+.recordBox b { color: #e65100; }
+
+/* 2 倍速 */
+.speedBtn { position: fixed; top: 150px; left: 12px; z-index: 21; pointer-events: auto; cursor: pointer; background: rgba(0,0,0,0.5); color: #fff; border: 2px solid rgba(255,255,255,0.45); padding: 5px 12px; font-size: 15px; font-weight: bold; font-family: inherit; text-shadow: 1px 1px 0 #000; }
+.speedBtn.fast { background: rgba(230, 81, 0, 0.85); border-color: #ffe082; }
+.recordHud { margin-top: 4px; font-size: 12px; color: #ffe082; }
+
+/* 傷害排行榜 */
+.dmgBoard { top: 222px; right: 12px; min-width: 190px; font-size: 14px; text-align: right; z-index: 12; }
+.dmgTitle { font-weight: bold; color: #ffe082; margin-bottom: 2px; }
+#dmgTotal { color: #ffcc80; font-weight: bold; }
+.dmgRow { display: flex; justify-content: space-between; gap: 12px; }
+.dmgRow.me { color: #7CFC00; font-weight: bold; }
+.dmgHint { font-size: 11px; color: #b0bec5; margin-top: 2px; }
+.invItem button.sellBtn { background: #8d6e00; border-color: #ffd54f; color: #fff8e1; }
+.invItem button.sellBtn:hover { background: #a88300; }
+.sellAllBtn { margin-top: 10px; width: 100%; padding: 7px; font-size: 15px; font-weight: bold; cursor: pointer; background: #8d6e00; color: #fff8e1; border: 2px solid #ffd54f; font-family: inherit; }
+#socketPrompt .up { color: #ffcc80; }

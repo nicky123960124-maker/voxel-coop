@@ -152,6 +152,7 @@ export const RARITIES = {
   2: { level: 2, name: '稀有', color: '#38bdf8', hex: 0x38bdf8, dmgMult: 1.45, rateMult: 1.15 },
   3: { level: 3, name: '史詩', color: '#c084fc', hex: 0xc084fc, dmgMult: 2.1, rateMult: 1.35 },
   4: { level: 4, name: '傳說', color: '#facc15', hex: 0xfacc15, dmgMult: 3.0, rateMult: 1.6 },
+  5: { level: 5, name: '神話', color: '#ff7043', hex: 0xff7043, dmgMult: 3.8, rateMult: 1.8 },
 };
 export const WEAPON_DEFS = {
   rifle: { type: 'rifle', slot: 'gun', name: '突擊步槍', baseDamage: 10, fireCd: 0.14, maxAmmo: 30, pellets: 1, spread: 0.015, headMult: 2.0 },
@@ -171,12 +172,42 @@ const LEVEL_WEIGHTS = {
   high: [0, 0, 55, 45],
 };
 let lootSeq = 1;
-export function makeLootItem(kind, level, weaponType) {
-  const r = RARITIES[level] || RARITIES[1];
-  const id = 'it' + (lootSeq++) + '_' + Math.floor(Math.random() * 1e6).toString(36);
-  if (kind === 'tower_core') {
-    return { id, kind: 'tower_core', level: r.level, name: r.name + '砲台核心 Lv' + r.level, dmgMult: r.dmgMult, rateMult: r.rateMult };
+const newItemId = () => 'it' + (lootSeq++) + '_' + Math.floor(Math.random() * 1e6).toString(36);
+
+// ---------- 防禦塔等級（鎚子升級）----------
+export const TOWER_MAX_LEVEL = 10;
+export const HAMMER_NAME = '強化鎚';
+// 每升 1 級：傷害 +28%、射速 +8%、射程 +6%
+export function towerLevelMult(level) {
+  const l = Math.max(1, Math.min(TOWER_MAX_LEVEL, level || 1)) - 1;
+  return { dmg: 1 + 0.28 * l, rate: 1 + 0.08 * l, range: 1 + 0.06 * l };
+}
+
+// ---------- 元素屬性核心（原「砲台核心」改成屬性）----------
+export const ATTRIBUTES = {
+  fire: { id: 'fire', name: '火焰屬性', icon: '🔥', color: '#ff5722', hex: 0xff5722, desc: '點燃敵人，持續燃燒 3 秒' },
+  ice: { id: 'ice', name: '寒冰屬性', icon: '❄️', color: '#40c4ff', hex: 0x40c4ff, desc: '冰凍敵人，減速 2.5 秒' },
+  lightning: { id: 'lightning', name: '雷電屬性', icon: '⚡', color: '#e040fb', hex: 0xe040fb, desc: '電擊連鎖附近 2 隻敵人' },
+  poison: { id: 'poison', name: '劇毒屬性', icon: '☠️', color: '#76ff03', hex: 0x76ff03, desc: '中毒持續扣血，並讓敵人多受 15% 傷害' },
+};
+export const ATTRIBUTE_IDS = ['fire', 'ice', 'lightning', 'poison'];
+export function attributePower(level) { return 1 + 0.35 * (Math.max(1, Math.min(5, level || 1)) - 1); }
+export function attrLabel(it) {
+  if (!it) return '';
+  const a = ATTRIBUTES[it.element || it.attribute] || ATTRIBUTES.fire;
+  return a.icon + ' ' + a.name + ' Lv' + (it.level || 1);
+}
+
+export function makeLootItem(kind, level, weaponType, element) {
+  const id = newItemId();
+  if (kind === 'hammer') return { id, kind: 'hammer', level: 1, name: HAMMER_NAME };
+  if (kind === 'attribute' || kind === 'tower_core') {
+    const lv = Math.max(1, Math.min(5, level || 1));
+    const el = ATTRIBUTE_IDS.includes(element) ? element : ATTRIBUTE_IDS[Math.floor(Math.random() * 4)];
+    const a = ATTRIBUTES[el];
+    return { id, kind: 'attribute', element: el, level: lv, name: a.icon + ' ' + a.name + ' Lv' + lv };
   }
+  const r = RARITIES[level] || RARITIES[1];
   const def = WEAPON_DEFS[weaponType] || WEAPON_DEFS.rifle;
   return {
     id, kind: 'weapon', weaponType: def.type, slot: def.slot, level: r.level,
@@ -184,17 +215,46 @@ export function makeLootItem(kind, level, weaponType) {
     fireCd: def.fireCd, maxAmmo: def.maxAmmo || 0,
   };
 }
-export function rollLootDrop(difficulty, guaranteedHigh = false) {
-  const wts = guaranteedHigh ? LEVEL_WEIGHTS.high : (LEVEL_WEIGHTS[difficulty] || LEVEL_WEIGHTS.easy);
+// 舊存檔相容：tower_core -> attribute
+export function normalizeItem(it) {
+  if (!it || typeof it !== 'object') return null;
+  if (it.kind === 'tower_core') return { ...makeLootItem('attribute', it.level || 1), id: it.id || newItemId() };
+  if (it.kind === 'attribute' && !ATTRIBUTES[it.element]) return { ...it, element: 'fire', name: ATTRIBUTES.fire.icon + ' 火焰屬性 Lv' + (it.level || 1) };
+  return it;
+}
+function rollLevel(wts) {
   const total = wts.reduce((a, b) => a + b, 0);
   let x = Math.random() * total, level = 1;
-  for (let i = 0; i < 4; i++) { x -= wts[i]; if (x < 0) { level = i + 1; break; } }
-  if (Math.random() < 0.45) return makeLootItem('tower_core', level);
+  for (let i = 0; i < wts.length; i++) { x -= wts[i]; if (x < 0) { level = i + 1; break; } }
+  return level;
+}
+// 掉落：約 22% 強化鎚、35% 屬性核心、其餘武器
+export const HAMMER_DROP_SHARE = 0.22;
+export const ATTR_DROP_SHARE = 0.35;
+export function rollLootDrop(difficulty, guaranteedHigh = false) {
+  const wts = guaranteedHigh ? LEVEL_WEIGHTS.high : (LEVEL_WEIGHTS[difficulty] || LEVEL_WEIGHTS.easy);
+  const x = Math.random();
+  if (!guaranteedHigh && x < HAMMER_DROP_SHARE) return makeLootItem('hammer', 1);
+  let level = rollLevel(wts);
+  if (x < HAMMER_DROP_SHARE + ATTR_DROP_SHARE || (guaranteedHigh && Math.random() < 0.45)) {
+    if (Math.random() < 0.08) level = Math.min(5, level + 1);
+    return makeLootItem('attribute', level);
+  }
   const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
-  return makeLootItem('weapon', level, guns[Math.floor(Math.random() * guns.length)]);
+  return makeLootItem('weapon', Math.min(4, level), guns[Math.floor(Math.random() * guns.length)]);
 }
 
-// 砲台越蓋越貴：同一類型每多一座 ×1.35，四捨五入到 10 的倍數
+// ---------- 賣出價格 ----------
+export const SELL_PRICES = { 1: 25, 2: 50, 3: 90, 4: 150, 5: 240 };
+export const HAMMER_SELL_PRICE = 40;
+export function sellPrice(it) {
+  if (!it) return 0;
+  if (it.kind === 'hammer') return HAMMER_SELL_PRICE;
+  return SELL_PRICES[it.level] || SELL_PRICES[1];
+}
+
+// 砲台越蓋越貴：同一類型每多一座 ×1.35，四捨五入到 10 的倍數；最高 800G
+export const TOWER_MAX_COST = 800;
 export function getTowerCost(type, towers) {
   const def = TOWER_DEFS[type];
   if (!def) return Infinity;
@@ -203,5 +263,5 @@ export function getTowerCost(type, towers) {
     const list = Array.isArray(towers) ? towers : (typeof towers.values === 'function' ? towers.values() : towers);
     for (const t of list) if (t && t.type === type) count++;
   }
-  return Math.round((def.cost * Math.pow(1.35, count)) / 10) * 10;
+  return Math.min(TOWER_MAX_COST, Math.round((def.cost * Math.pow(1.35, count)) / 10) * 10);
 }

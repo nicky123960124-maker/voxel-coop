@@ -3,3 +3,6 @@ node_modules/
 preview*.png
 cloudflared
 *.log
+data/
+tests9/
+e2e_*.mjs

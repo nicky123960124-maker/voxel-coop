@@ -4,7 +4,7 @@ import {
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, getDecorations,
   findPath, canRemoveTile, isStarterPlayerTile, towerTilesOf,
-  RARITIES, WEAPON_DEFS,
+  RARITIES, WEAPON_DEFS, ATTRIBUTES, sellPrice, TOWER_MAX_LEVEL,
 } from '/shared/world.js';
 import audio from '/audio.js';
 
@@ -493,10 +493,47 @@ function makeTower(t) {
   scene.add(g);
   blockCells.add(t.x + ',' + t.z);
   const tv = { id: t.id, group: g, head, type: t.type, yaw: t.yaw || 0, level: 0, ring, coreGem, badge };
-  applyTowerLevel(tv, t.level || 1);
+  tv.attrKey = null;
+  applyTowerLook(tv, t);
   return tv;
 }
-function applyTowerLevel(tv, level) {
+function towerBadgeText(tv) {
+  const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
+  return 'Lv' + tv.level + (a ? ' ' + a.icon : '');
+}
+function setTowerBadge(tv) {
+  const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
+  tv.group.remove(tv.badge);
+  tv.badge = makeLabel(towerBadgeText(tv), tv.level >= 2 ? '#ffe082' : a ? a.color : '#f8fafc');
+  tv.badge.position.y = 3.35; tv.badge.scale.set(2.6, 0.8, 1);
+  tv.group.add(tv.badge);
+}
+function applyTowerLook(tv, t) {
+  const level = t.level || 1;
+  const attrKey = t.attribute || null;
+  const attrLv = t.attrItem ? t.attrItem.level : 1;
+  const sig = level + '|' + attrKey + '|' + attrLv;
+  if (tv.lookSig === sig) return;
+  const prevLevel = tv.level;
+  tv.lookSig = sig;
+  tv.level = level;
+  tv.attrKey = attrKey;
+  tv.attrLevel = attrLv;
+  const a = attrKey && ATTRIBUTES[attrKey];
+  setTowerBadge(tv);
+  tv.ring.visible = level >= 2 || !!a;
+  tv.ring.material.color.setHex(a ? a.hex : level >= 5 ? 0xffab40 : 0xffe082);
+  tv.coreGem.material.color.setHex(a ? a.hex : level >= 2 ? 0xffe082 : 0xffffff);
+  tv.coreGem.material.emissive.setHex(a ? a.hex : level >= 2 ? 0xffc107 : 0x333333);
+  tv.coreGem.material.emissiveIntensity = a ? 1.0 : level >= 2 ? 0.6 : 0.1;
+  // 等級越高，塔身越大一點點
+  const sc = 1 + Math.min(9, level - 1) * 0.025;
+  tv.group.scale.set(sc, sc, sc);
+  if (prevLevel && level > prevLevel) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, 0xffc107, 22, 5);
+  else if (a) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, a.hex, 18, 4);
+}
+function applyTowerLevel(tv, level) { applyTowerLook(tv, { level, attribute: tv.attrKey }); }
+function applyTowerLevel_old(tv, level) {
   if (tv.level === level) return;
   tv.level = level;
   const r = RARITIES[level] || RARITIES[1];
@@ -520,7 +557,7 @@ function syncTowers(list) {
     let tv = towerViews.get(t.id);
     if (!tv) { tv = makeTower(t); tv.type = t.type; towerViews.set(t.id, tv); burst(t.x, t.y + 0.5, t.z, 0xd7ccc8, 10, 3); }
     tv.yaw = t.yaw;
-    if (t.level) applyTowerLevel(tv, t.level);
+    applyTowerLook(tv, t);
   }
   for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); towerViews.delete(id); }
   $('towerCountText').textContent = towerViews.size;
@@ -601,6 +638,7 @@ const towerList = () => [...towerViews.values()].map((tv) => ({ x: tv.group.posi
 
 function setBuildMode(on) {
   buildMode = on;
+  clearHeldButtons();
   ghost.visible = on;
   $('buildBar').classList.toggle('on', on);
   $('crosshair').classList.toggle('build', on);
@@ -784,7 +822,7 @@ function isTypingTarget(t) { return !!t && (t.tagName === 'INPUT' || t.tagName =
 const keys = {};
 let locked = false;
 canvas.addEventListener('click', () => { if (me.id && !locked) canvas.requestPointerLock(); });
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
 document.addEventListener('mousemove', (e) => {
   if (!locked) return;
   camYaw -= e.movementX * 0.0025 * settings.sensitivity;
@@ -799,6 +837,9 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyB' && !e.repeat) setBuildMode(!buildMode);
   if (e.code === 'KeyI' && !e.repeat) toggleInventory();
   if (e.code === 'KeyE' && !e.repeat) trySocketCore();
+  if (e.code === 'KeyU' && !e.repeat) tryUpgradeTower();
+  if (e.code === 'KeyT' && !e.repeat && !isTypingTarget(e.target)) toggleSpeed();
+  if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleDmgBoard(); }
   // 無盡模式：G / Enter / 0 都能開始（建造模式中也可以，蓋完地板不用先按 B 離開）
   if (!e.repeat && !isTypingTarget(e.target) && (e.code === 'KeyG' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Digit0' || e.code === 'Numpad0')) {
     if (e.code === 'Enter' && gs.over) { /* 交給下面的 restart */ }
@@ -822,12 +863,26 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+let mouseLeftHeld = false, mouseRightHeld = false;
+function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; }
 canvas.addEventListener('mousedown', (e) => {
   if (!me.id || !locked || invOpen || settingsOpen) return;
   if (buildMode) { if (e.button === 0) tryPlace(); return; }
-  if (e.button === 0) attack(me.weapon);
-  if (e.button === 2) attack('blade');
+  if (e.button === 0) { mouseLeftHeld = true; attack(me.weapon); }
+  if (e.button === 2) { mouseRightHeld = true; attack('blade'); }
 });
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) mouseLeftHeld = false;
+  if (e.button === 2) mouseRightHeld = false;
+});
+window.addEventListener('blur', clearHeldButtons);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldButtons(); });
+function holdAttackTick() {
+  if (!mouseLeftHeld && !mouseRightHeld) return;
+  if (!locked || buildMode || invOpen || settingsOpen || !me.id || me.dead > 0) { clearHeldButtons(); return; }
+  if (mouseLeftHeld) attack(me.weapon);
+  if (mouseRightHeld) attack('blade');
+}
 for (const btn of document.querySelectorAll('#diffBanner button')) {
   btn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); startChallenge('endless'); });
   btn.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -895,7 +950,7 @@ function attack(kind) {
       for (let i = 0; i < n; i++) {
         const d = dir.clone();
         if (n > 1) { d.x += (Math.random() - 0.5) * 0.2; d.y += (Math.random() - 0.5) * 0.2; d.z += (Math.random() - 0.5) * 0.2; d.normalize(); }
-        tracer(mz, mz.clone().addScaledVector(d, 60));
+        tracer(mz, { x: mz.x + d.x * 60, y: mz.y + d.y * 60, z: mz.z + d.z * 60 });
       }
       burst(mz.x, mz.y, mz.z, 0xffd54f, 2, 1.5);
       audio.playSfx(me.gunType);
@@ -934,6 +989,7 @@ function startPingLoop() {
   if (pingTimer) clearInterval(pingTimer);
   pingTimer = setInterval(() => { if (ws && ws.readyState === 1 && me.id) send({ type: 'ping', t: performance.now() }); }, 2000);
 }
+let kickedOut = false;
 let joinedName = '', hasJoined = false, reconnectTimer = null, reconnecting = false;
 function setConnToast(text) {
   let t = document.getElementById('connToast');
@@ -945,17 +1001,19 @@ function scheduleReconnect() {
   setConnToast('連線中斷，自動重連中…');
   reconnectTimer = setTimeout(() => { reconnectTimer = null; reconnecting = true; connect(joinedName); }, 1500);
 }
+let authToken = null, accountInfo = null;
 function connect(name) {
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
   ws = new WebSocket(proto + location.host);
   const sock = ws;
   joinedName = name;
-  ws.onopen = () => { send({ type: 'join', name }); send({ type: 'ping', t: performance.now() }); };
+  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined }); send({ type: 'ping', t: performance.now() }); };
   ws.onerror = () => { $('joinErr').textContent = '連線失敗，請確認伺服器已啟動'; };
   ws.onclose = () => {
     if (sock !== ws) return;
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
     const pb = $('pingBadge'); if (pb) { pb.textContent = 'Ping --'; pb.className = ''; }
+    if (kickedOut) { setConnToast('這個帳號在其他地方登入了，請重新整理頁面'); return; }
     if (hasJoined) { scheduleReconnect(); return; } // 已進場：不踢回登入畫面，背景自動重連
     if (reconnecting) { scheduleReconnect(); return; }
     $('joinErr').textContent = '連線已中斷'; $('joinBtn').disabled = false;
@@ -985,6 +1043,8 @@ function applyGame(m) {
   if (m.remainingMobs !== undefined) gs.remainingMobs = m.remainingMobs;
   if (m.totalMobs !== undefined) gs.totalMobs = m.totalMobs;
   if (m.endlessWave !== undefined) gs.endlessWave = m.endlessWave;
+  if (m.spawningWaves !== undefined) gs.spawningWaves = m.spawningWaves;
+  updateDmgBoard(m);
   if (m.nextWaveIn !== undefined) { gs.nextWaveIn = m.nextWaveIn; gs.nextWaveSeen = performance.now(); }
   if (m.towers) syncTowers(m.towers);
   if (m.playerTiles) syncTiles(m, false);
@@ -1006,6 +1066,7 @@ function updateTopHud() {
     badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波';
     const left = gs.nextWaveIn ? Math.max(0, gs.nextWaveIn - (performance.now() - (gs.nextWaveSeen || performance.now())) / 1000) : 0;
     info = gs.nextWaveIn ? '第 ' + gs.endlessWave + ' 波完成！' + Math.ceil(left) + ' 秒後第 ' + (gs.endlessWave + 1) + ' 波' : '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs;
+    if (!gs.nextWaveIn && gs.spawningWaves && gs.spawningWaves.length > 1) info += '（第 ' + gs.spawningWaves.join('、') + ' 波同時出怪中）';
   }
   else if (gs.crystalState === 'active') { badge.textContent = '挑戰中（' + dl + '）'; info = '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs; }
   else { badge.textContent = '挑戰成功（' + dl + '）'; info = '怪物水晶已碎裂'; }
@@ -1048,11 +1109,14 @@ function handle(m) {
       avatar = makePlayer(self.name, self.id, true);
       setWeaponVisible(avatar, 'rifle');
       applyInventory(m);
+      accountInfo = m.account || null;
+      updateRecordHud();
       if (m.lootDrops) syncLoot(m.lootDrops);
       for (const p of m.players) if (p.id !== m.id) upsertRemote(p);
       for (const mb of m.mobs) upsertMob(mb);
       applyGame(m);
       if (m.crystalState === 'shattered') setMonsterCrystalVisible(false);
+      if (accountInfo && !reconnecting) showMsg('歡迎，' + accountInfo.username + '！最高波數 ' + accountInfo.bestWave + ' · 最高傷害 ' + Number(accountInfo.bestDamage).toLocaleString());
       // 預設面向東方，看向怪物水晶
       camYaw = -Math.PI / 2;
       if (params.has('camYaw')) camYaw = Number(params.get('camYaw'));
@@ -1166,7 +1230,7 @@ function handle(m) {
     }
     case 'tower_placed': {
       audio.playSfx('placeTower');
-      syncTowers([...towerViews.entries()].map(([id, tv]) => ({ id, type: tv.type, x: tv.group.position.x, y: tv.group.position.y, z: tv.group.position.z, yaw: tv.yaw })).concat([m.tower]));
+      syncTowers([...towerViews.entries()].map(([id, tv]) => ({ id, type: tv.type, x: tv.group.position.x, y: tv.group.position.y, z: tv.group.position.z, yaw: tv.yaw, level: tv.level, attribute: tv.attrKey, attrItem: tv.attrKey ? { level: tv.attrLevel } : null })).concat([m.tower]));
       if (m.by === me.id) showMsg('蓋好' + TOWER_DEFS[m.tower.type].name + '！');
       break;
     }
@@ -1175,7 +1239,7 @@ function handle(m) {
       syncTowers(m.towers);
       audio.playSfx('placeTower');
       burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0xff8a65, 12, 3);
-      if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.returnedCore ? '，砲台核心 Lv' + m.returnedCore.level + ' 已放回背包' : ''));
+      if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.returnedCore ? '，' + m.returnedCore.name + ' 已放回背包' : '') + (m.refundHammers ? '，退還強化鎚 ×' + m.refundHammers : ''));
       else showMsg((m.name || '隊友') + ' 拆掉了一座' + TOWER_DEFS[m.tower.type].name);
       break;
     }
@@ -1184,7 +1248,7 @@ function handle(m) {
     case 'loot_picked': {
       removeLootView(m.dropId);
       if (m.by === me.id && m.item) audio.playSfx('lootPickup', { level: m.item.level });
-      if (m.by === me.id) { showToast('獲得 ' + m.item.name + '！', m.item.level); burst(me.pos.x, me.pos.y + 1, me.pos.z, RARITIES[m.item.level].hex, 12, 3); }
+      if (m.by === me.id) { showToast('獲得 ' + (m.item.kind === 'hammer' ? '🔨 ' : '') + m.item.name + '！', m.item.level); burst(me.pos.x, me.pos.y + 1, me.pos.z, itemHex(m.item), 12, 3); }
       break;
     }
     case 'inventory_update': applyInventory(m); break;
@@ -1201,12 +1265,47 @@ function handle(m) {
       }
       break;
     }
-    case 'equip_rejected': case 'socket_rejected': showMsg(m.reason); break;
+    case 'equip_rejected': case 'socket_rejected': case 'upgrade_rejected': case 'sell_rejected': showMsg(m.reason); break;
+    case 'kicked': hasJoined = false; kickedOut = true; showMsg(m.reason); break;
+    case 'auth_expired': try { localStorage.removeItem(LS_TOKEN); } catch {} break;
+    case 'item_sold': {
+      me.gold = m.gold;
+      showToast(m.bulk ? '賣出 ' + m.count + ' 件多餘裝備，獲得 ' + m.price + 'G' : '賣出 ' + (m.item ? m.item.name : '物品') + '，獲得 ' + m.price + 'G', 2);
+      updateHud(); renderInventory();
+      break;
+    }
+    case 'speed_changed': {
+      gameSpeed = m.gameSpeed === 2 ? 2 : 1;
+      updateSpeedBtn();
+      showMsg((m.byName ? m.byName + ' ' : '') + '將遊戲速度切換為 ' + gameSpeed + ' 倍速');
+      break;
+    }
+    case 'tower_upgraded': {
+      audio.playSfx('socketCore');
+      const tv = towerViews.get(m.tower.id);
+      if (tv) applyTowerLook(tv, m.tower);
+      floatText('升級 Lv' + m.tower.level, m.tower.x, m.tower.y + 3.6, m.tower.z, '#ffe082');
+      if (m.by === me.id) showMsg('🔨 防禦塔升級到 Lv' + m.tower.level + '！');
+      else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
+      break;
+    }
+    case 'attr_fx': {
+      const a = ATTRIBUTES[m.element];
+      if (!a) break;
+      if (m.element === 'lightning' && m.from && m.to) {
+        tracer(m.from, m.to, a.hex, 0.1, 0.18);
+        const mid = { x: (m.from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.6, y: (m.from.y + m.to.y) / 2 + 0.4, z: (m.from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.6 };
+        tracer(m.from, mid, 0xffffff, 0.05, 0.14); tracer(mid, m.to, 0xffffff, 0.05, 0.14);
+        burst(m.to.x, m.to.y, m.to.z, a.hex, 6, 3);
+      } else burst(m.x, m.y, m.z, a.hex, m.element === 'fire' ? 8 : 6, 2.5);
+      break;
+    }
     case 'tower_updated': {
       audio.playSfx('socketCore');
       const tv = towerViews.get(m.tower.id);
-      if (tv) applyTowerLevel(tv, m.tower.level);
-      if (m.by === me.id) showMsg('砲台升級為 Lv' + m.tower.level + (m.returnedCore ? '（退回 ' + m.returnedCore.name + '）' : ''));
+      if (tv) applyTowerLook(tv, m.tower);
+      const an = m.tower.attrItem ? m.tower.attrItem.name : '屬性';
+      if (m.by === me.id) showMsg('防禦塔裝上 ' + an + (m.returnedCore ? '（退回 ' + m.returnedCore.name + '）' : ''));
       break;
     }
     case 'melee': {
@@ -1222,7 +1321,8 @@ function handle(m) {
       audio.playSfx(m.crit ? 'headshot' : 'hit');
       const mv = mobViews.get(m.mobId);
       if (mv) mv.flash = 0.12;
-      floatText((m.crit ? '爆頭 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd54f' : '#ffffff');
+      const fxColor = m.fx === 'fire' ? '#ff7043' : m.fx === 'poison' ? '#76ff03' : m.fx === 'lightning' ? '#e040fb' : null;
+      floatText((m.crit ? '爆頭 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, fxColor || (m.crit ? '#ffd54f' : '#ffffff'));
       burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 5, 3);
       break;
     }
@@ -1321,6 +1421,7 @@ function upsertMob(m) {
   mv.yaw = m.yaw;
   mv.alive = m.alive;
   mv.slowed = !!m.slowed;
+  mv.burn = !!m.burn; mv.poison = !!m.poison;
   mv.group.visible = m.alive;
   const fg = mv.bar.userData.fg;
   const ratio = Math.max(0, m.hp / m.maxHp);
@@ -1344,14 +1445,102 @@ function updateHud() {
   $('goldText').textContent = me.gold + 'G';
 }
 
-$('joinBtn').addEventListener('click', () => {
+// ---------- 登入 / 註冊 ----------
+let authMode = 'login';
+const LS_USER = 'voxel_coop_last_user', LS_TOKEN = 'voxel_coop_token';
+function setAuthMode(m) {
+  authMode = m;
+  $('tabLogin').classList.toggle('active', m === 'login');
+  $('tabRegister').classList.toggle('active', m === 'register');
+  $('joinBtn').textContent = m === 'login' ? '登入並進入世界' : '註冊並進入世界';
+  $('pw').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+  $('joinErr').textContent = '';
+}
+$('tabLogin').addEventListener('click', () => setAuthMode('login'));
+$('tabRegister').addEventListener('click', () => setAuthMode('register'));
+function showRecordBox(p, registered) {
+  const box = $('recordBox');
+  box.innerHTML = (registered ? '🎉 註冊成功！歡迎，' : '歡迎回來，') + '<b>' + esc(p.username) + '</b><br>最高波數：<b>' + (p.bestWave || 0) + '</b>　最高擊殺：<b>' + (p.bestKills || 0) + '</b>　最高傷害：<b>' + Number(p.bestDamage || 0).toLocaleString() + '</b>'
+    + '<br>已保存裝備：' + esc(p.equippedGun ? p.equippedGun.name : '—') + '、' + esc(p.equippedBlade ? p.equippedBlade.name : '—') + '　背包 ' + ((p.inventory || []).length) + ' 件';
+  box.classList.remove('hidden');
+}
+async function authRequest(mode, username, password) {
+  const r = await fetch('/api/auth/' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+  let data = {};
+  try { data = await r.json(); } catch {}
+  return { status: r.status, ...data };
+}
+let authBusy = false;
+async function doAuth() {
+  if (authBusy || hasJoined) return;
   audio.unlock(); audio.start();
-  const name = $('nick').value.trim() || '玩家';
-  $('joinBtn').disabled = true;
-  connect(name);
+  const username = $('nick').value.trim();
+  const password = $('pw').value;
+  if (!username) { $('joinErr').textContent = '請輸入帳號 / 名字'; return; }
+  if (password.length < 4) { $('joinErr').textContent = '密碼至少要 4 個字'; return; }
+  authBusy = true; $('joinBtn').disabled = true;
+  try {
+    const res = await authRequest(authMode, username, password);
+    if (!res.ok) { $('joinErr').textContent = res.error || '登入失敗，請稍後再試'; return; }
+    authToken = res.token;
+    try { localStorage.setItem(LS_USER, username); localStorage.setItem(LS_TOKEN, res.token); } catch {}
+    showRecordBox(res.profile || { username }, res.registered);
+    $('joinErr').textContent = '';
+    connect(res.profile ? res.profile.username : username);
+  } catch { $('joinErr').textContent = '無法連線到伺服器'; }
+  finally { authBusy = false; if (!hasJoined) $('joinBtn').disabled = false; }
+}
+$('joinBtn').addEventListener('click', doAuth);
+$('guestBtn').addEventListener('click', () => {
+  if (hasJoined) return;
+  audio.unlock(); audio.start();
+  authToken = null;
+  $('guestBtn').disabled = true;
+  connect($('nick').value.trim() || '訪客');
 });
-$('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinBtn').click(); });
-if (params.get('autojoin')) { $('joinBtn').click(); }
+$('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pw').focus(); });
+$('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
+// 記住上次帳號；若有有效登入權杖，顯示上次保存的紀錄
+(async () => {
+  try {
+    const last = localStorage.getItem(LS_USER);
+    if (last && !$('nick').value) $('nick').value = last;
+    const tok = localStorage.getItem(LS_TOKEN);
+    if (tok) {
+      const r = await fetch('/api/auth/profile', { headers: { Authorization: 'Bearer ' + tok } });
+      if (r.ok) { const d = await r.json(); if (d.ok && d.profile) showRecordBox(d.profile, false); }
+      else if (r.status === 401 || r.status === 404) localStorage.removeItem(LS_TOKEN);
+    }
+  } catch {}
+})();
+setAuthMode('login');
+if (params.get('autojoin')) { $('guestBtn').click(); }
+
+// ---------- 2 倍速 / 傷害排行榜 ----------
+let gameSpeed = 1, dmgBoardVisible = true;
+function updateSpeedBtn() {
+  const b = $('speedBtn');
+  b.textContent = '⏩ 速度：' + gameSpeed + 'x [T]';
+  b.classList.toggle('fast', gameSpeed === 2);
+}
+function toggleSpeed() { if (me.id) send({ type: 'toggle_speed' }); }
+$('speedBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleSpeed(); });
+$('speedBtn').addEventListener('mousedown', (e) => e.stopPropagation());
+function toggleDmgBoard() { dmgBoardVisible = !dmgBoardVisible; $('dmgBoard').classList.toggle('hidden', !dmgBoardVisible); }
+function updateDmgBoard(m) {
+  if (m.gameSpeed !== undefined && m.gameSpeed !== gameSpeed) { gameSpeed = m.gameSpeed; updateSpeedBtn(); }
+  else if (m.gameSpeed !== undefined) gameSpeed = m.gameSpeed;
+  if (!m.damageBoard) return;
+  $('dmgTotal').textContent = '全隊總傷害：' + Number(m.totalDamage || 0).toLocaleString();
+  $('dmgList').innerHTML = m.damageBoard.slice(0, 6).map((r, i) => '<div class="dmgRow' + (r.id === me.id ? ' me' : '') + '"><span>#' + (i + 1) + ' ' + esc(r.name) + '</span><b>' + Number(r.damage || 0).toLocaleString() + '</b></div>').join('');
+}
+function updateRecordHud() {
+  const el = $('recordHud');
+  if (!accountInfo) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  el.textContent = '👤 ' + accountInfo.username + '　最高波數 ' + (accountInfo.bestWave || 0) + ' · 擊殺 ' + (accountInfo.bestKills || 0) + ' · 傷害 ' + Number(accountInfo.bestDamage || 0).toLocaleString();
+}
+updateSpeedBtn();
 
 // ---------------- main loop ----------------
 const clock = new THREE.Clock();
@@ -1445,6 +1634,7 @@ function tick() {
   }
   if (me.id) {
     updateLocal(dt);
+    holdAttackTick();
     updateCamera();
     updateGhost();
 
@@ -1476,7 +1666,8 @@ function tick() {
       mv.bob += dt * 5;
       if (mv.kind === 'slime') g.scale.set(1 + Math.sin(mv.bob) * 0.05, 1 - Math.sin(mv.bob) * 0.06, 1 + Math.sin(mv.bob) * 0.05);
       mv.flash = Math.max(0, mv.flash - dt);
-      g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(mv.flash > 0 ? 0xaa2222 : 0x000000); });
+      const tint = mv.flash > 0 ? 0xaa2222 : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
+      g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(tint); });
       mv.bar.quaternion.copy(camera.quaternion);
     }
 
@@ -1525,7 +1716,13 @@ function makeLootView(d) {
   const grp = new THREE.Group();
   const spinner = new THREE.Group();
   const mat = new THREE.MeshLambertMaterial({ color: r.hex, emissive: r.hex, emissiveIntensity: 0.85 });
-  if (d.item.kind === 'tower_core') {
+  if (d.item.kind === 'hammer') {
+    spinner.add(voxel(0.1, 0.1, 0.8, 0x8d6e63, 0, -0.1, 0));
+    spinner.add(voxel(0.55, 0.3, 0.3, 0xb0bec5, 0, 0.3, 0));
+    spinner.add(voxel(0.57, 0.08, 0.32, 0xffc107, 0, 0.3, 0));
+  } else if (d.item.kind === 'attribute' || d.item.kind === 'tower_core') {
+    const ac = (ATTRIBUTES[d.item.element] || ATTRIBUTES.fire).hex;
+    mat.color.setHex(ac); mat.emissive.setHex(ac);
     const c = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat); spinner.add(c);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 6, 16), new THREE.MeshBasicMaterial({ color: 0x37474f }));
     ring.rotation.x = Math.PI / 2; spinner.add(ring);
@@ -1545,7 +1742,10 @@ function makeLootView(d) {
   inner.position.y = 3.5; grp.add(inner);
   const disc = new THREE.Mesh(new THREE.CircleGeometry(0.75, 20), new THREE.MeshBasicMaterial({ color: r.hex, transparent: true, opacity: 0.6, depthWrite: false }));
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; grp.add(disc);
-  const tag = makeLabel(d.item.name, r.color); tag.position.y = 1.75; tag.scale.set(3.0, 0.75, 1); grp.add(tag);
+  const tagColor = d.item.kind === 'hammer' ? '#ffe082' : (d.item.kind === 'attribute' ? (ATTRIBUTES[d.item.element] || ATTRIBUTES.fire).color : r.color);
+  if (d.item.kind === 'attribute') { const ac = (ATTRIBUTES[d.item.element] || ATTRIBUTES.fire).hex; pillarMat.color.setHex(ac); disc.material.color.setHex(ac); }
+  if (d.item.kind === 'hammer') { pillarMat.color.setHex(0xffc107); disc.material.color.setHex(0xffc107); }
+  const tag = makeLabel(d.item.kind === 'hammer' ? '🔨 ' + d.item.name : d.item.name, tagColor); tag.position.y = 1.75; tag.scale.set(3.0, 0.75, 1); grp.add(tag);
   grp.position.set(d.x, d.y, d.z);
   scene.add(grp);
   return { group: grp, spinner, pillar, level: d.item.level, phase: Math.random() * 6 };
@@ -1566,17 +1766,30 @@ function updateLootViews(dt, t) {
   }
 }
 
-// ---------- 砲台核心提示 ----------
+// ---------- 防禦塔提示：E 裝入屬性 / U 鎚子升級 ----------
 let socketTarget = null;
 const promptEl = document.createElement('div');
 promptEl.id = 'socketPrompt'; promptEl.className = 'hidden';
 document.body.appendChild(promptEl);
+const isAttrItem = (it) => it && (it.kind === 'attribute' || it.kind === 'tower_core');
+const attrOf = (it) => ATTRIBUTES[it.element] || ATTRIBUTES.fire;
+function itemHex(it) {
+  if (!it) return 0xffffff;
+  if (it.kind === 'hammer') return 0xffc107;
+  if (isAttrItem(it)) return attrOf(it).hex;
+  return (RARITIES[it.level] || RARITIES[1]).hex;
+}
 function bestCore() {
-  const cores = inv.items.filter((it) => it.kind === 'tower_core');
+  const cores = inv.items.filter(isAttrItem);
   if (!cores.length) return null;
   const pref = cores.find((c) => c.id === inv.preferredCoreId);
   if (pref) return pref;
   return cores.sort((a, b) => b.level - a.level)[0];
+}
+const hammerCount = () => inv.items.filter((it) => it.kind === 'hammer').length;
+function towerDesc(tv) {
+  const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
+  return '目前 Lv' + tv.level + (a ? ' · ' + a.icon + a.name + ' Lv' + (tv.attrLevel || 1) : ' · 無屬性');
 }
 function updateTowerPrompt() {
   socketTarget = null;
@@ -1586,22 +1799,32 @@ function updateTowerPrompt() {
     const d = Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z);
     if (d <= bd) { bd = d; socketTarget = tv; }
   }
+  if (!socketTarget) { promptEl.classList.add('hidden'); return; }
   const core = bestCore();
-  if (!socketTarget || !core) { promptEl.classList.add('hidden'); return; }
-  promptEl.innerHTML = '按 <b>[E]</b> 裝入 砲台核心（Lv' + core.level + '）' + (socketTarget.level ? '　<span class="cur">目前砲台 Lv' + socketTarget.level + '</span>' : '');
-  promptEl.style.borderColor = RARITIES[core.level].level === 1 ? '#cbd5e1' : RARITIES[core.level].color;
+  const hc = hammerCount();
+  const eLine = core ? '按 <b>[E]</b> 裝入 ' + esc(core.name) : '<span class="cur">[E] 裝入屬性（背包沒有屬性核心）</span>';
+  const uLine = socketTarget.level >= TOWER_MAX_LEVEL ? '<span class="up">已達最高等級 Lv' + TOWER_MAX_LEVEL + '</span>'
+    : hc > 0 ? '<span class="up">按 <b>[U]</b> 用鎚子升級防禦塔 (Lv' + socketTarget.level + '→Lv' + (socketTarget.level + 1) + ')　🔨×' + hc + '</span>'
+    : '<span class="cur">[U] 鎚子升級（背包沒有強化鎚）</span>';
+  promptEl.innerHTML = eLine + '　｜　' + uLine + '<br><span class="cur">' + towerDesc(socketTarget) + '</span>';
+  promptEl.style.borderColor = core ? attrOf(core).color : '#cbd5e1';
   promptEl.classList.remove('hidden');
 }
+function nearTower() {
+  for (const tv of towerViews.values()) if (Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z) <= 6.0) return true;
+  return false;
+}
 function trySocketCore() {
-  if (!socketTarget) {
-    let near = false;
-    for (const tv of towerViews.values()) if (Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z) <= 6.0) near = true;
-    if (near) showMsg('背包裡沒有砲台核心（打怪會掉落）');
-    return;
-  }
+  if (!socketTarget) { if (nearTower()) showMsg('背包裡沒有屬性核心（打怪會掉落）'); return; }
   const core = bestCore();
-  if (!core) { showMsg('背包裡沒有砲台核心（打怪會掉落）'); return; }
+  if (!core) { showMsg('背包裡沒有屬性核心（打怪會掉落）'); return; }
   send({ type: 'socket_tower_core', towerId: socketTarget.id, itemId: core.id });
+}
+function tryUpgradeTower() {
+  if (!socketTarget) { showMsg(nearTower() ? '離防禦塔太遠' : '請走到防禦塔旁邊（6 格內）再按 [U] 升級'); return; }
+  if (socketTarget.level >= TOWER_MAX_LEVEL) { showMsg('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL); return; }
+  if (!hammerCount()) { showMsg('背包裡沒有強化鎚（打怪會掉落）'); return; }
+  send({ type: 'upgrade_tower', towerId: socketTarget.id });
 }
 
 // ---------- 背包 UI ----------
@@ -1625,32 +1848,48 @@ function showToast(text, level) {
 function toggleInventory(force) {
   invOpen = force === undefined ? !invOpen : !!force;
   invEl.classList.toggle('hidden', !invOpen);
+  clearHeldButtons();
   if (invOpen) { if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } renderInventory(); }
 }
 function esc(s) { return String(s).replace(/[<>&"]/g, ''); }
+function sellBtn(it) { return '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '">賣出 (+' + sellPrice(it) + 'G)</button>'; }
 function itemRow(it, action, label) {
   const r = RARITIES[it.level] || RARITIES[1];
-  const pref = it.kind === 'tower_core' && it.id === inv.preferredCoreId;
-  const detail = it.kind === 'tower_core'
-    ? '傷害 ×' + r.dmgMult.toFixed(2) + ' · 射速 ×' + r.rateMult.toFixed(2)
-    : '傷害 ' + it.damage + (it.slot === 'gun' ? ' · 彈匣 ' + it.maxAmmo : '');
+  const pref = isAttrItem(it) && it.id === inv.preferredCoreId;
+  const detail = '傷害 ' + it.damage + (it.slot === 'gun' ? ' · 彈匣 ' + it.maxAmmo : '');
   return '<div class="invItem' + (pref ? ' pref' : '') + '" style="border-left-color:' + r.color + '">'
     + '<div class="invIcon" style="background:' + r.color + '"></div>'
-    + '<div class="invInfo"><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + (pref ? ' ★' : '') + '</b><small>' + detail + '</small></div>'
-    + '<button data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button></div>';
+    + '<div class="invInfo"><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</b><small>' + detail + '</small></div>'
+    + '<button data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button>' + sellBtn(it) + '</div>';
+}
+function attrRow(it) {
+  const a = attrOf(it);
+  const pref = it.id === inv.preferredCoreId;
+  const pw = 1 + 0.35 * (Math.max(1, it.level || 1) - 1);
+  return '<div class="invItem' + (pref ? ' pref' : '') + '" style="border-left-color:' + a.color + '">'
+    + '<div class="invIcon" style="background:' + a.color + '"></div>'
+    + '<div class="invInfo"><b style="color:' + a.color + '">' + esc(it.name) + (pref ? ' ★' : '') + '</b><small>' + a.desc + ' · 威力 ×' + pw.toFixed(2) + '</small></div>'
+    + '<button data-act="prefer" data-id="' + esc(it.id) + '">' + (pref ? '已設優先' : '設為優先') + '</button>' + sellBtn(it) + '</div>';
+}
+function hammerRow(count) {
+  const it = inv.items.find((x) => x.kind === 'hammer');
+  return '<div class="invItem" style="border-left-color:#ffc107"><div class="invIcon" style="background:#ffc107"></div>'
+    + '<div class="invInfo"><b style="color:#ffe082">🔨 強化鎚 ×' + count + '</b><small>走到防禦塔旁按 [U]，消耗 1 把讓防禦塔升 1 級（最高 Lv' + TOWER_MAX_LEVEL + '）</small></div>'
+    + '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '">賣出 1 把 (+' + sellPrice(it) + 'G)</button></div>';
 }
 function equippedRow(it, slotName) {
   if (!it) return '';
   const r = RARITIES[it.level] || RARITIES[1];
   return '<div class="invItem eq" style="border-left-color:' + r.color + '"><div class="invIcon" style="background:' + r.color + '"></div>'
     + '<div class="invInfo"><small>' + slotName + '</small><b style="color:' + (it.level === 1 ? '#f8fafc' : r.color) + '">' + esc(it.name) + '</b></div>'
-    + '<span class="eqTag">裝備中</span></div>';
+    + '<span class="eqTag">裝備中（不可賣出）</span></div>';
 }
 function applyInventory(m) {
   if (m.inventory) inv.items = m.inventory;
   if (m.equippedGun) inv.gun = m.equippedGun;
   if (m.equippedBlade) inv.blade = m.equippedBlade;
   if (m.preferredCoreId !== undefined) inv.preferredCoreId = m.preferredCoreId;
+  if (m.gold !== undefined) me.gold = m.gold;
   if (inv.gun) {
     const changed = me.gunType !== inv.gun.weaponType;
     me.gunType = inv.gun.weaponType; me.gunLevel = inv.gun.level;
@@ -1665,18 +1904,23 @@ function applyInventory(m) {
 function renderInventory() {
   if (!invOpen) return;
   const weapons = inv.items.filter((it) => it.kind === 'weapon').sort((a, b) => b.level - a.level);
-  const cores = inv.items.filter((it) => it.kind === 'tower_core').sort((a, b) => b.level - a.level);
-  invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>背包</h2><span>[I] 或 Esc 關閉</span></div>'
+  const cores = inv.items.filter(isAttrItem).sort((a, b) => b.level - a.level);
+  const hammers = hammerCount();
+  invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>背包</h2><span>[I] 或 Esc 關閉　·　金幣 ' + me.gold + 'G</span></div>'
     + '<h3>目前裝備</h3><div class="invList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
     + '<h3>武器（' + weapons.length + '）</h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">還沒有武器掉落物</div>') + '</div>'
-    + '<h3>砲台核心（' + cores.length + '）</h3><div class="invList">' + (cores.length ? cores.map((it) => itemRow(it, 'prefer', it.id === inv.preferredCoreId ? '已設優先' : '設為優先核心')).join('') : '<div class="invEmpty">還沒有砲台核心</div>') + '</div>'
-    + '<div class="invFoot">走到砲台旁（6 格內）按 [E] 裝入優先核心（未設定時自動用最高等級核心）；換下的舊核心會退回背包。</div></div>';
+    + '<h3>屬性核心（' + cores.length + '）</h3><div class="invList">' + (cores.length ? cores.map(attrRow).join('') : '<div class="invEmpty">還沒有屬性核心（🔥火焰 ❄️寒冰 ⚡雷電 ☠️劇毒）</div>') + '</div>'
+    + '<h3>強化鎚（' + hammers + '）</h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">還沒有強化鎚（打怪會掉落）</div>') + '</div>'
+    + '<button class="sellAllBtn" data-act="sellall">💰 一鍵賣出多餘裝備</button>'
+    + '<div class="invFoot">走到防禦塔旁（6 格內）：按 [E] 裝入優先屬性（未設定時自動用最高等級屬性），換下的舊屬性會退回背包；按 [U] 消耗 1 把強化鎚升級防禦塔等級。<br>一鍵賣出會保留：全部強化鎚、最高等級的屬性 1 個、比身上裝備更好的武器。</div></div>';
 }
 invEl.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-act]');
   if (!b) return;
   if (b.dataset.act === 'equip') send({ type: 'equip_weapon', itemId: b.dataset.id });
   if (b.dataset.act === 'prefer') send({ type: 'prefer_core', itemId: inv.preferredCoreId === b.dataset.id ? null : b.dataset.id });
+  if (b.dataset.act === 'sell') send({ type: 'sell_item', itemId: b.dataset.id });
+  if (b.dataset.act === 'sellall') send({ type: 'sell_all_unused' });
 });
 invEl.addEventListener('mousedown', (e) => e.stopPropagation());
 tick();
@@ -1723,6 +1967,7 @@ $('settingsPanel').addEventListener('mousedown', (e) => { if (e.target === $('se
 function openSettings() {
   if (settingsOpen || !me.id) return;
   settingsOpen = true; settingsOpenedAt = performance.now();
+  clearHeldButtons();
   keysClear();
   $('settingsPanel').classList.remove('hidden');
   syncSettingsUI();

@@ -331,3 +331,30 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .invItem.eq .cardIco { width: 42px; height: 42px; }
 .invFoot { margin-top: 8px; }
 .invHead h2 { font-size: 22px; }
+
+/* ---------- 純屬性卡片 ---------- */
+.attrTag { display: inline-block; padding: 1px 8px; border: 1px solid; border-radius: 999px; font-weight: 800; font-size: 11px; background: rgba(0,0,0,.35); }
+.attrCard .starBadge { left: auto; right: 8px; top: 24px; }
+.cntBadge.attrCnt { color: #0b1020; text-shadow: none; }
+
+/* ---------- Boss 頂部血條 / 警報 ---------- */
+#bossHud { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); width: min(560px, 86vw); z-index: 18; pointer-events: none; display: flex; flex-direction: column; gap: 6px; }
+#bossHud.hidden { display: none; }
+.bossRow { background: linear-gradient(180deg, rgba(20,8,12,.82), rgba(8,6,14,.78)); border: 1px solid var(--bc); border-radius: 12px; padding: 6px 10px 8px; box-shadow: 0 0 18px color-mix(in srgb, var(--bc) 55%, transparent), inset 0 0 14px rgba(0,0,0,.5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #fff; }
+.bossRow.mini { transform: scale(.92); transform-origin: top center; }
+.bossName { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 16px; color: var(--bc); text-shadow: 0 2px 0 #000, 0 0 10px var(--bc); margin-bottom: 4px; }
+.bossName small { font-size: 11px; color: #fde68a; }
+.bossBadge { font-size: 10px; letter-spacing: 1px; padding: 1px 6px; border-radius: 6px; background: var(--bc); color: #0b0b12; text-shadow: none; }
+.bossWave { margin-left: auto; font-size: 12px; color: #e2e8f0; text-shadow: 0 1px 0 #000; }
+.bossSkill { font-size: 11px; color: #f8fafc; opacity: .85; text-shadow: 0 1px 0 #000; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); }
+.bossBar { position: relative; height: 18px; border-radius: 9px; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.25); overflow: hidden; }
+.bossFill { height: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--bc) 70%, #000), var(--bc), #fff3); box-shadow: 0 0 12px var(--bc); transition: width .15s linear; }
+.bossBar b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; text-shadow: 0 1px 2px #000, 0 0 4px #000; }
+.bossShield { position: relative; height: 12px; margin-top: 4px; border-radius: 6px; background: rgba(0,20,30,.7); border: 1px solid #67e8f9; overflow: hidden; }
+.bossShieldFill { height: 100%; background: linear-gradient(90deg, #0891b2, #67e8f9, #e0faff); box-shadow: 0 0 10px #67e8f9; transition: width .15s linear; }
+.bossShield b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #ecfeff; text-shadow: 0 1px 2px #000; }
+#bossBanner { position: fixed; top: 31%; left: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; text-align: center; padding: 14px 34px; border-radius: 16px; font-weight: 900; font-size: 30px; color: #fff; background: linear-gradient(180deg, rgba(10,6,16,.78), rgba(10,6,16,.62)); border: 2px solid var(--bc, #ff5722); box-shadow: 0 0 30px var(--bc, #ff5722); text-shadow: 0 3px 0 #000, 0 0 14px var(--bc, #ff5722); backdrop-filter: blur(8px); }
+#bossBanner small { display: block; font-size: 15px; margin-top: 6px; color: #f1f5f9; text-shadow: 0 2px 0 #000; }
+#bossBanner.hidden { display: none; }
+#bossBanner.pop { animation: bossPop .45s ease-out; }
+@keyframes bossPop { 0% { transform: translate(-50%, -50%) scale(.6); opacity: 0; } 70% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(1); } }

@@ -191,21 +191,22 @@ export const ATTRIBUTES = {
   poison: { id: 'poison', name: '劇毒屬性', icon: '☠️', color: '#76ff03', hex: 0x76ff03, desc: '中毒持續扣血，並讓敵人多受 15% 傷害' },
 };
 export const ATTRIBUTE_IDS = ['fire', 'ice', 'lightning', 'poison'];
-export function attributePower(level) { return 1 + 0.35 * (Math.max(1, Math.min(5, level || 1)) - 1); }
+// 純屬性：沒有等級，固定效果
+export const ATTRIBUTE_TAGS = { fire: '燃燒', ice: '減速', lightning: '連鎖', poison: '劇毒+易傷' };
+export function attributePower() { return 1; } // 舊介面保留：純屬性不再有等級倍率
 export function attrLabel(it) {
   if (!it) return '';
   const a = ATTRIBUTES[it.element || it.attribute] || ATTRIBUTES.fire;
-  return a.icon + ' ' + a.name + ' Lv' + (it.level || 1);
+  return a.icon + ' ' + a.name;
 }
 
 export function makeLootItem(kind, level, weaponType, element) {
   const id = newItemId();
   if (kind === 'hammer') return { id, kind: 'hammer', level: 1, name: HAMMER_NAME };
   if (kind === 'attribute' || kind === 'tower_core') {
-    const lv = Math.max(1, Math.min(5, level || 1));
     const el = ATTRIBUTE_IDS.includes(element) ? element : ATTRIBUTE_IDS[Math.floor(Math.random() * 4)];
     const a = ATTRIBUTES[el];
-    return { id, kind: 'attribute', element: el, level: lv, name: a.icon + ' ' + a.name + ' Lv' + lv };
+    return { id, kind: 'attribute', element: el, name: a.icon + ' ' + a.name };
   }
   const r = RARITIES[level] || RARITIES[1];
   const def = WEAPON_DEFS[weaponType] || WEAPON_DEFS.rifle;
@@ -215,11 +216,17 @@ export function makeLootItem(kind, level, weaponType, element) {
     fireCd: def.fireCd, maxAmmo: def.maxAmmo || 0,
   };
 }
-// 舊存檔相容：tower_core -> attribute
+// 舊存檔相容：tower_core -> attribute；舊的帶 level（Lv1–5）屬性 -> 純屬性（拿掉 level）
 export function normalizeItem(it) {
   if (!it || typeof it !== 'object') return null;
-  if (it.kind === 'tower_core') return { ...makeLootItem('attribute', it.level || 1), id: it.id || newItemId() };
-  if (it.kind === 'attribute' && !ATTRIBUTES[it.element]) return { ...it, element: 'fire', name: ATTRIBUTES.fire.icon + ' 火焰屬性 Lv' + (it.level || 1) };
+  if (it.kind === 'tower_core' || it.kind === 'attribute') {
+    let el = it.element || it.attribute;
+    if (!ATTRIBUTES[el]) {
+      el = ATTRIBUTE_IDS.find((k) => typeof it.name === 'string' && it.name.includes(ATTRIBUTES[k].name)) || 'fire';
+    }
+    const a = ATTRIBUTES[el];
+    return { id: it.id || newItemId(), kind: 'attribute', element: el, name: a.icon + ' ' + a.name };
+  }
   return it;
 }
 function rollLevel(wts) {
@@ -247,9 +254,11 @@ export function rollLootDrop(difficulty, guaranteedHigh = false) {
 // ---------- 賣出價格 ----------
 export const SELL_PRICES = { 1: 25, 2: 50, 3: 90, 4: 150, 5: 240 };
 export const HAMMER_SELL_PRICE = 40;
+export const ATTRIBUTE_SELL_PRICE = 60;
 export function sellPrice(it) {
   if (!it) return 0;
   if (it.kind === 'hammer') return HAMMER_SELL_PRICE;
+  if (it.kind === 'attribute' || it.kind === 'tower_core') return ATTRIBUTE_SELL_PRICE;
   return SELL_PRICES[it.level] || SELL_PRICES[1];
 }
 
@@ -264,4 +273,19 @@ export function getTowerCost(type, towers) {
     for (const t of list) if (t && t.type === type) count++;
   }
   return Math.min(TOWER_MAX_COST, Math.round((def.cost * Math.pow(1.35, count)) / 10) * 10);
+}
+
+// ---------- 每 10 波元素領主 Boss ----------
+export const BOSS_DEFS = {
+  boss_lava: { kind: 'boss_lava', name: '熔岩巨像', icon: '🔥', color: '#ff5722', hex: 0xff5722, skill: '熔岩震地', skillTag: '震地癱瘓砲台' },
+  boss_frost: { kind: 'boss_frost', name: '極寒領主', icon: '❄️', color: '#40c4ff', hex: 0x40c4ff, skill: '寒霜光環', skillTag: '減速砲台・半血護盾' },
+  boss_void: { kind: 'boss_void', name: '虛空召喚師', icon: '🟣', color: '#c084fc', hex: 0xa855f7, skill: '虛空裂隙', skillTag: '召喚哥布林' },
+};
+export const BOSS_KINDS = ['boss_lava', 'boss_frost', 'boss_void'];
+export const isBossKind = (k) => BOSS_KINDS.includes(k);
+export function bossForWave(w) {
+  if (!w || w % 10 !== 0) return null;
+  const cycleIdx = Math.floor(w / 10 - 1) % 3;
+  const tier = Math.floor((w - 1) / 30) + 1;
+  return { kind: BOSS_KINDS[cycleIdx], cycleIdx, tier };
 }

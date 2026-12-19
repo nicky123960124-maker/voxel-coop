@@ -4,7 +4,7 @@ import {
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, getDecorations,
   findPath, canRemoveTile, isStarterPlayerTile, towerTilesOf,
-  RARITIES, WEAPON_DEFS, ATTRIBUTES, sellPrice, TOWER_MAX_LEVEL,
+  RARITIES, WEAPON_DEFS, ATTRIBUTES, ATTRIBUTE_IDS, ATTRIBUTE_TAGS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -421,8 +421,165 @@ function makeHpBar() {
   return g;
 }
 
+// ---------- 每 10 波元素領主 Boss：模型 / 特效 / 頂部血條 ----------
+const bossFx = [];
+function addFx(mesh, life, update) { scene.add(mesh); bossFx.push({ mesh, life, max: life, t: 0, update }); }
+function glowMat(color, opacity = 0.8) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); }
+function shockRing(x, y, z, color, from, to, life, vertical = false) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), glowMat(color, 0.9));
+  if (!vertical) m.rotation.x = -Math.PI / 2;
+  m.position.set(x, y + 0.08, z);
+  addFx(m, life, (f, k) => { const r = from + (to - from) * k; f.mesh.scale.set(r, r, 1); f.mesh.material.opacity = 0.9 * (1 - k); });
+}
+function updateBossFx(dt) {
+  for (let i = bossFx.length - 1; i >= 0; i--) {
+    const f = bossFx[i];
+    f.t += dt;
+    const k = Math.min(1, f.t / f.max);
+    f.update(f, k);
+    if (k >= 1) { scene.remove(f.mesh); f.mesh.traverse?.((o) => { if (o.geometry) o.geometry.dispose(); }); bossFx.splice(i, 1); }
+  }
+}
+function makeBossModel(m, g) {
+  const extra = { orbit: null, aura: null, dome: null, flames: [] };
+  if (m.kind === 'boss_lava') {
+    const obs = 0x2b2426, obs2 = 0x3b3134, magma = 0xff6d00;
+    g.add(voxel(1.1, 0.9, 1.1, obs, -0.75, 0.45, 0));
+    g.add(voxel(1.1, 0.9, 1.1, obs, 0.75, 0.45, 0));
+    g.add(voxel(2.6, 1.9, 1.8, obs2, 0, 1.85, 0));
+    const core = voxel(0.9, 0.9, 0.12, magma, 0, 1.9, 0.92); core.material = new THREE.MeshLambertMaterial({ color: magma, emissive: 0xff3d00, emissiveIntensity: 1.2 }); g.add(core);
+    g.add(voxel(2.2, 0.25, 0.3, magma, 0, 1.15, 0.9));
+    g.add(voxel(1.3, 1.1, 1.3, obs, 0, 3.35, 0.1));
+    g.add(voxel(0.25, 0.22, 0.08, 0xffea00, -0.32, 3.45, 0.77));
+    g.add(voxel(0.25, 0.22, 0.08, 0xffea00, 0.32, 3.45, 0.77));
+    g.add(voxel(0.9, 1.9, 0.9, obs, -1.8, 1.9, 0));
+    g.add(voxel(0.9, 1.9, 0.9, obs, 1.8, 1.9, 0));
+    g.add(voxel(1.1, 1.0, 1.1, obs2, -1.85, 0.7, 0.1));
+    g.add(voxel(1.1, 1.0, 1.1, obs2, 1.85, 0.7, 0.1));
+    g.add(voxel(0.6, 0.7, 0.6, magma, -0.7, 2.95, -0.3));
+    g.add(voxel(0.6, 0.7, 0.6, magma, 0.7, 2.95, -0.3));
+    const aura = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.7, 40), glowMat(0xff6d00, 0.55));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.06; g.add(aura); extra.aura = aura;
+    const ember = new THREE.PointLight(0xff6d00, 2.2, 12); ember.position.y = 2.2; g.add(ember);
+  } else if (m.kind === 'boss_frost') {
+    const ice = 0x9fe3ff, ice2 = 0x5cc8f5, deep = 0x1e6fa8;
+    g.add(voxel(1.0, 1.0, 1.0, deep, -0.7, 0.5, 0));
+    g.add(voxel(1.0, 1.0, 1.0, deep, 0.7, 0.5, 0));
+    g.add(voxel(2.3, 2.1, 1.6, ice2, 0, 2.0, 0));
+    g.add(voxel(1.2, 1.1, 1.2, ice, 0, 3.6, 0));
+    g.add(voxel(0.22, 0.2, 0.08, 0xffffff, -0.3, 3.7, 0.62));
+    g.add(voxel(0.22, 0.2, 0.08, 0xffffff, 0.3, 3.7, 0.62));
+    g.add(voxel(0.7, 1.9, 0.7, ice2, -1.55, 2.0, 0));
+    g.add(voxel(0.7, 1.9, 0.7, ice2, 1.55, 2.0, 0));
+    for (const sx of [-1, 1]) { const sp = voxel(0.5, 1.5, 0.5, ice, sx * 1.0, 3.5, -0.2); sp.rotation.z = -sx * 0.45; g.add(sp); }
+    // 漂浮冰霜王冠
+    const crown = new THREE.Group(); crown.position.y = 4.75;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.75, 0.28), new THREE.MeshLambertMaterial({ color: 0xd8f6ff, emissive: 0x40c4ff, emissiveIntensity: 0.9 }));
+      c.position.set(Math.cos(a) * 0.85, 0, Math.sin(a) * 0.85); crown.add(c);
+    }
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 6, 32), glowMat(0x80e5ff, 0.9)); halo.rotation.x = Math.PI / 2; crown.add(halo);
+    g.add(crown); extra.orbit = crown;
+    const aura = new THREE.Mesh(new THREE.RingGeometry(FROST_AURA_VIS - 0.35, FROST_AURA_VIS, 64), glowMat(0x40c4ff, 0.45));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.05; g.add(aura); extra.aura = aura;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(3.3, 24, 16), new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false }));
+    dome.position.y = 2.2; dome.visible = false; g.add(dome); extra.dome = dome;
+    const domeWire = new THREE.Mesh(new THREE.SphereGeometry(3.34, 14, 9), new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.22, wireframe: true, depthWrite: false }));
+    dome.add(domeWire);
+  } else {
+    const robe = 0x3b1d63, robe2 = 0x5b2a91, dark = 0x1d1033;
+    g.add(voxel(2.0, 2.6, 1.5, robe, 0, 1.9, 0));
+    g.add(voxel(2.3, 0.5, 1.8, dark, 0, 0.75, 0));
+    g.add(voxel(1.1, 1.0, 1.1, robe2, 0, 3.7, 0));
+    g.add(voxel(1.3, 0.35, 1.3, dark, 0, 4.3, 0));
+    g.add(voxel(0.24, 0.2, 0.08, 0xe9d5ff, -0.28, 3.75, 0.57));
+    g.add(voxel(0.24, 0.2, 0.08, 0xe9d5ff, 0.28, 3.75, 0.57));
+    g.add(voxel(0.6, 1.6, 0.6, robe2, -1.35, 2.3, 0.1));
+    g.add(voxel(0.6, 1.6, 0.6, robe2, 1.35, 2.3, 0.1));
+    const staff = voxel(0.16, 3.6, 0.16, 0x2a1a40, 1.75, 2.2, 0.5); g.add(staff);
+    const orb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshLambertMaterial({ color: 0xc084fc, emissive: 0xa855f7, emissiveIntensity: 1.4 }));
+    orb.position.set(1.75, 4.2, 0.5); orb.rotation.y = Math.PI / 4; g.add(orb);
+    const orbit = new THREE.Group(); orbit.position.y = 2.6;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), new THREE.MeshLambertMaterial({ color: 0x7e22ce, emissive: 0xa855f7, emissiveIntensity: 0.8 }));
+      c.position.set(Math.cos(a) * 2.2, (i % 2) * 0.6 - 0.3, Math.sin(a) * 2.2); c.rotation.set(a, a, 0); orbit.add(c);
+    }
+    g.add(orbit); extra.orbit = orbit;
+    const aura = new THREE.Mesh(new THREE.RingGeometry(1.8, 2.4, 40), glowMat(0xa855f7, 0.55));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.06; g.add(aura); extra.aura = aura;
+  }
+  g.scale.setScalar(1.0);
+  return extra;
+}
+const FROST_AURA_VIS = 8.5;
+
+// 頂部 Boss 血條
+const bossHud = document.createElement('div');
+bossHud.id = 'bossHud'; bossHud.className = 'hidden';
+document.body.appendChild(bossHud);
+const bossBanner = document.createElement('div');
+bossBanner.id = 'bossBanner'; bossBanner.className = 'hidden';
+document.body.appendChild(bossBanner);
+let bossBannerTimer = 0;
+function showBossBanner(html, color, ms = 3800) {
+  bossBanner.innerHTML = html;
+  bossBanner.style.setProperty('--bc', color || '#ff5722');
+  bossBanner.classList.remove('hidden');
+  bossBanner.classList.remove('pop'); void bossBanner.offsetWidth; bossBanner.classList.add('pop');
+  clearTimeout(bossBannerTimer);
+  bossBannerTimer = setTimeout(() => bossBanner.classList.add('hidden'), ms);
+}
+const bossState = new Map(); // id -> latest mob data
+function updateBossHud() {
+  const list = [...bossState.values()].filter((b) => mobViews.has(b.id) || b.alive !== false);
+  if (!list.length || !me.id) { bossHud.classList.add('hidden'); return; }
+  list.sort((a, b) => (a.wave || 0) - (b.wave || 0));
+  bossHud.innerHTML = list.map((b, i) => {
+    const d = BOSS_DEFS[b.kind] || BOSS_DEFS.boss_lava;
+    const ratio = Math.max(0, Math.min(1, b.hp / b.maxHp));
+    const sh = b.shieldMax > 0 && b.shield > 0;
+    return '<div class="bossRow' + (i ? ' mini' : '') + '" style="--bc:' + d.color + '">'
+      + '<div class="bossName"><span class="bossBadge">BOSS</span><span>' + d.icon + ' BOSS・' + d.name + (b.tier > 1 ? ' <small>輪迴 ' + b.tier + '</small>' : '') + '</span><span class="bossWave">第 ' + (b.wave || '?') + ' 波</span><span class="bossSkill">' + d.skillTag + '</span></div>'
+      + '<div class="bossBar"><div class="bossFill" style="width:' + (ratio * 100).toFixed(1) + '%"></div><b>' + Math.max(0, Math.round(b.hp)).toLocaleString() + ' / ' + Math.round(b.maxHp).toLocaleString() + '</b></div>'
+      + (sh ? '<div class="bossShield"><div class="bossShieldFill" style="width:' + (Math.min(1, b.shield / b.shieldMax) * 100).toFixed(1) + '%"></div><b>❄ 極寒護盾 ' + Math.round(b.shield).toLocaleString() + ' / ' + Math.round(b.shieldMax).toLocaleString() + '</b></div>' : '')
+      + '</div>';
+  }).join('');
+  bossHud.classList.remove('hidden');
+}
+
+// 砲台麻痺 / 寒霜狀態指示
+const towerFxState = new Map();
+function applyTowerFx(list) {
+  towerFxState.clear();
+  for (const [id, st, fr] of list || []) towerFxState.set(id, { stun: !!st, frost: !!fr });
+  for (const [id, tv] of towerViews) {
+    const fx = towerFxState.get(id) || { stun: false, frost: false };
+    if (fx.stun && !tv.stunFx) {
+      const s = new THREE.Group();
+      for (let i = 0; i < 3; i++) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xfff176 : 0xffab40 }));
+        const a = (i / 3) * Math.PI * 2; sp.position.set(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55); sp.rotation.set(a, a, 0); s.add(sp);
+      }
+      s.position.y = 3.9; tv.group.add(s); tv.stunFx = s;
+    } else if (!fx.stun && tv.stunFx) { tv.group.remove(tv.stunFx); tv.stunFx = null; }
+    if (fx.frost && !tv.frostFx) {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.1, 6, 28), glowMat(0x40c4ff, 0.85));
+      r.rotation.x = Math.PI / 2; r.position.y = 0.12; tv.group.add(r); tv.frostFx = r;
+    } else if (!fx.frost && tv.frostFx) { tv.group.remove(tv.frostFx); tv.frostFx = null; }
+    tv.stunned = fx.stun; tv.frosted = fx.frost;
+  }
+}
+
 function makeMob(m) {
   const g = new THREE.Group();
+  if (m.boss) {
+    const extra = makeBossModel(m, g);
+    const bar = makeHpBar(); bar.position.y = 5.6; bar.scale.set(2.2, 1.6, 1); g.add(bar);
+    scene.add(g);
+    return { group: g, bar, kind: m.kind, boss: true, extra, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive, bob: Math.random() * 6, slowed: false };
+  }
   if (m.kind === 'slime') {
     const body = voxel(1.1, 0.8, 1.1, 0xd946ef, 0, 0.4, 0);
     body.material.transparent = true; body.material.opacity = 0.9;
@@ -517,8 +674,8 @@ function setTowerBadge(tv) {
 function applyTowerLook(tv, t) {
   const level = t.level || 1;
   const attrKey = t.attribute || null;
-  const attrLv = t.attrItem ? t.attrItem.level : 1;
-  const sig = level + '|' + attrKey + '|' + attrLv;
+  const attrLv = 1; // 純屬性：沒有等級
+  const sig = level + '|' + attrKey;
   if (tv.lookSig === sig) return;
   const prevLevel = tv.level;
   tv.lookSig = sig;
@@ -1104,7 +1261,7 @@ function handle(m) {
         for (const r of remotes.values()) scene.remove(r.avatar.group);
         remotes.clear();
         for (const mv of mobViews.values()) scene.remove(mv.group);
-        mobViews.clear();
+        mobViews.clear(); bossState.clear(); updateBossHud();
       }
       me.id = m.id; seed = m.seed;
       pendingTiles.clear(); startPingLoop();
@@ -1137,6 +1294,13 @@ function handle(m) {
       break;
     }
     case 'state': {
+      if (m.towerFx) applyTowerFx(m.towerFx);
+      {
+        const live = new Set();
+        for (const mm of m.mobs) if (mm.boss) { live.add(mm.id); bossState.set(mm.id, mm); }
+        for (const id of [...bossState.keys()]) if (!live.has(id)) bossState.delete(id);
+        updateBossHud();
+      }
       const seen = new Set();
       for (const p of m.players) {
         seen.add(p.id);
@@ -1336,6 +1500,46 @@ function handle(m) {
       burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 5, 3);
       break;
     }
+    case 'boss_spawn': {
+      const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
+      if (m.boss) bossState.set(m.boss.id, m.boss);
+      updateBossHud();
+      showBossBanner('⚠️ 第 ' + m.wave + ' 波 BOSS 來襲：' + d.name + '！<small>' + d.icon + ' ' + d.skill + '・' + d.skillTag + '</small>', d.color, 4200);
+      audio.playSfx('hurt');
+      if (m.boss) burst(m.boss.x, m.boss.y + 2, m.boss.z, d.hex, 50, 8);
+      break;
+    }
+    case 'boss_skill': {
+      const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
+      if (m.skill === 'lava_slam') {
+        shockRing(m.x, m.y, m.z, 0xff6d00, 0.8, m.radius || 7, 0.9);
+        shockRing(m.x, m.y, m.z, 0xffab40, 0.5, m.stunRadius || 8, 1.2);
+        burst(m.x, m.y + 0.5, m.z, 0xff6d00, 40, 8);
+        showBossBanner('🌋 ' + d.name + ' 使出【熔岩震地】！附近砲台麻痺 ' + (m.stunTime || 3) + ' 秒', d.color, 2200);
+      } else if (m.skill === 'frost_shield') {
+        shockRing(m.x, m.y, m.z, 0x67e8f9, 3.2, 5.5, 1.0);
+        burst(m.x, m.y + 2, m.z, 0x67e8f9, 40, 6);
+        showBossBanner('❄️ ' + d.name + ' 展開【極寒護盾】！', d.color, 2600);
+      } else if (m.skill === 'void_summon') {
+        shockRing(m.x, m.y, m.z, 0xa855f7, 0.6, 4.2, 1.0);
+        const vor = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.22, 8, 32), glowMat(0xc084fc, 0.9));
+        vor.position.set(m.x, m.y + 2.2, m.z);
+        addFx(vor, 1.1, (f, k) => { f.mesh.rotation.z += 0.25; f.mesh.rotation.x = Math.PI / 2 + Math.sin(k * 6) * 0.3; const sc = 0.4 + k * 1.3; f.mesh.scale.set(sc, sc, sc); f.mesh.material.opacity = 0.9 * (1 - k); });
+        burst(m.x, m.y + 1.5, m.z, 0xa855f7, 36, 6);
+        showBossBanner('🟣 ' + d.name + ' 開啟【虛空裂隙】！召喚 ' + (m.count || 3) + ' 隻哥布林', d.color, 2200);
+      }
+      break;
+    }
+    case 'boss_defeated': {
+      const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
+      bossState.delete(m.bossId);
+      updateBossHud();
+      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・強化鎚 ×2・純屬性 ×1・高稀有度武器 ×1</small>', '#facc15', 4500);
+      burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
+      burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
+      audio.playSfx('victory');
+      break;
+    }
     case 'mob_died': {
       audio.playSfx('mobDeath');
       const mv = mobViews.get(m.mobId);
@@ -1368,7 +1572,7 @@ function handle(m) {
       updateTopHud();
       break;
     }
-    case 'game_restart': clearLootViews(); {
+    case 'game_restart': clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); {
       gs.over = false;
       $('gameover').classList.add('hidden');
       for (const [, tv] of towerViews) scene.remove(tv.group);
@@ -1388,6 +1592,11 @@ function handle(m) {
     case 'player_hit': {
       me.hp = m.hp; audio.playSfx('hurt');
       floatText('-', me.pos.x, me.pos.y + 2.2, me.pos.z, '#ff5252');
+      if (m.knock) {
+        let kx = m.knock.x, kz = m.knock.z; const kl = Math.hypot(kx, kz);
+        if (kl < 0.05) { kx = Math.sin(me.yaw); kz = Math.cos(me.yaw); } else { kx /= kl; kz /= kl; }
+        me.pos.x += kx * 2.4; me.pos.z += kz * 2.4; me.vy = Math.max(me.vy, 4.5); me.onGround = false;
+      }
       updateHud();
       if (m.dead && me.dead <= 0) {
         me.dead = 3;
@@ -1398,7 +1607,7 @@ function handle(m) {
   }
 }
 
-function mobColor(kind) { return kind === 'goblin' ? 0x6aa84f : kind === 'golem' ? 0x8d8f96 : 0xc026d3; }
+function mobColor(kind) { if (BOSS_DEFS[kind]) return BOSS_DEFS[kind].hex; return kind === 'goblin' ? 0x6aa84f : kind === 'golem' ? 0x8d8f96 : 0xc026d3; }
 
 function muzzlePos() {
   const f = forwardFlat();
@@ -1432,6 +1641,7 @@ function upsertMob(m) {
   mv.alive = m.alive;
   mv.slowed = !!m.slowed;
   mv.burn = !!m.burn; mv.poison = !!m.poison;
+  if (mv.boss) { mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0; if (mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0; }
   mv.group.visible = m.alive;
   const fg = mv.bar.userData.fg;
   const ratio = Math.max(0, m.hp / m.maxHp);
@@ -1713,7 +1923,10 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       tv.head.rotation.y += dy * Math.min(1, dt * 8);
       if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
+      if (tv.stunFx) { tv.stunFx.rotation.y += dt * 6; tv.stunFx.children.forEach((c, i) => { c.position.y = Math.sin(elapsed * 9 + i * 2) * 0.15; }); }
+      if (tv.frostFx) tv.frostFx.rotation.z += dt * 1.2;
     }
+    updateBossFx(dt);
     for (const mv of mobViews.values()) {
       const g = mv.group;
       g.position.lerp(mv.target, Math.min(1, dt * 10));
@@ -1722,6 +1935,13 @@ function tick() {
       g.rotation.y += dy * Math.min(1, dt * 8);
       mv.bob += dt * 5;
       if (mv.kind === 'slime') g.scale.set(1 + Math.sin(mv.bob) * 0.05, 1 - Math.sin(mv.bob) * 0.06, 1 + Math.sin(mv.bob) * 0.05);
+      if (mv.boss && mv.extra) {
+        const ex = mv.extra;
+        if (ex.orbit) { ex.orbit.rotation.y += dt * (mv.kind === 'boss_void' ? 1.6 : 0.9); if (mv.kind === 'boss_frost') ex.orbit.position.y = 4.75 + Math.sin(mv.bob) * 0.12; }
+        if (ex.aura) ex.aura.material.opacity = 0.4 + Math.sin(mv.bob * 0.8) * 0.15;
+        if (mv.kind === 'boss_void') g.position.y = mv.target.y + 0.35 + Math.sin(mv.bob * 0.6) * 0.15;
+        if (ex.dome && ex.dome.visible) { ex.dome.rotation.y += dt * 0.8; ex.dome.material.opacity = 0.22 + Math.sin(mv.bob * 1.5) * 0.06; }
+      }
       mv.flash = Math.max(0, mv.flash - dt);
       const tint = mv.flash > 0 ? 0xaa2222 : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
       g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(tint); });
@@ -1843,7 +2063,7 @@ function makeLootView(d) {
   const discIn = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.18, depthWrite: false }));
   discIn.rotation.x = -Math.PI / 2; discIn.position.y = 0.025; grp.add(discIn);
   const tagColor = isHammer ? '#ffe082' : isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).color : r.color;
-  const tagText = isHammer ? '🔨' : (isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).icon + ' Lv' + (it.level || 1) : 'Lv' + it.level);
+  const tagText = isHammer ? '🔨' : (isAttr ? (ATTRIBUTES[it.element] || ATTRIBUTES.fire).icon + ' ' + (ATTRIBUTES[it.element] || ATTRIBUTES.fire).name.replace('屬性', '') : 'Lv' + it.level);
   const tag = makeLabel(tagText, tagColor); tag.position.y = 1.62; tag.scale.set(1.3, 0.5, 1); grp.add(tag);
   grp.position.set(d.x, d.y, d.z);
   scene.add(grp);
@@ -1884,12 +2104,12 @@ function bestCore() {
   if (!cores.length) return null;
   const pref = cores.find((c) => c.id === inv.preferredCoreId);
   if (pref) return pref;
-  return cores.sort((a, b) => b.level - a.level)[0];
+  return cores[0]; // 純屬性：沒設定優先時用背包第一個屬性
 }
 const hammerCount = () => inv.items.filter((it) => it.kind === 'hammer').length;
 function towerDesc(tv) {
   const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
-  return '目前 Lv' + tv.level + (a ? ' · ' + a.icon + a.name + ' Lv' + (tv.attrLevel || 1) : ' · 無屬性');
+  return '目前 Lv' + tv.level + (a ? ' · ' + a.icon + a.name : ' · 無屬性');
 }
 function updateTowerPrompt() {
   socketTarget = null;
@@ -1905,12 +2125,12 @@ function updateTowerPrompt() {
   const tv = socketTarget;
   const ta = tv.attrKey && ATTRIBUTES[tv.attrKey];
   const eItem = core
-    ? '<span class="pItem" title="裝入 ' + esc(core.name) + '"><span class="pIco">' + icon('attr_' + (attrOf(core).id || core.element || 'fire')) + '</span><kbd>E</kbd><b style="color:' + attrOf(core).color + '">Lv' + (core.level || 1) + '</b></span>'
+    ? '<span class="pItem" title="裝入 ' + esc(core.name) + '"><span class="pIco">' + icon('attr_' + (attrOf(core).id || core.element || 'fire')) + '</span><kbd>E</kbd><b style="color:' + attrOf(core).color + '">' + attrOf(core).name.replace('屬性', '') + '</b></span>'
     : '<span class="pItem off" title="背包沒有屬性"><span class="pIco">' + icon('attr_fire') + '</span><kbd>E</kbd><b>—</b></span>';
   const maxed = tv.level >= TOWER_MAX_LEVEL;
   const uItem = '<span class="pItem' + (hc > 0 && !maxed ? '' : ' off') + '" title="鎚子升級防禦塔"><span class="pIco">' + icon('hammer') + '</span><kbd>U</kbd><b>×' + hc + '</b>'
     + '<b class="lv">' + (maxed ? 'Lv' + TOWER_MAX_LEVEL + ' MAX' : 'Lv' + tv.level + '→' + (tv.level + 1)) + '</b></span>';
-  const cur = '<span class="cur"><b class="lv">Lv' + tv.level + '</b>' + (ta ? '<span class="pIco sm">' + icon('attr_' + tv.attrKey) + '</span><span style="color:' + ta.color + '">Lv' + (tv.attrLevel || 1) + '</span>' : '') + '</span>';
+  const cur = '<span class="cur"><b class="lv">Lv' + tv.level + '</b>' + (ta ? '<span class="pIco sm">' + icon('attr_' + tv.attrKey) + '</span><span style="color:' + ta.color + '">' + ta.name.replace('屬性', '') + '</span>' : '') + '</span>';
   promptEl.innerHTML = '<div class="pRow">' + eItem + uItem + '</div>' + cur;
   promptEl.style.borderColor = core ? attrOf(core).color : '#cbd5e1';
   promptEl.classList.remove('hidden');
@@ -1972,16 +2192,26 @@ function itemRow(it, action, label) {
     + '<div class="invStats"><span>⚔ ' + it.damage + '</span>' + (it.slot === 'gun' ? '<span>▮ ' + it.maxAmmo + '</span>' : '') + (wd.fireCd ? '<span>⏱ ' + wd.fireCd + 's</span>' : '') + '</div>'
     + '<div class="invBtns"><button class="equipBtn" data-act="' + action + '" data-id="' + esc(it.id) + '">' + label + '</button>' + sellBtn(it) + '</div></div>';
 }
-function attrRow(it) {
+function attrRow(list) {
+  const it = list.find((x) => x.id === inv.preferredCoreId) || list[0];
   const a = attrOf(it);
-  const pref = it.id === inv.preferredCoreId;
-  const pw = 1 + 0.35 * (Math.max(1, it.level || 1) - 1);
-  return '<div class="invItem' + (pref ? ' pref' : '') + '" style="--rc:' + a.color + ';border-left-color:' + a.color + '" title="' + esc(it.name) + ' · ' + esc(a.desc) + '">'
-    + (pref ? '<span class="starBadge">★</span>' : '') + '<span class="lvBadge">Lv' + (it.level || 1) + '</span>'
-    + '<div class="cardIco">' + icon('attr_' + (a.id || it.element || 'fire')) + '</div>'
-    + '<div class="invName" style="color:' + a.color + '">' + esc(it.name) + '</div>'
-    + '<div class="invStats"><span>威力 ×' + pw.toFixed(2) + '</span></div>'
+  const count = list.length;
+  const pref = list.some((x) => x.id === inv.preferredCoreId);
+  const el = a.id || it.element || 'fire';
+  const tag = ATTRIBUTE_TAGS[el] || '';
+  return '<div class="invItem attrCard' + (pref ? ' pref' : '') + '" style="--rc:' + a.color + ';border-left-color:' + a.color + '" title="' + esc(a.name) + ' · ' + esc(a.desc) + '">'
+    + (pref ? '<span class="starBadge">★</span>' : '') + (count > 1 ? '<span class="cntBadge attrCnt" style="background:' + a.color + '">' + '×' + count + '</span>' : '')
+    + '<div class="cardIco">' + icon('attr_' + el) + '</div>'
+    + '<div class="invName" style="color:' + a.color + '">' + esc(a.name) + (count > 1 ? ' ×' + count : '') + '</div>'
+    + '<div class="invStats"><span class="attrTag" style="border-color:' + a.color + ';color:' + a.color + '">' + tag + '</span></div>'
     + '<div class="invBtns"><button class="prefBtn' + (pref ? ' on' : '') + '" data-act="prefer" data-id="' + esc(it.id) + '">' + (pref ? '★ 優先' : '設優先') + '</button>' + sellBtn(it) + '</div></div>';
+}
+function attrGroups() {
+  const out = [];
+  for (const el of ATTRIBUTE_IDS) { const list = inv.items.filter((it) => isAttrItem(it) && attrOf(it).id === el); if (list.length) out.push(list); }
+  const other = inv.items.filter((it) => isAttrItem(it) && !ATTRIBUTE_IDS.includes(attrOf(it).id));
+  if (other.length) out.push(other);
+  return out;
 }
 function hammerRow(count) {
   const it = inv.items.find((x) => x.kind === 'hammer');
@@ -2018,19 +2248,20 @@ function applyInventory(m) {
 function renderInventory() {
   if (!invOpen) return;
   const weapons = inv.items.filter((it) => it.kind === 'weapon').sort((a, b) => b.level - a.level);
-  const cores = inv.items.filter(isAttrItem).sort((a, b) => b.level - a.level);
+  const cores = inv.items.filter(isAttrItem);
+  const groups = attrGroups();
   const hammers = hammerCount();
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
     + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span>'
     + '<button class="sellAllBtn" data-act="sellall">一鍵賣出多餘裝備</button><span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span></div></div>'
     + '<h3>目前裝備</h3><div class="invList eqList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
     + '<h3>武器 <span class="n">' + weapons.length + '</span></h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">—</div>') + '</div>'
-    + '<h3>屬性 <span class="n">' + cores.length + '</span></h3><div class="invList">' + (cores.length ? cores.map(attrRow).join('') : '<div class="invEmpty">—</div>') + '</div>'
+    + '<h3>屬性 <span class="n">' + cores.length + '</span></h3><div class="invList">' + (groups.length ? groups.map(attrRow).join('') : '<div class="invEmpty">—</div>') + '</div>'
     + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">—</div>') + '</div>'
     + '<div class="invFoot"><span><kbd>E</kbd>' + icon('attr_fire').replace('<svg', '<svg class="pIco"') + '裝屬性</span><span><kbd>U</kbd>' + icon('hammer').replace('<svg', '<svg class="pIco"') + '升級塔</span></div></div>';
     + '<h3>目前裝備</h3><div class="invList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
     + '<h3>武器（' + weapons.length + '）</h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">還沒有武器掉落物</div>') + '</div>'
-    + '<h3>屬性核心（' + cores.length + '）</h3><div class="invList">' + (cores.length ? cores.map(attrRow).join('') : '<div class="invEmpty">還沒有屬性核心（🔥火焰 ❄️寒冰 ⚡雷電 ☠️劇毒）</div>') + '</div>'
+    + '<h3>屬性核心（' + cores.length + '）</h3><div class="invList">' + (groups.length ? groups.map(attrRow).join('') : '<div class="invEmpty">還沒有屬性核心（🔥火焰 ❄️寒冰 ⚡雷電 ☠️劇毒）</div>') + '</div>'
     + '<h3>強化鎚（' + hammers + '）</h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">還沒有強化鎚（打怪會掉落）</div>') + '</div>'
     + '<button class="sellAllBtn" data-act="sellall">💰 一鍵賣出多餘裝備</button>'
     + '<div class="invFoot">走到防禦塔旁（6 格內）：按 [E] 裝入優先屬性（未設定時自動用最高等級屬性），換下的舊屬性會退回背包；按 [U] 消耗 1 把強化鎚升級防禦塔等級。<br>一鍵賣出會保留：全部強化鎚、最高等級的屬性 1 個、比身上裝備更好的武器。</div></div>';

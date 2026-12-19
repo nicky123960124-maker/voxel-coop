@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import {
-  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE,
+  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
-  getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, getDecorations,
-  findPath, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
+  getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
+  findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
   RARITIES, WEAPON_DEFS, ATTRIBUTES, ATTRIBUTE_IDS, ATTRIBUTE_TAGS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, PTOWER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   LOADOUT_TOWERS, DEFAULT_LOADOUT, PLAYER_TOWER_TYPE, normalizeLoadout, playerTowerStats,
@@ -322,10 +322,88 @@ function buildFlowers() {
   }
 }
 
-// ---------- 核心水晶 & 怪物水晶 ----------
+// ---------- 核心水晶 & 多方向怪物水晶（最多 4 座）----------
 let coreCrystal = null, coreRing = null;
 let monsterCrystal = null, monsterCrystalGroup = null, monsterLight = null, monsterRing = null;
+const monsterCrystalViews = new Map(); // islandId -> { root, crystalGroup, ring, light, beacon, label, pos, id, connected }
 let shatterTimer = 0;
+function makeMonsterIslandLandmark(isl) {
+  const M = isl.pos;
+  const mg = new THREE.Group();
+  const obs = lambert(0x2a2430), obs2 = lambert(0x3d3346);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+    const b = new THREE.Mesh(boxGeo, Math.abs(dx) + Math.abs(dz) === 0 ? lambert(0x6a1b2a) : (Math.abs(dx) + Math.abs(dz) === 2 ? obs2 : obs));
+    b.position.set(dx, M.y + 0.5, dz); b.castShadow = true; mg.add(b);
+  }
+  for (const [dx, dz] of [[-1.6, 0], [1.6, 0], [0, -1.6], [0, 1.6]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.6, 0.5), obs2); b.position.set(dx, M.y + 1.6, dz); b.castShadow = true; mg.add(b);
+  }
+  const cg = new THREE.Group();
+  const crim = new THREE.MeshLambertMaterial({ color: 0xff1744, emissive: 0xb71c1c, emissiveIntensity: 0.9 });
+  const crim2 = new THREE.MeshLambertMaterial({ color: 0xff5252, emissive: 0xd50000, emissiveIntensity: 0.9 });
+  cg.add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.4, 1.3), crim));
+  const mt1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), crim2); mt1.position.y = 1.5; cg.add(mt1);
+  const mt2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), crim2); mt2.position.y = -1.45; cg.add(mt2);
+  const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.1, 0.45), crim2); s1.position.set(0.95, -0.5, 0.3); s1.rotation.z = -0.35; cg.add(s1);
+  const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.0, 0.45), crim2); s2.position.set(-0.9, -0.55, -0.35); s2.rotation.z = 0.35; cg.add(s2);
+  cg.rotation.y = Math.PI / 4;
+  cg.position.y = M.y + 4.2;
+  mg.add(cg);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.1, 6, 28), new THREE.MeshBasicMaterial({ color: 0xff8a80 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = M.y + 4.2;
+  mg.add(ring);
+  const light = new THREE.PointLight(0xff1744, 10, 22);
+  light.position.y = M.y + 4.2;
+  mg.add(light);
+  // 新怪物島未連接時的沖天警示光柱（讓玩家從本島任何角度一眼看出方向）
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5252, transparent: true, opacity: 0.38, depthWrite: false });
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.15, 28, 12, 1, true), beaconMat);
+  beacon.position.y = M.y + 15;
+  beacon.visible = isl.id > 0;
+  mg.add(beacon);
+  // 方向提示膠囊標籤
+  const label = makeCapsuleLabel(isl.label + '怪物島', isl.id > 0 ? '#ffd54f' : '#ff8a80');
+  label.position.y = M.y + 7.4;
+  label.scale.set(3.8, 1.15, 1);
+  label.visible = isl.id > 0;
+  mg.add(label);
+  mg.position.set(M.x, 0, M.z);
+  scene.add(mg);
+  const view = { id: isl.id, root: mg, crystalGroup: cg, ring, light, beacon, label, pos: M, connected: isl.id === 0 };
+  monsterCrystalViews.set(isl.id, view);
+  if (isl.id === 0) {
+    monsterCrystalGroup = cg;
+    monsterCrystal = cg;
+    monsterRing = ring;
+    monsterLight = light;
+  }
+  return view;
+}
+function syncMonsterIslands(count, islandsList) {
+  const n = Math.max(1, Math.min(MONSTER_ISLANDS.length, count || (islandsList ? islandsList.length : 1) || 1));
+  const statusMap = new Map();
+  if (Array.isArray(islandsList)) for (const it of islandsList) statusMap.set(it.id, !!it.connected);
+  for (let i = 0; i < n; i++) {
+    const isl = MONSTER_ISLANDS[i];
+    let v = monsterCrystalViews.get(isl.id);
+    if (!v) {
+      v = makeMonsterIslandLandmark(isl);
+      burst(isl.pos.x, isl.pos.y + 4, isl.pos.z, 0xff1744, 30, 8);
+    }
+    const conn = statusMap.has(isl.id) ? statusMap.get(isl.id) : v.connected;
+    v.connected = conn;
+    if (v.beacon) v.beacon.visible = !conn && (isl.id > 0 || gs.awaitingIslandLink);
+    if (v.label) v.label.visible = n > 1;
+  }
+  for (const [id, v] of [...monsterCrystalViews.entries()]) {
+    if (id >= n) {
+      scene.remove(v.root);
+      if (v.label) disposeSprite(v.label);
+      monsterCrystalViews.delete(id);
+    }
+  }
+  rebuildBlockCells();
+}
 function buildLandmarks() {
   const C = CORE_POS;
   const core = new THREE.Group();
@@ -352,43 +430,15 @@ function buildLandmarks() {
   core.position.set(C.x, 0, C.z);
   scene.add(core);
 
-  // 緋紅怪物水晶（大地塊邊緣黑曜石島上）
-  const M = CRYSTAL_POS;
-  const mg = new THREE.Group();
-  const obs = lambert(0x2a2430), obs2 = lambert(0x3d3346);
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-    const b = new THREE.Mesh(boxGeo, Math.abs(dx) + Math.abs(dz) === 0 ? lambert(0x6a1b2a) : (Math.abs(dx) + Math.abs(dz) === 2 ? obs2 : obs));
-    b.position.set(dx, M.y + 0.5, dz); b.castShadow = true; mg.add(b);
-  }
-  for (const [dx, dz] of [[-1.6, 0], [1.6, 0], [0, -1.6], [0, 1.6]]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.6, 0.5), obs2); b.position.set(dx, M.y + 1.6, dz); b.castShadow = true; mg.add(b);
-  }
-  monsterCrystalGroup = new THREE.Group();
-  const crim = new THREE.MeshLambertMaterial({ color: 0xff1744, emissive: 0xb71c1c, emissiveIntensity: 0.9 });
-  const crim2 = new THREE.MeshLambertMaterial({ color: 0xff5252, emissive: 0xd50000, emissiveIntensity: 0.9 });
-  monsterCrystalGroup.add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.4, 1.3), crim));
-  const mt1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), crim2); mt1.position.y = 1.5; monsterCrystalGroup.add(mt1);
-  const mt2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), crim2); mt2.position.y = -1.45; monsterCrystalGroup.add(mt2);
-  const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.1, 0.45), crim2); s1.position.set(0.95, -0.5, 0.3); s1.rotation.z = -0.35; monsterCrystalGroup.add(s1);
-  const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.0, 0.45), crim2); s2.position.set(-0.9, -0.55, -0.35); s2.rotation.z = 0.35; monsterCrystalGroup.add(s2);
-  monsterCrystalGroup.rotation.y = Math.PI / 4;
-  monsterCrystalGroup.position.y = M.y + 4.2;
-  mg.add(monsterCrystalGroup);
-  monsterCrystal = monsterCrystalGroup;
-  monsterRing = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.1, 6, 28), new THREE.MeshBasicMaterial({ color: 0xff8a80 }));
-  monsterRing.rotation.x = Math.PI / 2; monsterRing.position.y = M.y + 4.2;
-  mg.add(monsterRing);
-  monsterLight = new THREE.PointLight(0xff1744, 10, 22);
-  monsterLight.position.y = M.y + 4.2;
-  mg.add(monsterLight);
-  mg.position.set(M.x, 0, M.z);
-  scene.add(mg);
+  // 緋紅怪物水晶（開局先建第 1 座東方怪物島，之後隨波次動態增建其餘方向）
+  if (!monsterCrystalViews.has(0)) makeMonsterIslandLandmark(MONSTER_ISLANDS[0]);
 }
 function setMonsterCrystalVisible(v) {
-  if (!monsterCrystalGroup) return;
-  monsterCrystalGroup.visible = v;
-  monsterRing.visible = v;
-  monsterLight.intensity = v ? 10 : 1;
+  for (const view of monsterCrystalViews.values()) {
+    view.crystalGroup.visible = v;
+    view.ring.visible = v;
+    view.light.intensity = v ? 10 : 1;
+  }
 }
 function shatterMonsterCrystal() {
   const M = CRYSTAL_POS;
@@ -912,10 +962,26 @@ function makeMob(m) {
 
 // ---------------- towers ----------------
 const towerViews = new Map();
+const _towerMuzzleVec = new THREE.Vector3();
+function getTowerMuzzlePos(tv, targetPos) {
+  if (!tv || !tv.muzzles || !tv.muzzles.length) return null;
+  if ((tv.type === 'mg' || tv.type === 'cannon') && targetPos) {
+    const aimYaw = Math.atan2(targetPos.x - tv.group.position.x, targetPos.z - tv.group.position.z);
+    tv.yaw = aimYaw;
+    tv.head.rotation.y = aimYaw;
+  }
+  tv.group.updateMatrixWorld(true);
+  const idx = (tv.muzzleIdx || 0) % tv.muzzles.length;
+  tv.muzzleIdx = (idx + 1) % tv.muzzles.length;
+  tv.muzzles[idx].getWorldPosition(_towerMuzzleVec);
+  return { x: _towerMuzzleVec.x, y: _towerMuzzleVec.y, z: _towerMuzzleVec.z };
+}
 function makeTower(t) {
   const g = new THREE.Group();
   const head = new THREE.Group();
   let spikeGroup = null, ptRings = null, flagMesh = null;
+  const muzzles = [];
+  const addMuzzle = (x, y, z) => { const m = new THREE.Object3D(); m.position.set(x, y, z); head.add(m); muzzles.push(m); };
 
   if (t.type === 'spikes') {
     // 地刺：平貼地板的鐵板 + 3×3 彈出尖刺
@@ -966,6 +1032,7 @@ function makeTower(t) {
     const er1 = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.06, 6, 24), rMat1); er1.rotation.x = Math.PI / 3; ptRings.add(er1);
     const er2 = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.05, 6, 24), rMat2); er2.rotation.y = Math.PI / 3; er2.rotation.x = -Math.PI / 4; ptRings.add(er2);
     head.add(ptRings);
+    addMuzzle(0, 1.18, 0);
     g.add(head);
   } else {
     const base = lambert(0x8d8f96), base2 = lambert(0x6f7178);
@@ -979,6 +1046,8 @@ function makeTower(t) {
       head.add(voxel(0.16, 0.16, 1.3, 0x263238, -0.2, 0.35, 0.8));
       head.add(voxel(0.16, 0.16, 1.3, 0x263238, 0.2, 0.35, 0.8));
       head.add(voxel(0.7, 0.12, 0.3, 0xffb300, 0, 0.62, -0.2));
+      addMuzzle(-0.2, 0.35, 1.48);
+      addMuzzle(0.2, 0.35, 1.48);
     } else if (t.type === 'ice') {
       head.position.y = 1.4;
       const ice = new THREE.MeshLambertMaterial({ color: 0x80deea, emissive: 0x00acc1, emissiveIntensity: 0.5 });
@@ -986,10 +1055,12 @@ function makeTower(t) {
       const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, 0.35), ice); sp2.position.y = 1.7; sp2.rotation.y = Math.PI / 4; head.add(sp2);
       head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, 0.5, 0.4, 0));
       head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, -0.5, 0.4, 0));
+      addMuzzle(0, 1.98, 0);
     } else {
       head.add(voxel(1.0, 0.6, 1.0, 0x4e342e, 0, 0.3, 0));
       const barrel = voxel(0.55, 0.55, 1.6, 0xd84315, 0, 0.55, 0.6); barrel.rotation.x = -0.35; head.add(barrel);
       head.add(voxel(0.66, 0.66, 0.2, 0x3e2723, 0, 0.82, 1.35));
+      addMuzzle(0, 0.86, 1.48);
     }
     g.add(head);
     const trim = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.1, 2.08), lambert(0x4b5563)); trim.position.y = 0.5; g.add(trim);
@@ -1007,7 +1078,7 @@ function makeTower(t) {
   head.rotation.y = t.yaw || 0;
   scene.add(g);
   if (!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)) blockCells.add(t.x + ',' + t.z);
-  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spikeGroup, spikePop: 0, ptRings, flagMesh };
+  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spikeGroup, spikePop: 0, ptRings, flagMesh, muzzles, muzzleIdx: 0 };
   tv.attrKey = null;
   applyTowerLook(tv, t);
   return tv;
@@ -1066,7 +1137,11 @@ function applyTowerLevel_old(tv, level) {
   if (level >= 2) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, r.hex, 18, 4);
 }
 function rebuildBlockCells() {
-  blockCells = new Set(['0,0', '28,0']);
+  blockCells = new Set(['0,0']);
+  const n = Math.max(1, gs.unlockedIslands || 1);
+  for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
+    blockCells.add(MONSTER_ISLANDS[i].pos.x + ',' + MONSTER_ISLANDS[i].pos.z);
+  }
   for (const tv of towerViews.values()) {
     if (TOWER_DEFS[tv.type] && TOWER_DEFS[tv.type].walkable) continue;
     blockCells.add(Math.round(tv.group.position.x) + ',' + Math.round(tv.group.position.z));
@@ -1223,7 +1298,7 @@ const me = {
   gunType: 'rifle', gunLevel: 1, bladeLevel: 1,
 };
 const inv = { items: [], gun: null, blade: null, preferredCoreId: null };
-const gs = { coreHp: 20, maxCoreHp: 20, crystalState: 'dormant', difficulty: null, remainingMobs: 0, totalMobs: 0, over: false, endlessWave: 0, nextWaveIn: 0 };
+const gs = { coreHp: 20, maxCoreHp: 20, crystalState: 'dormant', difficulty: null, remainingMobs: 0, totalMobs: 0, over: false, endlessWave: 0, nextWaveIn: 0, unlockedIslands: 1, awaitingIslandLink: false, allIslandsConnected: false, islands: [] };
 let avatar = null;
 const remotes = new Map();
 const mobViews = new Map();
@@ -1232,7 +1307,8 @@ let camYaw = 0, camPitch = 0.28;
 
 
 // ---------- 視覺升級：怪物行進路線地面預覽線 ----------
-let mobPath = undefined; // undefined = 尚未收到；null = 尚未連通
+let mobPath = undefined; // 保留相容（第 1 座島）
+let mobPaths = []; // 所有已連通怪物島之路徑清單
 const pathPreview = new THREE.Group();
 pathPreview.visible = false;
 scene.add(pathPreview);
@@ -1261,78 +1337,92 @@ const pathArrowGeo = (() => {
   return g;
 })();
 let pathOpacityCur = 0;
-function setMobPath(pth) {
-  mobPath = pth && pth.length >= 2 ? pth.map((q) => ({ x: q.x, z: q.z })) : null;
+function setMobPaths(pathsList) {
+  mobPaths = (pathsList || []).filter((p) => p && p.length >= 2).map((p) => p.map((q) => ({ x: q.x, z: q.z })));
+  mobPath = mobPaths.length ? mobPaths[0] : null;
   rebuildPathPreview();
+}
+function setMobPath(pth) {
+  const one = pth && pth.length >= 2 ? [pth] : [];
+  if (gs.unlockedIslands > 1) { localPathSig = ''; syncLocalPath(); return; }
+  setMobPaths(one);
 }
 function rebuildPathPreview() {
   for (const c of [...pathPreview.children]) { pathPreview.remove(c); if (c.geometry && c.geometry !== pathArrowGeo) c.geometry.dispose(); }
-  if (!mobPath) { pathPreview.visible = false; return; }
-  const pts = mobPath;
+  if (!mobPaths.length) { pathPreview.visible = false; return; }
   const W = 0.46;
-  const pos = [], uv = [], dist = [], idx = [];
-  let acc = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1];
-    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
-    const nx = -dz / len * W / 2, nz = dx / len * W / 2;
-    const base = pos.length / 3;
-    const y = FLOOR_Y + 0.06;
-    pos.push(a.x + nx, y, a.z + nz, a.x - nx, y, a.z - nz, b.x + nx, y, b.z + nz, b.x - nx, y, b.z - nz);
-    uv.push(0, 0, 0, 1, 1, 0, 1, 1);
-    dist.push(acc, acc, acc + len, acc + len);
-    idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
-    acc += len;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
-  geo.setIndex(idx);
-  const line = new THREE.Mesh(geo, pathLineMat);
-  line.renderOrder = 3; line.frustumCulled = false;
-  pathPreview.add(line);
-  // 方向箭頭：沿路線每 ~3 格一個
-  let next = 1.5, run = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1];
-    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
-    while (next <= run + len) {
-      const t = (next - run) / len;
-      const ar = new THREE.Mesh(pathArrowGeo, pathArrowMat);
-      ar.position.set(a.x + dx * t, FLOOR_Y + 0.07, a.z + dz * t);
-      ar.rotation.y = Math.atan2(-dz, dx);
-      ar.renderOrder = 4;
-      pathPreview.add(ar);
-      next += 3;
+  for (const pts of mobPaths) {
+    const pos = [], uv = [], dist = [], idx = [];
+    let acc = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len * W / 2, nz = dx / len * W / 2;
+      const base = pos.length / 3;
+      const y = FLOOR_Y + 0.06;
+      pos.push(a.x + nx, y, a.z + nz, a.x - nx, y, a.z - nz, b.x + nx, y, b.z + nz, b.x - nx, y, b.z - nz);
+      uv.push(0, 0, 0, 1, 1, 0, 1, 1);
+      dist.push(acc, acc, acc + len, acc + len);
+      idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+      acc += len;
     }
-    run += len;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
+    geo.setIndex(idx);
+    const line = new THREE.Mesh(geo, pathLineMat);
+    line.renderOrder = 3; line.frustumCulled = false;
+    pathPreview.add(line);
+    // 方向箭頭：沿路線每 ~3 格一個
+    let next = 1.5, run = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+      while (next <= run + len) {
+        const t = (next - run) / len;
+        const ar = new THREE.Mesh(pathArrowGeo, pathArrowMat);
+        ar.position.set(a.x + dx * t, FLOOR_Y + 0.07, a.z + dz * t);
+        ar.rotation.y = Math.atan2(-dz, dx);
+        ar.renderOrder = 4;
+        pathPreview.add(ar);
+        next += 3;
+      }
+      run += len;
+    }
   }
   pathPreview.visible = true;
 }
 let localPathSig = '';
 function syncLocalPath() {
-  // 伺服器的 path 只在部分事件附帶；本地用同一套 findPath 依地板與擋路塔即時重算，確保擴建／放塔／拆塔後立即更新
+  // 本地依所有已解鎖怪物島即時計算每條路線，確保擴建／放塔／拆塔／解鎖新島後立即顯示所有發光路線
   if (!playerTiles.size) return;
   const tl = towerList();
-  const sig = [...playerTiles].sort().join(';') + '#' + tl.filter((t) => !(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)).map((t) => t.x + ',' + t.z).sort().join(';');
+  const n = Math.max(1, gs.unlockedIslands || 1);
+  const sig = n + '|' + monsterTiles.size + '|' + [...playerTiles].sort().join(';') + '#' + tl.filter((t) => !(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)).map((t) => t.x + ',' + t.z).sort().join(';');
   if (sig === localPathSig) return;
   localPathSig = sig;
-  setMobPath(findPath(playerTiles, monsterTiles, blockingTowerTilesOf(tl)));
+  const blocked = blockingTowerTilesOf(tl);
+  const all = [];
+  for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
+    const p = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked);
+    if (p) all.push(p);
+  }
+  setMobPaths(all);
 }
 function updatePathPreview(dt, t) {
   syncLocalPath();
   pathLineMat.uniforms.uTime.value = t;
   let target = 0;
-  if (mobPath && me.id) {
-    if (buildMode) target = 0.92;
-    else if (gs.crystalState === 'active') target = 0.13;
+  if (mobPaths.length && me.id) {
+    if (buildMode || gs.awaitingIslandLink) target = 0.92;
+    else if (gs.crystalState === 'active') target = 0.16;
     else target = 0.42;
   }
   pathOpacityCur += (target - pathOpacityCur) * Math.min(1, dt * 6);
   pathLineMat.uniforms.uOpacity.value = pathOpacityCur;
   pathArrowMat.opacity = pathOpacityCur * 0.95;
-  pathPreview.visible = !!mobPath && pathOpacityCur > 0.02;
+  pathPreview.visible = mobPaths.length > 0 && pathOpacityCur > 0.02;
 }
 
 // ---------- 視覺升級：頭頂標籤依距離淡出 + Lv1 砲台標籤規則 ----------
@@ -1599,7 +1689,7 @@ function updateGhost() {
   const planTiles = autoFloor ? new Set(playerTiles).add(ck) : playerTiles;
   ghostFloor.visible = autoFloor;
   ghostValid = (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost;
-  if (autoFloor && (ck === '0,0' || ck === '14,0')) ghostValid = false;
+  if (autoFloor && (ck === '0,0' || isAnyMonsterCrystalTile(cgx, cgz, gs.unlockedIslands || 1))) ghostValid = false;
   if (ghostValid) {
     const occ = towerTilesOf(others);
     if (existingPT) {
@@ -1609,10 +1699,13 @@ function updateGhost() {
     if (occ.has(ck)) ghostValid = false;
     else if (def && (!def.walkable || autoFloor)) {
       const curBlock = blockingTowerTilesOf(tList);
-      if (findPath(playerTiles, monsterTiles, curBlock)) {
-        const nextBlock = blockingTowerTilesOf(others);
-        if (!def.walkable) nextBlock.add(ck);
-        if (!findPath(planTiles, monsterTiles, nextBlock)) ghostValid = false;
+      const nextBlock = blockingTowerTilesOf(others);
+      if (!def.walkable) nextBlock.add(ck);
+      const n = Math.max(1, gs.unlockedIslands || 1);
+      for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
+        if (findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, curBlock)) {
+          if (!findPathFrom(MONSTER_ISLANDS[i].tile, planTiles, monsterTiles, nextBlock)) { ghostValid = false; break; }
+        }
       }
     }
   }
@@ -1642,7 +1735,15 @@ function removeCheck(gx, gz) {
   const tt = towerTilesOf(tList);
   if (tt.has(k)) return { ok: false, reason: '上面有砲台或陷阱，不能拆除' };
   const next = new Set(playerTiles); next.delete(k);
-  if (gs.crystalState === 'active' && !findPath(next, monsterTiles, blockingTowerTilesOf(tList))) return { ok: false, reason: '戰鬥中不能把怪物路線拆斷' };
+  if (gs.crystalState === 'active') {
+    const blk = blockingTowerTilesOf(tList);
+    const n = gs.awaitingIslandLink ? 1 : Math.max(1, gs.unlockedIslands || 1);
+    for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
+      if (findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blk) && !findPathFrom(MONSTER_ISLANDS[i].tile, next, monsterTiles, blk)) {
+        return { ok: false, reason: '戰鬥中不能把怪物路線拆斷' };
+      }
+    }
+  }
   return { ok: canRemoveTile(gx, gz, playerTiles, monsterTiles, tt), reason: '這裡不能拆除' };
 }
 function tryPlace() {
@@ -1674,7 +1775,14 @@ function tryPlace() {
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
 }
 
-function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over; }
+function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over && !gs.awaitingIslandLink; }
+function canContinueIsland() { return gs.crystalState === 'active' && gs.awaitingIslandLink && gs.allIslandsConnected && !gs.over; }
+function continueAfterIsland() {
+  if (!me.id || gs.over) return;
+  if (!gs.awaitingIslandLink) return;
+  if (!gs.allIslandsConnected) { showMsg('請先鋪地板連接所有怪物島才能繼續挑戰！'); return; }
+  send({ type: 'continue_after_island' });
+}
 function callNextWave() {
   if (!me.id) return;
   if (!canCallNextWave()) { showMsg(touchMode ? '無盡模式開戰中才能點「下一波」呼叫下一波' : '無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
@@ -1718,6 +1826,7 @@ document.addEventListener('keydown', (e) => {
   // 無盡模式：G / Enter / 0 都能開始（建造模式中也可以，蓋完地板不用先按 B 離開）
   if (!e.repeat && !isTypingTarget(e.target) && (e.code === 'KeyG' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Digit0' || e.code === 'Numpad0')) {
     if (e.code === 'Enter' && gs.over) { /* 交給下面的 restart */ }
+    else if (!gs.over && canContinueIsland()) { e.preventDefault(); continueAfterIsland(); }
     else if (!gs.over && canPickDifficulty()) { e.preventDefault(); startChallenge('endless'); }
   }
   // 無盡開戰中按 N：把下一波疊加進來一起打（建造模式中也有效）
@@ -1766,6 +1875,8 @@ for (const btn of document.querySelectorAll('#diffBanner button')) {
   btn.addEventListener('mousedown', (e) => e.stopPropagation());
 }
 $('nextWaveBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); callNextWave(); });
+$('continueIslandBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); continueAfterIsland(); });
+$('continueIslandBtn').addEventListener('mousedown', (e) => e.stopPropagation());
 $('diffBanner').addEventListener('click', (e) => { e.stopPropagation(); if (canPickDifficulty()) startChallenge('endless'); });
 
 function setLocalWeapon(w) {
@@ -1923,7 +2034,14 @@ function syncTiles(m, animate) {
 }
 
 function applyGame(m) {
-  if (m.path !== undefined) setMobPath(m.path);
+  if (m.unlockedIslands !== undefined) gs.unlockedIslands = m.unlockedIslands;
+  if (m.awaitingIslandLink !== undefined) gs.awaitingIslandLink = !!m.awaitingIslandLink;
+  if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
+  if (Array.isArray(m.islands)) gs.islands = m.islands;
+  if (m.monsterTiles || m.playerTiles) syncTiles(m, false);
+  if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
+  if (m.paths && typeof m.paths === 'object') setMobPaths(Object.values(m.paths).filter(Boolean));
+  else if (m.path !== undefined) setMobPath(m.path);
   if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
   if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
@@ -1934,11 +2052,10 @@ function applyGame(m) {
   updateDmgBoard(m);
   if (m.nextWaveIn !== undefined) { gs.nextWaveIn = m.nextWaveIn; gs.nextWaveSeen = performance.now(); }
   if (m.towers) syncTowers(m.towers);
-  if (m.playerTiles) syncTiles(m, false);
   const self = m.players && m.players.find((p) => p.id === me.id);
   if (self && self.gold !== undefined) me.gold = self.gold;
   if (monsterCrystalGroup && gs.crystalState !== 'shattered' && !monsterCrystalGroup.visible) setMonsterCrystalVisible(true);
-  audio.setMode(gs.crystalState === 'active' ? 'battle' : 'peace');
+  audio.setMode(gs.crystalState === 'active' && !gs.awaitingIslandLink ? 'battle' : 'peace');
   updateTopHud();
 }
 function updateTopHud() {
@@ -1950,10 +2067,18 @@ function updateTopHud() {
   if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = touchMode ? '點下方「建造」，選地板連到怪物水晶' : '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
   else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = touchMode ? '點「▶ 開始無盡模式」按鈕開始' : '按 [G] 或 [Enter] 開始無盡模式'; }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
-    badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波';
+    const sideTag = gs.unlockedIslands > 1 ? ' · ' + gs.unlockedIslands + '邊出怪' : '';
+    badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波' + sideTag;
     const left = gs.nextWaveIn ? Math.max(0, gs.nextWaveIn - (performance.now() - (gs.nextWaveSeen || performance.now())) / 1000) : 0;
-    info = gs.nextWaveIn ? '第 ' + gs.endlessWave + ' 波完成！' + Math.ceil(left) + ' 秒後第 ' + (gs.endlessWave + 1) + ' 波' : '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs;
-    if (!gs.nextWaveIn && gs.spawningWaves && gs.spawningWaves.length > 1) info += '（第 ' + gs.spawningWaves.join('、') + ' 波同時出怪中）';
+    if (gs.awaitingIslandLink) {
+      const newest = MONSTER_ISLANDS[(gs.unlockedIslands || 2) - 1] || MONSTER_ISLANDS[1];
+      info = gs.allIslandsConnected
+        ? newest.label + '怪物島已連通！按下「繼續挑戰」開始第 ' + (gs.endlessWave + 1) + ' 波'
+        : '⚠️ 新怪物島出現在' + newest.label + '！請鋪地板連接後繼續';
+    } else {
+      info = gs.nextWaveIn ? '第 ' + gs.endlessWave + ' 波完成！' + Math.ceil(left) + ' 秒後第 ' + (gs.endlessWave + 1) + ' 波' : '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs;
+      if (!gs.nextWaveIn && gs.spawningWaves && gs.spawningWaves.length > 1) info += '（第 ' + gs.spawningWaves.join('、') + ' 波同時出怪中）';
+    }
   }
   else if (gs.crystalState === 'active') { badge.textContent = '挑戰中（' + dl + '）'; info = '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs; }
   else { badge.textContent = '挑戰成功（' + dl + '）'; info = '怪物水晶已碎裂'; }
@@ -1966,6 +2091,30 @@ function updateTopHud() {
     $('diffTitle').textContent = touchMode ? '已連通怪物水晶！點下方按鈕開始無盡模式' : '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
     $('diffSub').textContent = touchMode ? '點「▶ 開始無盡模式」即可開戰' : '若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可';
   } else banner.classList.add('hidden');
+  const ib = $('islandBanner');
+  if (ib) {
+    if (gs.awaitingIslandLink && !gs.over && gs.crystalState === 'active') {
+      ib.classList.remove('hidden');
+      const newest = MONSTER_ISLANDS[(gs.unlockedIslands || 2) - 1] || MONSTER_ISLANDS[1];
+      const nextW = (gs.endlessWave || 30) + 1;
+      const btn = $('continueIslandBtn');
+      if (gs.allIslandsConnected) {
+        ib.classList.add('ready');
+        $('islandBannerTitle').textContent = '✅ ' + newest.label + '怪物島已連通！準備迎接 ' + gs.unlockedIslands + ' 邊同時進攻';
+        $('islandBannerSub').textContent = touchMode ? '點下方按鈕開始第 ' + nextW + ' 波' : '點下方按鈕或按 [G] / [Enter] 開始第 ' + nextW + ' 波';
+        btn.disabled = false;
+        btn.textContent = '▶ 繼續挑戰（第 ' + nextW + ' 波）';
+      } else {
+        ib.classList.remove('ready');
+        $('islandBannerTitle').textContent = '⚠️ 新怪物島出現在' + newest.label + '！（共 ' + gs.unlockedIslands + ' 邊）';
+        $('islandBannerSub').textContent = '請鋪地板連接' + newest.label + '怪物島，連通後即可按下「繼續挑戰」';
+        btn.disabled = true;
+        btn.textContent = '⏳ 請先鋪地板連接' + newest.label + '怪物島';
+      }
+    } else {
+      ib.classList.add('hidden');
+    }
+  }
   $('nextWaveBtn').classList.toggle('hidden', !canCallNextWave());
 }
 
@@ -2084,18 +2233,40 @@ function handle(m) {
       break;
     }
     case 'tile_remove_rejected': showMsg(m.reason); break;
-    case 'path_updated': if (m.towers) syncTowers(m.towers); if (m.path !== undefined) setMobPath(m.path); break;
+    case 'path_updated':
+      if (m.towers) syncTowers(m.towers);
+      applyGame(m);
+      break;
     case 'wave_cleared': {
       applyGame(m);
       audio.playSfx('victory');
-      showMsg('🎉 無盡第 ' + m.wave + ' 波完成！全員獲得 ' + m.reward + 'G · 5 秒後下一波');
+      if (m.newIsland) {
+        showMsg('⚠️ 第 ' + m.wave + ' 波完成！新怪物島出現在' + m.newIsland.label + '，鋪地板連上後按「繼續挑戰」！');
+      } else {
+        showMsg('🎉 無盡第 ' + m.wave + ' 波完成！全員獲得 ' + m.reward + 'G · 5 秒後下一波');
+      }
       break;
     }
+    case 'island_unlocked': {
+      applyGame(m);
+      if (m.island) {
+        burst(m.island.x, FLOOR_Y + 4, m.island.z, 0xff1744, 40, 10);
+        showToast('🌋 ' + m.island.label + '出現新怪物島！', 4);
+      }
+      break;
+    }
+    case 'island_link_ready': {
+      applyGame(m);
+      audio.playSfx('victory');
+      showMsg('✅ 新怪物島已連通！按下「繼續挑戰」開始多線出怪！');
+      break;
+    }
+    case 'continue_rejected': showMsg(m.reason); break;
     case 'wave_started': {
       applyGame(m);
       audio.setMode('battle');
-      showMsg('⚔ 無盡第 ' + m.wave + ' 波來襲！');
-      burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6);
+      showMsg('⚔ 無盡第 ' + m.wave + ' 波來襲！' + (gs.unlockedIslands > 1 ? '（' + gs.unlockedIslands + ' 邊同時出怪！）' : ''));
+      for (const v of monsterCrystalViews.values()) burst(v.pos.x, v.pos.y + 3, v.pos.z, 0xff1744, 24, 6);
       break;
     }
     case 'crystal_ready': applyGame(m); showMsg(touchMode ? '已連通怪物水晶！點「▶ 開始無盡模式」按鈕開始' : '已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
@@ -2125,24 +2296,28 @@ function handle(m) {
     }
     case 'tower_shot': {
       audio.playSfx('towerShot', { towerType: m.towerType === PLAYER_TOWER_TYPE ? 'ice' : m.towerType });
+      const tv = towerViews.get(m.towerId);
+      const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
       if (m.towerType === 'spikes') {
-        const tv = towerViews.get(m.towerId);
         if (tv) tv.spikePop = 1.0;
         burst(m.from.x, m.from.y + 0.3, m.from.z, 0xe2e8f0, 8, 3.2);
       } else if (m.towerType === PLAYER_TOWER_TYPE) {
-        tracer(m.from, m.to, 0x38bdf8, 0.16, 0.18);
-        tracer(m.from, m.to, 0xe0f2fe, 0.07, 0.14);
+        tracer(from, m.to, 0x38bdf8, 0.16, 0.18);
+        tracer(from, m.to, 0xe0f2fe, 0.07, 0.14);
+        burst(from.x, from.y, from.z, 0x7dd3fc, 5, 2.0);
         burst(m.to.x, m.to.y, m.to.z, m.splash > 0 ? 0xc084fc : 0x7dd3fc, m.splash > 0 ? 14 : 6, m.splash > 0 ? 4.8 : 2.5);
       } else if (m.towerType === 'ice') {
-        tracer(m.from, m.to, 0x80deea, 0.14, 0.25);
+        tracer(from, m.to, 0x80deea, 0.14, 0.25);
+        burst(from.x, from.y, from.z, 0xb2ebf2, 4, 1.6);
         burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 6, 2.5);
       } else if (m.towerType === 'cannon') {
-        tracer(m.from, m.to, 0x3e2723, 0.22, 0.12);
+        tracer(from, m.to, 0xffab40, 0.22, 0.14);
+        burst(from.x, from.y, from.z, 0xff7043, 8, 3.0);
         burst(m.to.x, m.to.y, m.to.z, 0xff7043, 22, 7);
         burst(m.to.x, m.to.y, m.to.z, 0x424242, 8, 4);
       } else {
-        tracer(m.from, m.to, 0xffee58, 0.07, 0.08);
-        burst(m.from.x, m.from.y, m.from.z, 0xffd54f, 2, 1.2);
+        tracer(from, m.to, 0xffee58, 0.08, 0.09);
+        burst(from.x, from.y, from.z, 0xffd54f, 4, 1.8);
       }
       break;
     }
@@ -2360,9 +2535,12 @@ function handle(m) {
       for (const [, sv] of soldierViews) scene.remove(sv.group);
       soldierViews.clear();
       clearPendingTiles();
+      gs.unlockedIslands = 1; gs.awaitingIslandLink = false; gs.allIslandsConnected = false; gs.islands = [];
       clearExpansionTiles();
       buildInitialTiles();
-      blockCells = new Set(['0,0', '28,0']);
+      syncMonsterIslands(1, []);
+      localPathSig = '';
+      setMobPaths([]);
       setMonsterCrystalVisible(true);
       me.hp = me.maxHp || 100; me.dead = 0; $('dead').classList.add('hidden');
       me.pos.copy(me.spawn);
@@ -2958,13 +3136,18 @@ function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   elapsed += dt;
   if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; coreCrystal.position.y = CORE_POS.y + 3.0 + Math.sin(elapsed * 2) * 0.2; coreRing.rotation.z += dt * 0.8; }
-  if (monsterCrystalGroup && monsterCrystalGroup.visible) {
+  for (const view of monsterCrystalViews.values()) {
+    if (!view.crystalGroup.visible) continue;
     const active = gs.crystalState === 'active';
     const spd = active ? 3.2 : gs.crystalState === 'ready' ? 1.6 : 0.7;
-    monsterCrystalGroup.rotation.y += dt * spd;
-    monsterCrystalGroup.position.y = CRYSTAL_POS.y + 4.2 + Math.sin(elapsed * (active ? 5 : 2)) * 0.25;
-    monsterRing.rotation.z += dt * spd * 0.7;
-    monsterLight.intensity = (active ? 14 : 9) + Math.sin(elapsed * (active ? 8 : 2.5)) * (active ? 6 : 2);
+    view.crystalGroup.rotation.y += dt * spd;
+    view.crystalGroup.position.y = view.pos.y + 4.2 + Math.sin(elapsed * (active ? 5 : 2) + view.id) * 0.25;
+    view.ring.rotation.z += dt * spd * 0.7;
+    view.light.intensity = (active ? 14 : 9) + Math.sin(elapsed * (active ? 8 : 2.5) + view.id) * (active ? 6 : 2);
+    if (view.beacon && view.beacon.visible) {
+      view.beacon.material.opacity = 0.26 + Math.sin(elapsed * 4 + view.id) * 0.14;
+      view.beacon.rotation.y += dt * 0.8;
+    }
   }
   for (const g of tileMeshes.values()) {
     if (g.userData.grow) { g.scale.y = Math.min(1, g.scale.y + dt * 5); if (g.scale.y >= 1) g.userData.grow = 0; }

@@ -7,12 +7,19 @@ export const FLOOR_COST = 0;
 export const START_GOLD = 250;
 
 export const CORE_TILE = { gx: 0, gz: 0 };
-export const CRYSTAL_TILE = { gx: 14, gz: 0 };
+// 最多 4 個方向的怪物島：第 1 座開局就在東方，第 30 / 60 / 90 波依序在北、西、南出現
+export const MONSTER_ISLANDS = [
+  { id: 0, dir: 'east',  label: '東方', tile: { gx: 14, gz: 0 },  pos: { x: 14 * TILE_SIZE, y: FLOOR_Y, z: 0 },  unlockWave: 0 },
+  { id: 1, dir: 'north', label: '北方', tile: { gx: 0, gz: -14 }, pos: { x: 0, y: FLOOR_Y, z: -14 * TILE_SIZE }, unlockWave: 30 },
+  { id: 2, dir: 'west',  label: '西方', tile: { gx: -14, gz: 0 }, pos: { x: -14 * TILE_SIZE, y: FLOOR_Y, z: 0 }, unlockWave: 60 },
+  { id: 3, dir: 'south', label: '南方', tile: { gx: 0, gz: 14 },  pos: { x: 0, y: FLOOR_Y, z: 14 * TILE_SIZE },  unlockWave: 90 },
+];
+export const CRYSTAL_TILE = MONSTER_ISLANDS[0].tile;
 export const CORE_POS = { x: 0, y: FLOOR_Y, z: 0 };
-export const CRYSTAL_POS = { x: CRYSTAL_TILE.gx * TILE_SIZE, y: FLOOR_Y, z: CRYSTAL_TILE.gz * TILE_SIZE };
+export const CRYSTAL_POS = MONSTER_ISLANDS[0].pos;
 
-// 擴建範圍
-export const BUILD_BOUNDS = { gxMin: -8, gxMax: 18, gzMin: -10, gzMax: 10 };
+// 擴建範圍（四方向對稱，涵蓋東西南北 4 座怪物島）
+export const BUILD_BOUNDS = { gxMin: -18, gxMax: 18, gzMin: -18, gzMax: 18 };
 
 export const DIFFICULTIES = {
   easy: { id: 'easy', label: '簡單', mobs: 10, reward: 150, hpScale: 1.0, types: ['slime'] },
@@ -62,7 +69,34 @@ export function worldToTile(x, z) { return { gx: Math.round(x / TILE_SIZE), gz: 
 export function isPlayerIslandTile(gx, gz) { return gx >= -3 && gx <= 3 && gz >= -3 && gz <= 3; }
 // 初始 7×7 玩家島（不可拆除）
 export function isStarterPlayerTile(gx, gz) { return isPlayerIslandTile(gx, gz); }
-export function isMonsterIslandTile(gx, gz) { return gx >= CRYSTAL_TILE.gx - 1 && gx <= CRYSTAL_TILE.gx + 1 && gz >= CRYSTAL_TILE.gz - 1 && gz <= CRYSTAL_TILE.gz + 1; }
+export function islandTilesOf(island) {
+  const out = [];
+  for (let gx = island.tile.gx - 1; gx <= island.tile.gx + 1; gx++) {
+    for (let gz = island.tile.gz - 1; gz <= island.tile.gz + 1; gz++) out.push(tkey(gx, gz));
+  }
+  return out;
+}
+export function monsterTilesForCount(count = 1) {
+  const n = Math.max(1, Math.min(MONSTER_ISLANDS.length, count || 1));
+  const s = new Set();
+  for (let i = 0; i < n; i++) for (const k of islandTilesOf(MONSTER_ISLANDS[i])) s.add(k);
+  return s;
+}
+export function isAnyMonsterCrystalTile(gx, gz, count = MONSTER_ISLANDS.length) {
+  const n = Math.max(1, Math.min(MONSTER_ISLANDS.length, count || 1));
+  for (let i = 0; i < n; i++) {
+    if (gx === MONSTER_ISLANDS[i].tile.gx && gz === MONSTER_ISLANDS[i].tile.gz) return true;
+  }
+  return false;
+}
+export function isMonsterIslandTile(gx, gz, count = MONSTER_ISLANDS.length) {
+  const n = Math.max(1, Math.min(MONSTER_ISLANDS.length, count || 1));
+  for (let i = 0; i < n; i++) {
+    const t = MONSTER_ISLANDS[i].tile;
+    if (gx >= t.gx - 1 && gx <= t.gx + 1 && gz >= t.gz - 1 && gz <= t.gz + 1) return true;
+  }
+  return false;
+}
 
 // 玩家島 7×7 地塊 + 怪物島 3×3 地塊（中間隔 4 格海 gx 4..7）
 export function createInitialTiles() {
@@ -118,11 +152,11 @@ export function blockingTowerTilesOf(towers) {
   return s;
 }
 
-// BFS：從怪物水晶到玩家核心的最短地塊路徑，回傳世界座標中心陣列或 null
-export function findPath(allTilesSet, monsterTiles = null, blockedTiles = null) {
+// BFS：從指定怪物水晶到玩家核心的最短地塊路徑，回傳世界座標中心陣列或 null
+export function findPathFrom(startTile, allTilesSet, monsterTiles = null, blockedTiles = null) {
   if (monsterTiles) allTilesSet = unionTiles(allTilesSet, monsterTiles);
   const blocked = blockedTiles || null;
-  const start = tkey(CRYSTAL_TILE.gx, CRYSTAL_TILE.gz), goal = tkey(CORE_TILE.gx, CORE_TILE.gz);
+  const start = tkey(startTile.gx, startTile.gz), goal = tkey(CORE_TILE.gx, CORE_TILE.gz);
   if (!allTilesSet.has(start) || !allTilesSet.has(goal)) return null;
   const prev = new Map([[start, null]]);
   const q = [start];
@@ -141,13 +175,17 @@ export function findPath(allTilesSet, monsterTiles = null, blockedTiles = null) 
   return out.reverse(); // 水晶 -> 核心
 }
 
+export function findPath(allTilesSet, monsterTiles = null, blockedTiles = null) {
+  return findPathFrom(CRYSTAL_TILE, allTilesSet, monsterTiles, blockedTiles);
+}
+
 // 砲台：要在玩家地塊上、不在核心地塊、不與其他砲台重疊
 export function canBuildTower(x, z, playerTilesSet, towers = []) {
   if (!Number.isInteger(x) || !Number.isInteger(z)) return false;
   const { gx, gz } = worldToTile(x, z);
   if (!playerTilesSet.has(tkey(gx, gz))) return false;
   if (gx === CORE_TILE.gx && gz === CORE_TILE.gz) return false;
-  if (gx === CRYSTAL_TILE.gx && gz === CRYSTAL_TILE.gz) return false;
+  if (isAnyMonsterCrystalTile(gx, gz)) return false;
   for (const t of towers) if (Math.hypot(t.x - x, t.z - z) < TILE_SIZE * 0.9) return false;
   return true;
 }

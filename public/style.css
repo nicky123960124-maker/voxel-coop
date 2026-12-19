@@ -761,3 +761,34 @@ body.touchMode .dmgToggleBtn { top: auto; }
 @media (max-width: 700px) and (orientation: portrait) {
   body.touchMode #bossWarn { top: 30%; }
 }
+
+
+/* 每 30 波新怪物島提示與繼續挑戰橫幅 */
+#islandBanner {
+  position: fixed; top: 112px; left: 50%; transform: translateX(-50%);
+  background: rgba(38, 12, 34, 0.92); color: #fff;
+  border: 3px solid #ff5252; border-radius: 12px;
+  padding: 12px 22px; text-align: center; font-weight: bold;
+  text-shadow: 1px 2px 0 rgba(0,0,0,0.85); pointer-events: auto; z-index: 22;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  max-width: 90vw;
+}
+#islandBanner.ready { border-color: #69f0ae; background: rgba(10, 42, 30, 0.92); }
+#islandBannerTitle { font-size: 17px; color: #ffd54f; }
+#islandBanner.ready #islandBannerTitle { color: #69f0ae; }
+#islandBannerSub { margin-top: 4px; font-size: 13px; font-weight: normal; opacity: 0.92; }
+#continueIslandBtn {
+  margin-top: 8px; padding: 9px 22px; font-size: 16px; font-weight: bold;
+  border-radius: 8px; border: 2px solid #a7f3d0; cursor: pointer;
+  background: linear-gradient(180deg, #10b981, #047857); color: #fff;
+  text-shadow: 1px 1px 0 rgba(0,0,0,0.6);
+  animation: endlessPulse 1.2s ease-in-out infinite;
+}
+#continueIslandBtn:disabled {
+  background: rgba(71, 85, 105, 0.85); border-color: #94a3b8; color: #cbd5e1;
+  cursor: not-allowed; animation: none; opacity: 0.9;
+}
+body.touchMode #islandBanner { top: 96px; max-width: 78vw; padding: 8px 14px; }
+body.touchMode #islandBannerTitle { font-size: 14px; }
+body.touchMode #islandBannerSub { font-size: 11.5px; }
+body.touchMode #continueIslandBtn { padding: 8px 16px; font-size: 14px; }

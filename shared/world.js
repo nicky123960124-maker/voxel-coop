@@ -196,8 +196,8 @@ export const WEAPON_DEFS = {
   sniper: { type: 'sniper', slot: 'gun', name: '狙擊槍', baseDamage: 32, fireCd: 0.85, maxAmmo: 5, pellets: 1, spread: 0.002, headMult: 2.5 },
   blade: { type: 'blade', slot: 'melee', name: '體素光劍', baseDamage: 18, fireCd: 0.35, range: 4.2 },
 };
-export const LOOT_DROP_CHANCE = 0.55;
-export const PICKUP_RADIUS = 2.3;
+export const LOOT_DROP_CHANCE = 0.27; // 普通怪掉落率（原 0.55，調降約一半）
+export const PICKUP_RADIUS = 4.5; // 自動拾取半徑（原 2.3）
 export const SOCKET_RANGE = 6.5;
 
 // 各難度的等級權重 [Lv1, Lv2, Lv3, Lv4]

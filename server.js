@@ -42,6 +42,7 @@ let towers = [];
 let soldiers = [];
 let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1, nextSoldierId = 1;
 let lootDrops = [];
+const NORMAL_DROP_WEAPON = 0.055, NORMAL_DROP_HAMMER = 0.0275, NORMAL_DROP_ATTR = 0.0275;
 const DROP_CHANCE = process.env.LOOT_DROP_CHANCE !== undefined ? Number(process.env.LOOT_DROP_CHANCE) : LOOT_DROP_CHANCE;
 const DEBUG = process.env.VOXEL_DEBUG === '1';
 
@@ -513,7 +514,12 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
   return dealt;
 }
 // ---------- 掉落物 ----------
+const MAX_GROUND_DROPS = 10; // 地上掉落物同時上限
 function spawnLoot(item, x, z) {
+  while (lootDrops.length >= MAX_GROUND_DROPS) {
+    const old = lootDrops.shift();
+    broadcast({ type: 'loot_expired', dropId: old.id });
+  }
   const d = { id: nextDropId++, x, y: FLOOR_Y, z, item };
   lootDrops.push(d);
   broadcast({ type: 'loot_spawned', drop: publicDrop(d) });
@@ -648,11 +654,25 @@ function killMob(m, by) {
   killCounter++;
   const luckOwner = killer || null;
   const luck = luckOwner ? (luckOwner.luckMult || 1) : 1;
-  if (Math.random() < Math.min(0.95, DROP_CHANCE * luck)) spawnLoot(rollLootDrop(game.difficulty || 'easy'), m.x, m.z);
-  // 強化鎚：魔像 45%、每第 4 隻怪保底、其餘 12%
-  const hammerChance = (m.kind === 'golem' ? 0.45 : 0.12) * luck;
   if (m.boss) bossDeathRewards(m);
-  else if (!m.summoned && (killCounter % 4 === 0 || Math.random() < Math.min(0.95, hammerChance))) spawnLoot(makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
+  else if (!m.summoned) {
+    // 普通怪掉落（每殺期望）：武器 5.5%、強化鎚 2.75%、元素屬性 2.75%，合計約 11%；幸運尋寶按比例加成
+    const r = Math.random();
+    const wW = Math.min(0.95, NORMAL_DROP_WEAPON * luck);
+    const wH = Math.min(0.95 - wW, NORMAL_DROP_HAMMER * luck);
+    const wA = Math.min(0.95 - wW - wH, NORMAL_DROP_ATTR * luck);
+    if (r < wW) {
+      let it = rollLootDrop(game.difficulty || 'easy');
+      for (let k = 0; k < 20 && it.kind !== 'weapon'; k++) it = rollLootDrop(game.difficulty || 'easy');
+      if (it.kind !== 'weapon') { const guns = ['rifle', 'shotgun', 'sniper', 'blade']; it = makeLootItem('weapon', 1, guns[Math.floor(Math.random() * guns.length)]); }
+      spawnLoot(it, m.x, m.z);
+    } else if (r < wW + wH) spawnLoot(makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
+    else if (r < wW + wH + wA) {
+      let it = rollLootDrop(game.difficulty || 'easy');
+      for (let k = 0; k < 20 && it.kind !== 'attribute'; k++) it = rollLootDrop(game.difficulty || 'easy');
+      spawnLoot(it.kind === 'attribute' ? it : makeLootItem('attribute', 1), m.x, m.z);
+    }
+  }
   if (killer && killer.accountKey) scheduleSave(killer);
 }
 function handleShot(p, origin, dir) {
@@ -820,9 +840,15 @@ function placeTower(p, msg) {
   const cost = existingPT ? 0 : getTowerCost(type, towers);
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
   const others = existingPT ? towers.filter((tw) => tw.id !== existingPT.id) : towers;
-  if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
+  if (!Number.isInteger(x) || !Number.isInteger(z)) return reject('這裡不能建造');
   const { gx: tgx, gz: tgz } = worldToTile(x, z);
   const tKey = tkey(tgx, tgz);
+  // 自動補地板：目標格沒有地板但緊鄰玩家島（海面空位）時，先免費補上這格地板再蓋塔
+  const autoFloor = !game.playerTiles.has(tKey);
+  if (autoFloor) {
+    if (!canPlaceTile(tgx, tgz, game.playerTiles, game.monsterTiles)) return reject('請蓋在地板上或緊鄰小島的空位');
+  } else if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
+  const planTiles = autoFloor ? new Set(game.playerTiles).add(tKey) : game.playerTiles;
   if (existingPT) {
     const oldPos = worldToTile(existingPT.x, existingPT.z);
     if (oldPos.gx === tgx && oldPos.gz === tgz) return reject('玩家塔已經在這個位置了');
@@ -831,19 +857,24 @@ function placeTower(p, msg) {
   for (const tw of others) { const { gx, gz } = worldToTile(tw.x, tw.z); curOcc.add(tkey(gx, gz)); }
   if (curOcc.has(tKey)) return reject('這塊地板已經有砲台或陷阱了');
   if (tKey === '0,0' || tKey === '14,0') return reject('這裡不能建造');
-  if (!def.walkable) {
-    const curBlock = blockingTowerTilesOf(others);
+  {
     const hadPath = !!pathWith(game.playerTiles, blockingTowerTileSet()) || game.crystalState === 'active';
-    if (hadPath) {
-      const next = new Set(curBlock); next.add(tKey);
-      if (!pathWith(game.playerTiles, next)) return reject('不能完全封死怪物路線，至少要留一條路');
+    if (hadPath && (!def.walkable || autoFloor)) {
+      const next = blockingTowerTilesOf(others);
+      if (!def.walkable) next.add(tKey);
+      if (!pathWith(planTiles, next)) return reject('不能完全封死怪物路線，至少要留一條路');
     }
+  }
+  if (autoFloor) {
+    game.playerTiles.add(tKey);
+    broadcast({ type: 'tile_placed', gx: tgx, gz: tgz, by: p.id, gold: p.gold, auto: true, playerTiles: [...game.playerTiles] });
   }
   if (existingPT) {
     existingPT.x = x; existingPT.z = z; existingPT.ownerRef = p;
     recomputePath();
     broadcast({ type: 'tower_placed', tower: publicTower(existingPT), relocated: true, towers: towers.map(publicTower), by: p.id, gold: p.gold });
     broadcast({ type: 'path_updated', path: game.currentPath, towers: towers.map(publicTower) });
+    markCrystalReadyIfConnected();
     return;
   }
   p.gold -= cost;
@@ -853,6 +884,13 @@ function placeTower(p, msg) {
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold });
   recomputePath();
   broadcast({ type: 'path_updated', path: game.currentPath, towers: towers.map(publicTower) });
+  markCrystalReadyIfConnected();
+}
+function markCrystalReadyIfConnected() {
+  if (game.currentPath && game.crystalState === 'dormant') {
+    game.crystalState = 'ready';
+    broadcast({ type: 'crystal_ready', ...gameInfo() });
+  }
 }
 function applyAttribute(t, target, dmg, by) {
   const el = t.attribute;
@@ -1475,7 +1513,8 @@ wss.on('connection', (ws) => {
       const now = Date.now();
       if (msg.type === 'shoot') {
         const gcd = (WEAPON_DEFS[me.equippedGun.weaponType] || WEAPON_DEFS.rifle).fireCd * 1000;
-        if (now - me.lastShot < Math.max(80, gcd * 0.7)) return;
+        // 射速節流：完整冷卻的 90%（容忍少量網路抖動，但擋掉瞬間雙發；原本 70%）
+        if (now - me.lastShot < Math.max(80, gcd * 0.9)) return;
         me.lastShot = now;
         handleShot(me, origin, dir);
       } else {

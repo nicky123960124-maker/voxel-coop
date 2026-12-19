@@ -1409,7 +1409,7 @@ const ghostFloor = new THREE.Group();
 ghost.add(ghostTower, ghostFloor);
 ghost.visible = false;
 scene.add(ghost);
-let ghostCell = null, ghostValid = false;
+let ghostCell = null, ghostValid = false, ghostAutoFloor = false;
 // ---------- 建造模式：防禦塔攻擊範圍圈 ----------
 const rangeRing = new THREE.Group();
 const rangeDiscMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide });
@@ -1577,39 +1577,46 @@ function updateGhost() {
     ghost.visible = true;
     return;
   }
+  // 與 y = FLOOR_Y 平面求交並吸附到地塊中心（海面空位也能瞄準，用來自動補地板蓋塔）
   let hit = null;
-  for (let t = 0.5; t < 40; t += 0.2) {
-    const p = o.clone().addScaledVector(d, t);
-    if (p.y <= FLOOR_Y && heightAt(p.x, p.z) > 0) { hit = p; break; }
-    if (p.y <= 0) break;
+  if (d.y < -0.01) {
+    const t = (FLOOR_Y - o.y) / d.y;
+    if (t > 0 && t < 80) hit = o.clone().addScaledVector(d, t);
   }
   if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 6);
-  const x = Math.round(hit.x), z = Math.round(hit.z);
+  const { gx: agx, gz: agz } = worldToTile(hit.x, hit.z);
+  const x = agx * TILE_SIZE, z = agz * TILE_SIZE;
   ghostCell = { x, z };
   const tList = towerList();
   const def = TOWER_DEFS[buildType];
   const existingPT = buildType === PLAYER_TOWER_TYPE ? myPlayerTower() : null;
   const others = existingPT ? tList.filter((tw) => tw.id !== existingPT.id) : tList;
   const cost = existingPT ? 0 : getTowerCost(buildType, tList);
-  ghostValid = canBuildTower(x, z, playerTiles, others) && me.gold >= cost;
+  const { gx: cgx, gz: cgz } = worldToTile(x, z);
+  const ck = tkey(cgx, cgz);
+  // 自動補地板：該格沒地板但緊鄰玩家島 → 視為合法，預覽會同時顯示半透明底座地板
+  const autoFloor = !playerTiles.has(ck) && canPlaceTile(cgx, cgz, playerTiles, monsterTiles);
+  const planTiles = autoFloor ? new Set(playerTiles).add(ck) : playerTiles;
+  ghostFloor.visible = autoFloor;
+  ghostValid = (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost;
+  if (autoFloor && (ck === '0,0' || ck === '14,0')) ghostValid = false;
   if (ghostValid) {
     const occ = towerTilesOf(others);
-    const { gx: cgx, gz: cgz } = worldToTile(x, z);
-    const ck = tkey(cgx, cgz);
     if (existingPT) {
       const oldPos = worldToTile(existingPT.group.position.x, existingPT.group.position.z);
       if (oldPos.gx === cgx && oldPos.gz === cgz) ghostValid = false;
     }
     if (occ.has(ck)) ghostValid = false;
-    else if (def && !def.walkable) {
+    else if (def && (!def.walkable || autoFloor)) {
       const curBlock = blockingTowerTilesOf(tList);
       if (findPath(playerTiles, monsterTiles, curBlock)) {
         const nextBlock = blockingTowerTilesOf(others);
-        nextBlock.add(ck);
-        if (!findPath(playerTiles, monsterTiles, nextBlock)) ghostValid = false;
+        if (!def.walkable) nextBlock.add(ck);
+        if (!findPath(planTiles, monsterTiles, nextBlock)) ghostValid = false;
       }
     }
   }
+  ghostAutoFloor = autoFloor;
   ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
   ghost.position.set(x, FLOOR_Y, z);
   ghost.visible = true;
@@ -1661,7 +1668,7 @@ function tryPlace() {
     return;
   }
   if (!ghostValid) {
-    showMsg(me.gold < getTowerCost(buildType, towerList()) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList()) + 'G）' : '這裡不能建造（要蓋在空的地板上、不能蓋核心，也不能完全封死怪物路線）');
+    showMsg(me.gold < getTowerCost(buildType, towerList()) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList()) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）');
     return;
   }
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
@@ -1735,6 +1742,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let mouseLeftHeld = false, mouseRightHeld = false;
 function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; }
 canvas.addEventListener('mousedown', (e) => {
+  if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return; // 忽略觸控合成的滑鼠事件
+  if (touchMode) return;
   if (!me.id || !locked || invOpen || settingsOpen) return;
   if (buildMode) { if (e.button === 0) tryPlace(); return; }
   if (e.button === 0) { mouseLeftHeld = true; attack(me.weapon); }
@@ -1812,9 +1821,13 @@ function attack(kind) {
   const now = performance.now();
   const { origin, dir } = aimRay();
   if (kind !== 'blade') {
-    if (me.reloading > 0 || now - me.lastShot < Math.max(110, gunDef().fireCd * 1000)) return;
+    if (me.reloading > 0 || now < (me.nextShotAt || 0)) return;
+    const cd = Math.max(110, gunDef().fireCd * 1000);
+    // 以排程時間累加冷卻，避免事件時序造成提早射擊；落後超過一個冷卻週期則重新對齊
+    me.nextShotAt = (me.nextShotAt && now - me.nextShotAt < cd) ? me.nextShotAt + cd : now + cd;
+    me.lastShot = now;
     if (me.ammo <= 0) { reload(); return; }
-    me.ammo--; me.lastShot = now;
+    me.ammo--;
     send({ type: 'shoot', origin, dir });
     // 0ms 本地即時回饋：立刻畫彈道、播槍聲；伺服器回傳的自己的 shot 不再重複
     {
@@ -2054,7 +2067,7 @@ function handle(m) {
       if (m.playerTiles) { for (const k of m.playerTiles) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, true); } }
       addExpansionTile(m.gx, m.gz, true);
       if (!mine) audio.playSfx('placeTile');
-      if (m.by === me.id) showMsg('擴建了一塊地板！');
+      if (m.by === me.id && !m.auto) showMsg('擴建了一塊地板！');
       break;
     }
     case 'tile_rejected': clearPendingTiles(); showMsg(m.reason); break;
@@ -2157,6 +2170,7 @@ function handle(m) {
     }
     case 'tower_remove_rejected': showMsg(m.reason); break;
     case 'loot_spawned': addLootView(m.drop); audio.playSfx('lootDrop'); break;
+    case 'loot_expired': removeLootView(m.dropId); break;
     case 'loot_picked': {
       removeLootView(m.dropId);
       if (m.by === me.id && m.item) audio.playSfx('lootPickup', { level: m.item.level });
@@ -3596,6 +3610,7 @@ actionBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault(); e.stopPropagation();
   touchUnlockAudio();
   if (!touchMode || !me.id || invOpen || settingsOpen || lobbyOpen) return;
+  if (touchActionPointer !== null) return; // 已有手指按住攻擊鈕：忽略第二指或重複 pointerdown
   actionBtn.classList.add('held');
   if (buildMode) { touchActionBuild = true; touchActionPointer = e.pointerId; tryPlace(); return; }
   if (me.dead > 0) return;

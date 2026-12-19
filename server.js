@@ -2567,6 +2567,12 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.type === 'respawn') { me.hp = me.maxHp || 100; return; }
+    if (msg.type === 'unstuck') {
+      const s = SPAWNS[(me.id - 1) % SPAWNS.length];
+      me.x = s[0]; me.z = s[1]; me.y = FLOOR_Y; me.mounted = false;
+      broadcast({ type: 'player_unstuck', id: me.id, x: r2(me.x), y: r2(me.y), z: r2(me.z) });
+      return;
+    }
     // 訪客在大廳購買科技 / 造型：只存在本次連線（不寫入資料庫）
     if (msg.type === 'guest_meta') { guestMeta(me, msg); return; }
     if (msg.type === 'sync_loadout') {

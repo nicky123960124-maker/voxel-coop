@@ -624,7 +624,9 @@ function makePlayer(name, id, isLocal = false) {
   const shirt = SHIRTS[id % SHIRTS.length];
   const parts = {};
   parts.body = voxel(0.6, 0.7, 0.36, shirt, 0, 1.05, 0);
-  parts.head = voxel(0.5, 0.5, 0.5, 0xf1c9a5, 0, 1.65, 0);
+  // 🎭 頭部方塊本身有 scale(0.5)，子物件會被一起縮小一半而埋進頭裡；改用未縮放的 Group 當頭部容器，方塊頭放在 Group 外面
+  parts.head = new THREE.Group(); parts.head.position.set(0, 1.65, 0);
+  parts.headCube = voxel(0.5, 0.5, 0.5, 0xf1c9a5, 0, 1.65, 0);
   parts.head.add(voxel(0.52, 0.16, 0.52, 0x4a2f1b, 0, 0.2, 0));
   parts.head.add(voxel(0.08, 0.08, 0.04, 0x222222, -0.11, 0.02, 0.26));
   parts.head.add(voxel(0.08, 0.08, 0.04, 0x222222, 0.11, 0.02, 0.26));
@@ -637,6 +639,7 @@ function makePlayer(name, id, isLocal = false) {
   parts.legR = new THREE.Group(); parts.legR.position.set(0.16, 0.7, 0);
   parts.legR.add(voxel(0.24, 0.7, 0.26, 0x34495e, 0, -0.35, 0));
   for (const k of ['body', 'head', 'armL', 'armR', 'legL', 'legR']) g.add(parts[k]);
+  g.add(parts.headCube);
   const weapons = { rifle: makeWeapon('rifle'), shotgun: makeWeapon('shotgun'), sniper: makeWeapon('sniper'), blade: makeWeapon('blade') };
   weapons.shotgun.position.copy(weapons.rifle.position); weapons.shotgun.rotation.x = Math.PI / 2;
   weapons.sniper.position.copy(weapons.rifle.position); weapons.sniper.rotation.x = Math.PI / 2;
@@ -696,28 +699,28 @@ function buildPlayerMesh(p, skinId) {
   const head = parts.head;
   const add = (parent, m) => { parent.add(m); return m; };
   if (skinId === 'gold_knight') {
-    add(head, voxel(0.56, 0.22, 0.56, 0xf2c230, 0, 0.24, 0));
-    add(head, voxel(0.1, 0.2, 0.1, 0xfde047, -0.18, 0.44, 0));
-    add(head, voxel(0.12, 0.3, 0.12, 0xfde047, 0, 0.48, 0));
-    add(head, voxel(0.1, 0.2, 0.1, 0xfde047, 0.18, 0.44, 0));
-    add(head, voxel(0.56, 0.2, 0.06, 0xd9a520, 0, 0.06, -0.26));
+    add(head, voxel(0.56, 0.16, 0.56, 0xf2c230, 0, 0.38, 0));
+    add(head, voxel(0.1, 0.22, 0.1, 0xfde047, -0.18, 0.56, 0));
+    add(head, voxel(0.12, 0.32, 0.12, 0xfde047, 0, 0.61, 0));
+    add(head, voxel(0.1, 0.22, 0.1, 0xfde047, 0.18, 0.56, 0));
+    add(head, voxel(0.56, 0.2, 0.06, 0xd9a520, 0, 0.06, -0.29));
     g.add(voxel(0.26, 0.14, 0.26, 0xfde047, -0.4, 1.42, 0), voxel(0.26, 0.14, 0.26, 0xfde047, 0.4, 1.42, 0));
     g.add(voxel(0.64, 0.1, 0.4, 0x7c2d12, 0, 0.76, 0));
     g.add(glowVoxel(0.12, 0.12, 0.04, 0xef4444, 0, 1.15, 0.2, 0.6));
   } else if (skinId === 'shadow_ninja') {
-    add(head, voxel(0.54, 0.1, 0.54, 0xb91c1c, 0, 0.1, 0));
+    add(head, voxel(0.58, 0.1, 0.58, 0xb91c1c, 0, 0.1, 0));
     add(head, voxel(0.1, 0.12, 0.34, 0xdc2626, 0, 0.04, -0.4));
     add(head, voxel(0.08, 0.24, 0.08, 0xdc2626, 0.03, -0.06, -0.5));
-    add(head, voxel(0.52, 0.16, 0.06, 0x111118, 0, -0.14, 0.25));
+    add(head, voxel(0.56, 0.16, 0.06, 0x111118, 0, -0.14, 0.29));
     const eyeMat = new THREE.MeshLambertMaterial({ color: 0xff1744, emissive: 0xff1744, emissiveIntensity: 1.2 });
     head.children[1].material = eyeMat; head.children[2].material = eyeMat;
     g.add(voxel(0.66, 0.12, 0.06, 0xb91c1c, 0, 0.98, 0.2));
     g.add(voxel(0.1, 0.7, 0.42, 0x7f1d1d, -0.0, 1.05, -0.0));
     g.children[g.children.length - 1].visible = false;
   } else if (skinId === 'cyber_neon') {
-    add(head, glowVoxel(0.5, 0.12, 0.06, 0x22d3ee, 0, 0.03, 0.27, 1.3));
-    add(head, voxel(0.54, 0.08, 0.54, 0x1e1b4b, 0, 0.27, 0));
-    add(head, glowVoxel(0.06, 0.3, 0.06, 0xf472b6, 0.2, 0.42, -0.1, 1.1));
+    add(head, glowVoxel(0.56, 0.12, 0.06, 0x22d3ee, 0, 0.03, 0.29, 1.3));
+    add(head, voxel(0.56, 0.08, 0.56, 0x1e1b4b, 0, 0.33, 0));
+    add(head, glowVoxel(0.06, 0.3, 0.06, 0xf472b6, 0.2, 0.5, -0.1, 1.1));
     g.add(glowVoxel(0.3, 0.12, 0.3, 0x22d3ee, -0.42, 1.44, 0, 1.0), glowVoxel(0.3, 0.12, 0.3, 0xf472b6, 0.42, 1.44, 0, 1.0));
     g.add(glowVoxel(0.4, 0.06, 0.04, 0x22d3ee, 0, 1.1, 0.2, 1.0));
     g.add(glowVoxel(0.62, 0.05, 0.38, 0xf472b6, 0, 0.74, 0, 0.8));
@@ -740,12 +743,12 @@ function buildPlayerMesh(p, skinId) {
     g.add(crown); p.crown = crown;
     g.add(voxel(0.3, 0.14, 0.3, 0xe0f2fe, -0.42, 1.44, 0), voxel(0.3, 0.14, 0.3, 0xe0f2fe, 0.42, 1.44, 0));
     g.add(glowVoxel(0.66, 0.08, 0.42, 0x38bdf8, 0, 0.78, 0, 0.5));
-    add(head, voxel(0.54, 0.1, 0.1, 0xe0f2fe, 0, 0.24, 0.22));
+    add(head, voxel(0.56, 0.1, 0.08, 0xe0f2fe, 0, 0.22, 0.29));
   } else if (skinId === 'royal_mecha') {
-    add(head, voxel(0.56, 0.14, 0.56, 0xfacc15, 0, 0.26, 0));
-    add(head, glowVoxel(0.06, 0.26, 0.06, 0x38bdf8, 0, 0.46, 0, 1.2));
-    add(head, glowVoxel(0.1, 0.1, 0.1, 0xfde047, 0, 0.62, 0, 1.0));
-    add(head, glowVoxel(0.46, 0.08, 0.05, 0x38bdf8, 0, 0.02, 0.27, 1.2));
+    add(head, voxel(0.56, 0.12, 0.56, 0xfacc15, 0, 0.35, 0));
+    add(head, glowVoxel(0.06, 0.26, 0.06, 0x38bdf8, 0, 0.53, 0, 1.2));
+    add(head, glowVoxel(0.1, 0.1, 0.1, 0xfde047, 0, 0.7, 0, 1.0));
+    add(head, glowVoxel(0.56, 0.08, 0.06, 0x38bdf8, 0, 0.02, 0.29, 1.2));
     g.add(voxel(0.3, 0.16, 0.32, 0xfacc15, -0.43, 1.44, 0), voxel(0.3, 0.16, 0.32, 0xfacc15, 0.43, 1.44, 0));
     g.add(voxel(0.44, 0.56, 0.22, 0xe2e8f0, 0, 1.08, -0.3));
     g.add(glowVoxel(0.12, 0.3, 0.06, 0x38bdf8, -0.12, 0.98, -0.43, 1.1), glowVoxel(0.12, 0.3, 0.06, 0x38bdf8, 0.12, 0.98, -0.43, 1.1));
@@ -3693,6 +3696,18 @@ $('lobbySwitchBtn').addEventListener('click', () => {
   try { localStorage.removeItem(LS_TOKEN); } catch {}
   joinEl.classList.remove('hidden');
 });
+// 🛟 脫離卡死：回到本局初始出生點（落地、歸零速度、解除騎乘）並立刻同步給其他玩家
+$('unstuckBtn').addEventListener('click', () => {
+  if (!me.id) return;
+  send({ type: 'unstuck' });
+  if (mounted) { mounted = false; if (avatar && avatar.bird) avatar.bird.group.visible = false; }
+  me.pos.copy(me.spawn); me.pos.y = Math.max(heightAt(me.spawn.x, me.spawn.z), FLOOR_Y);
+  me.vy = 0; me.onGround = true;
+  lastMoveSig = '';
+  send({ type: 'move', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, weapon: me.weapon, hp: me.hp, mounted });
+  closeSettings();
+  showToast('🛟 已傳送回初始出生點', 2);
+});
 $('toLobbyBtn').addEventListener('click', () => {
   if (!me.id) return;
   if (hub.phase === 'hub') { closeSettings(); showMsg('你已經在主城安全島了'); return; }
@@ -4369,7 +4384,7 @@ invEl.id = 'inventory'; invEl.className = 'hidden';
 document.body.appendChild(invEl);
 const toastWrap = document.createElement('div');
 toastWrap.id = 'toasts';
-document.body.appendChild(toastWrap);
+($('rightTopStack') || document.body).appendChild(toastWrap);
 function showToast(text, level) {
   const t = document.createElement('div');
   t.className = 'toast';

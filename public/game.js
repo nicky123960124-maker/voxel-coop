@@ -21,21 +21,23 @@ const params = new URLSearchParams(location.search);
 
 // ---------------- renderer / scene ----------------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const IS_COARSE = (() => { try { return matchMedia('(pointer: coarse)').matches || params.get('touch') === '1'; } catch { return false; } })();
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_COARSE ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x86cfff);
-scene.fog = new THREE.Fog(0x86cfff, 90, 190);
+scene.background = new THREE.Color(0xd8f1fb);
+scene.fog = new THREE.Fog(0xd6eef8, 110, 260);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x6b8f4e, 0.9));
-const sun = new THREE.DirectionalLight(0xfff4d6, 2.2);
+scene.add(new THREE.HemisphereLight(0xd6ecff, 0x7a9a55, 0.82));
+const sun = new THREE.DirectionalLight(0xfff1d0, 2.45);
 sun.position.set(40, 70, 25);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+const SHADOW_SIZE = IS_COARSE ? 512 : 1024;
+sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 });
 sun.shadow.bias = -0.0005;
 scene.add(sun);
@@ -53,20 +55,149 @@ const lambert = (c) => new THREE.MeshLambertMaterial({ color: c });
 const COL = { grass: 0x6cc04a, dirt: 0x8a5a34, stone: 0x9a9a9a, sand: 0xe6d28c, rock: 0x7d7f85, trunk: 0x7a4b25, leaf: 0x3f9a3a };
 
 let playerTiles = new Set(), monsterTiles = new Set();
+const H_TILE = TILE_SIZE / 2;
+const trimGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const tileTrimMats = {};
 const tileMeshes = new Map(); // "gx,gz" -> Group
 
 function allTiles() { return unionTiles(playerTiles, monsterTiles); }
 function heightAt(x, z) { return getTileHeight(x, z, allTiles()); }
 
+// ---------- 視覺升級：漸層天空穹頂 ----------
+const skyDome = (() => {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x2f86e6) },
+      midColor: { value: new THREE.Color(0x86c8f5) },
+      horizonColor: { value: new THREE.Color(0xdff3f8) },
+      sunDir: { value: new THREE.Vector3(40, 70, 25).normalize() },
+    },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 topColor; uniform vec3 midColor; uniform vec3 horizonColor; uniform vec3 sunDir; varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y, -0.2, 1.0);
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
+        col = mix(col, topColor, smoothstep(0.18, 0.75, h));
+        if (d.y < 0.0) col = mix(horizonColor, midColor, clamp(-d.y * 2.5, 0.0, 1.0));
+        float sd = max(dot(d, sunDir), 0.0);
+        col += vec3(1.0, 0.95, 0.82) * (pow(sd, 220.0) * 0.9 + pow(sd, 12.0) * 0.16);
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(380, 32, 18), mat);
+  m.frustumCulled = false; m.renderOrder = -10;
+  scene.add(m);
+  return m;
+})();
+
+// ---------- 視覺升級：飄動體素白雲（共用 geometry / material） ----------
+const clouds = [];
+const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xdfeeff, emissiveIntensity: 0.35, transparent: true, opacity: 0.92 });
+function buildClouds() {
+  const N = 12;
+  for (let i = 0; i < N; i++) {
+    const g = new THREE.Group();
+    const blocks = 4 + (i % 4);
+    for (let b = 0; b < blocks; b++) {
+      const w = 4 + ((i * 3 + b * 5) % 5), h = 1.6 + ((i + b) % 3) * 0.6, d = 3 + ((i * 7 + b) % 4);
+      const m = new THREE.Mesh(boxGeo, cloudMat);
+      m.scale.set(w, h, d);
+      m.position.set((b - blocks / 2) * 3.2 + ((b * 7) % 3) * 0.6, ((b % 2) ? 0.7 : 0) + (b === Math.floor(blocks / 2) ? 1.1 : 0), ((b * 5) % 3 - 1) * 1.8);
+      g.add(m);
+    }
+    const sc = 0.8 + (i % 3) * 0.25;
+    g.scale.setScalar(sc);
+    g.position.set(-170 + (i * 29) % 340, 46 + (i % 5) * 6, -150 + (i * 53) % 300);
+    g.userData.speed = 1.1 + (i % 4) * 0.35;
+    scene.add(g);
+    clouds.push(g);
+  }
+}
+buildClouds();
+
+// ---------- 視覺升級：海面波紋貼圖 + 小島邊緣浪花 ----------
+let seaTex = null, seaMesh = null;
+const foamGroup = new THREE.Group();
+scene.add(foamGroup);
+const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false });
+const foamGlowMat = new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
+const foamGeo = new THREE.PlaneGeometry(1, 1);
+function makeSeaTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2f8fe0'; g.fillRect(0, 0, 128, 128);
+  // 柔和波紋：幾條交錯的淺色弧線與亮斑
+  for (let i = 0; i < 9; i++) {
+    const y = i * 14 + 6;
+    g.strokeStyle = i % 2 ? 'rgba(255,255,255,0.16)' : 'rgba(10,70,140,0.14)';
+    g.lineWidth = i % 2 ? 2.2 : 3;
+    g.beginPath();
+    for (let x = -8; x <= 136; x += 4) {
+      const yy = y + Math.sin((x / 128) * Math.PI * 4 + i * 1.3) * 3.2;
+      if (x === -8) g.moveTo(x, yy); else g.lineTo(x, yy);
+    }
+    g.stroke();
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = (i * 47) % 128, y = (i * 83) % 128;
+    g.fillStyle = 'rgba(255,255,255,0.20)';
+    g.fillRect(x, y, 5 + (i % 3) * 3, 1.6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(46, 46);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 function buildSea() {
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x2f8fe0, transparent: true, opacity: 0.82 }));
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = 1.0;
-  scene.add(water);
+  if (seaMesh) return;
+  seaTex = makeSeaTexture();
+  seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ map: seaTex, transparent: true, opacity: 0.86 }));
+  seaMesh.rotation.x = -Math.PI / 2;
+  seaMesh.position.y = 1.0;
+  scene.add(seaMesh);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), lambert(0x1f5f9e));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.5;
   scene.add(floor);
+}
+let foamSig = '';
+function rebuildFoam() {
+  const all = allTiles();
+  const sig = tileMeshes.size + '|' + all.size;
+  if (sig === foamSig) return;
+  foamSig = sig;
+  for (const c of [...foamGroup.children]) foamGroup.remove(c);
+  const segs = [];
+  const H = TILE_SIZE / 2;
+  for (const k of all) {
+    const [gx, gz] = k.split(',').map(Number);
+    const c = tileToWorld(gx, gz);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (all.has(tkey(gx + dx, gz + dz))) continue;
+      segs.push({ x: c.x + dx * (H + 0.28), z: c.z + dz * (H + 0.28), horiz: dz !== 0 });
+    }
+  }
+  if (!segs.length) return;
+  const mk = (mat, width, y) => {
+    const im = new THREE.InstancedMesh(foamGeo, mat, segs.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+    const p = new THREE.Vector3(), sc = new THREE.Vector3();
+    segs.forEach((sg, i) => {
+      p.set(sg.x, y, sg.z);
+      if (sg.horiz) sc.set(TILE_SIZE + 0.5, width, 1); else sc.set(width, TILE_SIZE + 0.5, 1);
+      m4.compose(p, q, sc); im.setMatrixAt(i, m4);
+    });
+    im.frustumCulled = false;
+    foamGroup.add(im);
+    return im;
+  };
+  mk(foamGlowMat, 1.25, 1.03);
+  mk(foamMat, 0.5, 1.05);
 }
 
 // 一塊 3×3 地塊：頂面 + 側面方塊（kind: island / monster / expansion）
@@ -93,6 +224,13 @@ function makeTileMesh(gx, gz, kind) {
     }
     const t = new THREE.Mesh(boxGeo, top); t.position.set(x, FLOOR_Y - 0.5, z); t.castShadow = true; t.receiveShadow = true; g.add(t);
     const s = new THREE.Mesh(boxGeo, side); s.position.set(x, FLOOR_Y - 1.5, z); s.receiveShadow = true; g.add(s);
+  }
+  // 地塊邊角立體感：頂面外圈一圈微暗細邊（共用 geometry）
+  {
+    const trimMat = tileTrimMats[kind] || (tileTrimMats[kind] = new THREE.MeshBasicMaterial({ color: kind === 'monster' ? 0x120e16 : kind === 'expansion' ? 0x8a5a2e : 0x3f7a2c, transparent: true, opacity: 0.38, depthWrite: false }));
+    for (const [ox, oz, w, d] of [[0, H_TILE, TILE_SIZE, 0.07], [0, -H_TILE, TILE_SIZE, 0.07], [H_TILE, 0, 0.07, TILE_SIZE], [-H_TILE, 0, 0.07, TILE_SIZE]]) {
+      const e = new THREE.Mesh(trimGeo, trimMat); e.position.set(c.x + ox, FLOOR_Y + 0.004, c.z + oz); e.scale.set(w, 1, d); g.add(e);
+    }
   }
   if (kind === 'expansion') {
     const line = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 0.02, 0.06), lambert(0x8a5a2e));
@@ -273,6 +411,36 @@ function blocked(x, z, feetY) {
   return Math.abs(x - cx) < 0.85 && Math.abs(z - cz) < 0.85 && feetY < heightAt(cx, cz) + 2.5;
 }
 // ---------------- characters ----------------
+// ---------- 視覺升級：小巧半透明圓角膠囊頭頂標籤 ----------
+function makeCapsuleLabel(text, color = '#ffffff') {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 80;
+  const g = c.getContext('2d');
+  let fs = 34;
+  g.font = 'bold ' + fs + 'px "Microsoft JhengHei", sans-serif';
+  let tw = g.measureText(text).width;
+  while (tw > 196 && fs > 18) { fs -= 2; g.font = 'bold ' + fs + 'px "Microsoft JhengHei", sans-serif'; tw = g.measureText(text).width; }
+  const h = 58, w = Math.min(246, Math.max(84, tw + 40));
+  const x = (256 - w) / 2, y = (80 - h) / 2, r = h / 2;
+  g.beginPath();
+  g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+  g.lineTo(x + r, y + h); g.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
+  g.closePath();
+  g.fillStyle = 'rgba(10, 16, 30, 0.58)'; g.fill();
+  g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.62)'; g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.strokeText(text, 128, 41);
+  g.fillStyle = color; g.fillText(text, 128, 41);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.renderOrder = 20;
+  sp.userData.capsule = true;
+  return sp;
+}
+function disposeSprite(sp) {
+  if (!sp) return;
+  if (sp.material) { if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); }
+}
 function makeLabel(text, color = '#ffffff') {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const g = c.getContext('2d');
@@ -360,7 +528,7 @@ function makePlayer(name, id, isLocal = false) {
   weapons.rifle.rotation.x = Math.PI / 2;
   weapons.blade.position.set(0, -0.55, 0.15);
   parts.armR.add(weapons.rifle, weapons.shotgun, weapons.sniper, weapons.blade);
-  const label = makeLabel(name); label.position.y = 2.25; g.add(label);
+  const label = makeCapsuleLabel(name); label.position.y = 2.2; label.scale.set(1.5, 0.47, 1); g.add(label);
   if (isLocal) label.visible = false; // 自己頭上不顯示名字
   scene.add(g);
   return { group: g, parts, weapons, label, name, weapon: 'rifle', gunType: 'rifle', gunLevel: 1, bladeLevel: 1, anim: Math.random() * 6, swing: 0 };
@@ -626,6 +794,30 @@ const bossBanner = document.createElement('div');
 bossBanner.id = 'bossBanner'; bossBanner.className = 'hidden';
 document.body.appendChild(bossBanner);
 let bossBannerTimer = 0;
+// ---------- Boss 進場 WARNING 電影感警告條（約 2.4 秒，自動淡出、不擋點擊） ----------
+const bossWarn = document.createElement('div');
+bossWarn.id = 'bossWarn'; bossWarn.className = 'hidden';
+bossWarn.innerHTML = '<div class="bwStripe"></div><div class="bwBody"><div class="bwTitle">⚠️ WARNING</div><div class="bwName"></div><div class="bwSub"></div></div><div class="bwStripe"></div>';
+document.body.appendChild(bossWarn);
+let bossWarnTimer = 0;
+function showBossWarning(d, wave) {
+  bossWarn.style.setProperty('--wc', d.color || '#ff5722');
+  bossWarn.querySelector('.bwName').textContent = (d.icon ? d.icon + ' ' : '') + d.name + ' 來襲！' + (wave ? '（第 ' + wave + ' 波）' : '');
+  bossWarn.querySelector('.bwSub').textContent = d.skill + '・' + d.skillTag;
+  bossWarn.classList.remove('hidden');
+  bossWarn.classList.remove('play'); void bossWarn.offsetWidth; bossWarn.classList.add('play');
+  clearTimeout(bossWarnTimer);
+  bossWarnTimer = setTimeout(() => bossWarn.classList.add('hidden'), 2400);
+}
+const coreVignette = document.createElement('div');
+coreVignette.id = 'coreVignette';
+document.body.appendChild(coreVignette);
+let coreVignetteTimer = 0;
+function flashCoreVignette() {
+  coreVignette.classList.remove('on'); void coreVignette.offsetWidth; coreVignette.classList.add('on');
+  clearTimeout(coreVignetteTimer);
+  coreVignetteTimer = setTimeout(() => coreVignette.classList.remove('on'), 480);
+}
 function showBossBanner(html, color, ms = 3800) {
   bossBanner.innerHTML = html;
   bossBanner.style.setProperty('--bc', color || '#ff5722');
@@ -810,7 +1002,7 @@ function makeTower(t) {
   coreGem.position.y = t.type === 'spikes' ? 0.22 : 1.05; coreGem.rotation.y = Math.PI / 4;
   if (t.type === 'spikes' || t.type === PLAYER_TOWER_TYPE) coreGem.visible = false;
   g.add(coreGem);
-  const badge = makeLabel('Lv1', RARITIES[1].color); badge.position.y = t.type === 'spikes' ? 1.55 : 3.35; badge.scale.set(1.5, 0.55, 1); g.add(badge);
+  const badge = makeCapsuleLabel('Lv1', RARITIES[1].color); badge.position.y = t.type === 'spikes' ? 1.35 : 3.1; badge.scale.set(1.5, 0.47, 1); g.add(badge);
   g.position.set(t.x, t.y, t.z);
   head.rotation.y = t.yaw || 0;
   scene.add(g);
@@ -827,8 +1019,9 @@ function towerBadgeText(tv) {
 function setTowerBadge(tv) {
   const a = tv.attrKey && ATTRIBUTES[tv.attrKey];
   tv.group.remove(tv.badge);
-  tv.badge = makeLabel(towerBadgeText(tv), tv.level >= 2 ? '#ffe082' : a ? a.color : '#f8fafc');
-  tv.badge.position.y = tv.type === 'spikes' ? 1.55 : 3.35; tv.badge.scale.set(2.6, 0.8, 1);
+  disposeSprite(tv.badge);
+  tv.badge = makeCapsuleLabel(towerBadgeText(tv), tv.level >= 2 ? '#ffe082' : a ? a.color : '#f8fafc');
+  tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1; tv.badge.scale.set(a ? 1.8 : 1.5, 0.47, 1);
   tv.group.add(tv.badge);
 }
 function applyTowerLook(tv, t) {
@@ -890,7 +1083,7 @@ function syncTowers(list) {
     tv.yaw = t.yaw;
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); towerViews.delete(id); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); towerViews.delete(id); }
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
   updateBuildBar();
@@ -954,12 +1147,60 @@ function burst(x, y, z, color, n = 10, power = 4) {
   }
 }
 
-function floatText(text, x, y, z, color) {
+function floatText(text, x, y, z, color, crit = false) {
   const sp = makeLabel(text, color);
-  sp.scale.set(1.6, 0.4, 1);
+  if (crit) sp.scale.set(2.5, 0.62, 1); else sp.scale.set(1.3, 0.33, 1);
   sp.position.set(x, y, z);
   scene.add(sp);
-  floaters.push({ sp, life: 0.9 });
+  if (floaters.length > 40) { const old = floaters.shift(); scene.remove(old.sp); disposeSprite(old.sp); }
+  floaters.push({ sp, life: crit ? 1.05 : 0.8, maxLife: crit ? 1.05 : 0.8, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
+}
+
+// ---------- 視覺升級：擊殺爆小方塊粒子（物件池 + 上限） ----------
+const VOXEL_MAX = 110;
+const voxelBits = [];
+const voxelBitMats = new Map();
+const voxelBitGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+function voxelBitMat(color) {
+  let m = voxelBitMats.get(color);
+  if (!m) { m = new THREE.MeshLambertMaterial({ color }); voxelBitMats.set(color, m); }
+  return m;
+}
+function voxelBurst(x, y, z, color, n = 10) {
+  for (let i = 0; i < n; i++) {
+    let b = voxelBits.find((v) => !v.active);
+    if (!b) {
+      if (voxelBits.length >= VOXEL_MAX) { b = voxelBits[(voxelBitCursor = (voxelBitCursor + 1) % voxelBits.length)]; }
+      else { b = { m: new THREE.Mesh(voxelBitGeo, voxelBitMat(color)), v: new THREE.Vector3(), active: false, life: 0, bounced: 0 }; voxelBits.push(b); scene.add(b.m); }
+    }
+    b.m.material = voxelBitMat(color);
+    b.m.visible = true; b.active = true;
+    b.m.position.set(x + (Math.random() - 0.5) * 0.4, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.4);
+    b.m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    b.m.scale.setScalar(0.8 + Math.random() * 0.5);
+    b.baseScale = b.m.scale.x;
+    const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 2.6;
+    b.v.set(Math.cos(a) * sp, 3.2 + Math.random() * 2.6, Math.sin(a) * sp);
+    b.life = 0.6; b.bounced = 0;
+  }
+}
+let voxelBitCursor = 0;
+function updateVoxelBits(dt) {
+  for (const b of voxelBits) {
+    if (!b.active) continue;
+    b.life -= dt;
+    if (b.life <= 0) { b.active = false; b.m.visible = false; continue; }
+    b.v.y -= 16 * dt;
+    b.m.position.addScaledVector(b.v, dt);
+    b.m.rotation.x += dt * 7; b.m.rotation.z += dt * 5;
+    const gy = Math.max(heightAt(b.m.position.x, b.m.position.z), 1.0) + 0.12;
+    if (b.m.position.y < gy) {
+      b.m.position.y = gy;
+      if (b.v.y < -1.2 && b.bounced < 1) { b.v.y = -b.v.y * 0.38; b.v.x *= 0.6; b.v.z *= 0.6; b.bounced++; }
+      else { b.v.set(0, 0, 0); }
+    }
+    b.m.scale.setScalar(b.baseScale * Math.min(1, b.life / 0.35));
+  }
 }
 
 function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
@@ -988,6 +1229,167 @@ const remotes = new Map();
 const mobViews = new Map();
 
 let camYaw = 0, camPitch = 0.28;
+
+
+// ---------- 視覺升級：怪物行進路線地面預覽線 ----------
+let mobPath = undefined; // undefined = 尚未收到；null = 尚未連通
+const pathPreview = new THREE.Group();
+pathPreview.visible = false;
+scene.add(pathPreview);
+const pathLineMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.8 }, uColor: { value: new THREE.Color(0xffb020) }, uGlow: { value: new THREE.Color(0xfff3c4) } },
+  vertexShader: 'attribute float aDist; varying float vDist; varying vec2 vUv; void main(){ vDist = aDist; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uTime; uniform float uOpacity; uniform vec3 uColor; uniform vec3 uGlow; varying float vDist; varying vec2 vUv;
+    void main(){
+      float f = fract(vDist * 0.75 - uTime * 0.9);
+      float dash = smoothstep(0.02, 0.12, f) * (1.0 - smoothstep(0.48, 0.6, f));
+      float across = abs(vUv.y - 0.5) * 2.0;
+      float core = 1.0 - smoothstep(0.35, 0.7, across);
+      float glow = (1.0 - smoothstep(0.2, 1.0, across)) * 0.45;
+      float a = (dash * core + glow * (0.35 + 0.65 * dash)) * uOpacity;
+      if (a < 0.01) discard;
+      gl_FragColor = vec4(mix(uColor, uGlow, dash * core * 0.55), a);
+    }`,
+});
+const pathArrowMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+const pathArrowGeo = (() => {
+  const g = new THREE.BufferGeometry();
+  // 平面箭頭（指向 +X），之後旋轉到 XZ 平面
+  const v = new Float32Array([0.55, 0, 0, -0.25, 0, 0.42, -0.05, 0, 0, -0.25, 0, -0.42, -0.05, 0, 0, 0.55, 0, 0]);
+  g.setAttribute('position', new THREE.BufferAttribute(v, 3));
+  return g;
+})();
+let pathOpacityCur = 0;
+function setMobPath(pth) {
+  mobPath = pth && pth.length >= 2 ? pth.map((q) => ({ x: q.x, z: q.z })) : null;
+  rebuildPathPreview();
+}
+function rebuildPathPreview() {
+  for (const c of [...pathPreview.children]) { pathPreview.remove(c); if (c.geometry && c.geometry !== pathArrowGeo) c.geometry.dispose(); }
+  if (!mobPath) { pathPreview.visible = false; return; }
+  const pts = mobPath;
+  const W = 0.46;
+  const pos = [], uv = [], dist = [], idx = [];
+  let acc = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+    const nx = -dz / len * W / 2, nz = dx / len * W / 2;
+    const base = pos.length / 3;
+    const y = FLOOR_Y + 0.06;
+    pos.push(a.x + nx, y, a.z + nz, a.x - nx, y, a.z - nz, b.x + nx, y, b.z + nz, b.x - nx, y, b.z - nz);
+    uv.push(0, 0, 0, 1, 1, 0, 1, 1);
+    dist.push(acc, acc, acc + len, acc + len);
+    idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+    acc += len;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
+  geo.setIndex(idx);
+  const line = new THREE.Mesh(geo, pathLineMat);
+  line.renderOrder = 3; line.frustumCulled = false;
+  pathPreview.add(line);
+  // 方向箭頭：沿路線每 ~3 格一個
+  let next = 1.5, run = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+    while (next <= run + len) {
+      const t = (next - run) / len;
+      const ar = new THREE.Mesh(pathArrowGeo, pathArrowMat);
+      ar.position.set(a.x + dx * t, FLOOR_Y + 0.07, a.z + dz * t);
+      ar.rotation.y = Math.atan2(-dz, dx);
+      ar.renderOrder = 4;
+      pathPreview.add(ar);
+      next += 3;
+    }
+    run += len;
+  }
+  pathPreview.visible = true;
+}
+let localPathSig = '';
+function syncLocalPath() {
+  // 伺服器的 path 只在部分事件附帶；本地用同一套 findPath 依地板與擋路塔即時重算，確保擴建／放塔／拆塔後立即更新
+  if (!playerTiles.size) return;
+  const tl = towerList();
+  const sig = [...playerTiles].sort().join(';') + '#' + tl.filter((t) => !(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)).map((t) => t.x + ',' + t.z).sort().join(';');
+  if (sig === localPathSig) return;
+  localPathSig = sig;
+  setMobPath(findPath(playerTiles, monsterTiles, blockingTowerTilesOf(tl)));
+}
+function updatePathPreview(dt, t) {
+  syncLocalPath();
+  pathLineMat.uniforms.uTime.value = t;
+  let target = 0;
+  if (mobPath && me.id) {
+    if (buildMode) target = 0.92;
+    else if (gs.crystalState === 'active') target = 0.13;
+    else target = 0.42;
+  }
+  pathOpacityCur += (target - pathOpacityCur) * Math.min(1, dt * 6);
+  pathLineMat.uniforms.uOpacity.value = pathOpacityCur;
+  pathArrowMat.opacity = pathOpacityCur * 0.95;
+  pathPreview.visible = !!mobPath && pathOpacityCur > 0.02;
+}
+
+// ---------- 視覺升級：頭頂標籤依距離淡出 + Lv1 砲台標籤規則 ----------
+const _lblPos = new THREE.Vector3();
+const _aimO = new THREE.Vector3(), _aimD = new THREE.Vector3(), _aimQ = new THREE.Vector3();
+function aimedTowerId() {
+  if (!me.id) return null;
+  raycaster.setFromCamera(_aimCenter, camera);
+  _aimO.copy(raycaster.ray.origin); _aimD.copy(raycaster.ray.direction);
+  let best = null, bestT = Infinity;
+  for (const [id, tv] of towerViews) {
+    const p = tv.group.position;
+    let hitT = -1;
+    for (let t = 0.3; t < 45; t += 0.2) {
+      _aimQ.copy(_aimO).addScaledVector(_aimD, t);
+      if (_aimQ.y < FLOOR_Y - 0.5) { if (_aimD.y < 0) break; continue; }
+      if (_aimQ.y > FLOOR_Y + 3.4) continue;
+      if (Math.hypot(_aimQ.x - p.x, _aimQ.z - p.z) < 1.15) { hitT = t; break; }
+    }
+    if (hitT < 0 && _aimD.y < -0.01) {
+      const t = (FLOOR_Y - _aimO.y) / _aimD.y;
+      if (t > 0 && t < 45) { _aimQ.copy(_aimO).addScaledVector(_aimD, t); if (Math.hypot(_aimQ.x - p.x, _aimQ.z - p.z) < 1.3) hitT = t; }
+    }
+    if (hitT >= 0 && hitT < bestT) { bestT = hitT; best = id; }
+  }
+  return best;
+}
+const _aimCenter = new THREE.Vector2(0, 0);
+function fadeLabel(sp, allow, near, far) {
+  if (!sp) return;
+  if (!allow) { sp.visible = false; return; }
+  sp.getWorldPosition(_lblPos);
+  const d = camera.position.distanceTo(_lblPos);
+  const a = d <= near ? 1 : d >= far ? 0 : 1 - (d - near) / (far - near);
+  sp.visible = a > 0.03;
+  sp.material.opacity = a;
+}
+function updateOverheadLabels() {
+  const aimed = aimedTowerId();
+  for (const [id, tv] of towerViews) fadeLabel(tv.badge, tv.level >= 2 || id === aimed, 28, 58);
+  for (const r of remotes.values()) fadeLabel(r.avatar.label, true, 22, 55);
+}
+
+// ---------- 視覺升級：環境動畫（雲、海浪、浪花、天空跟隨鏡頭） ----------
+function updateEnvironment(dt, t) {
+  skyDome.position.copy(camera.position);
+  for (const c of clouds) {
+    c.position.x += c.userData.speed * dt;
+    if (c.position.x > 180) c.position.x = -180;
+  }
+  if (seaTex) { seaTex.offset.x = (t * 0.012) % 1; seaTex.offset.y = (Math.sin(t * 0.25) * 0.02 + t * 0.006) % 1; }
+  const breathe = 0.5 + Math.sin(t * 1.6) * 0.5;
+  foamMat.opacity = 0.42 + breathe * 0.3;
+  foamGlowMat.opacity = 0.14 + breathe * 0.16;
+  const fs = 1 + breathe * 0.12;
+  rebuildFoam();
+}
 
 // ---------------- build mode ----------------
 let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove | removeTower
@@ -1268,7 +1670,7 @@ function tryPlace() {
 function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over; }
 function callNextWave() {
   if (!me.id) return;
-  if (!canCallNextWave()) { showMsg('無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
+  if (!canCallNextWave()) { showMsg(touchMode ? '無盡模式開戰中才能點「下一波」呼叫下一波' : '無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
   send({ type: 'next_wave' });
 }
 function canPickDifficulty() { return (gs.crystalState === 'ready' || gs.crystalState === 'shattered') && !gs.over; }
@@ -1508,6 +1910,7 @@ function syncTiles(m, animate) {
 }
 
 function applyGame(m) {
+  if (m.path !== undefined) setMobPath(m.path);
   if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
   if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
@@ -1531,8 +1934,8 @@ function updateTopHud() {
   const dl = gs.difficulty && DIFFICULTIES[gs.difficulty] ? DIFFICULTIES[gs.difficulty].label : '';
   const badge = $('crystalText');
   let info = '';
-  if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
-  else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = '按 [G] 或 [Enter] 開始無盡模式'; }
+  if (gs.crystalState === 'dormant') { badge.textContent = '怪物水晶：沉睡中'; info = touchMode ? '點下方「建造」，選地板連到怪物水晶' : '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
+  else if (gs.crystalState === 'ready') { badge.textContent = '怪物水晶：已連通'; info = touchMode ? '點「▶ 開始無盡模式」按鈕開始' : '按 [G] 或 [Enter] 開始無盡模式'; }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
     badge.textContent = '無盡模式 · 第 ' + gs.endlessWave + ' 波';
     const left = gs.nextWaveIn ? Math.max(0, gs.nextWaveIn - (performance.now() - (gs.nextWaveSeen || performance.now())) / 1000) : 0;
@@ -1547,9 +1950,8 @@ function updateTopHud() {
   const banner = $('diffBanner');
   if (canPickDifficulty()) {
     banner.classList.remove('hidden');
-    $('diffTitle').textContent = gs.crystalState === 'shattered'
-      ? '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式'
-      : '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
+    $('diffTitle').textContent = touchMode ? '已連通怪物水晶！點下方按鈕開始無盡模式' : '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式';
+    $('diffSub').textContent = touchMode ? '點「▶ 開始無盡模式」即可開戰' : '若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可';
   } else banner.classList.add('hidden');
   $('nextWaveBtn').classList.toggle('hidden', !canCallNextWave());
 }
@@ -1657,6 +2059,7 @@ function handle(m) {
     }
     case 'tile_rejected': clearPendingTiles(); showMsg(m.reason); break;
     case 'tile_removed': {
+      if (m.path !== undefined) setMobPath(m.path);
       const rk = tkey(m.gx, m.gz);
       pendingTiles.delete(rk);
       playerTiles.delete(rk);
@@ -1668,7 +2071,7 @@ function handle(m) {
       break;
     }
     case 'tile_remove_rejected': showMsg(m.reason); break;
-    case 'path_updated': if (m.towers) syncTowers(m.towers); break;
+    case 'path_updated': if (m.towers) syncTowers(m.towers); if (m.path !== undefined) setMobPath(m.path); break;
     case 'wave_cleared': {
       applyGame(m);
       audio.playSfx('victory');
@@ -1682,7 +2085,7 @@ function handle(m) {
       burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6);
       break;
     }
-    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
+    case 'crystal_ready': applyGame(m); showMsg(touchMode ? '已連通怪物水晶！點「▶ 開始無盡模式」按鈕開始' : '已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
     case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + m.label + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
     case 'next_wave_called':
       applyGame(m);
@@ -1844,9 +2247,9 @@ function handle(m) {
     case 'hit': {
       audio.playSfx(m.crit ? 'headshot' : 'hit');
       const mv = mobViews.get(m.mobId);
-      if (mv) mv.flash = 0.12;
+      if (mv) mv.flash = 0.08;
       const fxColor = m.fx === 'fire' ? '#ff7043' : m.fx === 'poison' ? '#76ff03' : m.fx === 'lightning' ? '#e040fb' : null;
-      floatText((m.crit ? '爆頭 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, fxColor || (m.crit ? '#ffd54f' : '#ffffff'));
+      floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit);
       burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 5, 3);
       break;
     }
@@ -1854,7 +2257,7 @@ function handle(m) {
       const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
       if (m.boss) bossState.set(m.boss.id, m.boss);
       updateBossHud();
-      showBossBanner('⚠️ 第 ' + m.wave + ' 波 BOSS 來襲：' + d.name + '！<small>' + d.icon + ' ' + d.skill + '・' + d.skillTag + '</small>', d.color, 4200);
+      showBossWarning(d, m.wave);
       audio.playBossAlarm();
       newestBossId = m.boss ? m.boss.id : newestBossId;
       syncBossMusic(true, m.kind);
@@ -1897,7 +2300,7 @@ function handle(m) {
       audio.playSfx('mobDeath');
       const mv = mobViews.get(m.mobId);
       if (mv) { mv.alive = false; mv.group.visible = false; }
-      burst(m.x, m.y, m.z, mobColor(m.kind), 26, 7);
+      voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), BOSS_DEFS[m.kind] ? 12 : 8 + Math.floor(Math.random() * 5));
       floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
       if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
       break;
@@ -1913,6 +2316,7 @@ function handle(m) {
       gs.coreHp = m.coreHp;
       updateTopHud();
       showMsg('核心受到 ' + m.dmg + ' 點傷害！');
+      flashCoreVignette();
       burst(CORE_POS.x, CORE_POS.y + 3, CORE_POS.z, 0x4fc3f7, 14, 5);
       break;
     }
@@ -2619,7 +3023,7 @@ function tick() {
         if (ex.dome && ex.dome.visible) { ex.dome.rotation.y += dt * 0.8; ex.dome.material.opacity = 0.22 + Math.sin(mv.bob * 1.5) * 0.06; }
       }
       mv.flash = Math.max(0, mv.flash - dt);
-      const tint = mv.flash > 0 ? 0xaa2222 : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
+      const tint = mv.flash > 0 ? 0xffffff : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
       g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(tint); });
       mv.bar.quaternion.copy(camera.quaternion);
     }
@@ -2650,15 +3054,21 @@ function tick() {
   }
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
-    f.life -= dt; f.sp.position.y += dt * 1.6;
-    f.sp.material.opacity = Math.max(0, f.life / 0.9);
-    if (f.life <= 0) { scene.remove(f.sp); floaters.splice(i, 1); }
+    f.life -= dt;
+    if (f.crit) { const k = 1 - f.life / f.maxLife; f.sp.position.y += dt * (3.2 - k * 3.6); f.sp.position.x += (f.vx || 0) * dt; }
+    else f.sp.position.y += dt * 1.5;
+    f.sp.material.opacity = Math.max(0, Math.min(1, f.life / (f.maxLife * 0.6)));
+    if (f.life <= 0) { scene.remove(f.sp); disposeSprite(f.sp); floaters.splice(i, 1); }
   }
   for (let i = tracers.length - 1; i >= 0; i--) {
     const t = tracers[i];
     t.life -= dt;
     if (t.life <= 0) { scene.remove(t.m); tracers.splice(i, 1); }
   }
+  updateVoxelBits(dt);
+  updateEnvironment(dt, elapsed);
+  updatePathPreview(dt, elapsed);
+  if (me.id) updateOverheadLabels();
   renderer.render(scene, camera);
 }
 
@@ -2823,7 +3233,7 @@ function trySocketCore() {
   send({ type: 'socket_tower_core', towerId: socketTarget.id, itemId: core.id });
 }
 function tryUpgradeTower() {
-  if (!socketTarget) { showMsg(nearTower() ? '離防禦塔太遠' : '請走到防禦塔旁邊（6 格內）再按 [U] 升級'); return; }
+  if (!socketTarget) { showMsg(nearTower() ? '離防禦塔太遠' : (touchMode ? '請走到防禦塔旁邊（6 格內）再點「強化」升級' : '請走到防禦塔旁邊（6 格內）再按 [U] 升級')); return; }
   if (socketTarget.level >= TOWER_MAX_LEVEL) { showMsg('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL); return; }
   if (!hammerCount()) { showMsg('背包裡沒有強化鎚（打怪會掉落）'); return; }
   send({ type: 'upgrade_tower', towerId: socketTarget.id });
@@ -2895,7 +3305,7 @@ function attrGroups() {
 }
 function hammerRow(count) {
   const it = inv.items.find((x) => x.kind === 'hammer');
-  return '<div class="invItem" style="--rc:#ffc107;border-left-color:#ffc107" title="走到防禦塔旁按 [U] 升級"><span class="cntBadge">×' + count + '</span>'
+  return '<div class="invItem" style="--rc:#ffc107;border-left-color:#ffc107" title="' + (touchMode ? '走到防禦塔旁點「強化」升級' : '走到防禦塔旁按 [U] 升級') + '"><span class="cntBadge">×' + count + '</span>'
     + '<div class="cardIco">' + icon('hammer') + '</div>'
     + '<div class="invName" style="color:#ffe082">強化鎚 ×' + count + '</div>'
     + '<div class="invStats"><span><kbd>U</kbd> 升級塔</span></div>'
@@ -2953,7 +3363,7 @@ function renderInventory() {
       return '<div class="invTowerCard' + (isPT ? ' pt' : '') + '"><div class="tIco">' + icon(def.icon) + '</div><div class="tMeta"><b>[' + (i + 1) + '] ' + def.name + (isPT ? ' · 免費' : '') + '</b><small>' + esc(def.desc || '') + '</small></div></div>';
     }).join('') + '</div>';
     bodyHtml = '<h3>本次攜帶防禦塔</h3>' + towerStrip
-      + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">還沒有強化鎚（打怪會掉落，走到塔旁按 [U] 升級）</div>') + '</div>'
+      + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">' + (touchMode ? '還沒有強化鎚（打怪會掉落，走到塔旁點「強化」升級）' : '還沒有強化鎚（打怪會掉落，走到塔旁按 [U] 升級）') + '</div>') + '</div>'
       + '<h3>元素屬性 <span class="n">' + cores.length + '</span></h3><div class="invList">' + (groups.length ? groups.map(attrRow).join('') : '<div class="invEmpty">還沒有元素屬性（🔥火焰 ❄️寒冰 ⚡雷電 ☠️劇毒）</div>') + '</div>'
       + '<div class="invFoot"><span><kbd>E</kbd>' + icon('attr_fire').replace('<svg', '<svg class="pIco"') + '裝屬性</span><span><kbd>U</kbd>' + icon('hammer').replace('<svg', '<svg class="pIco"') + '強化鎚升級塔</span></div>';
   }
@@ -3085,6 +3495,8 @@ function applyTouchMode(on) {
     suppressUnlockMenu = true; document.exitPointerLock();
   }
   syncTouchToggleUI();
+  updateTopHud();
+  if (invOpen) renderInventory();
   if (touchControlsReady) updateTouchUI();
   if (touchMode && window.innerWidth < window.innerHeight) showRotateHint();
 }

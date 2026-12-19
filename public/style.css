@@ -711,3 +711,53 @@ body.touchMode .dmgToggleBtn { top: auto; }
   .lobbyTab { font-size: 12px; padding: 6px 6px; }
   .lobbyBanner { font-size: 11.5px; padding: 6px 8px; }
 }
+
+/* ===== 視覺升級：Boss 進場 WARNING 警告條 ===== */
+#bossWarn { position: fixed; top: 30.5%; left: 0; right: 0; z-index: 33; pointer-events: none; display: flex; flex-direction: column; --wc: #ff5722; }
+#bossWarn.hidden { display: none !important; }
+#bossWarn.play { animation: bwShow 2.4s ease-out forwards; }
+.bwStripe { height: 16px; background: repeating-linear-gradient(-55deg, #141414 0 18px, var(--wc) 18px 36px, #141414 36px 36px);
+  background-size: 84px 100%; animation: bwStripeMove .7s linear infinite; border-top: 2px solid rgba(0,0,0,.6); border-bottom: 2px solid rgba(0,0,0,.6); box-shadow: 0 0 18px var(--wc); }
+.bwBody { text-align: center; padding: 8px 16px 10px; color: #fff;
+  background: linear-gradient(180deg, rgba(12,6,10,.86), rgba(6,4,10,.8)); border-top: 1px solid color-mix(in srgb, var(--wc) 70%, #fff); border-bottom: 1px solid color-mix(in srgb, var(--wc) 70%, #fff); }
+.bwTitle { font-weight: 900; font-size: 30px; letter-spacing: 8px; color: #fff4c2; text-shadow: 0 3px 0 #000, 0 0 16px var(--wc); animation: bwPulse .45s ease-in-out infinite alternate; }
+.bwName { margin-top: 2px; font-weight: 900; font-size: 24px; color: var(--wc); text-shadow: 0 2px 0 #000, 0 0 12px var(--wc); }
+.bwSub { margin-top: 2px; font-size: 14px; font-weight: 700; color: #f1f5f9; text-shadow: 0 2px 0 #000; letter-spacing: 1px; }
+@keyframes bwStripeMove { from { background-position: 0 0; } to { background-position: 84px 0; } }
+@keyframes bwPulse { from { opacity: .72; transform: scale(.98); } to { opacity: 1; transform: scale(1.04); } }
+@keyframes bwShow { 0% { opacity: 0; transform: scaleX(.2); } 10% { opacity: 1; transform: scaleX(1.02); } 16% { transform: scaleX(1); } 82% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ===== 視覺升級：基地水晶受擊紅色暈影 ===== */
+#coreVignette { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0; box-shadow: inset 0 0 140px 50px rgba(239, 30, 30, .7); }
+#coreVignette.on { animation: coreHitFlash .45s ease-out; }
+@keyframes coreHitFlash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ===== 手機上方 HUD 瘦身 ===== */
+@media (pointer: coarse), (max-height: 520px), (max-width: 900px) {
+  body.touchMode .top-left { width: 146px; padding: 4px 6px; top: 6px; left: 6px; font-size: 12px; }
+  body.touchMode .top-left .row { margin: 1px 0; gap: 4px; }
+  body.touchMode .top-left .bar { height: 10px; }
+  body.touchMode .gold { font-size: 13px; }
+  body.touchMode .top-center { width: 206px; top: 6px; padding: 3px 6px 4px; font-size: 12px; }
+  body.touchMode .waveBadge { font-size: 12px; padding: 0 8px; margin-bottom: 1px; }
+  body.touchMode .waveInfo { font-size: 10.5px; margin-top: 1px; line-height: 1.25; }
+  body.touchMode .top-right { top: 6px; right: 6px; padding: 4px 5px; }
+  body.touchMode .pill { font-size: 11px; padding: 0 5px; }
+  body.touchMode .settingsBtn { margin-top: 2px; padding: 2px 8px; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  body.touchMode .top-left { width: 98px; padding: 3px 5px; }
+  body.touchMode .top-center { width: 146px; }
+  body.touchMode .top-right { max-width: 60px; padding: 3px; }
+}
+@media (max-height: 520px) {
+  body.touchMode #bossWarn { top: 27%; }
+  body.touchMode .bwStripe { height: 10px; }
+  body.touchMode .bwBody { padding: 4px 10px 6px; }
+  body.touchMode .bwTitle { font-size: 20px; letter-spacing: 5px; }
+  body.touchMode .bwName { font-size: 16px; }
+  body.touchMode .bwSub { font-size: 11px; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  body.touchMode #bossWarn { top: 30%; }
+}

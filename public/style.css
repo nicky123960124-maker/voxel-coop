@@ -358,3 +358,63 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 #bossBanner.hidden { display: none; }
 #bossBanner.pop { animation: bossPop .45s ease-out; }
 @keyframes bossPop { 0% { transform: translate(-50%, -50%) scale(.6); opacity: 0; } 70% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(1); } }
+
+/* ---------- 鑽石 / 大廳（科技樹・造型商店）/ 寒霜光環 ---------- */
+.diaIco { font-size: 16px; line-height: 1; filter: drop-shadow(0 0 4px rgba(56, 220, 255, .8)); }
+.diaRow { margin-top: 4px; gap: 6px; }
+.dia { color: #67e8f9; text-shadow: 0 0 8px rgba(34, 211, 238, .6), 1px 1px 0 #000; font-size: 16px; }
+.diaLoginHint { margin-top: 8px; font-size: 12px; color: #a5f3fc; background: rgba(8, 47, 73, .55); border: 1px solid rgba(103, 232, 249, .35); border-radius: 10px; padding: 6px 10px; }
+.invItem button.sellBtn.diaSell { background: linear-gradient(180deg, #0891b2, #155e75); border-color: #67e8f9; color: #ecfeff; box-shadow: 0 0 8px rgba(34, 211, 238, .35); }
+.invItem button.sellBtn.diaSell:hover { background: linear-gradient(180deg, #06b6d4, #0e7490); }
+.invDiamond { display: inline-flex; align-items: center; gap: 4px; color: #67e8f9; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(8, 47, 73, .6); border: 1px solid rgba(103, 232, 249, .4); }
+#toLobbyBtn.lobbyBtn { background: linear-gradient(180deg, #0e7490, #155e75); border-color: #67e8f9; color: #ecfeff; }
+
+#lobby { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(10, 20, 40, .55), rgba(2, 6, 16, .85)); backdrop-filter: blur(6px); }
+#lobby.hidden { display: none; }
+.lobbyCard { width: min(920px, 94vw); max-height: 92vh; display: flex; flex-direction: column; color: #e2e8f0; background: linear-gradient(160deg, rgba(15, 23, 42, .92), rgba(8, 15, 30, .94)); border: 1px solid rgba(148, 163, 184, .28); border-radius: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08); padding: 18px 22px 14px; }
+.lobbyHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lobbyTitle { display: flex; align-items: center; gap: 12px; }
+.lobbyTitle h1 { margin: 0; font-size: 26px; letter-spacing: 2px; }
+.lobbyTitle small { color: #94a3b8; }
+.loginEmblem.small { width: 44px; height: 44px; }
+.loginEmblem.small svg { width: 40px; height: 40px; }
+.lobbyDia { display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 800; color: #67e8f9; padding: 6px 16px; border-radius: 999px; background: rgba(8, 47, 73, .7); border: 1px solid rgba(103, 232, 249, .5); box-shadow: 0 0 18px rgba(34, 211, 238, .25); }
+.lobbyDia .diaIco { font-size: 24px; }
+.lobbyTabs { display: flex; gap: 8px; margin: 14px 0 10px; }
+.lobbyTab { flex: 1; padding: 9px 10px; border-radius: 12px; border: 1px solid rgba(148, 163, 184, .3); background: rgba(30, 41, 59, .7); color: #cbd5e1; font-size: 15px; font-weight: 700; cursor: pointer; }
+.lobbyTab.active { background: linear-gradient(180deg, #2563eb, #1d4ed8); border-color: #93c5fd; color: #fff; box-shadow: 0 0 14px rgba(59, 130, 246, .45); }
+.lobbyBody { overflow-y: auto; padding: 4px 2px; min-height: 300px; }
+.lobbyPane.hidden { display: none; }
+#lobbyRecord { text-align: left; }
+.lobbySummary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.lobbySummary .sumItem { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(30, 41, 59, .65); border: 1px solid rgba(148, 163, 184, .22); font-size: 13px; }
+.lobbySummary .sumItem b { margin-left: auto; color: #fde68a; }
+.lobbyEnter { width: 100%; padding: 12px; font-size: 18px; font-weight: 800; border-radius: 12px; border: 1px solid #86efac; background: linear-gradient(180deg, #22c55e, #15803d); color: #fff; cursor: pointer; }
+#lobbySwitchBtn { width: 100%; margin-top: 8px; }
+.techGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.techNode { display: flex; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(30, 41, 59, .7); border: 1px solid rgba(148, 163, 184, .25); }
+.techNode .techIco { font-size: 32px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: rgba(15, 23, 42, .8); }
+.techInfo { flex: 1; min-width: 0; }
+.techInfo b { font-size: 16px; }
+.techInfo .techDesc { font-size: 12px; color: #cbd5e1; margin: 2px 0 6px; }
+.techPips { display: flex; gap: 3px; margin-bottom: 8px; }
+.techPips i { flex: 1; height: 7px; border-radius: 3px; background: rgba(148, 163, 184, .25); }
+.techPips i.on { background: linear-gradient(90deg, #22d3ee, #a78bfa); box-shadow: 0 0 6px rgba(34, 211, 238, .6); }
+.techBuy { width: 100%; padding: 6px; border-radius: 10px; border: 1px solid #67e8f9; background: linear-gradient(180deg, #0891b2, #155e75); color: #ecfeff; font-weight: 700; cursor: pointer; }
+.techBuy:disabled { opacity: .5; cursor: default; filter: grayscale(.4); }
+.techBuy.maxed { background: linear-gradient(180deg, #a16207, #713f12); border-color: #fde68a; }
+.skinGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.skinCard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px; border-radius: 14px; background: rgba(30, 41, 59, .7); border: 1px solid rgba(148, 163, 184, .25); }
+.skinCard.equipped { border-color: #86efac; box-shadow: 0 0 14px rgba(74, 222, 128, .35); }
+.skinCard svg { width: 84px; height: 104px; image-rendering: pixelated; }
+.skinCard b { font-size: 15px; }
+.skinCard .skinDesc { font-size: 11px; color: #94a3b8; text-align: center; min-height: 28px; }
+.skinCard .eqTag2 { position: absolute; top: 6px; right: 6px; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: #16a34a; color: #fff; }
+.skinBtn { width: 100%; padding: 6px; border-radius: 10px; font-weight: 700; cursor: pointer; border: 1px solid #67e8f9; background: linear-gradient(180deg, #0891b2, #155e75); color: #ecfeff; }
+.skinBtn.equip { border-color: #93c5fd; background: linear-gradient(180deg, #2563eb, #1d4ed8); }
+.skinBtn:disabled { opacity: .55; cursor: default; }
+#lobbyErr { min-height: 18px; margin: 6px 0 0; text-align: center; }
+
+#frostTint { position: fixed; inset: 0; pointer-events: none; z-index: 5; box-shadow: inset 0 0 120px 40px rgba(56, 189, 248, .55); transition: opacity .3s; }
+#frostTint.hidden { display: none; }
+#frostTint span { position: absolute; top: 34%; left: 50%; transform: translateX(-50%); color: #e0f2fe; font-weight: 700; font-size: 14px; padding: 4px 12px; border-radius: 999px; background: rgba(8, 47, 73, .55); border: 1px solid rgba(125, 211, 252, .6); text-shadow: 0 1px 2px #000; }

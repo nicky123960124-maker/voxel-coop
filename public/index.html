@@ -32,6 +32,7 @@
   <div class="panel glass top-left">
     <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
+    <div class="row diaRow" title="鑽石：賣掉武器獲得，可在大廳升級科技樹或買造型"><span class="diaIco">💎</span><b id="diamondText" class="dia">0</b></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">突擊步槍 Lv1</b><span id="ammoText">30 / 30</span></div>
   </div>
 
@@ -112,9 +113,38 @@
       <button id="setTest" type="button">測試音效</button>
       <button id="setReset" type="button">恢復預設</button>
       <button id="restartGameBtn" type="button">🔄 重新開始遊戲</button>
+      <button id="toLobbyBtn" type="button" class="lobbyBtn">💎 返回大廳（科技樹／造型）</button>
       <button id="setClose" type="button" class="primary">繼續遊戲 / 關閉</button>
     </div>
     <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
+  </div>
+</div>
+
+<div id="frostTint" class="hidden"><span>❄️ 寒霜光環：移動速度 -25%</span></div>
+
+<div id="lobby" class="hidden">
+  <div class="lobbyCard">
+    <div class="lobbyHead">
+      <div class="lobbyTitle"><span class="loginEmblem small" data-ico="crystal"></span><div><h1>大廳</h1><small id="lobbyWho">—</small></div></div>
+      <div class="lobbyDia" title="鑽石餘額"><span class="diaIco">💎</span><b id="lobbyDiaText">0</b></div>
+    </div>
+    <div class="lobbyTabs">
+      <button type="button" class="lobbyTab active" data-tab="home">🏠 開始遊戲</button>
+      <button type="button" class="lobbyTab" data-tab="tech">🧬 角色科技樹</button>
+      <button type="button" class="lobbyTab" data-tab="skins">🎨 造型商店</button>
+    </div>
+    <div class="lobbyBody">
+      <div class="lobbyPane" data-pane="home">
+        <div id="lobbyRecord" class="recordBox"></div>
+        <div class="lobbySummary" id="lobbySummary"></div>
+        <button id="lobbyEnterBtn" type="button" class="lobbyEnter">▶ 進入世界</button>
+        <button id="lobbySwitchBtn" type="button" class="guestBtn">切換帳號 / 登出</button>
+        <p class="small" id="lobbyGuestNote"></p>
+      </div>
+      <div class="lobbyPane hidden" data-pane="tech"><div id="techGrid" class="techGrid"></div><p class="small">科技樹為永久升級，效果在遊戲中自動生效。</p></div>
+      <div class="lobbyPane hidden" data-pane="skins"><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
+    </div>
+    <p id="lobbyErr" class="err"></p>
   </div>
 </div>
 
@@ -129,7 +159,8 @@
     </div>
     <input id="nick" maxlength="12" placeholder="帳號 / 名字" autocomplete="username" />
     <input id="pw" type="password" maxlength="64" placeholder="密碼（至少 4 個字）" autocomplete="current-password" />
-    <button id="joinBtn">登入並進入世界</button>
+    <button id="joinBtn">登入並進入大廳</button>
+    <div id="diaLoginHint" class="diaLoginHint">💎 賣掉不要的武器可獲得鑽石，登入後可在大廳升級角色科技樹或購買造型</div>
     <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
     <div id="recordBox" class="recordBox hidden"></div>
     <p id="joinErr" class="err"></p>

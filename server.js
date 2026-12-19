@@ -9,6 +9,7 @@ import {
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, canBuildTower,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   ATTRIBUTES, ATTRIBUTE_IDS, attributePower, towerLevelMult, BOSS_DEFS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
+  sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -27,6 +28,9 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
+  '/bgm_boss_lava.mp3': ['public/bgm_boss_lava.mp3', 'audio/mpeg'],
+  '/bgm_boss_frost.mp3': ['public/bgm_boss_frost.mp3', 'audio/mpeg'],
+  '/bgm_boss_void.mp3': ['public/bgm_boss_void.mp3', 'audio/mpeg'],
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],
 };
 
@@ -77,12 +81,23 @@ function publicMob(m) {
 }
 function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
-    gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey };
+    gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
+    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled };
 }
 function publicTower(t) { return { id: t.id, type: t.type, x: t.x, y: t.y, z: t.z, ownerId: t.ownerId, yaw: r2(t.yaw), level: t.level || 1, attribute: t.attribute || null, attrItem: t.attrItem || null, stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, damage: r2(towerDamage(t)), paidCost: t.paidCost }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item }; }
 function towerDamage(t) { return TOWER_DEFS[t.type].damage * towerLevelMult(t.level || 1).dmg; }
-function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, preferredCoreId: p.preferredCoreId || null, gold: p.gold }; }
+function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, preferredCoreId: p.preferredCoreId || null, gold: p.gold, diamonds: p.diamonds || 0 }; }
+// 科技樹加成套用到玩家（大廳升級後也會即時套用）
+function applyTech(p, tree) {
+  p.techTree = tree && typeof tree === 'object' ? tree : {};
+  const b = techBonuses(p.techTree);
+  const oldMax = p.maxHp || 100;
+  p.maxHp = b.maxHp; p.dmgMult = b.dmgMult; p.speedMult = b.speedMult; p.startGold = b.startGold; p.luckMult = b.luckMult;
+  if (p.maxHp > oldMax && p.hp > 0) p.hp += p.maxHp - oldMax;
+  if (p.hp > p.maxHp) p.hp = p.maxHp;
+}
+function metaPayload(p) { return { type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {}, skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD }; }
 function damageBoard() {
   const list = [...players.values()].map((p) => ({ id: p.id, name: p.name, damage: Math.round(p.damageDealt || 0), kills: p.kills }));
   list.sort((a, b) => b.damage - a.damage || b.kills - a.kills);
@@ -242,6 +257,8 @@ function bossTick(sdt) {
   // 極寒領主：寒霜光環（被麻痺的塔也一起標記）
   const frosts = bosses.filter((m) => m.kind === 'boss_frost');
   for (const t of towers) t.frosted = frosts.some((b) => Math.hypot(b.x - t.x, b.z - t.z) <= FROST_AURA_RADIUS);
+  // 極寒領主：寒霜光環也會凍傷附近玩家（移動速度 -25%）
+  for (const p of players.values()) p.chilled = p.hp > 0 && frosts.some((b) => Math.hypot(b.x - p.x, b.z - p.z) <= FROST_AURA_RADIUS);
   if (!bosses.length) return;
   for (const b of bosses) {
     if (!mobs.includes(b)) continue;
@@ -424,7 +441,7 @@ function fullReset() {
   initWorld();
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
-    p.gold = START_GOLD; p.kills = 0; p.hp = 100; p.damageDealt = 0;
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
     if (!p.accountKey) { p.inventory = []; p.preferredCoreId = null; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
     send(p.ws, invPayload(p));
   }
@@ -565,15 +582,22 @@ function sellItem(p, msg) {
   if (idx < 0) return send(p.ws, { type: 'sell_rejected', reason: '背包裡沒有這個物品（裝備中的武器不能賣）' });
   const it = p.inventory.splice(idx, 1)[0];
   if (p.preferredCoreId === it.id) p.preferredCoreId = null;
+  if (isWeaponItem(it)) {
+    const dia = sellDiamondPrice(it);
+    p.diamonds = (p.diamonds || 0) + dia;
+    send(p.ws, invPayload(p));
+    send(p.ws, { type: 'item_sold', item: it, price: 0, diamonds: dia, diamondTotal: p.diamonds, gold: p.gold, guest: !p.accountKey });
+    return;
+  }
   const price = sellPrice(it);
   p.gold += price;
   send(p.ws, invPayload(p));
-  send(p.ws, { type: 'item_sold', item: it, price, gold: p.gold });
+  send(p.ws, { type: 'item_sold', item: it, price, diamonds: 0, diamondTotal: p.diamonds || 0, gold: p.gold });
 }
-// 一鍵賣出多餘裝備：賣掉背包裡所有武器、屬性、鎚子以外… 保留：最高等級的屬性 1 個、全部強化鎚，以及比目前裝備更好的武器
+// 一鍵賣出多餘裝備：保留每種屬性各 1 個、全部強化鎚，以及比目前裝備更好的武器
+// 武器 → 鑽石；屬性 / 強化鎚 → 金幣
 function sellAllUnused(p) {
   const keep = new Set();
-  // 純屬性：每種元素至少保留 1 個（優先保留「設優先」的那個），同元素多出來的才賣
   const keptEl = new Set();
   const prefAttr = p.inventory.find((it) => isAttr(it) && it.id === p.preferredCoreId);
   if (prefAttr) { keep.add(prefAttr.id); keptEl.add(prefAttr.element); }
@@ -585,12 +609,17 @@ function sellAllUnused(p) {
       if ((it.level || 1) > (cur.level || 1)) keep.add(it.id);
     }
   }
-  let total = 0, count = 0;
-  p.inventory = p.inventory.filter((it) => { if (keep.has(it.id)) return true; total += sellPrice(it); count++; return false; });
+  let total = 0, dia = 0, count = 0;
+  p.inventory = p.inventory.filter((it) => {
+    if (keep.has(it.id)) return true;
+    if (isWeaponItem(it)) dia += sellDiamondPrice(it); else total += sellPrice(it);
+    count++; return false;
+  });
   if (!count) return send(p.ws, { type: 'sell_rejected', reason: '沒有可賣的多餘裝備（會保留強化鎚、每種屬性各 1 個與比身上更好的武器）' });
   p.gold += total;
+  p.diamonds = (p.diamonds || 0) + dia;
   send(p.ws, invPayload(p));
-  send(p.ws, { type: 'item_sold', count, price: total, gold: p.gold, bulk: true });
+  send(p.ws, { type: 'item_sold', count, price: total, diamonds: dia, diamondTotal: p.diamonds, gold: p.gold, bulk: true, guest: !p.accountKey });
 }
 
 function killMob(m, by) {
@@ -602,11 +631,13 @@ function killMob(m, by) {
   for (const p of players.values()) p.gold += m.gold;
   broadcast({ type: 'mob_died', mobId: m.id, by, kills: killer ? killer.kills : 0, gold: m.gold, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z), kind: m.kind });
   killCounter++;
-  if (Math.random() < DROP_CHANCE) spawnLoot(rollLootDrop(game.difficulty || 'easy'), m.x, m.z);
+  const luckOwner = killer || null;
+  const luck = luckOwner ? (luckOwner.luckMult || 1) : 1;
+  if (Math.random() < Math.min(0.95, DROP_CHANCE * luck)) spawnLoot(rollLootDrop(game.difficulty || 'easy'), m.x, m.z);
   // 強化鎚：魔像 45%、每第 4 隻怪保底、其餘 12%
-  const hammerChance = m.kind === 'golem' ? 0.45 : 0.12;
+  const hammerChance = (m.kind === 'golem' ? 0.45 : 0.12) * luck;
   if (m.boss) bossDeathRewards(m);
-  else if (!m.summoned && (killCounter % 4 === 0 || Math.random() < hammerChance)) spawnLoot(makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
+  else if (!m.summoned && (killCounter % 4 === 0 || Math.random() < Math.min(0.95, hammerChance))) spawnLoot(makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
   if (killer && killer.accountKey) scheduleSave(killer);
 }
 function handleShot(p, origin, dir) {
@@ -634,12 +665,12 @@ function firePellet(p, origin, dir, gun, def, mult, pellet) {
   if (!best) return;
   const headY = best.kind === 'slime' ? 0.95 : best.kind === 'golem' ? 1.7 : 1.05;
   const crit = end.y > best.y + headY;
-  const base = def.baseDamage * mult;
+  const base = def.baseDamage * mult * (p.dmgMult || 1);
   damageMob(p.id, best, Math.round(crit ? base * def.headMult : base), crit, gun.weaponType === 'sniper' ? 0.8 : 0.3);
 }
 function handleMelee(p, origin, dir) {
   const blade = p.equippedBlade, bdef = WEAPON_DEFS.blade;
-  const bdmg = Math.round(bdef.baseDamage * (RARITIES[blade.level] || RARITIES[1]).dmgMult);
+  const bdmg = Math.round(bdef.baseDamage * (RARITIES[blade.level] || RARITIES[1]).dmgMult * (p.dmgMult || 1));
   broadcast({ type: 'melee', id: p.id, origin, dir, bladeLevel: blade.level });
   const flat = norm({ x: dir.x, y: 0, z: dir.z });
   for (const m of [...mobs]) {
@@ -651,6 +682,33 @@ function handleMelee(p, origin, dir) {
     if (dot < Math.cos((110 * Math.PI) / 180 / 2)) continue;
     damageMob(p.id, m, bdmg, false, 0);
   }
+}
+
+function guestMeta(p, msg) {
+  if (p.accountKey) return send(p.ws, { type: 'meta_rejected', reason: '登入帳號請使用大廳購買' });
+  p.ownedSkins = normalizeOwnedSkins(p.ownedSkins);
+  p.techTree = cleanTech(p.techTree);
+  if (msg.action === 'upgrade') {
+    const node = TECH_NODES[String(msg.nodeId || '')];
+    if (!node) return send(p.ws, { type: 'meta_rejected', reason: '未知的科技項目' });
+    const lv = techLevel(p.techTree, node.id);
+    if (lv >= node.max) return send(p.ws, { type: 'meta_rejected', reason: node.name + ' 已經滿級了' });
+    const cost = techCost(node.id, lv);
+    if ((p.diamonds || 0) < cost) return send(p.ws, { type: 'meta_rejected', reason: '鑽石不足（需要 ' + cost + '💎）' });
+    p.diamonds -= cost; p.techTree[node.id] = lv + 1; applyTech(p, p.techTree);
+  } else {
+    const skin = SKINS[String(msg.skinId || '')];
+    if (!skin) return send(p.ws, { type: 'meta_rejected', reason: '未知的造型' });
+    if (msg.action === 'buy') {
+      if (p.ownedSkins.includes(skin.id)) return send(p.ws, { type: 'meta_rejected', reason: '已經擁有這個造型了' });
+      if ((p.diamonds || 0) < skin.cost) return send(p.ws, { type: 'meta_rejected', reason: '鑽石不足（需要 ' + skin.cost + '💎）' });
+      p.diamonds -= skin.cost; p.ownedSkins.push(skin.id); p.skin = skin.id;
+    } else {
+      if (!p.ownedSkins.includes(skin.id)) return send(p.ws, { type: 'meta_rejected', reason: '尚未擁有這個造型' });
+      p.skin = skin.id;
+    }
+  }
+  send(p.ws, metaPayload(p));
 }
 
 function removeTower(p, msg) {
@@ -814,7 +872,16 @@ function profileOut(a) {
     username: a.username, bestWave: a.bestWave || 0, bestKills: a.bestKills || 0, bestDamage: a.bestDamage || 0,
     equippedGun: cleanSavedItem(a.equippedGun), equippedBlade: cleanSavedItem(a.equippedBlade),
     inventory: (a.inventory || []).map(cleanSavedItem).filter(Boolean).slice(0, 200),
+    diamonds: Math.max(0, Number(a.diamonds) || 0),
+    techTree: cleanTech(a.techTree),
+    ownedSkins: normalizeOwnedSkins(a.ownedSkins),
+    equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
   };
+}
+function cleanTech(tree) {
+  const out = {};
+  for (const id of Object.keys(TECH_NODES)) { const lv = techLevel(tree, id); if (lv > 0) out[id] = lv; }
+  return out;
 }
 const authAttempts = new Map();
 async function handleAuth(req, res, mode) {
@@ -854,10 +921,91 @@ async function handleProfile(req, res) {
   const key = db.verifyToken(auth.replace(/^Bearer\s+/i, ''));
   if (!key) return json(res, 401, { ok: false, error: '登入已失效，請重新登入' });
   try {
+    const online = [...players.values()].find((q) => q.accountKey === key);
+    if (online && !online.metaBusy) await savePlayer(online); // 大廳顯示最新鑽石
     const acc = await db.getAccount(key);
     if (!acc) return json(res, 404, { ok: false, error: '找不到帳號' });
     return json(res, 200, { ok: true, token: auth.replace(/^Bearer\s+/i, ''), profile: profileOut(acc) });
   } catch { return json(res, 500, { ok: false, error: '資料庫暫時無法使用' }); }
+}
+
+// 大廳：科技樹升級 / 造型購買與裝備（用登入權杖驗證）
+const metaChains = new Map(); // 同一帳號的請求排隊
+function serializeMeta(key, fn) {
+  const prev = metaChains.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  metaChains.set(key, next.catch(() => {}));
+  return next;
+}
+async function handleMeta(req, res, kind) {
+  if (req.method !== 'POST') return json(res, 405, { ok: false, error: '只接受 POST' });
+  let body;
+  try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, 400, { ok: false, error: '格式錯誤' }); }
+  const auth = String(req.headers.authorization || '');
+  const key = db.verifyToken(body.token || auth.replace(/^Bearer\s+/i, ''));
+  if (!key) return json(res, 401, { ok: false, error: '請先登入帳號才能使用大廳（訪客的鑽石不會永久保存）' });
+  const online = [...players.values()].find((q) => q.accountKey === key) || null;
+  try {
+    const result = await serializeMeta(key, async () => {
+      // 先把線上玩家尚未寫入的進度（含剛賣武器得到的鑽石）存檔，再以資料庫為準
+      if (online) { await savePlayer(online); online.metaBusy = true; }
+      let outcome = null;
+      const r = await db.updateMeta(key, (meta) => {
+        meta.ownedSkins = normalizeOwnedSkins(meta.ownedSkins);
+        meta.techTree = cleanTech(meta.techTree);
+        if (kind === 'upgrade') {
+          const id = String(body.nodeId || '');
+          const node = TECH_NODES[id];
+          if (!node) { outcome = '未知的科技項目'; return { ok: false, error: outcome }; }
+          const lv = techLevel(meta.techTree, id);
+          if (lv >= node.max) { outcome = node.name + ' 已經滿級了'; return { ok: false, error: outcome }; }
+          const cost = techCost(id, lv);
+          if (meta.diamonds < cost) { outcome = '鑽石不足（需要 ' + cost + '💎）'; return { ok: false, error: outcome }; }
+          meta.diamonds -= cost;
+          meta.techTree[id] = lv + 1;
+          outcome = { action: 'upgrade', nodeId: id, level: lv + 1, cost };
+          return { ok: true };
+        }
+        const sid = String(body.skinId || '');
+        const skin = SKINS[sid];
+        if (!skin) { outcome = '未知的造型'; return { ok: false, error: outcome }; }
+        const action = body.action === 'buy' ? 'buy' : 'equip';
+        if (action === 'buy') {
+          if (meta.ownedSkins.includes(sid)) { outcome = '已經擁有這個造型了'; return { ok: false, error: outcome }; }
+          if (meta.diamonds < skin.cost) { outcome = '鑽石不足（需要 ' + skin.cost + '💎）'; return { ok: false, error: outcome }; }
+          meta.diamonds -= skin.cost;
+          meta.ownedSkins.push(sid);
+          meta.equippedSkin = sid; // 購買後直接換上
+          outcome = { action: 'buy', skinId: sid, cost: skin.cost };
+          return { ok: true };
+        }
+        if (!meta.ownedSkins.includes(sid)) { outcome = '尚未擁有這個造型'; return { ok: false, error: outcome }; }
+        meta.equippedSkin = sid;
+        outcome = { action: 'equip', skinId: sid, cost: 0 };
+        return { ok: true };
+      });
+      return { r, outcome };
+    });
+    if (online) online.metaBusy = false;
+    const { r, outcome } = result;
+    if (r.missing) return json(res, 404, { ok: false, error: '找不到帳號' });
+    if (!r.ok) return json(res, 400, { ok: false, error: r.error || '無法完成', profile: r.profile ? profileOut(r.profile) : undefined });
+    const profile = profileOut(r.profile);
+    // 同步到線上玩家
+    for (const q of players.values()) {
+      if (q.accountKey !== key) continue;
+      q.diamonds = profile.diamonds;
+      applyTech(q, profile.techTree);
+      q.ownedSkins = profile.ownedSkins;
+      q.skin = profile.equippedSkin;
+      send(q.ws, metaPayload(q));
+    }
+    return json(res, 200, { ok: true, profile, result: outcome });
+  } catch (e) {
+    if (online) online.metaBusy = false;
+    console.error('[meta] error:', e.message);
+    return json(res, 500, { ok: false, error: '資料庫暫時無法使用，請稍後再試' });
+  }
 }
 
 // 每位登入玩家的進度儲存（延遲合併寫入）
@@ -868,12 +1016,13 @@ function scheduleSave(p, delay = 1500) {
 }
 async function savePlayer(p) {
   if (!p || !p.accountKey) return;
+  if (p.metaBusy) { scheduleSave(p, 800); return; } // 大廳交易進行中：稍後再存，避免用舊鑽石覆蓋
   if (p.saveTimer) { clearTimeout(p.saveTimer); p.saveTimer = null; }
   p.bestWave = Math.max(p.bestWave || 0, game.crystalState === 'active' || game.gameover ? game.endlessWave || 0 : 0);
   p.bestKills = Math.max(p.bestKills || 0, p.kills || 0);
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, diamonds: p.diamonds || 0 });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -883,6 +1032,8 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/auth/login') return handleAuth(req, res, 'login');
   if (url === '/api/auth/register') return handleAuth(req, res, 'register');
   if (url === '/api/auth/profile') return handleProfile(req, res);
+  if (url === '/api/meta/upgrade') return handleMeta(req, res, 'upgrade');
+  if (url === '/api/meta/skin') return handleMeta(req, res, 'skin');
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
@@ -921,7 +1072,9 @@ wss.on('connection', (ws) => {
       const s = SPAWNS[(id - 1) % SPAWNS.length];
       me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'rifle', hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
         inventory: [], equippedGun: makeLootItem('weapon', 1, 'rifle'), equippedBlade: makeLootItem('weapon', 1, 'blade'), preferredCoreId: null,
-        damageDealt: 0, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true };
+        damageDealt: 0, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
+        diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], maxHp: 100, chilled: false };
+      applyTech(me, {});
       const pending = me;
       (async () => {
         let profile = null;
@@ -937,6 +1090,12 @@ wss.on('connection', (ws) => {
               if (profile.equippedGun && profile.equippedGun.slot === 'gun') pending.equippedGun = profile.equippedGun;
               if (profile.equippedBlade && profile.equippedBlade.slot === 'melee') pending.equippedBlade = profile.equippedBlade;
               pending.inventory = profile.inventory;
+              pending.diamonds = profile.diamonds || 0;
+              pending.ownedSkins = profile.ownedSkins;
+              pending.skin = profile.equippedSkin;
+              applyTech(pending, profile.techTree);
+              pending.hp = pending.maxHp;
+              pending.gold = pending.startGold;
             }
           } catch (e) { console.error('[db] load failed:', e.message); }
         }
@@ -956,7 +1115,9 @@ wss.on('connection', (ws) => {
         }
         players.set(id, pending);
         send(ws, { type: 'welcome', id, seed: SEED, players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(), inventory: pending.inventory, equippedGun: pending.equippedGun, equippedBlade: pending.equippedBlade,
-          account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null });
+          account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null,
+          diamonds: pending.diamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
+          maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD });
         broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
       })();
       return;
@@ -970,7 +1131,9 @@ wss.on('connection', (ws) => {
       else if (['rifle', 'shotgun', 'sniper', 'gun'].includes(msg.weapon)) me.weapon = me.equippedGun.weaponType;
       return;
     }
-    if (msg.type === 'respawn') { me.hp = 100; return; }
+    if (msg.type === 'respawn') { me.hp = me.maxHp || 100; return; }
+    // 訪客在大廳購買科技 / 造型：只存在本次連線（不寫入資料庫）
+    if (msg.type === 'guest_meta') { guestMeta(me, msg); return; }
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; fullReset(); } return; }
     if (msg.type === 'reset_crystal') { resetCrystal(me); return; }
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
@@ -994,6 +1157,7 @@ wss.on('connection', (ws) => {
       spawnLoot(makeLootItem(kind, lvl, WEAPON_DEFS[msg.weaponType] ? msg.weaponType : 'rifle', msg.element), num(msg.x), num(msg.z));
       return;
     }
+    if (DEBUG && msg.type === 'debug_diamonds') { me.diamonds = Math.max(0, Math.round(Number(msg.amount) || 0)); scheduleSave(me); send(me.ws, metaPayload(me)); return; }
     if (DEBUG && msg.type === 'debug_give') {
       const lvl = [1, 2, 3, 4, 5].includes(msg.level) ? msg.level : 1;
       me.inventory.push(makeLootItem(msg.kind === 'weapon' ? 'weapon' : msg.kind === 'hammer' ? 'hammer' : 'attribute', lvl, WEAPON_DEFS[msg.weaponType] ? msg.weaponType : 'rifle', msg.element));

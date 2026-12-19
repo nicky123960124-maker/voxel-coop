@@ -35,6 +35,13 @@ export async function initDb() {
         inventory JSONB,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       )`);
+      // 自動遷移：鑽石 / 科技樹 / 造型（只新增欄位，不動既有帳號資料）
+      await pool.query(`ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS diamonds INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS tech_tree JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS owned_skins JSONB NOT NULL DEFAULT '["default"]'::jsonb,
+        ADD COLUMN IF NOT EXISTS equipped_skin TEXT NOT NULL DEFAULT 'default'`);
+      console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
       return mode;
@@ -65,6 +72,12 @@ function saveJson() {
   return writeChain;
 }
 
+function parseJsonField(v, d) {
+  if (v === null || v === undefined) return d;
+  if (typeof v === 'string') { try { return JSON.parse(v); } catch { return d; } }
+  return v;
+}
+
 function rowToProfile(r) {
   if (!r) return null;
   return {
@@ -76,6 +89,10 @@ function rowToProfile(r) {
     equippedGun: r.equipped_gun || null,
     equippedBlade: r.equipped_blade || null,
     inventory: Array.isArray(r.inventory) ? r.inventory : [],
+    diamonds: Math.max(0, Number(r.diamonds) || 0),
+    techTree: parseJsonField(r.tech_tree, {}),
+    ownedSkins: parseJsonField(r.owned_skins, ['default']),
+    equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
   };
 }
 
@@ -99,20 +116,21 @@ export async function createAccount(key, displayName, passwordHash) {
   }
   const db = loadJson();
   if (db[key]) return null;
-  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [] };
+  db[key] = { username: key, display_name: displayName, password_hash: passwordHash, best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [], diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default' };
   await saveJson();
   return rowToProfile(db[key]);
 }
 
 // 儲存進度：裝備/背包直接覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [] }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined }) {
+  const hasDia = diamonds !== undefined && diamonds !== null;
   if (mode === 'postgres') {
     await pool.query(
       `UPDATE players SET
         best_wave = GREATEST(best_wave, $2), best_kills = GREATEST(best_kills, $3), best_damage = GREATEST(best_damage, $4),
-        equipped_gun = $5, equipped_blade = $6, inventory = $7, updated_at = NOW()
+        equipped_gun = $5, equipped_blade = $6, inventory = $7, diamonds = CASE WHEN $8::boolean THEN $9::integer ELSE diamonds END, updated_at = NOW()
        WHERE username = $1`,
-      [key, bestWave | 0, bestKills | 0, Math.round(bestDamage), equippedGun ? JSON.stringify(equippedGun) : null, equippedBlade ? JSON.stringify(equippedBlade) : null, JSON.stringify(inventory || [])]);
+      [key, bestWave | 0, bestKills | 0, Math.round(bestDamage), equippedGun ? JSON.stringify(equippedGun) : null, equippedBlade ? JSON.stringify(equippedBlade) : null, JSON.stringify(inventory || []), hasDia, hasDia ? Math.max(0, Math.round(diamonds)) : 0]);
     return;
   }
   const db = loadJson();
@@ -122,7 +140,44 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   r.best_kills = Math.max(Number(r.best_kills) || 0, bestKills | 0);
   r.best_damage = Math.max(Number(r.best_damage) || 0, Math.round(bestDamage));
   r.equipped_gun = equippedGun; r.equipped_blade = equippedBlade; r.inventory = inventory || [];
+  if (hasDia) r.diamonds = Math.max(0, Math.round(diamonds));
   await saveJson();
+}
+
+// ---------- 大廳：鑽石 / 科技樹 / 造型 ----------
+// 以「列鎖」方式讀取→修改→寫回，避免同時購買造成鑽石錯亂。mutator(meta) 回傳 { ok, error } 或直接修改 meta。
+export async function updateMeta(key, mutator) {
+  if (mode === 'postgres') {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query('SELECT * FROM players WHERE username = $1 FOR UPDATE', [key]);
+      if (!rows[0]) { await client.query('ROLLBACK'); return { ok: false, error: '找不到帳號', missing: true }; }
+      const prof = rowToProfile(rows[0]);
+      const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin };
+      const r = mutator(meta) || { ok: true };
+      if (!r.ok) { await client.query('ROLLBACK'); return { ...r, profile: prof }; }
+      const up = await client.query(
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, updated_at = NOW() WHERE username = $1 RETURNING *',
+        [key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree), JSON.stringify(meta.ownedSkins), meta.equippedSkin]);
+      await client.query('COMMIT');
+      return { ok: true, profile: rowToProfile(up.rows[0]) };
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch {}
+      throw e;
+    } finally { client.release(); }
+  }
+  const db = loadJson();
+  const row = db[key];
+  if (!row) return { ok: false, error: '找不到帳號', missing: true };
+  const prof = rowToProfile(row);
+  const meta = { diamonds: prof.diamonds, techTree: { ...(prof.techTree || {}) }, ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'], equippedSkin: prof.equippedSkin };
+  const r = mutator(meta) || { ok: true };
+  if (!r.ok) return { ...r, profile: prof };
+  row.diamonds = Math.max(0, Math.round(meta.diamonds));
+  row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin;
+  await saveJson();
+  return { ok: true, profile: rowToProfile(row) };
 }
 
 export async function dbHealth() {

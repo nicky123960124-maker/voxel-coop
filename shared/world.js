@@ -289,3 +289,56 @@ export function bossForWave(w) {
   const tier = Math.floor((w - 1) / 30) + 1;
   return { kind: BOSS_KINDS[cycleIdx], cycleIdx, tier };
 }
+
+// ---------- 鑽石經濟（賣掉武器 → 鑽石；屬性 / 強化鎚仍賣金幣）----------
+export const WEAPON_DIAMOND_PRICES = { 1: 5, 2: 12, 3: 25, 4: 45, 5: 80 };
+export const isWeaponItem = (it) => !!it && it.kind === 'weapon';
+export function sellDiamondPrice(it) {
+  if (!isWeaponItem(it)) return 0;
+  return WEAPON_DIAMOND_PRICES[it.level] || WEAPON_DIAMOND_PRICES[1];
+}
+
+// ---------- 角色科技樹（永久，遊戲外大廳升級）----------
+// cost(lv) = base + lv*step，lv 為目前等級
+export const TECH_NODES = {
+  atk: { id: 'atk', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '槍械與近戰傷害 +6% / 級' },
+  hp: { id: 'hp', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
+  spd: { id: 'spd', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
+  gold: { id: 'gold', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
+  luck: { id: 'luck', name: '幸運尋寶', icon: '🍀', max: 5, base: 20 + 5, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
+};
+export const TECH_IDS = ['atk', 'hp', 'spd', 'gold', 'luck'];
+export function techLevel(tree, id) {
+  const n = TECH_NODES[id]; if (!n) return 0;
+  const v = tree && typeof tree === 'object' ? Number(tree[id]) : 0;
+  return Math.max(0, Math.min(n.max, Math.floor(v) || 0));
+}
+export function techCost(id, lv) { const n = TECH_NODES[id]; return n ? n.base + lv * n.step : Infinity; }
+export function techBonuses(tree) {
+  const L = (id) => techLevel(tree, id);
+  return {
+    dmgMult: 1 + TECH_NODES.atk.per * L('atk'),
+    maxHp: 100 + TECH_NODES.hp.per * L('hp'),
+    speedMult: 1 + TECH_NODES.spd.per * L('spd'),
+    startGold: START_GOLD + TECH_NODES.gold.per * L('gold'),
+    luckMult: 1 + TECH_NODES.luck.per * L('luck'),
+  };
+}
+
+// ---------- 造型商店 ----------
+export const SKINS = {
+  default: { id: 'default', name: '探險家', cost: 0, desc: '預設藍色探險服' },
+  gold_knight: { id: 'gold_knight', name: '黃金騎士', cost: 35, desc: '金色盔甲＋金色頭盔冠飾' },
+  shadow_ninja: { id: 'shadow_ninja', name: '暗影忍者', cost: 45, desc: '黑紅忍者服＋紅色頭帶飄帶＋發光紅眼' },
+  cyber_neon: { id: 'cyber_neon', name: '霓虹賽博', cost: 60, desc: '深紫裝甲＋發光青色護目鏡＋霓虹肩甲' },
+  flame_mage: { id: 'flame_mage', name: '火焰法師', cost: 75, desc: '暗紅法袍＋尖頂法師帽＋橘紅發光符文' },
+  frost_lord: { id: 'frost_lord', name: '冰霜領主', cost: 90, desc: '冰藍水晶甲＋漂浮寒冰王冠' },
+  royal_mecha: { id: 'royal_mecha', name: '皇家機甲', cost: 120, desc: '白金機甲＋發光天線＋背部推進器' },
+};
+export const SKIN_IDS = Object.keys(SKINS);
+export const validSkin = (id) => (typeof id === 'string' && SKINS[id] ? id : 'default');
+export function normalizeOwnedSkins(list) {
+  const out = ['default'];
+  if (Array.isArray(list)) for (const s of list) if (typeof s === 'string' && SKINS[s] && !out.includes(s)) out.push(s);
+  return out;
+}

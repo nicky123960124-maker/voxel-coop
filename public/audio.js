@@ -4,8 +4,87 @@ let ctx = null, masterGain = null, bgmGain = null, sfxGain = null, noiseBuf = nu
 let vols = { ...DEF };
 let mode = 'peace', playing = false, timer = null, nextTime = 0, step = 0;
 let bgmEl = null, wantBgm = false;
-function syncBgmVol() { if (!bgmEl) return; bgmEl.volume = vols.muted ? 0 : Math.max(0, Math.min(1, (vols.master / 100) * (vols.bgm / 100))); }
+// ---------- Boss 戰鬥音樂：與平時 BGM 平滑交叉淡入淡出 ----------
+const BOSS_BGM_SRC = { boss_lava: '/bgm_boss_lava.mp3?v=1', boss_frost: '/bgm_boss_frost.mp3?v=1', boss_void: '/bgm_boss_void.mp3?v=1' };
+const bossEls = {};
+let bossWanted = null; // 目前應該播放的 Boss 種類（null = 平時音樂）
+const fades = new Map(); // el -> { target, timer }
+const bgmLevel = () => (vols.muted ? 0 : Math.max(0, Math.min(1, (vols.master / 100) * (vols.bgm / 100))));
+const fadeList = new Set();
+let fadeRaf = 0;
+function fadeTick() {
+  fadeRaf = 0;
+  const now = performance.now();
+  for (const f of [...fadeList]) {
+    const k = Math.min(1, (now - f.t0) / f.ms);
+    try { f.el.volume = Math.max(0, Math.min(1, f.from + (f.target - f.from) * k)); } catch {}
+    if (k >= 1) {
+      fadeList.delete(f); fades.delete(f.el);
+      if (f.pauseAtEnd && f.target <= 0.001) { try { f.el.pause(); } catch {} }
+    }
+  }
+  if (fadeList.size) fadeRaf = requestAnimationFrame(fadeTick);
+}
+function fadeTo(el, target, ms, pauseAtEnd) {
+  if (!el) return;
+  const prev = fades.get(el);
+  if (prev) fadeList.delete(prev);
+  const f = { el, from: el.volume, target, t0: performance.now(), ms: Math.max(1, ms), pauseAtEnd };
+  fades.set(el, f); fadeList.add(f);
+  if (!fadeRaf) fadeRaf = requestAnimationFrame(fadeTick);
+  // 保險：若分頁在背景 rAF 暫停，時間到直接套用目標音量
+  setTimeout(() => { if (fadeList.has(f)) { fadeList.delete(f); fades.delete(el); try { el.volume = target; } catch {} if (pauseAtEnd && target <= 0.001) { try { el.pause(); } catch {} } } }, ms + 250);
+}
+function ensureBossEl(kind) {
+  if (bossEls[kind]) return bossEls[kind];
+  const el = new Audio(BOSS_BGM_SRC[kind]);
+  el.loop = true; el.preload = 'auto'; el.volume = 0;
+  bossEls[kind] = el;
+  return el;
+}
+function applyBossBgm(kind, fadeMs = 1400) {
+  const lvl = bgmLevel();
+  const normal = ensureBgm();
+  if (kind && BOSS_BGM_SRC[kind]) {
+    const el = ensureBossEl(kind);
+    for (const k of Object.keys(bossEls)) if (k !== kind) fadeTo(bossEls[k], 0, fadeMs, true);
+    fadeTo(normal, 0, fadeMs, true);
+    if (wantBgm) {
+      if (el.paused) { try { el.currentTime = 0; } catch {} el.play().catch(() => {}); }
+      fadeTo(el, lvl, fadeMs, false);
+    }
+  } else {
+    for (const k of Object.keys(bossEls)) fadeTo(bossEls[k], 0, fadeMs + 400, true);
+    if (wantBgm) {
+      if (normal.paused) normal.play().catch(() => {});
+      fadeTo(normal, lvl, fadeMs + 400, false);
+    }
+  }
+}
+function syncBgmVol() {
+  const lvl = bgmLevel();
+  const set = (el, active) => { if (!el) return; const f = fades.get(el); if (f) { f.target = active ? lvl : 0; return; } el.volume = active ? lvl : 0; };
+  set(bgmEl, !bossWanted);
+  for (const k of Object.keys(bossEls)) set(bossEls[k], bossWanted === k);
+}
 function ensureBgm() { if (bgmEl) return bgmEl; bgmEl = new Audio('/bgm_custom.mp3?v=2'); bgmEl.loop = true; bgmEl.preload = 'auto'; syncBgmVol(); return bgmEl; }
+// Boss 進場警報：3 聲急促升降的復古警報 + 低頻重擊
+function bossAlarm() {
+  if (!ensure()) return false;
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  const t0 = ctx.currentTime + 0.01;
+  for (let i = 0; i < 3; i++) {
+    const t = t0 + i * 0.42;
+    tone({ type: 'sawtooth', freq: 520, t, dur: 0.2, vol: 0.22, slideTo: 980, attack: 0.01 });
+    tone({ type: 'square', freq: 980, t: t + 0.2, dur: 0.2, vol: 0.16, slideTo: 560, attack: 0.005 });
+    tone({ type: 'square', freq: 261, t, dur: 0.4, vol: 0.06, detune: -12 });
+  }
+  const ti = t0 + 1.26;
+  tone({ type: 'sine', freq: 110, t: ti, dur: 0.9, vol: 0.6, slideTo: 32 });
+  tone({ type: 'sawtooth', freq: 70, t: ti, dur: 0.7, vol: 0.18, slideTo: 30 });
+  noise({ t: ti, dur: 0.5, vol: 0.25, freq: 900, slideTo: 80 });
+  return true;
+}
 let activeVoices = 0;
 const lastPlay = {};
 
@@ -169,13 +248,17 @@ const audio = {
   unlock() {
     if (!ensure()) return false;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
-    if (wantBgm) { const el = ensureBgm(); syncBgmVol(); if (el.paused) el.play().catch(() => {}); }
+    if (wantBgm) {
+      if (bossWanted && bossEls[bossWanted]) { const b = bossEls[bossWanted]; syncBgmVol(); if (b.paused) b.play().catch(() => {}); }
+      else { const el = ensureBgm(); syncBgmVol(); if (el.paused) el.play().catch(() => {}); }
+    }
     return true;
   },
   start() {
     ensure();
     wantBgm = true;
     playing = true;
+    if (bossWanted) { applyBossBgm(bossWanted, 200); return; }
     const el = ensureBgm();
     syncBgmVol();
     el.play().catch(() => {});
@@ -185,7 +268,22 @@ const audio = {
     playing = false;
     clearInterval(timer); timer = null;
     if (bgmEl) bgmEl.pause();
+    for (const k of Object.keys(bossEls)) bossEls[k].pause();
   },
+  playBossAlarm() { try { return bossAlarm(); } catch (e) { return false; } },
+  setBossBgm(kind) {
+    kind = kind && BOSS_BGM_SRC[kind] ? kind : null;
+    if (kind === bossWanted) return;
+    bossWanted = kind;
+    applyBossBgm(kind);
+  },
+  getBossBgm() { return bossWanted; },
+  bossBgmInfo() {
+    const o = { wanted: bossWanted, normal: bgmEl ? { paused: bgmEl.paused, volume: bgmEl.volume } : null, tracks: {} };
+    for (const k of Object.keys(BOSS_BGM_SRC)) { const el = bossEls[k]; o.tracks[k] = el ? { paused: el.paused, volume: Math.round(el.volume * 1000) / 1000, t: Math.round(el.currentTime * 10) / 10, src: el.currentSrc } : null; }
+    return o;
+  },
+  preloadBossBgm() { for (const k of Object.keys(BOSS_BGM_SRC)) ensureBossEl(k); },
   setMode(m) { if (m !== 'peace' && m !== 'battle') return; if (m !== mode) { mode = m; step = 0; } },
   getMode() { return mode; },
   setVolumes(v = {}) {

@@ -5,6 +5,7 @@ import {
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, getDecorations,
   findPath, canRemoveTile, isStarterPlayerTile, towerTilesOf,
   RARITIES, WEAPON_DEFS, ATTRIBUTES, ATTRIBUTE_IDS, ATTRIBUTE_TAGS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
+  sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -362,6 +363,107 @@ function makePlayer(name, id, isLocal = false) {
   if (isLocal) label.visible = false; // 自己頭上不顯示名字
   scene.add(g);
   return { group: g, parts, weapons, label, name, weapon: 'rifle', gunType: 'rifle', gunLevel: 1, bladeLevel: 1, anim: Math.random() * 6, swing: 0 };
+}
+
+// ---------- 造型：在原本角色模型上換色並加上體素配件 ----------
+const SKIN_LOOKS = {
+  default: null,
+  gold_knight: { body: 0xf2c230, arms: 0xd9a520, legs: 0xb8860b, hair: 0xf2c230 },
+  shadow_ninja: { body: 0x1f1f2b, arms: 0x1a1a24, legs: 0x14141c, hair: 0x111118 },
+  cyber_neon: { body: 0x4c1d95, arms: 0x3b1675, legs: 0x2a1055, hair: 0x2e1065 },
+  flame_mage: { body: 0x8b1a1a, arms: 0x7a1616, legs: 0x5c1010, hair: 0x6b1414 },
+  frost_lord: { body: 0x9be7ff, arms: 0x7dd3fc, legs: 0x38bdf8, hair: 0xdff7ff },
+  royal_mecha: { body: 0xf1f5f9, arms: 0xe2e8f0, legs: 0xcbd5e1, hair: 0xfacc15 },
+};
+function glowVoxel(w, h, d, color, x, y, z, intensity = 0.9) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: intensity }));
+  m.position.set(x, y, z); return m;
+}
+function buildPlayerMesh(p, skinId) {
+  skinId = validSkin(skinId);
+  if (p.skinId === skinId) return;
+  p.skinId = skinId;
+  const parts = p.parts;
+  if (!p.baseColors) {
+    p.baseColors = {
+      body: parts.body.material.color.getHex(), arm: parts.armL.children[0].material.color.getHex(),
+      leg: parts.legL.children[0].material.color.getHex(), hair: parts.head.children[0].material.color.getHex(),
+      eyeL: parts.head.children[1].material, eyeR: parts.head.children[2].material,
+    };
+  }
+  if (p.skinGroup) { p.group.remove(p.skinGroup); p.skinGroup.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose?.(); }); }
+  const bc = p.baseColors;
+  const look = SKIN_LOOKS[skinId];
+  parts.body.material.color.setHex(look ? look.body : bc.body);
+  parts.armL.children[0].material.color.setHex(look ? look.arms : bc.arm);
+  parts.armR.children[0].material.color.setHex(look ? look.arms : bc.arm);
+  parts.legL.children[0].material.color.setHex(look ? look.legs : bc.leg);
+  parts.legR.children[0].material.color.setHex(look ? look.legs : bc.leg);
+  parts.head.children[0].material.color.setHex(look ? look.hair : bc.hair);
+  parts.head.children[0].visible = true;
+  parts.head.children[1].material = bc.eyeL; parts.head.children[2].material = bc.eyeR;
+  const g = new THREE.Group();
+  p.skinGroup = g;
+  p.group.add(g);
+  const head = parts.head;
+  const add = (parent, m) => { parent.add(m); return m; };
+  if (skinId === 'gold_knight') {
+    add(head, voxel(0.56, 0.22, 0.56, 0xf2c230, 0, 0.24, 0));
+    add(head, voxel(0.1, 0.2, 0.1, 0xfde047, -0.18, 0.44, 0));
+    add(head, voxel(0.12, 0.3, 0.12, 0xfde047, 0, 0.48, 0));
+    add(head, voxel(0.1, 0.2, 0.1, 0xfde047, 0.18, 0.44, 0));
+    add(head, voxel(0.56, 0.2, 0.06, 0xd9a520, 0, 0.06, -0.26));
+    g.add(voxel(0.26, 0.14, 0.26, 0xfde047, -0.4, 1.42, 0), voxel(0.26, 0.14, 0.26, 0xfde047, 0.4, 1.42, 0));
+    g.add(voxel(0.64, 0.1, 0.4, 0x7c2d12, 0, 0.76, 0));
+    g.add(glowVoxel(0.12, 0.12, 0.04, 0xef4444, 0, 1.15, 0.2, 0.6));
+  } else if (skinId === 'shadow_ninja') {
+    add(head, voxel(0.54, 0.1, 0.54, 0xb91c1c, 0, 0.1, 0));
+    add(head, voxel(0.1, 0.12, 0.34, 0xdc2626, 0, 0.04, -0.4));
+    add(head, voxel(0.08, 0.24, 0.08, 0xdc2626, 0.03, -0.06, -0.5));
+    add(head, voxel(0.52, 0.16, 0.06, 0x111118, 0, -0.14, 0.25));
+    const eyeMat = new THREE.MeshLambertMaterial({ color: 0xff1744, emissive: 0xff1744, emissiveIntensity: 1.2 });
+    head.children[1].material = eyeMat; head.children[2].material = eyeMat;
+    g.add(voxel(0.66, 0.12, 0.06, 0xb91c1c, 0, 0.98, 0.2));
+    g.add(voxel(0.1, 0.7, 0.42, 0x7f1d1d, -0.0, 1.05, -0.0));
+    g.children[g.children.length - 1].visible = false;
+  } else if (skinId === 'cyber_neon') {
+    add(head, glowVoxel(0.5, 0.12, 0.06, 0x22d3ee, 0, 0.03, 0.27, 1.3));
+    add(head, voxel(0.54, 0.08, 0.54, 0x1e1b4b, 0, 0.27, 0));
+    add(head, glowVoxel(0.06, 0.3, 0.06, 0xf472b6, 0.2, 0.42, -0.1, 1.1));
+    g.add(glowVoxel(0.3, 0.12, 0.3, 0x22d3ee, -0.42, 1.44, 0, 1.0), glowVoxel(0.3, 0.12, 0.3, 0xf472b6, 0.42, 1.44, 0, 1.0));
+    g.add(glowVoxel(0.4, 0.06, 0.04, 0x22d3ee, 0, 1.1, 0.2, 1.0));
+    g.add(glowVoxel(0.62, 0.05, 0.38, 0xf472b6, 0, 0.74, 0, 0.8));
+  } else if (skinId === 'flame_mage') {
+    head.children[0].visible = false;
+    add(head, voxel(0.62, 0.08, 0.62, 0x5c1010, 0, 0.27, 0));
+    add(head, voxel(0.42, 0.26, 0.42, 0x7a1616, 0, 0.43, -0.02));
+    add(head, voxel(0.26, 0.26, 0.26, 0x6b1414, 0, 0.66, -0.08));
+    add(head, voxel(0.12, 0.22, 0.12, 0x5c1010, 0, 0.86, -0.16));
+    add(head, glowVoxel(0.1, 0.1, 0.04, 0xfb923c, 0, 0.42, 0.2, 1.2));
+    g.add(voxel(0.72, 0.5, 0.46, 0x7a1616, 0, 0.5, 0));
+    g.add(glowVoxel(0.14, 0.14, 0.04, 0xfb923c, 0, 1.18, 0.2, 1.1));
+    g.add(glowVoxel(0.08, 0.08, 0.04, 0xf97316, -0.18, 0.98, 0.2, 1.0), glowVoxel(0.08, 0.08, 0.04, 0xf97316, 0.18, 0.98, 0.2, 1.0));
+  } else if (skinId === 'frost_lord') {
+    const crown = new THREE.Group();
+    crown.position.set(0, 2.12, 0);
+    crown.add(glowVoxel(0.46, 0.06, 0.46, 0xbae6fd, 0, 0, 0, 0.7));
+    for (const [x, z, h] of [[-0.18, -0.18, 0.22], [0.18, -0.18, 0.22], [-0.18, 0.18, 0.22], [0.18, 0.18, 0.22], [0, -0.2, 0.32], [0, 0.2, 0.32]]) crown.add(glowVoxel(0.08, h, 0.08, 0x67e8f9, x, h / 2 + 0.03, z, 1.0));
+    crown.userData.float = true;
+    g.add(crown); p.crown = crown;
+    g.add(voxel(0.3, 0.14, 0.3, 0xe0f2fe, -0.42, 1.44, 0), voxel(0.3, 0.14, 0.3, 0xe0f2fe, 0.42, 1.44, 0));
+    g.add(glowVoxel(0.66, 0.08, 0.42, 0x38bdf8, 0, 0.78, 0, 0.5));
+    add(head, voxel(0.54, 0.1, 0.1, 0xe0f2fe, 0, 0.24, 0.22));
+  } else if (skinId === 'royal_mecha') {
+    add(head, voxel(0.56, 0.14, 0.56, 0xfacc15, 0, 0.26, 0));
+    add(head, glowVoxel(0.06, 0.26, 0.06, 0x38bdf8, 0, 0.46, 0, 1.2));
+    add(head, glowVoxel(0.1, 0.1, 0.1, 0xfde047, 0, 0.62, 0, 1.0));
+    add(head, glowVoxel(0.46, 0.08, 0.05, 0x38bdf8, 0, 0.02, 0.27, 1.2));
+    g.add(voxel(0.3, 0.16, 0.32, 0xfacc15, -0.43, 1.44, 0), voxel(0.3, 0.16, 0.32, 0xfacc15, 0.43, 1.44, 0));
+    g.add(voxel(0.44, 0.56, 0.22, 0xe2e8f0, 0, 1.08, -0.3));
+    g.add(glowVoxel(0.12, 0.3, 0.06, 0x38bdf8, -0.12, 0.98, -0.43, 1.1), glowVoxel(0.12, 0.3, 0.06, 0x38bdf8, 0.12, 0.98, -0.43, 1.1));
+    g.add(glowVoxel(0.3, 0.2, 0.04, 0xfacc15, 0, 1.12, 0.2, 0.5));
+  }
+  if (skinId !== 'frost_lord') p.crown = null;
 }
 
 function setWeaponVisible(p, w) {
@@ -797,12 +899,38 @@ ghost.add(ghostTower, ghostFloor);
 ghost.visible = false;
 scene.add(ghost);
 let ghostCell = null, ghostValid = false;
+// ---------- 建造模式：防禦塔攻擊範圍圈 ----------
+const rangeRing = new THREE.Group();
+const rangeDiscMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide });
+const rangeEdgeMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+const rangeGlowMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+{
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 72), rangeDiscMat); disc.rotation.x = -Math.PI / 2; rangeRing.add(disc);
+  const edge = new THREE.Mesh(new THREE.RingGeometry(0.965, 1.0, 96), rangeEdgeMat); edge.rotation.x = -Math.PI / 2; edge.position.y = 0.01; rangeRing.add(edge);
+  const glow = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.06, 96), rangeGlowMat); glow.rotation.x = -Math.PI / 2; glow.position.y = 0.005; rangeRing.add(glow);
+}
+rangeRing.visible = false;
+rangeRing.renderOrder = 2;
+scene.add(rangeRing);
+const RANGE_COLORS = { mg: 0x7cfc00, ice: 0x22d3ee, cannon: 0xfb923c };
+function showRangeRing(x, z, radius, color, invalid = false) {
+  const c = invalid ? 0xff1744 : color;
+  rangeDiscMat.color.setHex(c); rangeEdgeMat.color.setHex(c); rangeGlowMat.color.setHex(c);
+  rangeDiscMat.opacity = invalid ? 0.1 : 0.14;
+  rangeRing.position.set(x, FLOOR_Y + 0.06, z);
+  rangeRing.scale.set(radius, 1, radius);
+  rangeRing.visible = true;
+  rangeRing.userData.radius = radius;
+}
+function hideRangeRing() { rangeRing.visible = false; }
+const towerRangeOf = (type, level) => (TOWER_DEFS[type] ? TOWER_DEFS[type].range * towerLevelMult(level || 1).range : 0);
 const towerList = () => [...towerViews.values()].map((tv) => ({ x: tv.group.position.x, z: tv.group.position.z, type: tv.type }));
 
 function setBuildMode(on) {
   buildMode = on;
   clearHeldButtons();
   ghost.visible = on;
+  if (!on) hideRangeRing();
   $('buildBar').classList.toggle('on', on);
   document.body.classList.toggle('buildOn', on);
   $('crosshair').classList.toggle('build', on);
@@ -851,7 +979,16 @@ function findDismantleTarget() {
 }
 
 function updateGhost() {
-  if (!buildMode) { ghost.visible = false; return; }
+  if (!buildMode) { ghost.visible = false; hideRangeRing(); return; }
+  hideRangeRing();
+  // 瞄準已蓋好的砲台（任何建造工具，包括 [6] 拆砲台）：顯示該塔目前實際射程
+  if (buildType !== 'removeTower') {
+    const hov = findDismantleTarget();
+    if (hov) {
+      const tv = hov.tv;
+      showRangeRing(tv.group.position.x, tv.group.position.z, towerRangeOf(tv.type, tv.level), RANGE_COLORS[tv.type] || 0x7cfc00, false);
+    }
+  }
   raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
   if (buildType === 'removeTower') {
@@ -863,6 +1000,7 @@ function updateGhost() {
     ghostMat.color.setHex(0xff1744); ghostMat.opacity = 0.5;
     ghost.position.copy(tgt.tv.group.position);
     ghost.visible = true;
+    showRangeRing(tgt.tv.group.position.x, tgt.tv.group.position.z, towerRangeOf(tgt.tv.type, tgt.tv.level), RANGE_COLORS[tgt.tv.type] || 0x7cfc00, false);
     return;
   }
   ghostTower.visible = !['floor', 'remove'].includes(buildType);
@@ -922,6 +1060,7 @@ function updateGhost() {
   ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
   ghost.position.set(x, FLOOR_Y, z);
   ghost.visible = true;
+  if (TOWER_DEFS[buildType] && !rangeRing.visible) showRangeRing(x, z, TOWER_DEFS[buildType].range, RANGE_COLORS[buildType] || 0x7cfc00, !ghostValid);
 }
 
 const pendingTiles = new Map(); // key -> 送出時間
@@ -1277,6 +1416,10 @@ function handle(m) {
       setWeaponVisible(avatar, 'rifle');
       applyInventory(m);
       accountInfo = m.account || null;
+      applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
+      if (self && self.skin) buildPlayerMesh(avatar, self.skin);
+      audio.preloadBossBgm();
+      syncBossMusic(false);
       updateRecordHud();
       if (m.lootDrops) syncLoot(m.lootDrops);
       for (const p of m.players) if (p.id !== m.id) upsertRemote(p);
@@ -1306,7 +1449,16 @@ function handle(m) {
         seen.add(p.id);
         if (p.id === me.id) { me.kills = p.kills; continue; }
         upsertRemote(p);
+        if (p.id === me.id) {
+          if (p.maxHp) me.maxHp = p.maxHp;
+          if (p.moveSpeedMult) me.speedMult = p.moveSpeedMult;
+          if (p.diamonds !== undefined && p.diamonds !== meta.diamonds) { meta.diamonds = p.diamonds; updateDiamondUI(); }
+          setFrostChill(!!p.chilled);
+          if (avatar && p.skin) buildPlayerMesh(avatar, p.skin);
+          if (p.hp !== undefined && me.dead <= 0) me.hp = p.hp;
+        }
         const rr = remotes.get(p.id);
+        if (rr && p.skin) buildPlayerMesh(rr.avatar, p.skin);
         if (rr) { refreshWeaponModels(rr.avatar, p.gunType, p.gunLevel, p.bladeLevel); setWeaponVisible(rr.avatar, p.weapon); rr.weapon = rr.avatar.weapon; }
       }
       if (m.lootDrops) syncLoot(m.lootDrops);
@@ -1315,6 +1467,7 @@ function handle(m) {
       for (const mb of m.mobs) { seenM.add(mb.id); upsertMob(mb); }
       for (const [id, mv] of mobViews) if (!seenM.has(id)) { scene.remove(mv.group); mobViews.delete(id); }
       applyGame(m);
+      syncBossMusic(false);
       $('onlineText').textContent = m.players.length;
       $('killsText').textContent = me.kills;
       break;
@@ -1444,10 +1597,23 @@ function handle(m) {
     case 'auth_expired': try { localStorage.removeItem(LS_TOKEN); } catch {} break;
     case 'item_sold': {
       me.gold = m.gold;
-      showToast(m.bulk ? '賣出 ' + m.count + ' 件多餘裝備，獲得 ' + m.price + 'G' : '賣出 ' + (m.item ? m.item.name : '物品') + '，獲得 ' + m.price + 'G', 2);
+      if (m.diamondTotal !== undefined) { meta.diamonds = m.diamondTotal; updateDiamondUI(); }
+      const dia = m.diamonds || 0, gold = m.price || 0;
+      const gains = [dia ? '+' + dia + '💎' : '', gold ? '+' + gold + 'G' : ''].filter(Boolean).join('、') || '+0G';
+      let txt = m.bulk ? '賣出多餘裝備：獲得 ' + gains : '賣出 ' + (m.item ? m.item.name : '物品') + '，獲得 ' + gains;
+      if (dia && m.guest) txt += '（訪客：登入後才能永久保存鑽石）';
+      showToast(txt, dia ? 3 : 2);
       updateHud(); renderInventory();
       break;
     }
+    case 'meta_update': {
+      applyMeta(m);
+      if (m.hp !== undefined) me.hp = m.hp;
+      renderLobby();
+      updateHud();
+      break;
+    }
+    case 'meta_rejected': $('lobbyErr').textContent = m.reason || '無法完成'; break;
     case 'speed_changed': {
       gameSpeed = m.gameSpeed === 2 ? 2 : 1;
       updateSpeedBtn();
@@ -1505,7 +1671,9 @@ function handle(m) {
       if (m.boss) bossState.set(m.boss.id, m.boss);
       updateBossHud();
       showBossBanner('⚠️ 第 ' + m.wave + ' 波 BOSS 來襲：' + d.name + '！<small>' + d.icon + ' ' + d.skill + '・' + d.skillTag + '</small>', d.color, 4200);
-      audio.playSfx('hurt');
+      audio.playBossAlarm();
+      newestBossId = m.boss ? m.boss.id : newestBossId;
+      syncBossMusic(true, m.kind);
       if (m.boss) burst(m.boss.x, m.boss.y + 2, m.boss.z, d.hex, 50, 8);
       break;
     }
@@ -1533,6 +1701,7 @@ function handle(m) {
     case 'boss_defeated': {
       const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
       bossState.delete(m.bossId);
+      setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
       showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・強化鎚 ×2・純屬性 ×1・高稀有度武器 ×1</small>', '#facc15', 4500);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
@@ -1572,7 +1741,7 @@ function handle(m) {
       updateTopHud();
       break;
     }
-    case 'game_restart': clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); {
+    case 'game_restart': clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false); {
       gs.over = false;
       $('gameover').classList.add('hidden');
       for (const [, tv] of towerViews) scene.remove(tv.group);
@@ -1582,7 +1751,7 @@ function handle(m) {
       buildInitialTiles();
       blockCells = new Set(['0,0', '27,0']);
       setMonsterCrystalVisible(true);
-      me.hp = 100; me.dead = 0; $('dead').classList.add('hidden');
+      me.hp = me.maxHp || 100; me.dead = 0; $('dead').classList.add('hidden');
       me.pos.copy(me.spawn);
       applyGame(m);
       showMsg('重新開始！');
@@ -1654,8 +1823,9 @@ function upsertMob(m) {
 let msgTimer = 0;
 function showMsg(t) { $('msg').textContent = t; clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 2500); }
 function updateHud() {
-  $('hpFill').style.width = me.hp + '%';
-  $('hpText').textContent = me.hp;
+  const mx = me.maxHp || 100;
+  $('hpFill').style.width = Math.max(0, Math.min(100, me.hp / mx * 100)) + '%';
+  $('hpText').textContent = me.hp + (mx !== 100 ? '/' + mx : '');
   const gd = WEAPON_DEFS[me.gunType] || WEAPON_DEFS.rifle;
   const rc = (lv) => (lv >= 2 ? RARITIES[lv].color : '#ffffff');
   if (me.weapon === 'blade') { $('weaponText').textContent = WEAPON_DEFS.blade.name + ' Lv' + me.bladeLevel; $('weaponText').style.color = rc(me.bladeLevel); }
@@ -1710,6 +1880,211 @@ const helpBtn = $('helpBtn'), helpPop = $('helpPop');
 helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
+// ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
+const meta = { diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], loggedIn: false };
+let newestBossId = 0;
+function updateDiamondUI() {
+  const d = meta.diamonds || 0;
+  if ($('diamondText')) $('diamondText').textContent = d;
+  if ($('lobbyDiaText')) $('lobbyDiaText').textContent = d;
+}
+function applyMeta(m) {
+  if (!m) return;
+  if (m.diamonds !== undefined) meta.diamonds = m.diamonds || 0;
+  if (m.techTree) meta.techTree = m.techTree || {};
+  if (m.ownedSkins) meta.ownedSkins = m.ownedSkins;
+  if (m.skin) meta.skin = validSkin(m.skin);
+  if (m.maxHp) me.maxHp = m.maxHp;
+  if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
+  if (avatar && m.skin) buildPlayerMesh(avatar, meta.skin);
+  updateDiamondUI();
+}
+function setFrostChill(on) {
+  if (!!me.chilled === !!on) return;
+  me.chilled = !!on;
+  $('frostTint').classList.toggle('hidden', !on);
+}
+// 依目前場上 Boss 決定音樂：優先最新出現的 Boss；牠被打倒而其他 Boss 還在，就換成剩餘 Boss 中波數最高的
+function syncBossMusic(fromSpawn, spawnKind) {
+  const live = [...bossState.values()];
+  if (!live.length) { audio.setBossBgm(null); newestBossId = 0; return; }
+  let pick = live.find((b) => b.id === newestBossId);
+  if (fromSpawn && spawnKind) { audio.setBossBgm(spawnKind); return; }
+  if (!pick) { pick = live.slice().sort((a, b) => (b.wave || 0) - (a.wave || 0) || b.id - a.id)[0]; newestBossId = pick.id; }
+  audio.setBossBgm(pick.kind);
+}
+
+
+// ---------- 大廳：開始遊戲 / 角色科技樹 / 造型商店 ----------
+let lobbyOpen = false, lobbyTab = 'home', lobbyFromGame = false, lobbyProfile = null, lobbyBusy = false, pendingGuestName = '';
+const lobbyEl = $('lobby');
+function skinPreviewSvg(id) {
+  const L = {
+    default: { body: '#4f81d9', arm: '#4f81d9', leg: '#34495e', hair: '#4a2f1b' },
+    gold_knight: { body: '#f2c230', arm: '#d9a520', leg: '#b8860b', hair: '#f2c230' },
+    shadow_ninja: { body: '#1f1f2b', arm: '#1a1a24', leg: '#14141c', hair: '#111118' },
+    cyber_neon: { body: '#4c1d95', arm: '#3b1675', leg: '#2a1055', hair: '#2e1065' },
+    flame_mage: { body: '#8b1a1a', arm: '#7a1616', leg: '#5c1010', hair: '#6b1414' },
+    frost_lord: { body: '#9be7ff', arm: '#7dd3fc', leg: '#38bdf8', hair: '#dff7ff' },
+    royal_mecha: { body: '#f1f5f9', arm: '#e2e8f0', leg: '#cbd5e1', hair: '#facc15' },
+  }[id] || {};
+  const r = (x, y, w, h, c, extra = '') => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + c + '" ' + extra + '/>';
+  let s = '<svg viewBox="0 0 64 80" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">';
+  s += r(6, 74, 52, 4, 'rgba(0,0,0,.35)');
+  // legs, body, arms, head
+  s += r(22, 54, 9, 20, L.leg) + r(33, 54, 9, 20, L.leg);
+  s += r(20, 32, 24, 22, L.body);
+  s += r(12, 32, 8, 20, L.arm) + r(44, 32, 8, 20, L.arm);
+  s += r(21, 12, 22, 20, '#f1c9a5');
+  s += r(20, 10, 24, 6, L.hair);
+  const eyes = id === 'shadow_ninja' ? '#ff1744' : '#222';
+  s += r(26, 20, 4, 4, eyes) + r(34, 20, 4, 4, eyes);
+  if (id === 'default') s += r(22, 40, 20, 3, '#3b6cb7');
+  if (id === 'gold_knight') {
+    s += r(19, 6, 26, 7, '#f2c230') + r(21, 0, 4, 7, '#fde047') + r(30, -2 + 2, 4, 9, '#fde047') + r(39, 0, 4, 7, '#fde047');
+    s += r(10, 29, 11, 5, '#fde047') + r(43, 29, 11, 5, '#fde047') + r(20, 50, 24, 4, '#7c2d12') + r(30, 37, 4, 4, '#ef4444');
+  } else if (id === 'shadow_ninja') {
+    s += r(20, 17, 24, 4, '#b91c1c') + r(43, 19, 12, 4, '#dc2626') + r(51, 22, 4, 8, '#dc2626');
+    s += r(21, 25, 22, 6, '#111118') + r(20, 44, 24, 3, '#b91c1c');
+  } else if (id === 'cyber_neon') {
+    s += r(22, 19, 20, 5, '#22d3ee') + r(20, 8, 24, 3, '#1e1b4b') + r(38, 0, 3, 9, '#f472b6');
+    s += r(9, 28, 12, 5, '#22d3ee') + r(43, 28, 12, 5, '#f472b6') + r(25, 38, 14, 2, '#22d3ee') + r(20, 50, 24, 2, '#f472b6');
+  } else if (id === 'flame_mage') {
+    s += r(17, 9, 30, 4, '#5c1010') + r(23, 2, 18, 8, '#7a1616') + r(27, -4 + 4, 10, 0, '#000') ;
+    s += r(27, 0, 11, 8, '#6b1414') + r(31, 0, 4, 3, '#5c1010') + r(30, 5, 4, 4, '#fb923c');
+    s += r(18, 50, 28, 22, '#7a1616') + r(30, 36, 4, 4, '#fb923c') + r(24, 42, 3, 3, '#f97316') + r(37, 42, 3, 3, '#f97316');
+  } else if (id === 'frost_lord') {
+    s += r(22, 4, 20, 3, '#bae6fd') + r(23, 0, 3, 5, '#67e8f9') + r(31, -2 + 2, 3, 6, '#a5f3fc') + r(39, 0, 3, 5, '#67e8f9');
+    s += r(20, 10, 24, 3, '#e0f2fe') + r(9, 28, 12, 5, '#e0f2fe') + r(43, 28, 12, 5, '#e0f2fe') + r(20, 50, 24, 3, '#38bdf8');
+  } else if (id === 'royal_mecha') {
+    s += r(20, 8, 24, 5, '#facc15') + r(31, 1, 3, 8, '#38bdf8') + r(30, 0, 5, 3, '#fde047') + r(23, 20, 18, 3, '#38bdf8');
+    s += r(9, 28, 12, 6, '#facc15') + r(43, 28, 12, 6, '#facc15') + r(26, 35, 12, 8, '#facc15', 'opacity=".7"');
+  }
+  return s + '</svg>';
+}
+function setLobbyTab(t) {
+  lobbyTab = t;
+  for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.classList.toggle('active', b.dataset.tab === t);
+  for (const p of lobbyEl.querySelectorAll('.lobbyPane')) p.classList.toggle('hidden', p.dataset.pane !== t);
+  $('lobbyErr').textContent = '';
+}
+for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click', () => setLobbyTab(b.dataset.tab));
+function renderLobby() {
+  if (!lobbyEl) return;
+  const logged = !!authToken;
+  meta.loggedIn = logged;
+  $('lobbyWho').textContent = logged ? '👤 ' + ((lobbyProfile && lobbyProfile.username) || joinedName || '玩家') : '👤 訪客（鑽石與購買只保留到本次遊玩結束）';
+  updateDiamondUI();
+  const p = lobbyProfile;
+  $('lobbyRecord').innerHTML = logged && p
+    ? '最高波數：<b>' + (p.bestWave || 0) + '</b>　最高擊殺：<b>' + (p.bestKills || 0) + '</b>　最高傷害：<b>' + Number(p.bestDamage || 0).toLocaleString() + '</b><br>已保存裝備：' + esc(p.equippedGun ? p.equippedGun.name : '—') + '、' + esc(p.equippedBlade ? p.equippedBlade.name : '—') + '　背包 ' + ((p.inventory || []).length) + ' 件'
+    : '訪客模式不會保存紀錄、裝備與鑽石。想永久保存請登入帳號。';
+  const b = techBonuses(meta.techTree);
+  const sk = SKINS[validSkin(meta.skin)];
+  $('lobbySummary').innerHTML =
+    '<div class="sumItem">⚔️ 武器傷害<b>+' + Math.round((b.dmgMult - 1) * 100) + '%</b></div>'
+    + '<div class="sumItem">❤️ 最大生命<b>' + b.maxHp + '</b></div>'
+    + '<div class="sumItem">👟 移動速度<b>+' + Math.round((b.speedMult - 1) * 100) + '%</b></div>'
+    + '<div class="sumItem">🪙 開局金幣<b>' + b.startGold + 'G</b></div>'
+    + '<div class="sumItem">🍀 掉落機率<b>+' + Math.round((b.luckMult - 1) * 100) + '%</b></div>'
+    + '<div class="sumItem">🎨 造型<b>' + esc(sk.name) + '</b></div>';
+  $('lobbyEnterBtn').textContent = lobbyFromGame ? '▶ 回到遊戲' : '▶ 進入世界';
+  $('lobbySwitchBtn').classList.toggle('hidden', lobbyFromGame);
+  $('lobbyGuestNote').textContent = logged ? '' : '訪客提示：在遊戲中賣武器得到的鑽石可以在本次大廳使用，但關閉或重新整理後不會保存。';
+  // tech tree
+  $('techGrid').innerHTML = TECH_IDS.map((id) => {
+    const n = TECH_NODES[id];
+    const lv = techLevel(meta.techTree, id);
+    const maxed = lv >= n.max;
+    const cost = techCost(id, lv);
+    const afford = (meta.diamonds || 0) >= cost;
+    let pips = '';
+    for (let i = 0; i < n.max; i++) pips += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
+    return '<div class="techNode" data-node="' + id + '"><div class="techIco">' + n.icon + '</div><div class="techInfo"><b>' + n.name + '</b> <small>Lv' + lv + '/' + n.max + '</small>'
+      + '<div class="techDesc">' + n.desc + '</div><div class="techPips">' + pips + '</div>'
+      + '<button type="button" class="techBuy' + (maxed ? ' maxed' : '') + '" data-upgrade="' + id + '"' + (maxed || !afford || lobbyBusy ? ' disabled' : '') + '>' + (maxed ? '★ 已滿級' : '升級 💎 ' + cost) + '</button></div></div>';
+  }).join('');
+  // skins
+  const owned = meta.ownedSkins || ['default'];
+  $('skinGrid').innerHTML = SKIN_IDS.map((id) => {
+    const s = SKINS[id];
+    const has = owned.includes(id);
+    const eq = validSkin(meta.skin) === id;
+    let btn;
+    if (eq) btn = '<button type="button" class="skinBtn" disabled>✔ 使用中</button>';
+    else if (has) btn = '<button type="button" class="skinBtn equip" data-skin="' + id + '" data-skinact="equip"' + (lobbyBusy ? ' disabled' : '') + '>換上</button>';
+    else btn = '<button type="button" class="skinBtn" data-skin="' + id + '" data-skinact="buy"' + ((meta.diamonds || 0) < s.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎 ' + s.cost + '</button>';
+    return '<div class="skinCard' + (eq ? ' equipped' : '') + '" data-skincard="' + id + '">' + (eq ? '<span class="eqTag2">使用中</span>' : '') + skinPreviewSvg(id)
+      + '<b>' + esc(s.name) + '</b><div class="skinDesc">' + esc(s.desc) + '</div>' + btn + '</div>';
+  }).join('');
+}
+function openLobby(opts = {}) {
+  lobbyOpen = true;
+  lobbyFromGame = !!opts.fromGame;
+  lobbyEl.classList.remove('hidden');
+  joinEl.classList.add('hidden');
+  if (lobbyFromGame) { hudEl.classList.add('hidden'); clearHeldButtons(); keysClear(); if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } if (invOpen) toggleInventory(false); closeSettings(); }
+  setLobbyTab(opts.tab || 'home');
+  renderLobby();
+  refreshLobbyProfile();
+}
+function closeLobbyToGame() {
+  lobbyOpen = false;
+  lobbyEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+}
+async function refreshLobbyProfile() {
+  if (!authToken) return;
+  try {
+    const r = await fetch('/api/auth/profile', { headers: { Authorization: 'Bearer ' + authToken } });
+    if (r.ok) {
+      const d = await r.json();
+      if (d.ok && d.profile) { lobbyProfile = d.profile; applyMeta(d.profile); renderLobby(); }
+    } else if (r.status === 401 || r.status === 404) { try { localStorage.removeItem(LS_TOKEN); } catch {} }
+  } catch {}
+}
+async function lobbyAction(kind, payload) {
+  if (lobbyBusy) return;
+  lobbyBusy = true; $('lobbyErr').textContent = '';
+  renderLobby();
+  try {
+    if (authToken) {
+      const r = await fetch('/api/meta/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken }, body: JSON.stringify({ token: authToken, ...payload }) });
+      let d = {};
+      try { d = await r.json(); } catch {}
+      if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
+      if (!d.ok) $('lobbyErr').textContent = d.error || '無法完成，請稍後再試';
+      else audio.playSfx(kind === 'skin' ? 'lootPickup' : 'socketCore', { level: 3 });
+    } else if (hasJoined && ws && ws.readyState === 1) {
+      send({ type: 'guest_meta', action: kind === 'upgrade' ? 'upgrade' : payload.action, nodeId: payload.nodeId, skinId: payload.skinId });
+      await new Promise((res) => setTimeout(res, 250));
+    } else {
+      $('lobbyErr').textContent = '請先登入帳號';
+    }
+  } catch { $('lobbyErr').textContent = '無法連線到伺服器'; }
+  finally { lobbyBusy = false; renderLobby(); }
+}
+lobbyEl.addEventListener('click', (e) => {
+  const up = e.target.closest('button[data-upgrade]');
+  if (up) { lobbyAction('upgrade', { nodeId: up.dataset.upgrade }); return; }
+  const sk = e.target.closest('button[data-skin]');
+  if (sk) lobbyAction('skin', { skinId: sk.dataset.skin, action: sk.dataset.skinact });
+});
+$('lobbyEnterBtn').addEventListener('click', () => {
+  audio.unlock(); audio.start();
+  if (lobbyFromGame && hasJoined) { closeLobbyToGame(); return; }
+  lobbyOpen = false; lobbyEl.classList.add('hidden');
+  $('joinBtn').disabled = true;
+  connect(authToken && lobbyProfile ? lobbyProfile.username : (pendingGuestName || '訪客'));
+});
+$('lobbySwitchBtn').addEventListener('click', () => {
+  lobbyOpen = false; lobbyEl.classList.add('hidden');
+  authToken = null; lobbyProfile = null;
+  try { localStorage.removeItem(LS_TOKEN); } catch {}
+  joinEl.classList.remove('hidden');
+});
+$('toLobbyBtn').addEventListener('click', () => { if (!me.id) return; openLobby({ fromGame: true }); });
+
 // ---------- 登入 / 註冊 ----------
 let authMode = 'login';
 const LS_USER = 'voxel_coop_last_user', LS_TOKEN = 'voxel_coop_token';
@@ -1717,7 +2092,7 @@ function setAuthMode(m) {
   authMode = m;
   $('tabLogin').classList.toggle('active', m === 'login');
   $('tabRegister').classList.toggle('active', m === 'register');
-  $('joinBtn').textContent = m === 'login' ? '登入並進入世界' : '註冊並進入世界';
+  $('joinBtn').textContent = m === 'login' ? '登入並進入大廳' : '註冊並進入大廳';
   $('pw').autocomplete = m === 'login' ? 'current-password' : 'new-password';
   $('joinErr').textContent = '';
 }
@@ -1749,9 +2124,10 @@ async function doAuth() {
     if (!res.ok) { $('joinErr').textContent = res.error || '登入失敗，請稍後再試'; return; }
     authToken = res.token;
     try { localStorage.setItem(LS_USER, username); localStorage.setItem(LS_TOKEN, res.token); } catch {}
-    showRecordBox(res.profile || { username }, res.registered);
+    lobbyProfile = res.profile || { username };
+    applyMeta(lobbyProfile);
     $('joinErr').textContent = '';
-    connect(res.profile ? res.profile.username : username);
+    openLobby({ tab: 'home' });
   } catch { $('joinErr').textContent = '無法連線到伺服器'; }
   finally { authBusy = false; if (!hasJoined) $('joinBtn').disabled = false; }
 }
@@ -1760,8 +2136,8 @@ $('guestBtn').addEventListener('click', () => {
   if (hasJoined) return;
   audio.unlock(); audio.start();
   authToken = null;
-  $('guestBtn').disabled = true;
-  connect($('nick').value.trim() || '訪客');
+  pendingGuestName = $('nick').value.trim() || '訪客';
+  connect(pendingGuestName);
 });
 $('nick').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pw').focus(); });
 $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); });
@@ -1773,7 +2149,8 @@ $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth(); })
     const tok = localStorage.getItem(LS_TOKEN);
     if (tok) {
       const r = await fetch('/api/auth/profile', { headers: { Authorization: 'Bearer ' + tok } });
-      if (r.ok) { const d = await r.json(); if (d.ok && d.profile) showRecordBox(d.profile, false); }
+      if (r.ok) { const d = await r.json(); if (d.ok && d.profile && !hasJoined && !lobbyOpen) { authToken = tok; lobbyProfile = d.profile; applyMeta(d.profile); openLobby({ tab: 'home' }); } }
+
       else if (r.status === 401 || r.status === 404) localStorage.removeItem(LS_TOKEN);
     }
   } catch {}
@@ -1820,7 +2197,7 @@ function updateLocal(dt) {
     me.dead -= dt;
     if (me.dead <= 0) {
       send({ type: 'respawn' });
-      me.hp = 100; me.pos.copy(me.spawn); me.vy = 0;
+      me.hp = me.maxHp || 100; me.pos.copy(me.spawn); me.vy = 0;
       $('dead').classList.add('hidden');
       updateHud();
     }
@@ -1830,7 +2207,8 @@ function updateLocal(dt) {
 
   const mvInput = moveInput();
   const moving = mvInput.lengthSq() > 0;
-  const vx = mvInput.x * 6.2, vz = mvInput.z * 6.2;
+  const spd = 6.2 * (me.speedMult || 1) * (me.chilled ? 0.75 : 1);
+  const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
   const nx = me.pos.x + vx * dt, nz = me.pos.z + vz * dt;
@@ -2178,7 +2556,10 @@ function toggleInventory(force) {
 }
 function esc(s) { return String(s).replace(/[<>&"]/g, ''); }
 const coinSm = () => icon('coin').replace('<svg', '<svg style="width:15px;height:15px;display:inline-block;vertical-align:-3px"');
-function sellBtn(it) { return '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '" title="賣出">' + coinSm() + ' +' + sellPrice(it) + 'G</button>'; }
+function sellBtn(it) {
+  if (it && it.kind === 'weapon') return '<button class="sellBtn diaSell" data-act="sell" data-id="' + esc(it.id) + '" title="賣掉武器換鑽石（可在大廳升級科技樹或買造型）"><span class="diaIco" style="font-size:13px">💎</span> +' + sellDiamondPrice(it) + '💎</button>';
+  return '<button class="sellBtn" data-act="sell" data-id="' + esc(it.id) + '" title="賣出">' + coinSm() + ' +' + sellPrice(it) + 'G</button>';
+}
 function weaponIco(it) {
   const r = RARITIES[it.level] || RARITIES[1];
   return it.slot === 'blade' || it.weaponType === 'blade' ? icon('blade', { color: it.level === 1 ? '#bae6fd' : r.color }) : icon('gun', { variant: it.weaponType, color: it.level === 1 ? '#cbd5e1' : r.color });
@@ -2234,6 +2615,7 @@ function applyInventory(m) {
   if (m.equippedBlade) inv.blade = m.equippedBlade;
   if (m.preferredCoreId !== undefined) inv.preferredCoreId = m.preferredCoreId;
   if (m.gold !== undefined) me.gold = m.gold;
+  if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; updateDiamondUI(); }
   if (inv.gun) {
     const changed = me.gunType !== inv.gun.weaponType;
     me.gunType = inv.gun.weaponType; me.gunLevel = inv.gun.level;
@@ -2252,7 +2634,7 @@ function renderInventory() {
   const groups = attrGroups();
   const hammers = hammerCount();
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
-    + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span>'
+    + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span><span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span>'
     + '<button class="sellAllBtn" data-act="sellall">一鍵賣出多餘裝備</button><span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span></div></div>'
     + '<h3>目前裝備</h3><div class="invList eqList">' + equippedRow(inv.gun, '槍械 [1]') + equippedRow(inv.blade, '近戰 [2]') + '</div>'
     + '<h3>武器 <span class="n">' + weapons.length + '</span></h3><div class="invList">' + (weapons.length ? weapons.map((it) => itemRow(it, 'equip', '裝備')).join('') : '<div class="invEmpty">—</div>') + '</div>'
@@ -2329,6 +2711,7 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
+  if (lobbyOpen) { if (lobbyFromGame) closeLobbyToGame(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
   if (settingsOpen) { if (performance.now() - settingsOpenedAt > 300) closeSettings(); return; }
   // 滑鼠鎖定中按 Esc：瀏覽器會解除鎖定，交給 pointerlockchange 開啟設定
@@ -2340,7 +2723,7 @@ document.addEventListener('pointerlockchange', () => {
     // 剛解除滑鼠鎖定
     setTimeout(() => {
       if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
-      if (invOpen || settingsOpen || !me.id || gs.over) return;
+      if (invOpen || settingsOpen || lobbyOpen || !me.id || gs.over) return;
       if (performance.now() - escJustClosedInv < 400) return;
       openSettings();
     }, 0);

@@ -1007,9 +1007,19 @@ function killMob(m, by) {
   const i = mobs.indexOf(m);
   if (i >= 0) mobs.splice(i, 1);
   const killer = typeof by === 'number' ? players.get(by) : null;
+  // 🏰 防禦塔擊殺：賞金與擊殺數只歸建造該塔的玩家（套用建塔者自己的賞金科技）；玩家本人擊殺維持全員分賞金
+  const towerKill = typeof by === 'string' && by.startsWith('tower:');
+  const towerOwner = towerKill ? creditPlayer(by) : null;
   if (killer) killer.kills++;
+  else if (towerOwner && players.get(towerOwner.id) === towerOwner) towerOwner.kills++;
   let bountyShown = m.gold;
-  for (const p of players.values()) {
+  if (towerKill) {
+    if (towerOwner && players.get(towerOwner.id) === towerOwner) {
+      const bp = techOf(towerOwner).bountyPct || 0;
+      const g = bp > 0 ? Math.round(m.gold * (1 + bp)) : m.gold;
+      towerOwner.gold += g; bountyShown = g; scheduleSave(towerOwner);
+    }
+  } else for (const p of players.values()) {
     const bp = techOf(p).bountyPct || 0;
     const g = bp > 0 ? Math.round(m.gold * (1 + bp)) : m.gold;
     p.gold += g;
@@ -1498,11 +1508,14 @@ function removeTower(p, msg) {
   towers.splice(idx, 1); towerById.delete(t.id);
   recomputeAuras();
   if (t.type === 'barracks') soldiers = soldiers.filter((s) => s.towerId !== t.id);
-  p.gold += refund;
+  // 拆塔退費與退還的強化鎚歸還給建造該塔的玩家（建塔者已離線時才退給拆除者）
+  const twOwner = players.get(t.ownerId);
+  const recv = twOwner || p;
+  recv.gold += refund;
   // 升級用掉的強化鎚退還一半（向下取整）
   const refundHammers = Math.floor((t.hammersUsed || 0) / 2);
-  for (let k = 0; k < refundHammers; k++) p.inventory.push(makeLootItem('hammer', 1));
-  if (refundHammers) send(p.ws, invPayload(p));
+  for (let k = 0; k < refundHammers; k++) recv.inventory.push(makeLootItem('hammer', 1));
+  if (refundHammers || recv !== p) send(recv.ws, invPayload(recv));
   recomputePath();
   broadcast({ type: 'tower_removed', towerId: t.id, tower: publicTower(t), by: p.id, name: p.name, refund, refundHammers, towers: towers.map(publicTower), path: game.currentPath });
 }
@@ -1587,7 +1600,7 @@ function towerOwnerOf(t) {
 function grantTowerGold(t, m, amount) {
   if (!(amount > 0)) return;
   const owner = towerOwnerOf(t);
-  if (owner) { const bp = techOf(owner).bountyPct || 0; owner.gold += bp > 0 ? Math.round(amount * (1 + bp)) : amount; }
+  if (owner && players.get(owner.id) === owner) { const bp = techOf(owner).bountyPct || 0; owner.gold += bp > 0 ? Math.round(amount * (1 + bp)) : amount; }
   emitGearFx({ kind: 'gold', amount, x: r2(m.x), y: r2(m.y + 1.8), z: r2(m.z) });
 }
 function towerKillGold(t, st, m) {

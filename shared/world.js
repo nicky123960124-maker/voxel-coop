@@ -36,7 +36,7 @@ export const TOWER_DEFS = {
   spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
   sniper: { key: 'sniper', name: '狙擊雷射塔', icon: 'sniperTower', cost: 240, range: 15, cooldown: 2.2, damage: 70, critChance: 0.3, critDmg: 0.5, bossBonus: 0.25, desc: '超長射程高傷穿透雷射，天生 30% 暴擊，對 Boss 額外 +25% 傷害（通關平原解鎖）' },
   aura: { key: 'aura', name: '光環輔助塔', icon: 'auraTower', cost: 220, range: 5.5, cooldown: 1.0, damage: 0, support: true, auraRate: 0.22, auraCrit: 0.10, auraCritDmg: 0.25, desc: '不直接攻擊，為半徑內友方防禦塔提升攻速、暴擊率與暴擊傷害（多座疊加遞減；通關冰原解鎖）' },
-  tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 13, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
+  tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 19.5, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
 };
 export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla'];
 export const LOADOUT_SIZE = 3; // 8 選 3：一次帶 3 座防禦塔上陣

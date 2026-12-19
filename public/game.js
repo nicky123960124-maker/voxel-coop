@@ -678,6 +678,8 @@ function buildPlayerMesh(p, skinId) {
     };
   }
   if (p.skinGroup) { p.group.remove(p.skinGroup); p.skinGroup.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose?.(); }); }
+  // 🎭 頭飾直接掛在頭部上，換造型時要把上一套造型加的頭飾全部清掉（頭部原本只有頭髮＋雙眼 3 個子物件）
+  for (const c of parts.head.children.slice(3)) { parts.head.remove(c); c.traverse?.((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose?.(); }); }
   const bc = p.baseColors;
   const look = SKIN_LOOKS[skinId];
   parts.body.material.color.setHex(look ? look.body : bc.body);

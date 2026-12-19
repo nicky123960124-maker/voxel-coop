@@ -1719,8 +1719,16 @@ function towerTick(dt, now) {
     }
 
     let target = null;
+    const sniperPick = t.type === 'sniper';
+    let sniperD = Infinity;
     for (const m of mobs) {
-      if (Math.hypot(m.x - t.x, m.z - t.z) > st.range) continue;
+      const d = Math.hypot(m.x - t.x, m.z - t.z);
+      if (d > st.range) continue;
+      // 🎯 狙擊雷射塔：優先瞄準射程內目前血量最高的單位；平手時取較接近核心者，再平手取較近者
+      if (sniperPick) {
+        if (!target || m.hp > target.hp || (m.hp === target.hp && (m.progress > target.progress || (m.progress === target.progress && d < sniperD)))) { target = m; sniperD = d; }
+        continue;
+      }
       if (!target || m.progress > target.progress) target = m;
     }
     if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);

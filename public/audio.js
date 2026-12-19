@@ -89,13 +89,13 @@ let activeVoices = 0;
 const lastPlay = {};
 
 function applyVolumes(smooth = true) {
+  syncBgmVol();
   if (!ctx) return;
   const t = ctx.currentTime, tc = smooth ? 0.05 : 0;
   const m = vols.muted ? 0 : vols.master / 100;
   masterGain.gain.setTargetAtTime(m, t, tc);
   bgmGain.gain.setTargetAtTime(vols.bgm / 100, t, tc);
   sfxGain.gain.setTargetAtTime(vols.sfx / 100, t, tc);
-  syncBgmVol();
 }
 
 function ensure() {
@@ -255,13 +255,19 @@ const audio = {
     return true;
   },
   start() {
-    ensure();
+    if (ensure() && ctx.state !== 'running') ctx.resume().catch(() => {});
     wantBgm = true;
     playing = true;
     if (bossWanted) { applyBossBgm(bossWanted, 200); return; }
     const el = ensureBgm();
     syncBgmVol();
     el.play().catch(() => {});
+  },
+  isPlaying() { return wantBgm; },
+  isBgmPlaying() {
+    if (!wantBgm) return false;
+    if (bossWanted && bossEls[bossWanted]) return !bossEls[bossWanted].paused;
+    return !!bgmEl && !bgmEl.paused;
   },
   stop() {
     wantBgm = false;
@@ -295,7 +301,8 @@ const audio = {
   isReady() { return !!ctx && ctx.state === 'running'; },
   state() { return ctx ? ctx.state : 'none'; },
   playSfx(name, opts = {}) {
-    if (!ctx || !SFX[name]) return false;
+    if (!SFX[name]) return false;
+    if (!ctx && !ensure()) return false;
     if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }
     const now = performance.now();
     if (THROTTLE[name] && now - (lastPlay[name] || 0) < THROTTLE[name]) return false;

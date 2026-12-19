@@ -1985,7 +1985,22 @@ function isTypingTarget(t) { return !!t && (t.tagName === 'INPUT' || t.tagName =
 const keys = {};
 let locked = false;
 const canControl = () => locked;
-canvas.addEventListener('click', () => { if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && $('stageResult').classList.contains('hidden')) canvas.requestPointerLock(); });
+function ensureGameAudio(startBgm = false) {
+  audio.unlock();
+  if (startBgm && !audio.isPlaying()) audio.start();
+}
+function onUserGestureAudio() {
+  if (!hasJoined && !me.id) return;
+  if (audio.isReady() && audio.isBgmPlaying()) return;
+  ensureGameAudio(true);
+}
+for (const ev of ['pointerdown', 'keydown', 'click']) {
+  window.addEventListener(ev, onUserGestureAudio, { capture: true, passive: true });
+}
+canvas.addEventListener('click', () => {
+  if (me.id || hasJoined) ensureGameAudio(true);
+  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && $('stageResult').classList.contains('hidden')) canvas.requestPointerLock();
+});
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
 document.addEventListener('mousemove', (e) => {
   if (!locked) return;
@@ -2181,6 +2196,7 @@ function scheduleReconnect() {
 }
 let authToken = null, accountInfo = null;
 function connect(name) {
+  ensureGameAudio(true);
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
   ws = new WebSocket(proto + location.host);
   const sock = ws;
@@ -3251,7 +3267,7 @@ function renderLobbyGearPane() {
     const cnt = (eq[tk] || []).length;
     const locked = !isTowerUnlocked(tk, hub.cleared);
     return '<button type="button" class="gearTowerTab' + (tk === selectedGearTower ? ' active' : '') + (locked ? ' locked' : '') + '" data-gtower="' + tk + '" title="' + (locked ? esc(towerUnlockText(tk)) + '（仍可預先配置裝備）' : d.name) + '">'
-      + icon(d.icon) + '<span>' + (locked ? '🔒 ' : '') + d.name + '</span><span class="gtCnt">' + cnt + '/' + TOWER_GEAR_SLOTS + '</span></button>';
+      + icon(d.icon) + '<span class="gtName">' + (locked ? '🔒 ' : '') + d.name + '</span><span class="gtCnt">' + cnt + '/' + TOWER_GEAR_SLOTS + '</span></button>';
   }).join('');
 
   const eqGears = getEquippedGearsForTower(bag, eq, selectedGearTower);

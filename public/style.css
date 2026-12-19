@@ -549,13 +549,15 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 
 /* ================= 大廳：防禦塔裝備系統 ================= */
 .lobbyCard { width: min(820px, 95vw); }
-.gearTowerTabs { display: flex; gap: 5px; margin-bottom: 10px; flex-wrap: nowrap; }
-.gearTowerTab { flex: 1 1 0; min-width: 0; white-space: nowrap; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border-radius: 10px; cursor: pointer;
+.gearTowerTabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.gearTowerTab { min-width: 0; width: 100%; box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 12px; display: flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 7px 8px; border-radius: 10px; cursor: pointer;
   background: rgba(30, 41, 59, .78); border: 2px solid rgba(148, 163, 184, .25); color: #cbd5e1; font: 800 12px inherit; transition: .15s; }
 .gearTowerTab:hover { border-color: rgba(125, 211, 252, .7); color: #fff; }
 .gearTowerTab.active { background: linear-gradient(180deg, rgba(14, 116, 144, .75), rgba(15, 23, 42, .9)); border-color: #38bdf8; color: #fff; box-shadow: 0 0 12px rgba(56, 189, 248, .3); }
-.gearTowerTab svg { width: 22px; height: 22px; flex: 0 0 22px; }
-.gearTowerTab .gtCnt { padding: 1px 6px; border-radius: 999px; font-size: 11px; background: rgba(15, 23, 42, .85); color: #fde047; }
+.gearTowerTab svg { width: 22px; height: 22px; flex: 0 0 22px; flex-shrink: 0; }
+.gearTowerTab .gtName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.gearTowerTab .gtCnt { flex-shrink: 0; margin-left: auto; padding: 1px 6px; border-radius: 999px; font-size: 11px; background: rgba(15, 23, 42, .85); color: #fde047; }
+@media (max-width: 640px) { .gearTowerTabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .gearWorkspace { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-bottom: 12px; }
 .gearSlotsWrap, .gearStatsWrap { padding: 10px; border-radius: 12px; background: rgba(15, 23, 42, .72); border: 1px solid rgba(148, 163, 184, .25); }

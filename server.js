@@ -945,10 +945,18 @@ function sellItem(p, msg) {
   if (isWeaponItem(it)) {
     const dia = sellDiamondPrice(it);
     p.diamonds = (p.diamonds || 0) + dia;
+    scheduleSave(p, 200);
     send(p.ws, invPayload(p));
+    send(p.ws, metaPayload(p));
     send(p.ws, { type: 'item_sold', item: it, price: 0, diamonds: dia, diamondTotal: p.diamonds, gold: p.gold, guest: !p.accountKey });
     return;
   }
+  const price = sellPrice(it);
+  p.gold += price;
+  scheduleSave(p, 200);
+  send(p.ws, invPayload(p));
+  send(p.ws, { type: 'item_sold', item: it, price, diamonds: 0, diamondTotal: p.diamonds || 0, gold: p.gold, guest: !p.accountKey });
+}
 function sellAllUnused(p) {
   // 一鍵賣出多餘武器：保留全部強化鎚與比目前裝備更高等級的武器
   const keep = new Set();
@@ -968,10 +976,9 @@ function sellAllUnused(p) {
   if (!count) return send(p.ws, { type: 'sell_rejected', reason: '沒有可賣出的多餘武器（會保留強化鎚與比身上更高等級的武器）' });
   p.gold += total;
   p.diamonds = (p.diamonds || 0) + dia;
+  scheduleSave(p, 200);
   send(p.ws, invPayload(p));
   send(p.ws, metaPayload(p));
-  send(p.ws, { type: 'item_sold', count, price: total, diamonds: dia, diamondTotal: p.diamonds, gold: p.gold, bulk: true, guest: !p.accountKey });
-}
   send(p.ws, { type: 'item_sold', count, price: total, diamonds: dia, diamondTotal: p.diamonds, gold: p.gold, bulk: true, guest: !p.accountKey });
 }
 
@@ -2367,6 +2374,7 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
+    try {
     if (msg.type === 'ping') { send(ws, { type: 'pong', t: msg.t }); return; }
 
     if (msg.type === 'join') {
@@ -2579,6 +2587,9 @@ wss.on('connection', (ws) => {
         me.lastMelee = now;
         handleMelee(me, origin, dir);
       }
+    }
+    } catch (err) {
+      console.error('[ws] message handler error:', msg && msg.type, err);
     }
   });
   ws.on('close', () => {

@@ -50,7 +50,10 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS tower_gear_bag JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS tower_gear_equipped JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS cleared_stages JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ADD COLUMN IF NOT EXISTS supply_buffs JSONB NOT NULL DEFAULT '{}'::jsonb`);
+        ADD COLUMN IF NOT EXISTS supply_buffs JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS player_color TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS owned_mounts JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS equipped_mount TEXT NOT NULL DEFAULT ''`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -119,6 +122,9 @@ function rowToProfile(r) {
     towerGearEquipped: eq,
     clearedStages: normalizeClearedStages(parseJsonField(r.cleared_stages, [])),
     supplyBuffs: normalizeSupplyBuffs(parseJsonField(r.supply_buffs, {})),
+    playerColor: typeof r.player_color === 'string' ? r.player_color : '',
+    ownedMounts: parseJsonField(r.owned_mounts, []),
+    equippedMount: typeof r.equipped_mount === 'string' ? r.equipped_mount : '',
   };
 }
 
@@ -160,6 +166,7 @@ export async function createAccount(key, displayName, passwordHash) {
     tower_loadout: ['mg', 'ice', 'cannon'],
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
     cleared_stages: [], supply_buffs: {},
+    player_color: '', owned_mounts: [], equipped_mount: '',
   };
   await saveJson();
   return rowToProfile(db[key]);
@@ -229,6 +236,9 @@ export async function updateMeta(key, mutator) {
         towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, prof.towerGearBag),
         clearedStages: normalizeClearedStages(prof.clearedStages),
         supplyBuffs: normalizeSupplyBuffs(prof.supplyBuffs),
+        playerColor: typeof prof.playerColor === 'string' ? prof.playerColor : '',
+        ownedMounts: Array.isArray(prof.ownedMounts) ? [...prof.ownedMounts] : [],
+        equippedMount: typeof prof.equippedMount === 'string' ? prof.equippedMount : '',
       };
       const ptRefund = applyPtRefund(meta);
       const r = mutator(meta) || { ok: true };
@@ -243,13 +253,14 @@ export async function updateMeta(key, mutator) {
       meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
       meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, updated_at = NOW() WHERE username = $1 RETURNING *',
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, updated_at = NOW() WHERE username = $1 RETURNING *',
         [
           key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
           JSON.stringify(meta.ownedSkins), meta.equippedSkin,
           JSON.stringify(meta.towerLoadout || ['mg', 'ice', 'cannon']),
           JSON.stringify(meta.towerGearBag), JSON.stringify(meta.towerGearEquipped),
           JSON.stringify(normalizeClearedStages(meta.clearedStages)), JSON.stringify(normalizeSupplyBuffs(meta.supplyBuffs)),
+          meta.playerColor || '', JSON.stringify(meta.ownedMounts || []), meta.equippedMount || '',
         ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
@@ -272,6 +283,9 @@ export async function updateMeta(key, mutator) {
     towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, prof.towerGearBag),
     clearedStages: normalizeClearedStages(prof.clearedStages),
     supplyBuffs: normalizeSupplyBuffs(prof.supplyBuffs),
+    playerColor: typeof prof.playerColor === 'string' ? prof.playerColor : '',
+    ownedMounts: Array.isArray(prof.ownedMounts) ? [...prof.ownedMounts] : [],
+    equippedMount: typeof prof.equippedMount === 'string' ? prof.equippedMount : '',
   };
   const ptRefund = applyPtRefund(meta);
   const r = mutator(meta) || { ok: true };
@@ -290,6 +304,7 @@ export async function updateMeta(key, mutator) {
   row.tower_gear_equipped = meta.towerGearEquipped;
   row.cleared_stages = normalizeClearedStages(meta.clearedStages);
   row.supply_buffs = normalizeSupplyBuffs(meta.supplyBuffs);
+  row.player_color = meta.playerColor || ''; row.owned_mounts = meta.ownedMounts || []; row.equipped_mount = meta.equippedMount || '';
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

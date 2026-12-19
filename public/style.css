@@ -761,3 +761,13 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .tiRefundNote { margin: 4px 0; color: #a7f3d0; }
 .smithDisc { color: #86efac; font-weight: 800; }
 @media (max-width: 720px) { .tbsGrid { grid-template-columns: 1fr; } }
+
+/* 玩家顏色 / 坐騎 / 科技重置 */
+.playerColorRow { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.colorSwatch { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.25); cursor: pointer; padding: 0; }
+.colorSwatch.on { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.45), 0 0 12px rgba(255,255,255,0.6); transform: scale(1.08); }
+.colorPickWrap { margin-bottom: 12px; padding: 8px 10px; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; background: rgba(255,255,255,0.03); }
+.techResetBar { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.techResetBtn { background: linear-gradient(180deg, #b45309, #7c2d12); color: #fff; border: 1px solid #fbbf24; border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; }
+.techResetBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mountCard { border-color: #38bdf8 !important; }

@@ -192,15 +192,18 @@
         <div id="gearBagGrid" class="gearBagGrid"></div>
       </div>
       <div class="lobbyPane hidden" data-pane="tech">
+        <div class="techResetBar"><button type="button" id="techResetBtn" class="techResetBtn" disabled>🔄 重置科技樹（退還 💎0）</button></div>
         <div id="techBonusSummary" class="techBonusSummary"></div>
         <div id="techBranches" class="techBranches"></div>
         <p class="small">科技樹為永久升級，角色加成在遊戲中自動生效。已點過的舊「玩家塔」科技鑽石會自動全額退還。</p>
       </div>
-      <div class="lobbyPane hidden" data-pane="skins"><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
+      <div class="lobbyPane hidden" data-pane="skins"><div class="colorPickWrap"><div class="techGroupTitle">🎨 專屬玩家顏色</div><div id="playerColorRow" class="playerColorRow"></div><p class="small">你蓋的防禦塔底座會顯示這個顏色，其他玩家也看得到。</p></div><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
       <div class="lobbyPane hidden" data-pane="shop">
         <div class="techGroupTitle">📦 防禦塔裝備盲盒</div>
         <div id="chestGrid" class="chestGrid"></div>
         <div id="chestResult" class="chestResult hidden"></div>
+        <div class="techGroupTitle">🦅 坐騎商店</div>
+        <div id="mountGrid" class="supplyGrid"></div>
         <div class="techGroupTitle">🎒 開局補給道具</div>
         <div id="supplyGrid" class="supplyGrid"></div>
         <p class="small">補給道具會在下一場出征開始時自動生效並消耗。</p>

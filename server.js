@@ -11,6 +11,7 @@ import {
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
+  validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, validEquippedMount, techRefundTotal, MAX_WAVE_MOBS,
   blockingTowerTilesOf, LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText,
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
@@ -142,13 +143,14 @@ function publicMob(m) {
 function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
     gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
-    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled };
+    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
+    color: playerColorOf(p), mounted: !!p.mounted };
 }
 function publicTower(t) {
   const gears = Array.isArray(t.gears) ? t.gears : [];
   return {
     id: t.id, type: t.type, x: t.x, y: t.y, z: t.z,
-    ownerId: t.ownerId, ownerName: t.ownerName || '玩家',
+    ownerId: t.ownerId, ownerName: t.ownerName || '玩家', ownerColor: t.ownerColor || '',
     yaw: r2(t.yaw), level: t.level || 1,
     gears,
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted,
@@ -206,6 +208,7 @@ function applyTech(p, tree) {
   if (p.maxHp > oldMax && p.hp > 0) p.hp += p.maxHp - oldMax;
   if (p.hp > p.maxHp) p.hp = p.maxHp;
 }
+function playerColorOf(p) { return resolvePlayerColor(p && p.playerColor, (p && (p.accountKey || p.name)) || ''); }
 function metaPayload(p) {
   const bag = normalizeTowerGearBag(p.towerGearBag);
   const eq = normalizeTowerGearEquipped(p.towerGearEquipped, bag);
@@ -216,6 +219,7 @@ function metaPayload(p) {
     towerGearBag: bag, towerGearEquipped: eq,
     maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
     clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
+    playerColor: playerColorOf(p), ownedMounts: normalizeOwnedMounts(p.ownedMounts), equippedMount: validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)),
   };
 }
 function damageBoard() {
@@ -415,7 +419,7 @@ function buildQueue(diff) {
     if (t.length === 3) kind = i % 6 === 5 ? 'golem' : i % 3 === 2 ? 'goblin' : 'slime';
     list.push(kind);
   }
-  return list;
+  return capWaveList(list);
 }
 // 無盡模式怪物血量等比成長（前 5 波平滑可打，中後期明顯拉開難度，並避免溢位）
 function endlessHpScale(w) {
@@ -572,8 +576,15 @@ function bossDeathRewards(m, by = null) {
   broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: BOSS_GOLD_BONUS + extraGold, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
 }
 
+// 單波怪物數硬上限 45（含 Boss 波的 Boss 本身）
+function capWaveList(list, w = 0) {
+  const boss = w > 0 && (w % 10 === 0 || (stageDef() && isStageRun() && w >= stageDef().waves)) ? 1 : 0;
+  const cap = MAX_WAVE_MOBS - boss;
+  return list.length > cap ? list.slice(0, cap) : list;
+}
 function endlessQueue(w) {
-  const n = 10 + w * 5; // 第 1 波 15 隻，每波 +5
+  // 放緩成長：第 1 波 12 隻、第 5 波 20、第 10 波 30，第 18 波起封頂 45
+  const n = Math.min(MAX_WAVE_MOBS, 10 + w * 2);
   const list = [];
   for (let i = 0; i < n; i++) {
     if (w === 1) list.push('slime');
@@ -582,8 +593,8 @@ function endlessQueue(w) {
     else if (i % 3 === 2) list.push('goblin');
     else list.push('slime');
   }
-  if (w % 3 === 0) for (let i = 0; i < 2 + Math.floor(w / 3); i++) list.push('golem'); // 每 3 波加菁英魔像
-  return list;
+  if (w % 3 === 0) for (let i = 0; i < 2 + Math.floor(w / 6); i++) list.push('golem'); // 每 3 波加菁英魔像
+  return capWaveList(list, w);
 }
 // 生怪間隔：第 1 波 0.8 秒（原 1.1 秒），每波再縮 0.05 秒，最短 0.4 秒
 function endlessSpawnInterval(w) { return Math.max(0.4, 0.8 - ((w || 1) - 1) * 0.05); }
@@ -1227,7 +1238,28 @@ function guestMeta(p, msg) {
   p.techTree = cleanTech(p.techTree);
   p.towerGearBag = normalizeTowerGearBag(p.towerGearBag);
   p.towerGearEquipped = normalizeTowerGearEquipped(p.towerGearEquipped, p.towerGearBag);
-  if (msg.action === 'loadout') {
+  if (msg.action === 'color') {
+    const c = validPlayerColor(msg.color);
+    if (!c) return send(p.ws, { type: 'meta_rejected', reason: '無效的顏色' });
+    p.playerColor = c;
+    const oc = playerColorOf(p);
+    for (const t of towers) if (t.ownerId === p.id) t.ownerColor = oc;
+    broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+  } else if (msg.action === 'buy_mount') {
+    const mt = MOUNTS[String(msg.mountId || 'sky_bird')];
+    p.ownedMounts = normalizeOwnedMounts(p.ownedMounts);
+    if (!mt) return send(p.ws, { type: 'meta_rejected', reason: '未知的坐騎' });
+    if (p.ownedMounts.includes(mt.id)) return send(p.ws, { type: 'meta_rejected', reason: '已經擁有這個坐騎了' });
+    if ((p.diamonds || 0) < mt.cost) return send(p.ws, { type: 'meta_rejected', reason: '鑽石不足（需要 ' + mt.cost + '💎）' });
+    p.diamonds -= mt.cost; p.ownedMounts.push(mt.id); p.equippedMount = mt.id;
+  } else if (msg.action === 'reset_tech') {
+    const refund = techRefundTotal(p.techTree);
+    if (!Object.keys(p.techTree).length) return send(p.ws, { type: 'meta_rejected', reason: '目前尚未點任何科技' });
+    p.techTree = {}; p.diamonds = (p.diamonds || 0) + refund; applyTech(p, p.techTree);
+    if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
+    syncPlayerTowerTech(p);
+    send(p.ws, { type: 'tech_reset', refund });
+  } else if (msg.action === 'loadout') {
     if (!validLoadoutInput(msg.loadout)) return send(p.ws, { type: 'meta_rejected', reason: LOADOUT_ERR });
     const lockErr = loadoutLockError(msg.loadout, p.clearedStages);
     if (lockErr) return send(p.ws, { type: 'meta_rejected', reason: lockErr });
@@ -1525,7 +1557,7 @@ function placeTower(p, msg) {
   }
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
-  const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, ownerName: p.name, ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree) };
+  const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree) };
   towers.push(t); towerById.set(t.id, t);
   recomputeAuras();
   if (type === 'barracks') syncBarracksSoldiers(t);
@@ -1891,6 +1923,9 @@ function profileOut(a) {
     towerGearEquipped,
     clearedStages: normalizeClearedStages(a.clearedStages),
     supplyBuffs: normalizeSupplyBuffs(a.supplyBuffs),
+    playerColor: resolvePlayerColor(a.playerColor, a.key || a.username),
+    ownedMounts: normalizeOwnedMounts(a.ownedMounts),
+    equippedMount: validEquippedMount(a.equippedMount, normalizeOwnedMounts(a.ownedMounts)),
   };
 }
 // set_loadout 嚴格驗證：必須剛好 3 座、不重複、且都是 5 種可選防禦塔之一
@@ -1993,6 +2028,34 @@ async function handleMeta(req, res, kind) {
           outcome = { action: 'loadout', towerLoadout: meta.towerLoadout };
           return { ok: true };
         }
+        if (kind === 'color') {
+          const c = validPlayerColor(body.color);
+          if (!c) { outcome = '無效的顏色'; return { ok: false, error: outcome }; }
+          meta.playerColor = c;
+          outcome = { action: 'color', color: c };
+          return { ok: true };
+        }
+        if (kind === 'buy_mount') {
+          const mid = String(body.mountId || 'sky_bird');
+          const mt = MOUNTS[mid];
+          meta.ownedMounts = normalizeOwnedMounts(meta.ownedMounts);
+          if (!mt) { outcome = '未知的坐騎'; return { ok: false, error: outcome }; }
+          if (meta.ownedMounts.includes(mid)) { outcome = '已經擁有這個坐騎了'; return { ok: false, error: outcome }; }
+          if (meta.diamonds < mt.cost) { outcome = '鑽石不足（需要 ' + mt.cost + '💎）'; return { ok: false, error: outcome }; }
+          meta.diamonds -= mt.cost;
+          meta.ownedMounts.push(mid);
+          meta.equippedMount = mid;
+          outcome = { action: 'buy_mount', mountId: mid, cost: mt.cost };
+          return { ok: true };
+        }
+        if (kind === 'reset_tech') {
+          const refund = techRefundTotal(meta.techTree);
+          if (refund <= 0 && !Object.keys(meta.techTree).length) { outcome = '目前尚未點任何科技'; return { ok: false, error: outcome }; }
+          meta.techTree = {};
+          meta.diamonds += refund;
+          outcome = { action: 'reset_tech', refund };
+          return { ok: true };
+        }
         if (kind === 'shop') {
           const sr = mutateShop(meta, body);
           if (!sr.ok) { outcome = sr.error; return { ok: false, error: sr.error }; }
@@ -2069,6 +2132,15 @@ async function handleMeta(req, res, kind) {
       q.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, q.towerGearBag);
       q.clearedStages = normalizeClearedStages(profile.clearedStages);
       q.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
+      q.ownedMounts = profile.ownedMounts; q.equippedMount = profile.equippedMount;
+      if (!q.equippedMount) q.mounted = false;
+      if (q.playerColor !== profile.playerColor) {
+        q.playerColor = profile.playerColor;
+        const oc = playerColorOf(q);
+        let ch = false;
+        for (const t of towers) if (t.ownerId === q.id) { t.ownerColor = oc; ch = true; }
+        if (ch) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+      }
       sendStageCards(q);
       if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
         q.activeLoadout = [...q.towerLoadout];
@@ -2078,7 +2150,7 @@ async function handleMeta(req, res, kind) {
       if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
       send(q.ws, metaPayload(q));
     }
-    return json(res, 200, { ok: true, profile, result: outcome });
+    return json(res, 200, { ok: true, profile, result: outcome, refund: outcome && outcome.refund });
   } catch (e) {
     if (online) online.metaBusy = false;
     console.error('[meta] error:', e.message);
@@ -2345,6 +2417,9 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/meta/loadout') return handleMeta(req, res, 'loadout');
   if (url === '/api/meta/gear') return handleMeta(req, res, 'gear');
   if (url === '/api/meta/shop') return handleMeta(req, res, 'shop');
+  if (url === '/api/meta/color') return handleMeta(req, res, 'color');
+  if (url === '/api/meta/buy_mount') return handleMeta(req, res, 'buy_mount');
+  if (url === '/api/meta/reset_tech') return handleMeta(req, res, 'reset_tech');
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
@@ -2388,7 +2463,8 @@ wss.on('connection', (ws) => {
         damageDealt: 0, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
         towerGearBag: guestStarter, towerGearEquipped: normalizeTowerGearEquipped({}, guestStarter), maxHp: 100, chilled: false,
-        clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 } };
+        clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 },
+        playerColor: '', ownedMounts: [], equippedMount: '', mounted: false };
       applyTech(me, {});
       const pending = me;
       (async () => {
@@ -2414,6 +2490,7 @@ wss.on('connection', (ws) => {
               pending.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, pending.towerGearBag);
               pending.clearedStages = normalizeClearedStages(profile.clearedStages);
               pending.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
+              pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount;
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
               pending.gold = pending.startGold;
@@ -2450,7 +2527,8 @@ wss.on('connection', (ws) => {
           clearedStages: normalizeClearedStages(pending.clearedStages), supplyBuffs: normalizeSupplyBuffs(pending.supplyBuffs),
           towerLoadout: normalizeLoadout(pending.towerLoadout, pending.clearedStages), activeLoadout: normalizeLoadout(pending.activeLoadout, pending.clearedStages),
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
-          maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD });
+          maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
+          playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '' });
         broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
       })();
       return;
@@ -2460,6 +2538,9 @@ wss.on('connection', (ws) => {
     if (msg.type === 'move') {
       me.x = num(msg.x, me.x); me.y = num(msg.y, me.y); me.z = num(msg.z, me.z);
       me.yaw = num(msg.yaw, me.yaw);
+      // 坐騎飛行：只有擁有坐騎的玩家能進入騎乘；y 放寬到地面上方約 12 格，避免飛行中被視為異常
+      me.mounted = msg.mounted === true && !!validEquippedMount(me.equippedMount, normalizeOwnedMounts(me.ownedMounts));
+      if (me.mounted) me.y = Math.max(FLOOR_Y - 4, Math.min(FLOOR_Y + 16, me.y));
       if (msg.weapon === 'blade') me.weapon = 'blade';
       else if (['rifle', 'shotgun', 'sniper', 'gun'].includes(msg.weapon)) me.weapon = me.equippedGun.weaponType;
       return;

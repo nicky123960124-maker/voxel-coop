@@ -1121,3 +1121,45 @@ export function applyWarGodToStats(st) {
   }
   return out;
 }
+
+// ---------- 玩家專屬顏色（自選，塔底座顯示建造者顏色） ----------
+export const PLAYER_COLOR_PALETTE = [
+  { id: 'red', name: '紅', hex: '#ef4444' }, { id: 'blue', name: '藍', hex: '#3b82f6' },
+  { id: 'green', name: '綠', hex: '#22c55e' }, { id: 'yellow', name: '黃', hex: '#facc15' },
+  { id: 'purple', name: '紫', hex: '#a855f7' }, { id: 'cyan', name: '青', hex: '#06b6d4' },
+  { id: 'orange', name: '橘', hex: '#f97316' }, { id: 'pink', name: '粉', hex: '#ec4899' },
+  { id: 'lime', name: '萊姆', hex: '#a3e635' }, { id: 'white', name: '白', hex: '#f1f5f9' },
+];
+export function validPlayerColor(c) {
+  if (typeof c !== 'string') return '';
+  const v = c.trim().toLowerCase();
+  return PLAYER_COLOR_PALETTE.some((p) => p.hex === v) ? v : '';
+}
+// 未選色時依名稱給穩定預設色
+export function defaultPlayerColor(key) {
+  const s = String(key || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return PLAYER_COLOR_PALETTE[h % PLAYER_COLOR_PALETTE.length].hex;
+}
+export const resolvePlayerColor = (c, key) => validPlayerColor(c) || defaultPlayerColor(key);
+
+// ---------- 坐騎 ----------
+export const MOUNTS = {
+  sky_bird: { id: 'sky_bird', name: '蒼穹飛鳥', icon: '🦅', cost: 300, desc: '購買後在場上按 Z 可騎乘升空拉高視野' },
+};
+export const normalizeOwnedMounts = (list) => (Array.isArray(list) ? [...new Set(list.filter((id) => typeof id === 'string' && MOUNTS[id]))] : []);
+export const validEquippedMount = (id, owned) => (typeof id === 'string' && MOUNTS[id] && (owned || []).includes(id) ? id : '');
+
+// ---------- 科技樹重置退款：加總所有已花費鑽石 ----------
+export function techRefundTotal(tree) {
+  let sum = 0;
+  for (const id of Object.keys(TECH_NODES)) {
+    const lv = techLevel(tree, id);
+    for (let i = 0; i < lv; i++) sum += techCost(id, i);
+  }
+  return Math.max(0, Math.round(sum));
+}
+
+// ---------- 每波怪物數量上限 ----------
+export const MAX_WAVE_MOBS = 45;

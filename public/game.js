@@ -12,7 +12,7 @@ import {
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
-  STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -1184,7 +1184,12 @@ function makeTower(t) {
   head.rotation.y = t.yaw || 0;
   scene.add(g);
   if (!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)) blockCells.add(t.x + ',' + t.z);
-  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spinParts, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
+  // 玩家顏色：塔底座（底板 / 基座環）顯示建造者顏色
+  const ownerBase = new THREE.Mesh(new THREE.CylinderGeometry(t.type === 'spikes' ? 1.15 : 1.28, t.type === 'spikes' ? 1.2 : 1.34, 0.1, 20), new THREE.MeshLambertMaterial({ color: 0x8d8f96, emissive: 0x000000 }));
+  ownerBase.position.y = 0.05; ownerBase.receiveShadow = true; g.add(ownerBase);
+  const ownerRing = new THREE.Mesh(new THREE.TorusGeometry(t.type === 'spikes' ? 1.12 : 1.25, 0.07, 6, 28), new THREE.MeshBasicMaterial({ color: 0x8d8f96 }));
+  ownerRing.rotation.x = Math.PI / 2; ownerRing.position.y = 0.11; g.add(ownerRing);
+  const tv = { id: t.id, group: g, head, ownerBase, ownerRing, ownerColor: '', type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spinParts, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
   applyTowerLook(tv, t);
   return tv;
 }
@@ -1208,7 +1213,17 @@ function setTowerBadge(tv) {
   tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1; tv.badge.scale.set((tv.gears || []).length ? 1.85 : 1.5, 0.47, 1);
   tv.group.add(tv.badge);
 }
+function applyTowerOwnerColor(tv, c) {
+  const hex = validPlayerColor(c);
+  if (!tv.ownerBase || tv.ownerColor === hex) return;
+  tv.ownerColor = hex;
+  const col = hex ? new THREE.Color(hex) : new THREE.Color(0x8d8f96);
+  tv.ownerBase.material.color.copy(col);
+  tv.ownerBase.material.emissive.copy(col).multiplyScalar(hex ? 0.35 : 0);
+  tv.ownerRing.material.color.copy(col);
+}
 function applyTowerLook(tv, t) {
+  applyTowerOwnerColor(tv, t.ownerColor);
   const level = t.level || 1;
   if (t.ownerName) tv.ownerName = t.ownerName;
   if (t.paidCost !== undefined) tv.paidCost = t.paidCost;
@@ -1471,6 +1486,45 @@ function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
 }
 
 
+// ---------- 🦅 飛鳥坐騎（按 Z 騎乘升空） ----------
+const MOUNT_FLY_HEIGHT = 4.0;
+const MOUNT_SPEED_MULT = 1.2;
+let mounted = false;
+function makeBirdMount() {
+  const g = new THREE.Group();
+  const body = voxel(0.7, 0.45, 1.1, 0x38bdf8, 0, 0, 0); g.add(body);
+  g.add(voxel(0.5, 0.45, 0.45, 0x7dd3fc, 0, 0.32, 0.62)); // 頭
+  g.add(voxel(0.16, 0.12, 0.3, 0xfbbf24, 0, 0.28, 0.98)); // 鳥喙
+  g.add(voxel(0.07, 0.07, 0.04, 0x111827, -0.16, 0.38, 0.84));
+  g.add(voxel(0.07, 0.07, 0.04, 0x111827, 0.16, 0.38, 0.84));
+  g.add(voxel(0.55, 0.08, 0.5, 0x0ea5e9, 0, 0.02, -0.75)); // 尾羽
+  g.add(voxel(0.6, 0.1, 0.7, 0xfde68a, 0, 0.26, -0.05)); // 鞍座
+  const wingL = new THREE.Group(); wingL.position.set(-0.32, 0.12, 0);
+  wingL.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, -0.55, 0, 0));
+  wingL.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, -1.25, 0, -0.08));
+  const wingR = new THREE.Group(); wingR.position.set(0.32, 0.12, 0);
+  wingR.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, 0.55, 0, 0));
+  wingR.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, 1.25, 0, -0.08));
+  g.add(wingL, wingR);
+  g.position.y = -0.35; // 鳥在玩家腳下
+  g.visible = false;
+  return { group: g, wingL, wingR, phase: Math.random() * 6 };
+}
+function animateBird(bird, dt, flying) {
+  if (!bird || !bird.group.visible) return;
+  bird.phase += dt * (flying ? 14 : 6);
+  const a = Math.sin(bird.phase) * (flying ? 0.55 : 0.25);
+  bird.wingL.rotation.z = -a; bird.wingR.rotation.z = a;
+}
+function hasMount() { return normalizeOwnedMounts(meta.ownedMounts).length > 0 && !!meta.equippedMount; }
+function toggleMount() {
+  if (!hasMount()) { showToast('🦅 需先至主城商店以 300💎 購買飛鳥坐騎', 2); return; }
+  mounted = !mounted;
+  if (mounted) { me.vy = 0; me.onGround = false; }
+  if (avatar) { if (!avatar.bird) { avatar.bird = makeBirdMount(); avatar.group.add(avatar.bird.group); } avatar.bird.group.visible = mounted; }
+  showToast(mounted ? '🦅 騎上蒼穹飛鳥！再按 Z 降落' : '🦅 飛鳥降落', 3);
+  lastMoveSig = '';
+}
 // ---------------- local player state ----------------
 const me = {
   id: 0, name: '', pos: new THREE.Vector3(0, 4, 0), vy: 0, yaw: 0, onGround: false,
@@ -2021,6 +2075,7 @@ document.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'KeyB' && !e.repeat) setBuildMode(!buildMode);
+  if (e.code === 'KeyZ' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) { e.preventDefault(); toggleMount(); }
   if (e.code === 'KeyI' && !e.repeat) toggleInventory();
   if (e.code === 'KeyT' && !e.repeat && !isTypingTarget(e.target)) toggleSpeed();
   if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleDmgBoard(); }
@@ -2818,6 +2873,38 @@ function muzzlePos() {
   return { x: me.pos.x + f.x * 1.1 - 0.35 * f.z, y: me.pos.y + 1.25, z: me.pos.z + f.z * 1.1 + 0.35 * f.x };
 }
 
+// 狙擊雷射塔：粗光柱（外層光暈＋高亮核心）殘留約 0.32 秒、砲口閃光、命中衝擊光環與火花
+const sniperFx = [];
+const SNIPER_BEAM_LIFE = 0.32;
+function sniperBeamFx(from, to) {
+  tracer(from, to, 0xd946ef, 0.34, SNIPER_BEAM_LIFE);
+  tracer(from, to, 0xff3b6b, 0.18, SNIPER_BEAM_LIFE);
+  tracer(from, to, 0xffffff, 0.08, SNIPER_BEAM_LIFE);
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff1f2, transparent: true, opacity: 0.95 }));
+  flash.position.set(from.x, from.y, from.z); scene.add(flash);
+  sniperFx.push({ m: flash, life: 0.18, max: 0.18, grow: 1.6 });
+  burst(from.x, from.y, from.z, 0xf0abfc, 6, 2.6);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 6, 24), new THREE.MeshBasicMaterial({ color: 0xff4fd8, transparent: true, opacity: 0.95 }));
+  ring.rotation.x = Math.PI / 2; ring.position.set(to.x, to.y, to.z); scene.add(ring);
+  sniperFx.push({ m: ring, life: 0.35, max: 0.35, grow: 5.5 });
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+  hit.position.set(to.x, to.y, to.z); scene.add(hit);
+  sniperFx.push({ m: hit, life: 0.2, max: 0.2, grow: 2.2 });
+  burst(to.x, to.y, to.z, 0xff2d95, 14, 6.5);
+  burst(to.x, to.y, to.z, 0xffffff, 6, 4.0);
+  burst(to.x, to.y, to.z, 0xc084fc, 8, 5.0);
+}
+function updateSniperFx(dt) {
+  for (let i = sniperFx.length - 1; i >= 0; i--) {
+    const f = sniperFx[i];
+    f.life -= dt;
+    const k = Math.max(0, f.life / f.max);
+    f.m.material.opacity = 0.95 * k;
+    const sc = 1 + (1 - k) * f.grow;
+    f.m.scale.set(sc, sc, sc);
+    if (f.life <= 0) { scene.remove(f.m); f.m.geometry.dispose(); f.m.material.dispose(); sniperFx.splice(i, 1); }
+  }
+}
 function handleTowerShot(m) {
   audio.playSfx('towerShot', { towerType: m.towerType });
   const tv = towerViews.get(m.towerId);
@@ -2830,11 +2917,7 @@ function handleTowerShot(m) {
     burst(from.x, from.y, from.z, 0xb2ebf2, 3, 1.5);
     burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 4, 2.4);
   } else if (m.towerType === 'sniper') {
-    tracer(from, m.to, 0xff1744, 0.07, 0.16);
-    tracer(from, m.to, 0xfff1f2, 0.025, 0.16);
-    burst(from.x, from.y, from.z, 0xff8a80, 3, 1.8);
-    burst(m.to.x, m.to.y, m.to.z, 0xff5252, 8, 4.5);
-    burst(m.to.x, m.to.y, m.to.z, 0xffffff, 3, 2.5);
+    sniperBeamFx(from, m.to);
   } else if (m.towerType === 'tesla') {
     tracer(from, m.to, 0x22d3ee, 0.12, 0.18);
     const mid = { x: (from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.8, y: (from.y + m.to.y) / 2 + 0.5, z: (from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.8 };
@@ -2896,6 +2979,17 @@ function handleMobDied(m) {
   if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
 }
 
+// 玩家顏色點綴：名牌文字用玩家顏色
+function applyPlayerColorTag(av, color) {
+  const hex = validPlayerColor(color);
+  if (!av || !hex || av.colorTag === hex) return;
+  av.colorTag = hex;
+  const old = av.label;
+  const lb = makeCapsuleLabel(av.name, hex);
+  lb.position.copy(old.position); lb.scale.copy(old.scale); lb.visible = old.visible;
+  av.group.remove(old); disposeSprite(old);
+  av.group.add(lb); av.label = lb;
+}
 function upsertRemote(p) {
   let r = remotes.get(p.id);
   if (!r) {
@@ -2908,6 +3002,10 @@ function upsertRemote(p) {
   r.yaw = p.yaw;
   if (r.weapon !== p.weapon) { r.weapon = p.weapon; setWeaponVisible(r.avatar, p.weapon); }
   r.avatar.group.visible = p.hp > 0;
+  if (p.mounted && !r.avatar.bird) { r.avatar.bird = makeBirdMount(); r.avatar.group.add(r.avatar.bird.group); }
+  if (r.avatar.bird) r.avatar.bird.group.visible = !!p.mounted;
+  r.mounted = !!p.mounted;
+  applyPlayerColorTag(r.avatar, p.color);
   return r;
 }
 
@@ -2995,7 +3093,7 @@ helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
 // ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
-const meta = { diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
+const meta = { playerColor: '', ownedMounts: [], equippedMount: '', diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
 let selectedGearTower = 'mg';
 let newestBossId = 0;
 function updateDiamondUI() {
@@ -3005,6 +3103,9 @@ function updateDiamondUI() {
 }
 function applyMeta(m) {
   if (!m) return;
+  if (m.playerColor !== undefined) meta.playerColor = resolvePlayerColor(m.playerColor, meta.username || '');
+  if (m.ownedMounts !== undefined) meta.ownedMounts = normalizeOwnedMounts(m.ownedMounts);
+  if (m.equippedMount !== undefined) meta.equippedMount = m.equippedMount || '';
   if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
   if (m.diamonds !== undefined) meta.diamonds = m.diamonds || 0;
   if (m.techTree) meta.techTree = m.techTree || {};
@@ -3174,6 +3275,8 @@ function renderLobby() {
   renderTechTree();
   renderHubPanes();
   // skins
+  renderPlayerColorRow();
+  renderMountShop();
   const owned = meta.ownedSkins || ['default'];
   $('skinGrid').innerHTML = SKIN_IDS.map((id) => {
     const s = SKINS[id];
@@ -3207,7 +3310,39 @@ function techBonusSummaryHtml() {
     + col('💰 經濟與刷寶', [['開局金幣', b.startGold + 'G'], ['掉寶幸運', pc(b.luckMult - 1)], ['殺怪賞金', pc(b.bountyPct)], ['拆塔退費', Math.round(b.refundRate * 100) + '%'], ['裝備升階', pc(b.appraiseChance)], ['鐵匠折扣', '-' + Math.round(b.smithDiscount * 100) + '%']])
     + '</div><div class="tbsKeys"><span class="tbsKeysLbl">🏆 已啟用終極天賦</span>' + ks + '</div>';
 }
+function renderTechResetBtn() {
+  const b = $('techResetBtn');
+  if (!b) return;
+  const refund = techRefundTotal(meta.techTree);
+  const any = Object.keys(meta.techTree || {}).some((id) => techLevel(meta.techTree, id) > 0);
+  b.textContent = '🔄 重置科技樹（退還 💎' + refund + '）';
+  b.disabled = !any || lobbyBusy;
+}
+async function resetTechTree() {
+  const refund = techRefundTotal(meta.techTree);
+  if (!confirm('確定要重置科技樹嗎？\n所有科技等級與終極天賦都會歸零，並 100% 退還 💎' + refund + '。')) return;
+  await lobbyAction('reset_tech', {});
+  showToast('🔄 科技樹已重置，退還 💎' + refund, 3);
+}
+function renderPlayerColorRow() {
+  const el = $('playerColorRow');
+  if (!el) return;
+  const cur = validPlayerColor(meta.playerColor);
+  el.innerHTML = PLAYER_COLOR_PALETTE.map((c) => '<button type="button" class="colorSwatch' + (c.hex === cur ? ' on' : '') + '" data-pcolor="' + c.hex + '" title="' + c.name + '" style="background:' + c.hex + '"' + (lobbyBusy ? ' disabled' : '') + '></button>').join('');
+}
+function renderMountShop() {
+  const el = $('mountGrid');
+  if (!el) return;
+  const owned = normalizeOwnedMounts(meta.ownedMounts);
+  const dia = meta.diamonds || 0;
+  el.innerHTML = Object.values(MOUNTS).map((mt) => {
+    const has = owned.includes(mt.id);
+    return '<div class="supplyCard mountCard" data-mountcard="' + mt.id + '"><div class="cIco">' + mt.icon + '</div><b>' + esc(mt.name) + ' · ' + mt.cost + '💎</b><small>' + esc(mt.desc) + '</small>'
+      + (has ? '<button type="button" disabled>✅ 已擁有 · 按 Z 召喚</button>' : '<button type="button" data-buymount="' + mt.id + '"' + (dia < mt.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎 ' + mt.cost + '</button>') + '</div>';
+  }).join('');
+}
 function renderTechTree() {
+  renderTechResetBtn();
   const sumEl = $('techBonusSummary'), brEl = $('techBranches');
   if (sumEl) sumEl.innerHTML = techBonusSummaryHtml();
   if (!brEl) return;
@@ -3416,6 +3551,13 @@ async function refreshLobbyProfile() {
     } else if (r.status === 401 || r.status === 404) { try { localStorage.removeItem(LS_TOKEN); } catch {} }
   } catch {}
 }
+async function choosePlayerColor(hex) {
+  const c = validPlayerColor(hex);
+  if (!c || lobbyBusy) return;
+  meta.playerColor = c;
+  renderPlayerColorRow();
+  await lobbyAction('color', { color: c });
+}
 async function lobbyAction(kind, payload) {
   if (lobbyBusy) return;
   lobbyBusy = true; $('lobbyErr').textContent = '';
@@ -3437,6 +3579,9 @@ async function lobbyAction(kind, payload) {
         await new Promise((res) => setTimeout(res, 120));
       }
       audio.playSfx('placeTower');
+    } else if ((kind === 'color' || kind === 'buy_mount' || kind === 'reset_tech') && hasJoined && ws && ws.readyState === 1) {
+      send({ type: 'guest_meta', action: kind, color: payload.color, mountId: payload.mountId });
+      await new Promise((res) => setTimeout(res, 200));
     } else if (kind === 'gear' && hasJoined && ws && ws.readyState === 1) {
       send({ type: 'guest_meta', action: 'gear', gear: payload });
       await new Promise((res) => setTimeout(res, 180));
@@ -3688,7 +3833,7 @@ function updateLocal(dt) {
 
   const mvInput = moveInput();
   const moving = mvInput.lengthSq() > 0;
-  const spd = 6.2 * (me.speedMult || 1) * (me.chilled ? 0.75 : 1);
+  const spd = 6.2 * (me.speedMult || 1) * (me.chilled ? 0.75 : 1) * (mounted ? MOUNT_SPEED_MULT : 1);
   const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
@@ -3697,6 +3842,12 @@ function updateLocal(dt) {
   if (heightAt(nx, me.pos.z) - me.pos.y <= stepUp && !blocked(nx, me.pos.z, me.pos.y)) me.pos.x = nx;
   if (heightAt(me.pos.x, nz) - me.pos.y <= stepUp && !blocked(me.pos.x, nz, me.pos.y)) me.pos.z = nz;
 
+  if (mounted) {
+    // 平滑升到離地約 +4 的高度並懸停
+    const targetY = groundHeight(me.pos.x, me.pos.z) + MOUNT_FLY_HEIGHT;
+    me.pos.y += (targetY - me.pos.y) * Math.min(1, dt * 3.2);
+    me.vy = 0; me.onGround = false;
+  } else {
   if (keys.Space && me.onGround) { me.vy = 8.2; me.onGround = false; }
   me.vy -= 22 * dt;
   me.pos.y += me.vy * dt;
@@ -3706,16 +3857,18 @@ function updateLocal(dt) {
   } else if (me.onGround && me.vy <= 0 && me.pos.y - g <= 1.05 && heightAt(me.pos.x, me.pos.z) > 0) {
     me.pos.y = g;
   } else me.onGround = false;
+  }
 
   avatar.group.position.copy(me.pos);
+  if (avatar.bird) { avatar.bird.group.visible = mounted; animateBird(avatar.bird, dt, mounted); }
   avatar.group.rotation.y = me.yaw;
   animatePlayer(avatar, moving, dt);
 
   sendAcc += dt;
   if (sendAcc >= 0.066) { // 最多 15Hz
     sendAcc = 0;
-    const mv = { x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, weapon: me.weapon, hp: me.hp };
-    const sig = [mv.x.toFixed(3), mv.y.toFixed(3), mv.z.toFixed(3), mv.yaw.toFixed(3), mv.weapon, mv.hp].join('|');
+    const mv = { x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, weapon: me.weapon, hp: me.hp, mounted };
+    const sig = [mv.x.toFixed(3), mv.y.toFixed(3), mv.z.toFixed(3), mv.yaw.toFixed(3), mv.weapon, mv.hp, mounted ? 1 : 0].join('|');
     const nowMs = performance.now();
     if (sig !== lastMoveSig || nowMs - lastMoveAt >= 300) { // 有變動才送；靜止時每 300ms 心跳一次
       lastMoveSig = sig; lastMoveAt = nowMs;
@@ -3773,6 +3926,7 @@ function tick() {
       const g = r.avatar.group;
       const before = g.position.clone();
       g.position.lerp(r.target, Math.min(1, dt * 12));
+      if (r.avatar.bird) animateBird(r.avatar.bird, dt, r.mounted);
       const rgy = heightAt(g.position.x, g.position.z);
       if (g.position.y < rgy) g.position.y = rgy;
       let dy = r.yaw - g.rotation.y;
@@ -3881,6 +4035,7 @@ function tick() {
     if (t.life <= 0) { t.active = false; t.m.visible = false; }
   }
   updateVoxelBits(dt);
+  updateSniperFx(dt);
   updateEnvironment(dt, elapsed);
   updatePathPreview(dt, elapsed);
   if (me.id) updateOverheadLabels();
@@ -4850,6 +5005,12 @@ async function hubShopAction(payload) {
   finally { lobbyBusy = false; renderLobby(); }
 }
 lobbyEl.addEventListener('click', (e) => {
+  const rb = e.target.closest('#techResetBtn');
+  if (rb) { if (!rb.disabled) resetTechTree(); return; }
+  const cs = e.target.closest('button[data-pcolor]');
+  if (cs) { choosePlayerColor(cs.dataset.pcolor); return; }
+  const bm = e.target.closest('button[data-buymount]');
+  if (bm) { lobbyAction('buy_mount', { mountId: bm.dataset.buymount }); return; }
   const rf = e.target.closest('button[data-greforge]');
   if (rf) { lobbyAction('gear', { action: 'reforge', gearId: rf.dataset.greforge }); return; }
   const ch = e.target.closest('button[data-chest]');

@@ -12,12 +12,14 @@ import {
   towerLevelMult, BOSS_DEFS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
   blockingTowerTilesOf, LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
+  TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText,
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
   gearUpgradeCost, gearDismantleValue, makeTowerGear, makeStarterTowerGear, rollTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped, findGearEquippedTower, getEquippedGearsForTower, computeTowerCombatStats,
   STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN, normalizeClearedStages, stageUnlocked, nextStageOf,
   normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, gearReforgeCost, rollChestGear, rollStageGear, makeStageClearGear,
   GEAR_TEMPLATE_IDS, GEAR_RARITY_IDS,
+  computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -46,6 +48,8 @@ const players = new Map();
 let killCounter = 0;
 let mobs = [];
 let towers = [];
+let auraBuffs = new Map();
+let auraVersion = 0;
 const towerById = new Map();
 let soldiers = [];
 let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1, nextSoldierId = 1;
@@ -78,7 +82,7 @@ function initWorld() {
   game.currentPath = null; game.poly = null;
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP;
-  mobs = []; towers = []; towerById.clear(); soldiers = []; lootDrops = [];
+  mobs = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0;
   game.gameSpeed = 1;
@@ -147,12 +151,25 @@ function publicTower(t) {
     gears,
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted,
     damage: r2(towerDamage(t)), paidCost: t.paidCost,
+    aura: auraBuffs.get(t.id) || undefined,
+    auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || []) : undefined,
     guardTile: t.type === 'barracks' && t.guardTile ? { gx: t.guardTile.gx, gz: t.guardTile.gz, x: t.guardTile.x, z: t.guardTile.z } : undefined,
   };
 }
 function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item, targetPlayerId: d.targetPlayerId ?? null, phase: d.phase || 'idle' }; }
-function towerStatsOf(t) { return computeTowerCombatStats(t.type, t.level || 1, t.gears || []); }
+// 光環輔助：每次塔資料變動（建造／拆除／升級／換裝）時重算，戰鬥 tick 只讀快取
+function recomputeAuras() { auraBuffs = computeAuraBuffs(towers); auraVersion++; }
+function towerStatsOf(t) {
+  const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || []);
+  const b = auraBuffs.get(t.id);
+  return b ? applyAuraToStats(st, b) : st;
+}
+function towerLockedReason(p, type) {
+  if (isTowerUnlocked(type, p && p.clearedStages)) return null;
+  const need = TOWER_UNLOCK_STAGE[type];
+  return '「' + (TOWER_DEFS[type]?.name || type) + '」尚未解鎖，需先通關' + ({ plains: '平原', tundra: '冰原', hell: '地獄' }[need] || need || '');
+}
 function towerDamage(t) { return towerStatsOf(t).damage; }
 function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, gold: p.gold, diamonds: p.diamonds || 0 }; }
 // 科技樹加成套用到玩家（大廳升級後也會即時套用）
@@ -170,7 +187,7 @@ function metaPayload(p) {
   return {
     type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {},
     skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'],
-    towerLoadout: normalizeLoadout(p.towerLoadout), activeLoadout: normalizeLoadout(p.activeLoadout),
+    towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
     towerGearBag: bag, towerGearEquipped: eq,
     maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
     clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
@@ -704,7 +721,7 @@ function fullReset() {
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
     p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
-    p.activeLoadout = normalizeLoadout(p.towerLoadout);
+    p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
     send(p.ws, invPayload(p));
     send(p.ws, metaPayload(p));
@@ -879,9 +896,10 @@ function upgradeTower(p, msg) {
   p.inventory.splice(hi, 1);
   t.level = (t.level || 1) + 1;
   t.hammersUsed = (t.hammersUsed || 0) + 1;
+  recomputeAuras();
   if (t.type === 'barracks') syncBarracksSoldiers(t);
   send(p.ws, invPayload(p));
-  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name });
+  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, towers: towers.map(publicTower) });
 }
 
 // ---------- 賣出 ----------
@@ -1089,14 +1107,20 @@ function mutateTowerGear(meta, body) {
   return { ok: false, error: '未知的裝備操作' };
 }
 
+function syncAuraBarracks() {
+  for (const t of towers) if (t.type === 'barracks') syncBarracksSoldiers(t);
+}
 function syncPlayerTowersGear(p) {
   let changed = false;
+  for (const t of towers) if (t.ownerId === p.id) t.gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, t.type);
+  recomputeAuras();
   for (const t of towers) {
     if (t.ownerId !== p.id) continue;
     t.gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, t.type);
     if (t.type === 'barracks') syncBarracksSoldiers(t);
     changed = true;
   }
+  syncAuraBarracks();
   if (changed) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
 }
 
@@ -1108,7 +1132,9 @@ function guestMeta(p, msg) {
   p.towerGearEquipped = normalizeTowerGearEquipped(p.towerGearEquipped, p.towerGearBag);
   if (msg.action === 'loadout') {
     if (!validLoadoutInput(msg.loadout)) return send(p.ws, { type: 'meta_rejected', reason: LOADOUT_ERR });
-    p.towerLoadout = normalizeLoadout(msg.loadout);
+    const lockErr = loadoutLockError(msg.loadout, p.clearedStages);
+    if (lockErr) return send(p.ws, { type: 'meta_rejected', reason: lockErr });
+    p.towerLoadout = normalizeLoadout(msg.loadout, p.clearedStages);
     if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
       p.activeLoadout = [...p.towerLoadout];
     }
@@ -1118,6 +1144,13 @@ function guestMeta(p, msg) {
     send(p.ws, { type: 'shop_result', result: sr.outcome });
   } else if (msg.action === 'gear') {
     const gbody = msg.gear || msg;
+    if (gbody.action === 'fuse') {
+      const fu = fuseTowerGear(p, gbody);
+      if (!fu.ok) return send(p.ws, { type: 'meta_rejected', reason: fu.error });
+      send(p.ws, metaPayload(p));
+      send(p.ws, { type: 'gear_fused', result: fu.outcome });
+      return;
+    }
     if (gbody.action === 'reforge') {
       const rf = reforgeGear(p, gbody);
       if (!rf.ok) return send(p.ws, { type: 'meta_rejected', reason: rf.error });
@@ -1330,6 +1363,7 @@ function removeTower(p, msg) {
   const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
   const refund = isFree ? 0 : Math.round(base * 0.7);
   towers.splice(idx, 1); towerById.delete(t.id);
+  recomputeAuras();
   if (t.type === 'barracks') soldiers = soldiers.filter((s) => s.towerId !== t.id);
   p.gold += refund;
   // 升級用掉的強化鎚退還一半（向下取整）
@@ -1349,7 +1383,9 @@ function placeTower(p, msg) {
   if (type === 'player_tower') return reject('玩家塔已取消，請改用大廳配裝攜帶的 3 座防禦塔');
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
-  const allowed = normalizeLoadout(p.activeLoadout);
+  const locked = towerLockedReason(p, type);
+  if (locked) return reject(locked);
+  const allowed = normalizeLoadout(p.activeLoadout, p.clearedStages);
   if (!allowed.includes(type)) {
     return reject('本次未攜帶「' + def.name + '」，請先在大廳配裝');
   }
@@ -1390,8 +1426,10 @@ function placeTower(p, msg) {
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const t = { id: nextTowerId++, type, x, y: FLOOR_Y, z, ownerId: p.id, ownerName: p.name, ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, gears, hammersUsed: 0, paidCost: cost };
   towers.push(t); towerById.set(t.id, t);
+  recomputeAuras();
   if (type === 'barracks') syncBarracksSoldiers(t);
-  broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold });
+  if (type === 'aura') syncAuraBarracks();
+  broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold, towers: towers.map(publicTower) });
   recomputePath();
   broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink, towers: towers.map(publicTower) });
   markCrystalReadyIfConnected(wasAllConnected);
@@ -1405,25 +1443,90 @@ function markCrystalReadyIfConnected(wasAllConnected = false) {
     broadcast({ type: 'island_link_ready', ...gameInfo() });
   }
 }
-// 防禦塔命中結算：套用裝備的處決增傷、暴擊、擊殺額外金幣、凍結、連鎖閃電
+// 防禦塔命中結算：套用裝備的處決增傷、暴擊、擊殺額外金幣、凍結、連鎖閃電，以及裝備共鳴與新塔特性
+const isSlowedOrFrozen = (m) => !!m && ((m.slowLeft || 0) > 0 || (m.freezeLeft || 0) > 0);
+const isEliteOrBoss = (m) => !!m && (!!m.boss || m.kind === 'golem');
+function towerOwnerOf(t) {
+  const owner = players.get(t.ownerId) || t.ownerRef;
+  if (owner) t.ownerRef = owner;
+  return owner;
+}
+function grantTowerGold(t, m, amount) {
+  if (!(amount > 0)) return;
+  const owner = towerOwnerOf(t);
+  if (owner) owner.gold += amount;
+  emitGearFx({ kind: 'gold', amount, x: r2(m.x), y: r2(m.y + 1.8), z: r2(m.z) });
+}
+function towerKillGold(t, st, m) {
+  if (!m || !m._dead) return;
+  if (st.killGold > 0) grantTowerGold(t, m, st.killGold);
+  if (st.bountyGold > 0 && isEliteOrBoss(m)) grantTowerGold(t, m, st.bountyGold);
+}
+// 連鎖閃電：從 target 彈跳至附近敵人（opts.jumps 指定彈跳數）
+function chainLightning(t, st, target, baseDmg, by, jumps, ratio) {
+  const near = [];
+  for (const m of mobs) {
+    if (m === target || m._dead) continue;
+    const d = Math.hypot(m.x - target.x, m.z - target.z);
+    if (d <= 5.5) near.push({ m, d });
+  }
+  near.sort((a, b) => a.d - b.d);
+  let from = target;
+  const chainDmg = Math.max(1, Math.round(baseDmg * (ratio || 0.55)));
+  const lim = Math.min(jumps, near.length);
+  for (let i = 0; i < lim; i++) {
+    const m = near[i].m;
+    emitGearFx({ kind: 'chain', from: { x: r2(from.x), y: r2(from.y + 1.0), z: r2(from.z) }, to: { x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) } });
+    damageMob(by, m, chainDmg, false, 0, 'chain');
+    towerKillGold(t, st, m);
+    from = m;
+  }
+}
 function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
   if (!target || target._dead) return;
   let dmg = baseDmg;
   if (st.execBonus > 0 && (target.boss || (target.maxHp > 0 && target.hp / target.maxHp <= 0.35))) {
     dmg *= (1 + st.execBonus);
   }
+  if (st.bossBonus > 0 && target.boss) dmg *= (1 + st.bossBonus);
   let isCrit = false;
-  if (st.critChance > 0 && Math.random() < st.critChance) {
+  // ❄️ 碎冰處決：對被凍結或減速的目標必定暴擊，暴擊傷害額外 +35%
+  const shatter = !!st.shatterCrit && isSlowedOrFrozen(target);
+  if (shatter || (st.critChance > 0 && Math.random() < st.critChance)) {
     isCrit = true;
-    dmg *= st.critMult;
+    dmg *= st.critMult + (shatter ? 0.35 : 0);
   }
   const finalDmg = Math.max(1, Math.round(dmg));
   damageMob(by, target, finalDmg, isCrit, 0, isSecondary ? 'split' : null);
+  towerKillGold(t, st, target);
 
-  if (target._dead && st.killGold > 0) {
-    const owner = players.get(t.ownerId) || t.ownerRef;
-    if (owner) owner.gold += st.killGold;
-    emitGearFx({ kind: 'gold', amount: st.killGold, x: r2(target.x), y: r2(target.y + 1.8), z: r2(target.z) });
+  // 🔥 重裝超頻：暴擊時對周圍小範圍造成爆震濺射
+  if (isCrit && st.critShock && !isSecondary) {
+    const shockDmg = Math.max(1, Math.round(finalDmg * 0.35));
+    let any = false;
+    for (const m of [...mobs]) {
+      if (m === target || m._dead) continue;
+      if (Math.hypot(m.x - target.x, m.z - target.z) <= 2.2) {
+        any = true;
+        damageMob(by, m, shockDmg, false, 0, 'shock');
+        towerKillGold(t, st, m);
+      }
+    }
+    if (any || true) emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.6), z: r2(target.z) });
+  }
+
+  // 🛡️ 鋼鐵軍團（士兵塔）：士兵攻擊順劈周圍敵人並附加減速
+  if (st.legionCleave && !isSecondary) {
+    const clDmg = Math.max(1, Math.round(finalDmg * 0.5));
+    for (const m of [...mobs]) {
+      if (m === target || m._dead) continue;
+      if (Math.hypot(m.x - target.x, m.z - target.z) <= 2.4) {
+        m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
+        damageMob(by, m, clDmg, false, 0, 'split');
+        towerKillGold(t, st, m);
+      }
+    }
+    if (!target._dead) target.slowLeft = Math.max(target.slowLeft || 0, 1.2);
   }
 
   if (!target._dead && st.freezeChance > 0 && Math.random() < st.freezeChance) {
@@ -1435,39 +1538,20 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
     emitGearFx({ kind: 'freeze', x: r2(target.x), y: r2(target.y + 0.9), z: r2(target.z) });
   }
 
-  if (!isSecondary && st.chainChance > 0 && st.chainTargets > 0 && Math.random() < st.chainChance) {
-    const near = [];
-    for (const m of mobs) {
-      if (m === target || m._dead) continue;
-      const d = Math.hypot(m.x - target.x, m.z - target.z);
-      if (d <= 5.5) near.push({ m, d });
-    }
-    near.sort((a, b) => a.d - b.d);
-    let from = target;
-    const chainDmg = Math.max(1, Math.round(finalDmg * (st.chainDmgRatio || 0.55)));
-    const lim = Math.min(st.chainTargets, near.length);
-    for (let i = 0; i < lim; i++) {
-      const m = near[i].m;
-      emitGearFx({ kind: 'chain', from: { x: r2(from.x), y: r2(from.y + 1.0), z: r2(from.z) }, to: { x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) } });
-      damageMob(by, m, chainDmg, false, 0, 'chain');
-      if (m._dead && st.killGold > 0) {
-        const owner = players.get(t.ownerId) || t.ownerRef;
-        if (owner) owner.gold += st.killGold;
-        emitGearFx({ kind: 'gold', amount: st.killGold, x: r2(m.x), y: r2(m.y + 1.8), z: r2(m.z) });
-      }
-      from = m;
-    }
+  // ⚡ 風暴連鎖：分裂彈命中也能觸發連鎖閃電
+  const chainAllowed = !isSecondary || !!st.splitCanChain;
+  if (chainAllowed && st.chainChance > 0 && st.chainTargets > 0 && Math.random() < st.chainChance) {
+    chainLightning(t, st, target, finalDmg, by, st.chainTargets, st.chainDmgRatio || 0.55);
   }
 }
 
 function towerTick(dt, now) {
   for (const t of towers) {
-    if (t.type === 'barracks') continue;
+    if (t.type === 'barracks' || t.type === 'aura') continue;
     if (t.stunLeft > 0) continue;
     const def = TOWER_DEFS[t.type];
     const st = towerStatsOf(t);
-    const owner = players.get(t.ownerId) || t.ownerRef;
-    if (owner) t.ownerRef = owner;
+    towerOwnerOf(t);
     const by = 'tower:' + t.id;
 
     if (t.type === 'spikes') {
@@ -1495,7 +1579,8 @@ function towerTick(dt, now) {
     t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
     if (!target || t.cd > 0) continue;
     t.cd = st.cooldown;
-    const from = { x: t.x, y: r2(t.y + (t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : 1.75)), z: t.z };
+    const muzzleY = t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : t.type === 'sniper' ? 2.3 : t.type === 'tesla' ? 3.55 : 1.75;
+    const from = { x: t.x, y: r2(t.y + muzzleY), z: t.z };
     const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     emitTowerShot({ towerId: t.id, towerType: t.type, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splash || 0 });
     if (t.type === 'cannon') {
@@ -1513,6 +1598,29 @@ function towerTick(dt, now) {
             applyTowerHit(t, st, m, spDmg, by, true);
           }
         }
+      }
+    } else if (t.type === 'tesla') {
+      // ⚡ 磁暴雷電塔：命中主目標並麻痺，天生電弧彈跳連鎖 3 名敵人
+      applyTowerHit(t, st, target, st.damage, by, false);
+      if (!target._dead) target.slowLeft = Math.max(target.slowLeft || 0, def.paralyze || 0.6);
+      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0);
+      const hitSet = new Set([target]);
+      let fromM = target;
+      let ratio = def.chainRatio || 0.72;
+      for (let j = 0; j < jumps; j++) {
+        let best = null, bd = Infinity;
+        for (const m of mobs) {
+          if (hitSet.has(m) || m._dead) continue;
+          const d = Math.hypot(m.x - fromM.x, m.z - fromM.z);
+          if (d <= 6.0 && d < bd) { bd = d; best = m; }
+        }
+        if (!best) break;
+        hitSet.add(best);
+        emitGearFx({ kind: 'tesla', from: { x: r2(fromM.x), y: r2(fromM.y + 1.0), z: r2(fromM.z) }, to: { x: r2(best.x), y: r2(best.y + 1.0), z: r2(best.z) } });
+        applyTowerHit(t, st, best, Math.max(1, Math.round(st.damage * ratio)), by, true);
+        if (!best._dead) best.slowLeft = Math.max(best.slowLeft || 0, def.paralyze || 0.6);
+        fromM = best;
+        ratio *= 0.9;
       }
     } else {
       applyTowerHit(t, st, target, st.damage, by, false);
@@ -1675,7 +1783,7 @@ function profileOut(a) {
     techTree: cleanTech(a.techTree),
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
     equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
-    towerLoadout: normalizeLoadout(a.towerLoadout),
+    towerLoadout: normalizeLoadout(a.towerLoadout, a.clearedStages),
     towerGearBag,
     towerGearEquipped,
     clearedStages: normalizeClearedStages(a.clearedStages),
@@ -1688,7 +1796,16 @@ function validLoadoutInput(list) {
   const set = new Set(list);
   return set.size === LOADOUT_SIZE && list.every((k) => typeof k === 'string' && LOADOUT_TOWERS.includes(k));
 }
-const LOADOUT_ERR = '請選擇 ' + LOADOUT_SIZE + ' 座不重複的防禦塔（機槍塔、寒冰塔、加農砲、士兵塔、地刺）';
+const LOADOUT_ERR = '請選擇 ' + LOADOUT_SIZE + ' 座不重複的防禦塔（8 選 3）';
+function loadoutLockError(list, cleared) {
+  for (const k of list || []) {
+    if (!isTowerUnlocked(k, cleared)) {
+      const need = TOWER_UNLOCK_STAGE[k];
+      return '「' + (TOWER_DEFS[k]?.name || k) + '」尚未解鎖，需先通關' + ({ plains: '平原', tundra: '冰原', hell: '地獄' }[need] || '');
+    }
+  }
+  return null;
+}
 function cleanTech(tree) {
   const out = {};
   for (const id of Object.keys(TECH_NODES)) { const lv = techLevel(tree, id); if (lv > 0) out[id] = lv; }
@@ -1764,10 +1881,12 @@ async function handleMeta(req, res, kind) {
       const r = await db.updateMeta(key, (meta) => {
         meta.ownedSkins = normalizeOwnedSkins(meta.ownedSkins);
         meta.techTree = cleanTech(meta.techTree);
-        meta.towerLoadout = normalizeLoadout(meta.towerLoadout);
+        meta.towerLoadout = normalizeLoadout(meta.towerLoadout, meta.clearedStages);
         if (kind === 'loadout') {
           if (!validLoadoutInput(body.loadout)) { outcome = LOADOUT_ERR; return { ok: false, error: LOADOUT_ERR }; }
-          meta.towerLoadout = normalizeLoadout(body.loadout);
+          const lockErr = loadoutLockError(body.loadout, meta.clearedStages);
+          if (lockErr) { outcome = lockErr; return { ok: false, error: lockErr }; }
+          meta.towerLoadout = normalizeLoadout(body.loadout, meta.clearedStages);
           outcome = { action: 'loadout', towerLoadout: meta.towerLoadout };
           return { ok: true };
         }
@@ -1778,6 +1897,12 @@ async function handleMeta(req, res, kind) {
           return { ok: true };
         }
         if (kind === 'gear') {
+          if (body.action === 'fuse') {
+            const fu = fuseTowerGear(meta, body);
+            if (!fu.ok) { outcome = fu.error; return { ok: false, error: fu.error }; }
+            outcome = fu.outcome;
+            return { ok: true };
+          }
           if (body.action === 'reforge') {
             const rf = reforgeGear(meta, body);
             if (!rf.ok) { outcome = rf.error; return { ok: false, error: rf.error }; }
@@ -1834,7 +1959,7 @@ async function handleMeta(req, res, kind) {
       applyTech(q, profile.techTree);
       q.ownedSkins = profile.ownedSkins;
       q.skin = profile.equippedSkin;
-      q.towerLoadout = normalizeLoadout(profile.towerLoadout);
+      q.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
       q.towerGearBag = normalizeTowerGearBag(profile.towerGearBag);
       q.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, q.towerGearBag);
       q.clearedStages = normalizeClearedStages(profile.clearedStages);
@@ -1907,7 +2032,7 @@ function grantGear(p, gear) {
 function resetPlayersForNewRun() {
   for (const p of players.values()) {
     p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0;
-    p.activeLoadout = normalizeLoadout(p.towerLoadout);
+    p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
   }
 }
@@ -2081,6 +2206,22 @@ function reforgeGear(meta, body) {
   return { ok: true, outcome: { action: 'reforge', gearId, from, to: g.templateId, cost, gear: { ...g } } };
 }
 
+// 鐵匠鋪 3 合 1 合成升階
+function fuseTowerGear(meta, body) {
+  meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
+  meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
+  const ids = Array.isArray(body.gearIds) ? body.gearIds : [];
+  const chk = checkFusion(meta.towerGearBag, meta.towerGearEquipped, ids);
+  if (!chk.ok) return chk;
+  const refund = Math.round(chk.items.reduce((a, g) => a + gearUpgradeSpent(g), 0) * 0.5);
+  const idset = new Set(ids);
+  meta.towerGearBag = meta.towerGearBag.filter((g) => !idset.has(g.id));
+  const gear = fuseGearItems(chk.items, chk.next);
+  meta.towerGearBag.push(gear);
+  if (refund > 0) meta.diamonds = (meta.diamonds || 0) + refund;
+  return { ok: true, outcome: { action: 'fuse', gearIds: ids, from: chk.rarity, to: chk.next, gear: { ...gear }, refund } };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/api/auth/login') return handleAuth(req, res, 'login');
@@ -2153,7 +2294,7 @@ wss.on('connection', (ws) => {
               pending.diamonds = profile.diamonds || 0;
               pending.ownedSkins = profile.ownedSkins;
               pending.skin = profile.equippedSkin;
-              pending.towerLoadout = normalizeLoadout(profile.towerLoadout);
+              pending.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
               pending.activeLoadout = [...pending.towerLoadout];
               pending.towerGearBag = normalizeTowerGearBag(profile.towerGearBag);
               pending.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, pending.towerGearBag);
@@ -2166,7 +2307,7 @@ wss.on('connection', (ws) => {
           } catch (e) { console.error('[db] load failed:', e.message); }
         }
         if (!pending.accountKey && Array.isArray(msg.loadout)) {
-          pending.towerLoadout = normalizeLoadout(msg.loadout);
+          pending.towerLoadout = normalizeLoadout(msg.loadout, pending.clearedStages);
           pending.activeLoadout = [...pending.towerLoadout];
         }
         pending.joining = false;
@@ -2188,7 +2329,7 @@ wss.on('connection', (ws) => {
           account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null,
           diamonds: pending.diamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
           clearedStages: normalizeClearedStages(pending.clearedStages), supplyBuffs: normalizeSupplyBuffs(pending.supplyBuffs),
-          towerLoadout: normalizeLoadout(pending.towerLoadout), activeLoadout: normalizeLoadout(pending.activeLoadout),
+          towerLoadout: normalizeLoadout(pending.towerLoadout, pending.clearedStages), activeLoadout: normalizeLoadout(pending.activeLoadout, pending.clearedStages),
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD });
         broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
@@ -2209,7 +2350,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'guest_meta') { guestMeta(me, msg); return; }
     if (msg.type === 'sync_loadout') {
       if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
-        me.activeLoadout = normalizeLoadout(me.towerLoadout);
+        me.activeLoadout = normalizeLoadout(me.towerLoadout, me.clearedStages);
         send(me.ws, metaPayload(me));
       }
       return;
@@ -2219,6 +2360,14 @@ wss.on('connection', (ws) => {
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
     if (msg.type === 'return_hub') { requestReturnHub(me); return; }
     if (msg.type === 'stage_cards') { sendStageCards(me); return; }
+    if (msg.type === 'fuse_tower_gear') {
+      const fu = fuseTowerGear(me, msg);
+      if (!fu.ok) return send(me.ws, { type: 'meta_rejected', reason: fu.error });
+      scheduleSave(me, 200);
+      send(me.ws, metaPayload(me));
+      send(me.ws, { type: 'gear_fused', result: fu.outcome });
+      return;
+    }
     if (DEBUG && msg.type === 'debug_set_cleared') { me.clearedStages = normalizeClearedStages(msg.cleared); scheduleSave(me, 200); sendStageCards(me); return; }
     if (DEBUG && msg.type === 'debug_skip_launch') { if (game.phase === 'launching') beginStageCombat(); return; }
     if (DEBUG && msg.type === 'debug_victory') { if (game.phase === 'combat') stageVictory(); return; }
@@ -2279,6 +2428,20 @@ wss.on('connection', (ws) => {
       game.endlessWave = w;
       if (msg.clearMobs) { game.activeSpawners = []; mobs = []; }
       broadcast({ type: 'path_updated', ...gameInfo() });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_gear') {
+      const bag = Array.isArray(msg.bag) ? msg.bag.map((g, i) => makeTowerGear(g.templateId, g.rarity || 'uncommon', g.level || 0, g.id || ('dbg' + i + '_' + Math.floor(Math.random() * 1e6).toString(36)))) : [];
+      me.towerGearBag = normalizeTowerGearBag(bag);
+      me.towerGearEquipped = normalizeTowerGearEquipped(msg.equipped || {}, me.towerGearBag);
+      syncPlayerTowersGear(me);
+      scheduleSave(me, 200);
+      send(me.ws, metaPayload(me));
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_give_gold') { me.gold += Math.max(0, Math.round(Number(msg.amount) || 0)); send(me.ws, invPayload(me)); return; }
+    if (DEBUG && msg.type === 'debug_towers') {
+      send(me.ws, { type: 'debug_towers', auraVersion, towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, x: t.x, z: t.z, ownerId: t.ownerId, stats: towerStatsOf(t), aura: auraBuffs.get(t.id) || null })) });
       return;
     }
     if (DEBUG && msg.type === 'debug_state') { send(ws, { type: 'debug_state', tickStats: { count: tickStats.count, avgMs: tickStats.count ? +(tickStats.sumMs / tickStats.count).toFixed(3) : 0, maxMs: +tickStats.maxMs.toFixed(3) }, unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink, allIslandsConnected: allIslandsConnected(), islands: publicIslands(), spawners: game.activeSpawners.map((sp) => ({ wave: sp.wave, left: sp.queue.length })), mobs: mobs.map((m) => ({ id: m.id, wave: m.wave, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, slow: m.slowLeft || 0, freeze: m.freezeLeft || 0 })), towers: towers.map(publicTower), bosses: mobs.filter((m) => m.boss).map((m) => ({ id: m.id, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, shield: m.shield, shieldMax: m.shieldMax, shieldUsed: m.shieldUsed, skillCd: m.skillCd, wave: m.wave, tier: m.tier, progress: m.progress })), drops: lootDrops.map(publicDrop), waveQuotas: [...waveDropQuota.entries()], gameSpeed: game.gameSpeed, endlessWave: game.endlessWave, inventories: [...players.values()].map((p) => ({ id: p.id, name: p.name, gold: p.gold, inv: p.inventory, gun: p.equippedGun, blade: p.equippedBlade, dmg: p.damageDealt, account: p.accountKey })) }); return; }

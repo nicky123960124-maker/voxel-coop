@@ -109,7 +109,25 @@ const DRAW = {
     + cube(-2.5, 0.9, 1.4, 1.1, 2.6, 1.1, '#cbd5e1', { top: '#ffffff' })
     + cube(-0.55, 0.9, 1.4, 1.1, 3.0, 1.1, '#e2e8f0', { top: '#ffffff' })
     + cube(1.4, 0.9, 1.4, 1.1, 2.6, 1.1, '#cbd5e1', { top: '#ffffff' }),
-  tile_add: (o) => cube(-3, 0, -3, 6, 3.2, 6, '#8a5a34', { top: '#6cc04a', left: '#7a4e2c', right: '#8a5a34' })
+
+  sniperTower: () => cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#6b7280') + cube(-1.6, 1.2, -1.6, 3.2, 2.0, 3.2, '#3f4652')
+    + cube(-1.8, 3.2, -2.4, 3.6, 1.8, 3.4, '#1e3a2f', { top: '#2f5d48' })
+    + cube(-0.45, 3.8, 1.0, 0.9, 0.7, 6.2, '#263238', { top: '#475569' })
+    + cube(-0.6, 3.65, 7.0, 1.2, 1.0, 0.5, '#ef4444', { top: '#fecaca', stroke: false })
+    + cube(-1.4, 5.0, -2.0, 1.3, 0.9, 2.6, '#0f172a') + cube(-1.3, 5.2, 0.6, 1.1, 0.6, 0.3, '#38bdf8', { stroke: false })
+    + '<circle cx="52" cy="14" r="5.5" fill="none" stroke="#f87171" stroke-width="1.6"/><path d="M52 6.5v4M52 17.5v4M44.5 14h4M55.5 14h4" stroke="#f87171" stroke-width="1.6" stroke-linecap="round"/>',
+  auraTower: () => glow('#fde68a', 22, 0.45) + cube(-3.2, 0, -3.2, 6.4, 1.0, 6.4, '#7c6f9c')
+    + '<ellipse cx="32" cy="52" rx="25" ry="8" fill="none" stroke="#fcd34d" stroke-width="2" opacity=".9"/>'
+    + cube(-1.3, 1.0, -1.3, 2.6, 3.2, 2.6, '#a78bfa')
+    + cube(-1.6, 5.0, -1.6, 3.2, 3.6, 3.2, '#fde68a', { top: '#fffbeb', left: '#fbbf24', right: '#f59e0b' })
+    + cube(-0.8, 8.6, -0.8, 1.6, 1.4, 1.6, '#fff7cc', { top: '#ffffff' })
+    + cube(-4.2, 4.6, 0.2, 1.0, 1.0, 1.0, '#fef08a', { stroke: false }) + cube(3.4, 6.2, -0.4, 1.0, 1.0, 1.0, '#fef08a', { stroke: false }),
+  teslaTower: () => glow('#67e8f9', 20, 0.35) + cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#6b7280')
+    + cube(-1.1, 1.2, -1.1, 2.2, 4.6, 2.2, '#b45309', { top: '#d97706' })
+    + cube(-2.0, 2.2, -2.0, 4.0, 0.7, 4.0, '#94a3b8') + cube(-2.0, 3.6, -2.0, 4.0, 0.7, 4.0, '#94a3b8') + cube(-1.8, 5.0, -1.8, 3.6, 0.7, 3.6, '#cbd5e1')
+    + cube(-1.5, 6.0, -1.5, 3.0, 2.6, 3.0, '#22d3ee', { top: '#ecfeff', left: '#06b6d4', right: '#0891b2' })
+    + '<path d="M50 6l-5 8h4l-3 7 7-9h-4l3-6z" fill="#fde047" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/>'
+    + '<path d="M10 12l3 4-2 1 4 5" fill="none" stroke="#a5f3fc" stroke-width="1.8" stroke-linecap="round"/>',  tile_add: (o) => cube(-3, 0, -3, 6, 3.2, 6, '#8a5a34', { top: '#6cc04a', left: '#7a4e2c', right: '#8a5a34' })
     + cube(-1.2, 3.2, -1.2, 2.4, 0.25, 2.4, '#86d95e', { stroke: false }) + badge(o.badge === false ? '' : 'plus'),
   tile_remove: () => cube(-3, 0, -3, 6, 3.2, 6, '#7d7f85', { top: '#a3a6ad', left: '#5f6168', right: '#6f727a' })
     + '<path d="M22 27l5 4-3 4 5 3" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>'

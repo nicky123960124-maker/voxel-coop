@@ -7,6 +7,7 @@ import {
   RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
+  TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText, computeGearSynergies, computeAuraStats, applyAuraToStats, nextGearRarity, checkFusion,
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
@@ -1053,11 +1054,27 @@ function getTowerMuzzlePos(tv, targetPos) {
   tv.muzzles[idx].getWorldPosition(_towerMuzzleVec);
   return { x: _towerMuzzleVec.x, y: _towerMuzzleVec.y, z: _towerMuzzleVec.z };
 }
+// 新防禦塔共用幾何與材質（所有同型塔共用，避免額外 draw 資源與 WebGL 洩漏）
+const TOWER_FX_GEO = {
+  lens: new THREE.BoxGeometry(0.2, 0.2, 0.06),
+  auraCrystal: new THREE.OctahedronGeometry(0.62, 0),
+  auraRing: new THREE.TorusGeometry(1.55, 0.07, 6, 28),
+  teslaOrb: new THREE.BoxGeometry(0.62, 0.62, 0.62),
+  teslaArc: new THREE.TorusGeometry(0.55, 0.05, 5, 16),
+};
+const TOWER_FX_MAT = {
+  sniperLens: new THREE.MeshBasicMaterial({ color: 0xff5252 }),
+  auraCrystal: new THREE.MeshLambertMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 0.75 }),
+  auraRing: new THREE.MeshBasicMaterial({ color: 0xfcd34d, transparent: true, opacity: 0.75 }),
+  teslaOrb: new THREE.MeshLambertMaterial({ color: 0x67e8f9, emissive: 0x06b6d4, emissiveIntensity: 0.9 }),
+  teslaArc: new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.85 }),
+};
 function makeTower(t) {
   const g = new THREE.Group();
   const head = new THREE.Group();
   let spikeGroup = null, flagMesh = null;
   const muzzles = [];
+  const spinParts = [];
   const addMuzzle = (x, y, z) => { const m = new THREE.Object3D(); m.position.set(x, y, z); head.add(m); muzzles.push(m); };
 
   if (t.type === 'spikes') {
@@ -1116,6 +1133,34 @@ function makeTower(t) {
       head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, 0.5, 0.4, 0));
       head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, -0.5, 0.4, 0));
       addMuzzle(0, 1.98, 0);
+    } else if (t.type === 'sniper') {
+      // 🎯 狙擊雷射塔：長管狙擊砲台＋發光能量鏡片
+      head.add(voxel(0.95, 0.5, 1.0, 0x1e3a2f, 0, 0.25, -0.1));
+      head.add(voxel(0.22, 0.22, 2.4, 0x263238, 0, 0.5, 1.0));
+      head.add(voxel(0.34, 0.34, 0.22, 0x111827, 0, 0.5, 2.15));
+      const lens = new THREE.Mesh(TOWER_FX_GEO.lens, TOWER_FX_MAT.sniperLens); lens.position.set(0, 0.5, 2.28); head.add(lens);
+      head.add(voxel(0.26, 0.22, 0.8, 0x0f172a, 0, 0.86, -0.15));
+      head.add(voxel(0.28, 0.12, 0.06, 0x38bdf8, 0, 0.86, 0.27));
+      head.add(voxel(0.5, 0.1, 0.5, 0xef4444, 0, 0.54, -0.3));
+      addMuzzle(0, 0.5, 2.32);
+    } else if (t.type === 'aura') {
+      // ✨ 光環輔助塔：浮空水晶能量塔＋地面旋轉發光輔助環
+      head.add(voxel(0.8, 0.3, 0.8, 0x6d5f8f, 0, 0.15, 0));
+      const cry = new THREE.Mesh(TOWER_FX_GEO.auraCrystal, TOWER_FX_MAT.auraCrystal); cry.position.y = 1.05; cry.rotation.y = Math.PI / 4; head.add(cry);
+      const auraRing = new THREE.Mesh(TOWER_FX_GEO.auraRing, TOWER_FX_MAT.auraRing);
+      auraRing.rotation.x = Math.PI / 2; auraRing.position.y = 0.08; g.add(auraRing);
+      spinParts.push({ mesh: cry, speed: 0.9 });
+      spinParts.push({ mesh: auraRing, speed: -0.6, axis: 'z' });
+      addMuzzle(0, 1.05, 0);
+    } else if (t.type === 'tesla') {
+      // ⚡ 磁暴雷電塔：方塊特斯拉線圈＋頂端旋轉電弧球
+      head.add(voxel(0.42, 1.5, 0.42, 0xb45309, 0, 0.75, 0));
+      for (const [yy, ww] of [[0.35, 1.0], [0.75, 0.9], [1.15, 0.8]]) head.add(voxel(ww, 0.14, ww, 0x94a3b8, 0, yy, 0));
+      const orb = new THREE.Mesh(TOWER_FX_GEO.teslaOrb, TOWER_FX_MAT.teslaOrb); orb.position.y = 1.85; head.add(orb);
+      const arc = new THREE.Mesh(TOWER_FX_GEO.teslaArc, TOWER_FX_MAT.teslaArc); arc.position.y = 1.85; arc.rotation.x = Math.PI / 2; head.add(arc);
+      spinParts.push({ mesh: orb, speed: 2.2 });
+      spinParts.push({ mesh: arc, speed: 3.0, axis: 'z' });
+      addMuzzle(0, 1.85, 0);
     } else {
       head.add(voxel(1.0, 0.6, 1.0, 0x4e342e, 0, 0.3, 0));
       const barrel = voxel(0.55, 0.55, 1.6, 0xd84315, 0, 0.55, 0.6); barrel.rotation.x = -0.35; head.add(barrel);
@@ -1138,7 +1183,7 @@ function makeTower(t) {
   head.rotation.y = t.yaw || 0;
   scene.add(g);
   if (!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)) blockCells.add(t.x + ',' + t.z);
-  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
+  const tv = { id: t.id, group: g, head, type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spinParts, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
   applyTowerLook(tv, t);
   return tv;
 }
@@ -1204,6 +1249,8 @@ function syncTowers(list) {
     if (!tv) { tv = makeTower(t); tv.type = t.type; towerViews.set(t.id, tv); burst(t.x, t.y + 0.5, t.z, 0xd7ccc8, 10, 3); }
     else { tv.group.position.set(t.x, t.y, t.z); tv.ownerId = t.ownerId; }
     tv.yaw = t.yaw;
+    tv.aura = t.aura || null;
+    tv.auraStats = t.auraStats || null;
     applyTowerLook(tv, t);
   }
   for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
@@ -1678,7 +1725,7 @@ const towerRangeOf = (type, level) => {
   return TOWER_DEFS[type] ? TOWER_DEFS[type].range * towerLevelMult(level || 1).range : 0;
 };
 const towerList = () => [...towerViews.values()].map((tv) => ({ id: tv.id, x: tv.group.position.x, z: tv.group.position.z, type: tv.type, ownerId: tv.ownerId, level: tv.level }));
-const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoadout);
+const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoadout, hub.cleared);
 
 function setBuildMode(on) {
   if (on && hub.phase !== 'combat') { showMsg('主城安全島不能建造，請先面向中央 💎 核心按 [E] 選擇關卡出征'); on = false; }
@@ -2135,7 +2182,7 @@ function connect(name) {
   ws = new WebSocket(proto + location.host);
   const sock = ws;
   joinedName = name;
-  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined, loadout: normalizeLoadout(meta.towerLoadout) }); send({ type: 'ping', t: performance.now() }); };
+  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined, loadout: normalizeLoadout(meta.towerLoadout, hub.cleared) }); send({ type: 'ping', t: performance.now() }); };
   ws.onerror = () => { $('joinErr').textContent = '連線失敗，請確認伺服器已啟動'; };
   ws.onclose = () => {
     if (sock !== ws) return;
@@ -2527,6 +2574,7 @@ function handle(m) {
     }
     case 'meta_rejected': $('lobbyErr').textContent = m.reason || '無法完成'; break;
     case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; audio.playSfx('lootPickup', { level: 3 }); } if (lobbyOpen) renderLobby(); break;
+    case 'gear_fused': if (m.result) { lastFuseResult = m.result; } break;
     case 'gear_reforged': if (m.result) showMsg('🎲 重鑄成功！變成「' + ((GEAR_TEMPLATES[m.result.to] || {}).name || m.result.to) + '」'); break;
     case 'stage_cards': if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages); if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
     case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
@@ -2596,7 +2644,9 @@ function handle(m) {
       audio.playSfx('socketCore');
       const tv = towerViews.get(m.tower.id);
       if (tv) applyTowerLook(tv, m.tower);
-      if (inspectTowerId === m.tower.id) renderTowerInspector();
+      if (m.towers) syncTowers(m.towers);
+      else if (tv) { tv.aura = m.tower.aura || null; tv.auraStats = m.tower.auraStats || null; }
+      if (inspectTowerId) renderTowerInspector();
       floatText('升級 Lv' + m.tower.level, m.tower.x, m.tower.y + 3.6, m.tower.z, '#ffe082');
       if (m.by === me.id) showMsg('🔨 防禦塔升級到 Lv' + m.tower.level + '！');
       else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
@@ -2753,6 +2803,17 @@ function handleTowerShot(m) {
     tracer(from, m.to, 0x80deea, 0.14, 0.22);
     burst(from.x, from.y, from.z, 0xb2ebf2, 3, 1.5);
     burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 4, 2.4);
+  } else if (m.towerType === 'sniper') {
+    tracer(from, m.to, 0xff1744, 0.07, 0.16);
+    tracer(from, m.to, 0xfff1f2, 0.025, 0.16);
+    burst(from.x, from.y, from.z, 0xff8a80, 3, 1.8);
+    burst(m.to.x, m.to.y, m.to.z, 0xff5252, 8, 4.5);
+    burst(m.to.x, m.to.y, m.to.z, 0xffffff, 3, 2.5);
+  } else if (m.towerType === 'tesla') {
+    tracer(from, m.to, 0x22d3ee, 0.12, 0.18);
+    const mid = { x: (from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.8, y: (from.y + m.to.y) / 2 + 0.5, z: (from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.8 };
+    tracer(from, mid, 0xecfeff, 0.05, 0.14); tracer(mid, m.to, 0xecfeff, 0.05, 0.14);
+    burst(m.to.x, m.to.y, m.to.z, 0x67e8f9, 5, 3.0);
   } else if (m.towerType === 'cannon') {
     tracer(from, m.to, 0xffab40, 0.22, 0.13);
     burst(from.x, from.y, from.z, 0xff7043, 4, 2.8);
@@ -2777,6 +2838,13 @@ function handleGearFx(m) {
   } else if (m.kind === 'split' && m.from && m.to) {
     tracer(m.from, m.to, 0x38bdf8, 0.09, 0.12);
     burst(m.to.x, m.to.y, m.to.z, 0x38bdf8, 3, 2.2);
+  } else if (m.kind === 'tesla' && m.from && m.to) {
+    tracer(m.from, m.to, 0x22d3ee, 0.1, 0.16);
+    const mid = { x: (m.from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.7, y: (m.from.y + m.to.y) / 2 + 0.35, z: (m.from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.7 };
+    tracer(m.from, mid, 0xffffff, 0.04, 0.12); tracer(mid, m.to, 0xffffff, 0.04, 0.12);
+    burst(m.to.x, m.to.y, m.to.z, 0x67e8f9, 3, 2.6);
+  } else if (m.kind === 'shock') {
+    burst(m.x, m.y, m.z, 0xfb923c, 7, 4.2);
   } else if (m.kind === 'freeze') {
     burst(m.x, m.y, m.z, 0x67e8f9, 6, 2.8);
   } else if (m.kind === 'thorns') {
@@ -2911,13 +2979,14 @@ function updateDiamondUI() {
 }
 function applyMeta(m) {
   if (!m) return;
+  if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
   if (m.diamonds !== undefined) meta.diamonds = m.diamonds || 0;
   if (m.techTree) meta.techTree = m.techTree || {};
   if (m.ownedSkins) meta.ownedSkins = m.ownedSkins;
   if (m.skin) meta.skin = validSkin(m.skin);
-  if (m.towerLoadout) meta.towerLoadout = normalizeLoadout(m.towerLoadout);
-  if (m.activeLoadout) meta.activeLoadout = normalizeLoadout(m.activeLoadout);
-  else if (!hasJoined && m.towerLoadout) meta.activeLoadout = normalizeLoadout(m.towerLoadout);
+  if (m.towerLoadout) meta.towerLoadout = normalizeLoadout(m.towerLoadout, hub.cleared);
+  if (m.activeLoadout) meta.activeLoadout = normalizeLoadout(m.activeLoadout, hub.cleared);
+  else if (!hasJoined && m.towerLoadout) meta.activeLoadout = normalizeLoadout(m.towerLoadout, hub.cleared);
   if (m.towerGearBag) meta.towerGearBag = normalizeTowerGearBag(m.towerGearBag);
   if (m.towerGearEquipped) meta.towerGearEquipped = normalizeTowerGearEquipped(m.towerGearEquipped, meta.towerGearBag);
   if (m.maxHp) me.maxHp = m.maxHp;
@@ -3026,7 +3095,7 @@ function renderLobby() {
   $('lobbySwitchBtn').classList.toggle('hidden', lobbyFromGame);
   $('lobbyGuestNote').textContent = logged ? '' : '訪客提示：在遊戲中賣武器得到的鑽石可以在本次大廳使用，但關閉或重新整理後不會保存。';
   // home loadout preview strip
-  const lo = normalizeLoadout(meta.towerLoadout);
+  const lo = normalizeLoadout(meta.towerLoadout, hub.cleared);
   const draft = loadoutDraft ? [...loadoutDraft] : [...lo];
   const draftFull = draft.length === LOADOUT_SIZE;
   const loBar = $('lobbyLoadoutBar');
@@ -3051,9 +3120,10 @@ function renderLobby() {
     gridEl.innerHTML = LOADOUT_TOWERS.map((tk) => {
       const def = TOWER_DEFS[tk];
       const idx = draft.indexOf(tk);
+      const unlocked = isTowerUnlocked(tk, hub.cleared);
       const eqN = ((meta.towerGearEquipped && meta.towerGearEquipped[tk]) || []).length;
-      return '<button type="button" class="loadoutCard' + (idx >= 0 ? ' picked' : '') + '" data-ltower="' + tk + '"' + (lobbyBusy ? ' disabled' : '') + '>'
-        + (idx >= 0 ? '<span class="lcBadge">槽 [' + (idx + 1) + '] ✓</span>' : '')
+      return '<button type="button" class="loadoutCard' + (idx >= 0 ? ' picked' : '') + (unlocked ? '' : ' locked') + '" data-ltower="' + tk + '" data-locked="' + (unlocked ? '0' : '1') + '"' + (lobbyBusy ? ' disabled' : '') + '>'
+        + (!unlocked ? '<span class="lcLock">' + esc(towerUnlockText(tk)) + '</span>' : idx >= 0 ? '<span class="lcBadge">槽 [' + (idx + 1) + '] ✓</span>' : '')
         + '<div class="lcHead"><span class="lcIco">' + icon(def.icon) + '</span><div class="lcTitle"><b>' + def.name + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</b><small>$' + def.cost + 'G</small></div></div>'
         + '<div class="lcDesc">' + esc(def.desc || '') + '</div></button>';
     }).join('');
@@ -3094,6 +3164,11 @@ function renderLobby() {
       + '<b>' + esc(s.name) + '</b><div class="skinDesc">' + esc(s.desc) + '</div>' + btn + '</div>';
   }).join('');
 }
+function items0Rarity() {
+  const bag = normalizeTowerGearBag(meta.towerGearBag);
+  const g = fuseSel.length ? bag.find((x) => x.id === fuseSel[0]) : null;
+  return g ? g.rarity : null;
+}
 function renderLobbyGearPane() {
   const tabsEl = $('gearTowerTabs'), slotsEl = $('gearSlots'), statsEl = $('gearStatsPreview'), bagEl = $('gearBagGrid');
   if (!tabsEl || !slotsEl || !statsEl || !bagEl) return;
@@ -3105,12 +3180,13 @@ function renderLobbyGearPane() {
   tabsEl.innerHTML = LOADOUT_TOWERS.map((tk) => {
     const d = TOWER_DEFS[tk];
     const cnt = (eq[tk] || []).length;
-    return '<button type="button" class="gearTowerTab' + (tk === selectedGearTower ? ' active' : '') + '" data-gtower="' + tk + '">'
-      + icon(d.icon) + '<span>' + d.name + '</span><span class="gtCnt">' + cnt + '/' + TOWER_GEAR_SLOTS + '</span></button>';
+    const locked = !isTowerUnlocked(tk, hub.cleared);
+    return '<button type="button" class="gearTowerTab' + (tk === selectedGearTower ? ' active' : '') + (locked ? ' locked' : '') + '" data-gtower="' + tk + '" title="' + (locked ? esc(towerUnlockText(tk)) + '（仍可預先配置裝備）' : d.name) + '">'
+      + icon(d.icon) + '<span>' + (locked ? '🔒 ' : '') + d.name + '</span><span class="gtCnt">' + cnt + '/' + TOWER_GEAR_SLOTS + '</span></button>';
   }).join('');
 
   const eqGears = getEquippedGearsForTower(bag, eq, selectedGearTower);
-  if ($('gearTowerTitle')) $('gearTowerTitle').textContent = selDef.name + ' · 裝備槽（' + eqGears.length + '/' + TOWER_GEAR_SLOTS + '）';
+  if ($('gearTowerTitle')) $('gearTowerTitle').textContent = selDef.name + ' · 裝備槽（' + eqGears.length + '/' + TOWER_GEAR_SLOTS + '）' + (isTowerUnlocked(selectedGearTower, hub.cleared) ? '' : ' · ' + towerUnlockText(selectedGearTower));
 
   let slotsHtml = '';
   for (let i = 0; i < TOWER_GEAR_SLOTS; i++) {
@@ -3148,6 +3224,11 @@ function renderLobbyGearPane() {
     + (st.effects.length
       ? '<div class="gsEffects">' + st.effects.map((e) => '<span class="gsTag">' + esc(e) + '</span>').join('') + '</div>'
       : '<div class="gsNone">尚未觸發特殊詞條（從下方裝備庫挑選模組裝上）</div>');
+  statsEl.innerHTML += synergyHtml(eqGears, selectedGearTower);
+  if (selectedGearTower === 'aura') {
+    const au = computeAuraStats(1, eqGears);
+    statsEl.innerHTML = '<div class="auraSelfLine">✨ 光環範圍 ' + au.radius + ' · 友方塔攻速 +' + Math.round(au.rate * 100) + '% · 暴擊 +' + Math.round(au.crit * 100) + '% · 暴傷 +' + Math.round(au.critDmg * 100) + '%（Lv1）</div>' + statsEl.innerHTML;
+  }
 
   if ($('gearBagTitle')) $('gearBagTitle').textContent = '🎒 防禦塔裝備庫（' + bag.length + '/' + TOWER_GEAR_MAX_BAG + '）';
   const bulkBtn = $('gearBulkDismantle');
@@ -3165,6 +3246,25 @@ function renderLobbyGearPane() {
     return;
   }
 
+  renderFusionPanel();
+  if (gearMode === 'fuse') {
+    if (!sorted.length) { bagEl.innerHTML = '<div class="gearEmpty">目前還沒有防禦塔裝備。</div>'; return; }
+    const anchor = items0Rarity();
+    bagEl.innerHTML = sorted.map((g) => {
+      const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+      const tpl = GEAR_TEMPLATES[g.templateId] || {};
+      const eqTk = findGearEquippedTower(eq, g.id);
+      const sel = fuseSel.includes(g.id);
+      const dim = !!eqTk || g.rarity === 'mythic' || (!!anchor && g.rarity !== anchor && !sel);
+      const gs = computeGearStats(g, selectedGearTower);
+      return '<div class="gearCard fusePick' + (sel ? ' fuseSel' : '') + (dim ? ' fuseDim' : '') + '" data-fusepick="' + esc(g.id) + '" style="border-color:' + r.color + '">'
+        + '<div class="gearCardTop"><span class="gIco">' + (tpl.icon || '⚙') + '</span>'
+        + '<div class="gName"><b style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b><small>' + r.name + ' · Lv+' + (g.level || 0) + '</small></div>'
+        + (eqTk ? '<span class="gearEqBadge">已裝：' + TOWER_DEFS[eqTk].name + '</span>' : sel ? '<span class="gearEqBadge">✨ 已放入</span>' : '')
+        + '</div><div class="gearCardTags">' + gs.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>';
+    }).join('');
+    return;
+  }
   bagEl.innerHTML = sorted.map((g) => {
     const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
     const tpl = GEAR_TEMPLATES[g.templateId] || {};
@@ -3240,8 +3340,9 @@ async function lobbyAction(kind, payload) {
       if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
       if (!d.ok) $('lobbyErr').textContent = d.error || '無法完成，請稍後再試';
       else audio.playSfx(kind === 'skin' ? 'lootPickup' : 'socketCore', { level: 3 });
+      if (d.ok && d.result && d.result.action === 'fuse') lastFuseResult = d.result;
     } else if (kind === 'loadout') {
-      meta.towerLoadout = normalizeLoadout(payload.loadout);
+      meta.towerLoadout = normalizeLoadout(payload.loadout, hub.cleared);
       if (!hasJoined) meta.activeLoadout = [...meta.towerLoadout];
       if (hasJoined && ws && ws.readyState === 1) {
         send({ type: 'guest_meta', action: 'loadout', loadout: meta.towerLoadout });
@@ -3267,7 +3368,8 @@ lobbyEl.addEventListener('click', (e) => {
   if (lt) {
     const tk = lt.dataset.ltower;
     if (!LOADOUT_TOWERS.includes(tk)) return;
-    const draft = loadoutDraft ? [...loadoutDraft] : normalizeLoadout(meta.towerLoadout);
+    if (!isTowerUnlocked(tk, hub.cleared)) { $('lobbyErr').textContent = (TOWER_DEFS[tk]?.name || '') + ' 尚未解鎖（' + towerUnlockText(tk).replace('🔒 ', '') + '）'; return; }
+    const draft = loadoutDraft ? [...loadoutDraft] : normalizeLoadout(meta.towerLoadout, hub.cleared);
     const idx = draft.indexOf(tk);
     if (idx >= 0) {
       draft.splice(idx, 1); // 再點一次取消
@@ -3285,6 +3387,37 @@ lobbyEl.addEventListener('click', (e) => {
   }
   const up = e.target.closest('button[data-upgrade]');
   if (up) { lobbyAction('upgrade', { nodeId: up.dataset.upgrade }); return; }
+  const gm = e.target.closest('button[data-gearmode]');
+  if (gm) { gearMode = gm.dataset.gearmode === 'fuse' ? 'fuse' : 'equip'; fuseResult = null; $('lobbyErr').textContent = ''; renderLobbyGearPane(); addReforgeButtons(); return; }
+  const fb = e.target.closest('button[data-fuse]');
+  if (fb) {
+    if (fb.dataset.fuse === 'quick') quickFillFusion();
+    else if (fb.dataset.fuse === 'clear') { fuseSel = []; fuseResult = null; renderLobbyGearPane(); }
+    else if (fb.dataset.fuse === 'go') doFusion();
+    return;
+  }
+  const fu = e.target.closest('[data-fuseunpick]');
+  if (fu) { fuseSel = fuseSel.filter((id) => id !== fu.dataset.fuseunpick); renderLobbyGearPane(); return; }
+  const fp = gearMode === 'fuse' ? e.target.closest('[data-fusepick]') : null;
+  if (fp) {
+    const gid = fp.dataset.fusepick;
+    const bag = normalizeTowerGearBag(meta.towerGearBag);
+    const eq = normalizeTowerGearEquipped(meta.towerGearEquipped, bag);
+    const g = bag.find((x) => x.id === gid);
+    if (!g) return;
+    if (fuseSel.includes(gid)) { fuseSel = fuseSel.filter((id) => id !== gid); }
+    else if (findGearEquippedTower(eq, gid)) { $('lobbyErr').textContent = '已裝備在防禦塔上的裝備不能合成，請先卸下'; return; }
+    else if (g.rarity === 'mythic') { $('lobbyErr').textContent = '神話裝備已是最高品質，無法再合成升階'; return; }
+    else if (fuseSel.length >= 3) { $('lobbyErr').textContent = '合成槽已滿（3/3）'; return; }
+    else {
+      const anchor = items0Rarity();
+      if (anchor && anchor !== g.rarity) { $('lobbyErr').textContent = '只能放入相同品質的裝備'; return; }
+      fuseSel.push(gid);
+    }
+    fuseResult = null; $('lobbyErr').textContent = '';
+    renderLobbyGearPane();
+    return;
+  }
   const gt = e.target.closest('button[data-gtower]');
   if (gt) { selectedGearTower = gt.dataset.gtower; renderLobbyGearPane(); return; }
   const bulk = e.target.closest('#gearBulkDismantle');
@@ -3566,6 +3699,7 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       tv.head.rotation.y += dy * Math.min(1, dt * 8);
       if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
+      if (tv.spinParts && tv.spinParts.length) for (const sp of tv.spinParts) { if (sp.axis === 'z') sp.mesh.rotation.z += dt * sp.speed; else sp.mesh.rotation.y += dt * sp.speed; }
       if (tv.flagMesh) tv.flagMesh.rotation.y = Math.sin(elapsed * 4) * 0.18;
       if (tv.spikeGroup) {
         tv.spikePop = Math.max(0, (tv.spikePop || 0) - dt * 3.5);
@@ -3883,9 +4017,11 @@ function renderTowerInspector() {
   if (!tv) { closeTowerInspector(); return; }
   const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
   const gears = Array.isArray(tv.gears) ? tv.gears : [];
-  const st = computeTowerCombatStats(tv.type, tv.level, gears);
+  const auraBuff = tv.type !== 'aura' ? (tv.aura || null) : null;
+  const st = auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears);
   const maxed = tv.level >= TOWER_MAX_LEVEL;
-  const nextSt = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears);
+  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears);
+  const nextSt = nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0;
   const hc = hammerCount();
   const refundGold = Math.round((tv.paidCost || def.cost || 0) * 0.7);
 
@@ -3898,13 +4034,22 @@ function renderTowerInspector() {
         ['暴擊率 / 暴傷', Math.round(st.critChance * 100) + '% / ×' + st.critMult],
         ['近戰反傷', Math.round(st.thornsPct * 100) + '%'],
       ]
+    : tv.type === 'aura'
+    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears); return [
+        ['光環範圍', au.radius],
+        ['友方攻速', '+' + Math.round(au.rate * 100) + '%'],
+        ['友方暴擊率', '+' + Math.round(au.crit * 100) + '%'],
+        ['友方暴擊傷害', '+' + Math.round(au.critDmg * 100) + '%'],
+        ['輔助塔數', [...towerViews.values()].filter((o) => o.id !== tv.id && o.type !== 'aura' && Math.hypot(o.group.position.x - tv.group.position.x, o.group.position.z - tv.group.position.z) <= au.radius + 0.01).length + ' 座'],
+        ['塔等級', 'Lv.' + tv.level],
+      ]; })()
     : [
         ['攻擊傷害', st.damage],
         ['攻擊速度', st.aps + '/秒'],
         ['攻擊射程', st.range],
         ['暴擊率', Math.round(st.critChance * 100) + '%'],
         ['暴擊傷害', '×' + st.critMult],
-        tv.type === 'cannon' || st.splash > 0 ? ['濺射半徑', st.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(st.slow * 100) + '%'] : ['攻擊間隔', st.cooldown + 's']),
+        tv.type === 'cannon' || st.splash > 0 ? ['濺射半徑', st.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(st.slow * 100) + '%'] : tv.type === 'tesla' ? ['電弧連鎖', (3 + (st.synergies.includes('storm_chain') ? 2 : 0)) + ' 名'] : ['攻擊間隔', st.cooldown + 's']),
       ];
 
   let gearHtml = '';
@@ -3942,6 +4087,8 @@ function renderTowerInspector() {
     + '</div>'
     + (st.effects.length ? '<div class="tiEffects">' + st.effects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
     + '</div>'
+    + (auraBuff ? '<div class="auraBuffLine">✨ 受到光環輔助（攻速 +' + Math.round(auraBuff.rate * 100) + '%／暴擊 +' + Math.round(auraBuff.crit * 100) + '%／暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%）' + (auraBuff.count > 1 ? ' · ' + auraBuff.count + ' 座光環塔覆蓋' : '') + '</div>' : '')
+    + synergyHtml(gears, tv.type)
     + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
     + '<div class="tiActions">'
     + '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || !hc ? ' disabled' : '') + '>🔨 ' + (maxed ? '已達滿級' : '強化升級（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>'
@@ -4369,7 +4516,7 @@ function findHubTarget() {
 const HUB_PROMPT = {
   blacksmith: '🔨 開啟鐵匠鋪（裝備穿脫・強化・重鑄・分解）',
   shop: '🛒 開啟商店（裝備盲盒・開局補給・造型）',
-  tactics: '📘 開啟戰術台（5 選 3 配裝・角色科技）',
+  tactics: '📘 開啟戰術台（8 選 3 配裝・角色科技）',
   core: '💎 選擇關卡出征',
 };
 function showHubPrompt(s) {
@@ -4622,3 +4769,97 @@ lobbyEl.addEventListener('click', (e) => {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
+
+// ---------- 裝備共鳴徽章 ----------
+function synergyHtml(gears, towerType) {
+  const syn = computeGearSynergies(gears || [], towerType);
+  let h = '<div class="synergyBox">';
+  if (syn.active.length) h += syn.active.map((a) => '<span class="synBadge" title="' + esc(a.desc) + '">' + a.icon + ' 共鳴・' + esc(a.name) + '</span>').join('');
+  else h += '<span class="synNone">尚未觸發裝備共鳴</span>';
+  h += syn.hints.map((x) => '<span class="synHint">' + esc(x.text) + '</span>').join('');
+  return h + '</div>';
+}
+
+// ---------- 鐵匠鋪 3 合 1 合成升階 ----------
+let gearMode = 'equip';
+let fuseSel = [];
+let fuseResult = null;
+function fusionCandidates() {
+  const bag = normalizeTowerGearBag(meta.towerGearBag);
+  const eq = normalizeTowerGearEquipped(meta.towerGearEquipped, bag);
+  return { bag, eq, free: bag.filter((g) => !findGearEquippedTower(eq, g.id)) };
+}
+function pruneFuseSel() {
+  const { bag } = fusionCandidates();
+  fuseSel = fuseSel.filter((id) => bag.some((g) => g.id === id)).slice(0, 3);
+}
+function renderFusionPanel() {
+  const panel = $('gearFusionPanel');
+  if (!panel) return;
+  for (const b of lobbyEl.querySelectorAll('button[data-gearmode]')) b.classList.toggle('active', b.dataset.gearmode === gearMode);
+  const fuse = gearMode === 'fuse';
+  panel.classList.toggle('hidden', !fuse);
+  $('gearTowerTabs').classList.toggle('hidden', fuse);
+  const ws = lobbyEl.querySelector('.gearWorkspace');
+  if (ws) ws.classList.toggle('hidden', fuse);
+  if (!fuse) return;
+  pruneFuseSel();
+  const { bag } = fusionCandidates();
+  const items = fuseSel.map((id) => bag.find((g) => g.id === id)).filter(Boolean);
+  let slots = '';
+  for (let i = 0; i < 3; i++) {
+    const g = items[i];
+    if (g) {
+      const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+      const tpl = GEAR_TEMPLATES[g.templateId] || {};
+      slots += '<div class="fuseSlot filled" data-fuseunpick="' + esc(g.id) + '" style="border-color:' + r.color + '" title="點擊取下"><div style="font-size:24px">' + (tpl.icon || '⚙') + '</div><b style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b><small>點擊取下</small></div>';
+    } else slots += '<div class="fuseSlot">合成槽 ' + (i + 1) + '<br><small>點下方未裝備的裝備放入</small></div>';
+  }
+  const same = items.length === 3 && items.every((g) => g.rarity === items[0].rarity);
+  const next = same ? nextGearRarity(items[0].rarity) : null;
+  let preview;
+  if (items.length < 3) preview = '請放入 3 件「同品質」且未裝備的防禦塔裝備（目前 ' + items.length + '/3）';
+  else if (!same) preview = '3 件裝備品質不同，無法合成';
+  else if (!next) preview = '神話裝備已是最高品質，無法再合成升階';
+  else preview = '3 件 ' + GEAR_RARITIES[items[0].rarity].name + ' → 1 件 ' + GEAR_RARITIES[next].name + '（若 2 件以上同類型，75% 保留該類型）';
+  const canFuse = items.length === 3 && same && !!next && !lobbyBusy;
+  let res = '';
+  if (fuseResult && fuseResult.gear) {
+    const g = fuseResult.gear;
+    const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+    const tpl = GEAR_TEMPLATES[g.templateId] || {};
+    res = '<div class="fuseResult" style="border-color:' + r.color + '"><div>✨ 合成成功！' + esc(GEAR_RARITIES[fuseResult.from]?.name || '') + ' → ' + esc(r.name) + '</div><div class="frIco">' + (tpl.icon || '⚙') + '</div><b style="color:' + r.color + ';font-size:18px">' + esc(g.name) + '</b>' + (fuseResult.refund ? '<div class="small">💎 已退還材料強化鑽石的 50%：+' + fuseResult.refund + '💎</div>' : '') + '<div class="small">已存入防禦塔裝備庫</div></div>';
+  }
+  panel.innerHTML = '<div class="gearSecTitle">✨ 3 合 1 合成升階：3 件同品質未裝備的裝備 → 1 件高一階品質裝備</div>'
+    + '<div class="fuseSlots">' + slots + '<div class="fuseArrow">➜</div><div class="fuseSlot"' + (next ? ' style="border-color:' + GEAR_RARITIES[next].color + '"' : '') + '>' + (next ? '<b style="color:' + GEAR_RARITIES[next].color + '">？ ' + GEAR_RARITIES[next].name + '裝備</b>' : '<small>合成結果</small>') + '</div></div>'
+    + '<div class="fusePreview">' + esc(preview) + '</div>'
+    + '<div class="fuseBtns"><button type="button" data-fuse="go"' + (canFuse ? '' : ' disabled') + '>✨ 立即合成</button>'
+    + '<button type="button" class="alt" data-fuse="quick"' + (lobbyBusy ? ' disabled' : '') + '>⚡ 快速填入 3 件最低階</button>'
+    + '<button type="button" class="alt" data-fuse="clear"' + (fuseSel.length ? '' : ' disabled') + '>清空</button></div>'
+    + res;
+}
+function quickFillFusion() {
+  const { free } = fusionCandidates();
+  for (const rid of ['uncommon', 'rare', 'epic', 'legendary']) {
+    const list = free.filter((g) => g.rarity === rid).sort((a, b) => (a.level || 0) - (b.level || 0));
+    if (list.length >= 3) { fuseSel = list.slice(0, 3).map((g) => g.id); fuseResult = null; $('lobbyErr').textContent = ''; renderLobbyGearPane(); return; }
+  }
+  $('lobbyErr').textContent = '沒有 3 件同品質（神話以下）且未裝備的裝備可合成';
+}
+async function doFusion() {
+  pruneFuseSel();
+  if (fuseSel.length !== 3) return;
+  const ids = [...fuseSel];
+  fuseResult = null;
+  if (authToken) {
+    await lobbyAction('gear', { action: 'fuse', gearIds: ids });
+  } else if (hasJoined && ws && ws.readyState === 1) {
+    lobbyBusy = true; renderLobby();
+    send({ type: 'fuse_tower_gear', gearIds: ids });
+    await new Promise((res) => setTimeout(res, 220));
+    lobbyBusy = false;
+  }
+  if (lastFuseResult) { fuseResult = lastFuseResult; lastFuseResult = null; fuseSel = []; audio.playSfx('socketCore', { level: 3 }); }
+  renderLobby();
+}
+let lastFuseResult = null;

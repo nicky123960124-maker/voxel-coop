@@ -549,9 +549,9 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 
 /* ================= 大廳：防禦塔裝備系統 ================= */
 .lobbyCard { width: min(820px, 95vw); }
-.gearTowerTabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
-.gearTowerTab { flex: 1; min-width: 110px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border-radius: 10px; cursor: pointer;
-  background: rgba(30, 41, 59, .78); border: 2px solid rgba(148, 163, 184, .25); color: #cbd5e1; font: 800 13px inherit; transition: .15s; }
+.gearTowerTabs { display: flex; gap: 5px; margin-bottom: 10px; flex-wrap: nowrap; }
+.gearTowerTab { flex: 1 1 0; min-width: 0; white-space: nowrap; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 8px; border-radius: 10px; cursor: pointer;
+  background: rgba(30, 41, 59, .78); border: 2px solid rgba(148, 163, 184, .25); color: #cbd5e1; font: 800 12px inherit; transition: .15s; }
 .gearTowerTab:hover { border-color: rgba(125, 211, 252, .7); color: #fff; }
 .gearTowerTab.active { background: linear-gradient(180deg, rgba(14, 116, 144, .75), rgba(15, 23, 42, .9)); border-color: #38bdf8; color: #fff; box-shadow: 0 0 12px rgba(56, 189, 248, .3); }
 .gearTowerTab svg { width: 22px; height: 22px; flex: 0 0 22px; }
@@ -695,3 +695,35 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .stageCard button:disabled { opacity: .45; cursor: not-allowed; }
 .gearBtnRf { padding: 4px 8px; border-radius: 8px; border: 1px solid #c4b5fd; background: rgba(91, 33, 182, .7); color: #f5f3ff; cursor: pointer; font-size: 12px; }
 .gearBtnRf:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---- 8 選 3 解鎖 / 共鳴 / 3 合 1 合成 ---- */
+.loadoutCard.locked { opacity: .62; filter: grayscale(.55); cursor: not-allowed; }
+.lcLock { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 800; color: #fde68a; background: rgba(15,23,42,.85); border: 1px solid #f59e0b; border-radius: 8px; padding: 2px 6px; }
+.loadoutCard { position: relative; }
+.gearTowerTab.locked { opacity: .7; }
+.gearModeBar { display: flex; gap: 8px; margin-bottom: 10px; }
+.gearModeBtn { flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid #475569; background: #1e293b; color: #cbd5e1; font-weight: 800; cursor: pointer; }
+.gearModeBtn.active { background: linear-gradient(135deg,#7c3aed,#db2777); color: #fff; border-color: #f0abfc; box-shadow: 0 0 12px rgba(217,70,239,.45); }
+.synergyBox { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.synBadge { font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; color: #fef3c7; background: rgba(124,58,237,.28); border: 1px solid #c084fc; box-shadow: 0 0 10px rgba(192,132,252,.55); cursor: help; }
+.synHint { font-size: 11px; padding: 3px 8px; border-radius: 999px; color: #94a3b8; border: 1px dashed #475569; }
+.synNone { font-size: 12px; color: #64748b; }
+.auraBuffLine { margin-top: 8px; padding: 6px 10px; border-radius: 8px; font-weight: 800; color: #fef08a; background: rgba(250,204,21,.12); border: 1px solid #facc15; }
+.auraSelfLine { margin-top: 8px; padding: 6px 10px; border-radius: 8px; color: #fde68a; background: rgba(250,204,21,.08); border: 1px solid #a16207; }
+.gearFusionPanel { border: 1px solid #a855f7; border-radius: 12px; padding: 12px; margin-bottom: 12px; background: rgba(88,28,135,.18); }
+.fuseSlots { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.fuseSlot { width: 150px; min-height: 84px; border: 2px dashed #64748b; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 6px; background: rgba(15,23,42,.6); }
+.fuseSlot.filled { border-style: solid; cursor: pointer; }
+.fuseSlot small { color: #cbd5e1; font-size: 11px; }
+.fuseArrow { font-size: 26px; color: #f0abfc; font-weight: 900; }
+.fusePreview { text-align: center; font-weight: 800; margin: 6px 0; color: #f5d0fe; }
+.fuseBtns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.fuseBtns button { padding: 8px 14px; border-radius: 10px; border: 1px solid #c084fc; background: #6d28d9; color: #fff; font-weight: 800; cursor: pointer; }
+.fuseBtns button.alt { background: #1e293b; }
+.fuseBtns button:disabled { opacity: .45; cursor: not-allowed; }
+.fuseResult { margin-top: 10px; text-align: center; border: 2px solid #f0abfc; border-radius: 12px; padding: 10px; animation: fusePop .5s ease-out; box-shadow: 0 0 22px rgba(240,171,252,.6); }
+.fuseResult .frIco { font-size: 36px; }
+@keyframes fusePop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.gearCard.fuseSel { outline: 3px solid #f0abfc; box-shadow: 0 0 14px rgba(240,171,252,.7); }
+.gearCard.fuseDim { opacity: .45; }
+.gearCard.fusePick { cursor: pointer; }

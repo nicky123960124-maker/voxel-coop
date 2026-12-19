@@ -34,15 +34,36 @@ export const TOWER_DEFS = {
   cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 26, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
   barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '士兵固定駐守在旁邊一格陸地擋怪，敵人要先打倒士兵才能通過（Lv5 起 3 名）' },
   spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
+  sniper: { key: 'sniper', name: '狙擊雷射塔', icon: 'sniperTower', cost: 240, range: 15, cooldown: 2.2, damage: 70, critChance: 0.3, critDmg: 0.5, bossBonus: 0.25, desc: '超長射程高傷穿透雷射，天生 30% 暴擊，對 Boss 額外 +25% 傷害（通關平原解鎖）' },
+  aura: { key: 'aura', name: '光環輔助塔', icon: 'auraTower', cost: 220, range: 5.5, cooldown: 1.0, damage: 0, support: true, auraRate: 0.22, auraCrit: 0.10, auraCritDmg: 0.25, desc: '不直接攻擊，為半徑內友方防禦塔提升攻速、暴擊率與暴擊傷害（多座疊加遞減；通關冰原解鎖）' },
+  tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 13, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
 };
-export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes'];
-export const LOADOUT_SIZE = 3; // 5 選 3：一次帶 3 座防禦塔上陣
+export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla'];
+export const LOADOUT_SIZE = 3; // 8 選 3：一次帶 3 座防禦塔上陣
 export const DEFAULT_LOADOUT = ['mg', 'ice', 'cannon'];
-export function normalizeLoadout(list) {
+// 通關解鎖的新防禦塔（未列出的原本 5 座預設解鎖）
+export const TOWER_UNLOCK_STAGE = { sniper: 'plains', aura: 'tundra', tesla: 'hell' };
+export const STAGE_SHORT_NAMES = { plains: '平原', tundra: '冰原', hell: '地獄' };
+export function isTowerUnlocked(type, clearedStages) {
+  if (!LOADOUT_TOWERS.includes(type)) return false;
+  const need = TOWER_UNLOCK_STAGE[type];
+  if (!need) return true;
+  return Array.isArray(clearedStages) && clearedStages.includes(need);
+}
+export function towerUnlockText(type) {
+  const need = TOWER_UNLOCK_STAGE[type];
+  return need ? '🔒 通關' + (STAGE_SHORT_NAMES[need] || need) + '解鎖' : '';
+}
+export function unlockedTowers(clearedStages) {
+  return LOADOUT_TOWERS.filter((k) => isTowerUnlocked(k, clearedStages));
+}
+// clearedStages 省略時視為全部解鎖（相容不涉及解鎖判斷的舊呼叫）
+export function normalizeLoadout(list, clearedStages) {
+  const ok = (k) => typeof k === 'string' && LOADOUT_TOWERS.includes(k) && (clearedStages === undefined ? true : isTowerUnlocked(k, clearedStages));
   const out = [];
   if (Array.isArray(list)) {
     for (const k of list) {
-      if (typeof k === 'string' && LOADOUT_TOWERS.includes(k) && !out.includes(k)) {
+      if (ok(k) && !out.includes(k)) {
         out.push(k);
         if (out.length === LOADOUT_SIZE) break;
       }
@@ -54,7 +75,7 @@ export function normalizeLoadout(list) {
   }
   for (const k of LOADOUT_TOWERS) {
     if (out.length >= LOADOUT_SIZE) break;
-    if (!out.includes(k)) out.push(k);
+    if (ok(k) && !out.includes(k)) out.push(k);
   }
   return out;
 }
@@ -501,8 +522,11 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   let killGold = 0, execBonus = 0;
   let soldierHpPct = 0, thornsPct = 0;
 
+  const syn = computeGearSynergies(equippedGears, towerType);
   for (const g of equippedGears || []) {
     const st = computeGearStats(g, towerType);
+    const sm = syn.sameMult > 1 && g && g.templateId === syn.sameTpl ? syn.sameMult : 1;
+    if (sm !== 1) for (const k of GEAR_BASE_KEYS) if (st[k]) st[k] = st[k] * sm;
     dmgPct += st.dmgPct || 0;
     ratePct += st.ratePct || 0;
     rangePct += st.rangePct || 0;
@@ -518,8 +542,16 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     thornsPct += st.thornsPct || 0;
   }
 
-  critChance = Math.min(0.85, +critChance.toFixed(3));
-  const critMult = +(1.5 + critDmg).toFixed(2);
+  const synIds = syn.ids;
+  if (synIds.includes('bounty_hunter')) dmgPct += 0.18;
+  if (synIds.includes('iron_legion')) {
+    if (towerType === 'barracks') soldierHpPct += 0.35;
+    else if (towerType !== 'aura') dmgPct += 0.22;
+  }
+  if (synIds.includes('heavy_overclock')) ratePct += 0.20;
+  const innateCrit = def.critChance || 0;
+  critChance = Math.min(0.85, +(critChance + innateCrit).toFixed(3));
+  const critMult = +(1.5 + critDmg + (def.critDmg || 0)).toFixed(2);
   splitChance = Math.min(0.85, +splitChance.toFixed(3));
   chainChance = Math.min(0.85, +chainChance.toFixed(3));
   freezeChance = Math.min(0.70, +freezeChance.toFixed(3));
@@ -531,7 +563,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   const baseRange = towerType === 'spikes'
     ? def.range * (1 + 0.03 * (lv - 1))
     : def.range * lm.range;
-  const range = +(baseRange * (1 + rangePct) + (towerType === 'spikes' ? splashBonus * 0.45 : 0)).toFixed(2);
+  const range = +(baseRange * (1 + rangePct) + (towerType === 'spikes' ? splashBonus * 0.45 : 0) + (synIds.includes('heavy_overclock') ? 1.5 : 0)).toFixed(2);
   const splash = +((def.splash || 0) + (towerType === 'cannon' ? splashBonus : splashBonus > 0 ? splashBonus * 0.85 : 0)).toFixed(2);
 
   const soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : 0;
@@ -547,6 +579,10 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (execBonus > 0) effects.push('🎯 殘血 / Boss 處決 +' + Math.round(execBonus * 100) + '% 傷害');
   if (thornsPct > 0 && towerType === 'barracks') effects.push('🚩 士兵反傷 ' + Math.round(thornsPct * 100) + '%');
   if (splash > 0 && towerType !== 'cannon' && towerType !== 'spikes' && towerType !== 'barracks') effects.push('💥 附帶範圍濺射（半徑 ' + splash.toFixed(1) + '）');
+  if (def.bossBonus) effects.push('🎯 對 Boss 額外 +' + Math.round(def.bossBonus * 100) + '% 傷害');
+  if (innateCrit) effects.push('💥 天生暴擊 ' + Math.round(innateCrit * 100) + '%');
+  if (def.chainJumps) effects.push('⚡ 天生電弧連鎖 ' + def.chainJumps + ' 名敵人＋麻痺 ' + def.paralyze + ' 秒');
+  if (synIds.includes('storm_chain')) { chainTargets += 2; if (chainChance <= 0) { chainChance = 1; chainDmgRatio = 0.5; } }
 
   return {
     towerType, level: lv, damage, cooldown, aps, range, splash,
@@ -558,6 +594,15 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     soldierCount, soldierHp, soldierDmg, soldierAtkCd, thornsPct,
     slow: def.slow || 0, slowTime: def.slowTime || 0,
     effects,
+    synergies: synIds, synergyList: syn.active, synergyHints: syn.hints,
+    bossBonus: def.bossBonus || 0,
+    chainJumps: def.chainJumps || 0, chainRatio: def.chainRatio || 0, paralyze: def.paralyze || 0,
+    shatterCrit: synIds.includes('shatter_exec'),
+    splitCanChain: synIds.includes('storm_chain'),
+    bountyGold: synIds.includes('bounty_hunter') ? 40 : 0,
+    critShock: synIds.includes('heavy_overclock'),
+    legionCleave: synIds.includes('iron_legion') && towerType === 'barracks',
+    gearRatePct: +ratePct.toFixed(3), gearCritChance: +critChance.toFixed(3), gearCritDmg: +critDmg.toFixed(3),
   };
 }
 
@@ -802,4 +847,162 @@ export function makeStageClearGear(stageId) {
   let rarityId = pickRarityByWeights(w);
   if (GEAR_RARITY_IDS.indexOf(rarityId) < st.clearGearMin - 1) rarityId = GEAR_RARITY_IDS[st.clearGearMin - 1];
   return makeTowerGear(randomTemplate(), rarityId, 0);
+}
+
+// ---------- 防禦塔裝備共鳴系統（6 組）----------
+export const GEAR_SYNERGIES = {
+  shatter_exec: { id: 'shatter_exec', icon: '❄️', name: '碎冰處決', need: ['frost_core', 'exec_chip'], desc: '對被凍結或減速的目標必定暴擊，且暴擊傷害額外 +35%' },
+  storm_chain: { id: 'storm_chain', icon: '⚡', name: '風暴連鎖', need: ['split_prism', 'chain_coil'], desc: '連鎖閃電彈跳次數 +2，且分裂彈命中也能觸發連鎖閃電' },
+  bounty_hunter: { id: 'bounty_hunter', icon: '💰', name: '賞金獵人', need: ['greed_gear', 'exec_chip'], desc: '擊殺 Boss 額外 +40G，且該塔總傷害 +18%' },
+  heavy_overclock: { id: 'heavy_overclock', icon: '🔥', name: '重裝超頻', need: ['heavy_barrel', 'overclock_cap'], desc: '攻速 +20%、射程 +1.5 格，暴擊時對周圍小範圍造成爆震濺射' },
+  iron_legion: { id: 'iron_legion', icon: '🛡️', name: '鋼鐵軍團', need: ['legion_banner'], needAny: ['heavy_barrel', 'frost_core'], desc: '士兵塔：士兵血量 +35% 且攻擊附帶順劈與減速；其他塔：總傷害 +22%；光環塔：光環增益 +10%' },
+  same_origin: { id: 'same_origin', icon: '🌟', name: '同源共鳴', need: [], desc: '2 件相同模板：裝備基礎數值 ×1.15；3 件相同模板：×1.35' },
+};
+export const GEAR_SYNERGY_IDS = Object.keys(GEAR_SYNERGIES);
+const GEAR_BASE_KEYS = ['dmgPct', 'ratePct', 'rangePct', 'critChance', 'critDmg', 'splashBonus', 'splitChance', 'chainChance', 'freezeChance', 'killGold', 'execBonus', 'soldierHpPct', 'thornsPct'];
+const tplName = (id) => (GEAR_TEMPLATES[id] ? GEAR_TEMPLATES[id].icon + GEAR_TEMPLATES[id].name : id);
+
+// 依單座塔裝上的裝備計算已觸發共鳴與「差 1 件」提示
+export function computeGearSynergies(gearItems, towerType = null) {
+  const items = (gearItems || []).filter((g) => g && GEAR_TEMPLATES[g.templateId]).slice(0, TOWER_GEAR_SLOTS);
+  const counts = {};
+  for (const g of items) counts[g.templateId] = (counts[g.templateId] || 0) + 1;
+  const has = (id) => !!counts[id];
+  const active = [], hints = [];
+  const add = (id, extra = {}) => { const d = GEAR_SYNERGIES[id]; active.push({ id, icon: d.icon, name: d.name, desc: d.desc, ...extra }); };
+  if (has('frost_core') && has('exec_chip')) add('shatter_exec');
+  if (has('split_prism') && has('chain_coil')) add('storm_chain');
+  if (has('greed_gear') && has('exec_chip')) add('bounty_hunter');
+  if (has('heavy_barrel') && has('overclock_cap')) add('heavy_overclock');
+  if (has('legion_banner') && (has('heavy_barrel') || has('frost_core'))) add('iron_legion');
+  let sameCount = 0, sameTpl = null;
+  for (const [tpl, n] of Object.entries(counts)) if (n > sameCount) { sameCount = n; sameTpl = tpl; }
+  const sameMult = sameCount >= 3 ? 1.35 : sameCount === 2 ? 1.15 : 1;
+  if (sameMult > 1) add('same_origin', { count: sameCount, mult: sameMult, templateId: sameTpl, desc: sameCount + ' 件「' + GEAR_TEMPLATES[sameTpl].name + '」：裝備基礎數值 ×' + sameMult.toFixed(2) });
+
+  if (items.length < TOWER_GEAR_SLOTS) {
+    const act = new Set(active.map((a) => a.id));
+    const pairs = [
+      ['shatter_exec', ['frost_core'], ['exec_chip']],
+      ['storm_chain', ['split_prism'], ['chain_coil']],
+      ['bounty_hunter', ['greed_gear'], ['exec_chip']],
+      ['heavy_overclock', ['heavy_barrel'], ['overclock_cap']],
+    ];
+    for (const [id, a, b] of pairs) {
+      if (act.has(id)) continue;
+      if (has(a[0]) !== has(b[0])) hints.push({ id, text: GEAR_SYNERGIES[id].icon + ' ' + GEAR_SYNERGIES[id].name + '：再裝 ' + tplName(has(a[0]) ? b[0] : a[0]) + ' 即可觸發' });
+    }
+    if (!act.has('iron_legion')) {
+      if (has('legion_banner')) hints.push({ id: 'iron_legion', text: '🛡️ 鋼鐵軍團：再裝 ' + tplName('heavy_barrel') + ' 或 ' + tplName('frost_core') + ' 即可觸發' });
+      else if (has('heavy_barrel') || has('frost_core')) hints.push({ id: 'iron_legion', text: '🛡️ 鋼鐵軍團：再裝 ' + tplName('legion_banner') + ' 即可觸發' });
+    }
+    if (sameCount === 1 && items.length >= 1 && items.length === new Set(items.map((g) => g.templateId)).size && items.length < 3) {
+      // 沒有重複模板時不提示（避免雜訊）
+    } else if (sameCount === 1) {
+      // noop
+    }
+    if (sameCount === 2) hints.push({ id: 'same_origin', text: '🌟 同源共鳴：再裝 1 件「' + GEAR_TEMPLATES[sameTpl].name + '」可提升至 ×1.35' });
+  }
+  return { active, hints, ids: active.map((a) => a.id), sameCount, sameTpl, sameMult, towerType };
+}
+
+// ---------- 光環輔助塔 ----------
+export const AURA_STACK_RATIO = 0.25; // 第 2 座起的光環塔只疊加 25%
+export const AURA_EXTRA_CAP = 0.5;  // 額外疊加總和不超過主光環的 50%
+export function computeAuraStats(level = 1, gears = []) {
+  const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  const st = computeTowerCombatStats('aura', lv, gears);
+  const grow = 1 + 0.04 * (lv - 1);
+  const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
+  const def = TOWER_DEFS.aura;
+  return {
+    radius: st.range,
+    rate: +(def.auraRate * grow * (1 + 0.5 * (st.gearRatePct || 0)) * legion).toFixed(3),
+    crit: +Math.min(0.4, def.auraCrit * grow * (1 + 0.5 * (st.gearCritChance || 0)) * legion).toFixed(3),
+    critDmg: +(def.auraCritDmg * grow * (1 + 0.5 * (st.gearCritDmg || 0)) * legion).toFixed(3),
+    level: lv,
+  };
+}
+// towers: [{ id, type, x, z, level, gears }]
+export function computeAuraBuffs(towers) {
+  const list = Array.isArray(towers) ? towers : [];
+  const auras = [];
+  for (const t of list) if (t && t.type === 'aura') auras.push({ t, a: computeAuraStats(t.level || 1, t.gears || []) });
+  const out = new Map();
+  if (!auras.length) return out;
+  for (const t of list) {
+    if (!t || t.type === 'aura') continue;
+    const cover = [];
+    for (const au of auras) {
+      if (au.t.id === t.id) continue;
+      if (Math.hypot((au.t.x || 0) - (t.x || 0), (au.t.z || 0) - (t.z || 0)) <= au.a.radius + 0.01) cover.push(au);
+    }
+    if (!cover.length) continue;
+    const score = (au) => au.a.rate + au.a.crit + au.a.critDmg * 0.5;
+    cover.sort((p, q) => score(q) - score(p));
+    const main = cover[0];
+    let rate = main.a.rate, crit = main.a.crit, critDmg = main.a.critDmg;
+    let er = 0, ec = 0, ed = 0;
+    for (let i = 1; i < cover.length; i++) { er += cover[i].a.rate * AURA_STACK_RATIO; ec += cover[i].a.crit * AURA_STACK_RATIO; ed += cover[i].a.critDmg * AURA_STACK_RATIO; }
+    rate += Math.min(er, main.a.rate * AURA_EXTRA_CAP);
+    crit += Math.min(ec, main.a.crit * AURA_EXTRA_CAP);
+    critDmg += Math.min(ed, main.a.critDmg * AURA_EXTRA_CAP);
+    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), count: cover.length, mainId: main.t.id });
+  }
+  return out;
+}
+export function applyAuraToStats(st, buff) {
+  if (!st || !buff) return st;
+  const out = { ...st, aura: buff };
+  out.critChance = Math.min(0.95, +(st.critChance + buff.crit).toFixed(3));
+  out.critMult = +(st.critMult + buff.critDmg).toFixed(2);
+  if (st.towerType === 'barracks') {
+    out.soldierAtkCd = Math.max(0.2, +(st.soldierAtkCd / (1 + buff.rate)).toFixed(3));
+  } else {
+    out.cooldown = Math.max(0.06, +(st.cooldown / (1 + buff.rate)).toFixed(3));
+    out.aps = +(1 / out.cooldown).toFixed(2);
+  }
+  return out;
+}
+
+// ---------- 鐵匠鋪 3 合 1 合成升階 ----------
+export const FUSION_COUNT = 3;
+export const FUSION_KEEP_TEMPLATE_CHANCE = 0.75;
+export function nextGearRarity(rarity) {
+  const i = GEAR_RARITY_IDS.indexOf(rarity);
+  return i >= 0 && i < GEAR_RARITY_IDS.length - 1 ? GEAR_RARITY_IDS[i + 1] : null;
+}
+// 估算把裝備強化到目前等級所花的鑽石
+export function gearUpgradeSpent(gear) {
+  const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(gear && gear.level) || 0)));
+  let sum = 0;
+  for (let k = 0; k < lv; k++) sum += gearUpgradeCost({ rarity: gear.rarity, level: k });
+  return sum;
+}
+export function checkFusion(bag, equipped, gearIds) {
+  if (!Array.isArray(gearIds) || gearIds.length !== FUSION_COUNT) return { ok: false, error: '請放入剛好 ' + FUSION_COUNT + ' 件裝備進行合成' };
+  if (new Set(gearIds).size !== FUSION_COUNT || gearIds.some((id) => typeof id !== 'string')) return { ok: false, error: '合成需要 3 件不同的裝備' };
+  const items = [];
+  for (const id of gearIds) {
+    const g = (bag || []).find((x) => x.id === id);
+    if (!g) return { ok: false, error: '找不到要合成的裝備（可能已被分解）' };
+    const tk = findGearEquippedTower(equipped, id);
+    if (tk) return { ok: false, error: '「' + g.name + '」正裝在「' + (TOWER_DEFS[tk]?.name || tk) + '」上，請先卸下再合成' };
+    items.push(g);
+  }
+  const rarity = items[0].rarity;
+  if (!items.every((g) => g.rarity === rarity)) return { ok: false, error: '3 件裝備的品質必須完全相同' };
+  const next = nextGearRarity(rarity);
+  if (!next) return { ok: false, error: '神話裝備已是最高品質，無法再合成升階' };
+  return { ok: true, items, rarity, next };
+}
+export function fuseGearItems(items, next, rnd = Math.random) {
+  const counts = {};
+  for (const g of items) counts[g.templateId] = (counts[g.templateId] || 0) + 1;
+  let major = null;
+  for (const [tpl, n] of Object.entries(counts)) if (n >= 2) major = tpl;
+  let tpl;
+  if (major && rnd() < FUSION_KEEP_TEMPLATE_CHANCE) tpl = major;
+  else tpl = GEAR_TEMPLATE_IDS[Math.floor(rnd() * GEAR_TEMPLATE_IDS.length)];
+  return makeTowerGear(tpl, next, 0);
 }

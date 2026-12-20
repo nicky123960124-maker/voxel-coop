@@ -50,6 +50,10 @@ const ROUTES = {
   '/bgm_boss_lava.mp3': ['public/bgm_boss_lava.mp3', 'audio/mpeg'],
   '/bgm_boss_frost.mp3': ['public/bgm_boss_frost.mp3', 'audio/mpeg'],
   '/bgm_boss_void.mp3': ['public/bgm_boss_void.mp3', 'audio/mpeg'],
+  '/bgm_plains.mp3': ['public/bgm_plains.mp3', 'audio/mpeg'],
+  '/bgm_tundra.mp3': ['public/bgm_tundra.mp3', 'audio/mpeg'],
+  '/bgm_hell.mp3': ['public/bgm_hell.mp3', 'audio/mpeg'],
+  '/bgm_lobby.mp3': ['public/bgm_lobby.mp3', 'audio/mpeg'],
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],
 };
 
@@ -145,7 +149,8 @@ const spawningWaves = () => game.activeSpawners.filter((sp) => sp.queue.length).
 function publicMob(m) {
   const o = { id: m.id, kind: m.kind, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), hp: m.hp, maxHp: m.maxHp };
   if (m.islandId) o.islandId = m.islandId;
-  if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; if (m.finalBoss) o.finalBoss = true; o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); o.wave = m.wave || 0; }
+  if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; if (m.finalBoss) o.finalBoss = true; o.wave = m.wave || 0; }
+  if (m.boss || m.shieldMax > 0) { o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); }
   if (m.slowLeft > 0) o.slowed = true;
   if (m.freezeLeft > 0) o.frozen = true;
   if (m.burnLeft > 0) o.burning = true;
@@ -436,6 +441,14 @@ const MOB_TYPES = {
   golem: { hp: 110, speed: 1.3, gold: 18, coreDmg: 3 },
   sky_drone: { hp: 42, speed: 3.0, gold: 14, coreDmg: 1, flying: true },
   wyvern: { hp: 105, speed: 2.35, gold: 26, coreDmg: 2, flying: true },
+  // 地區專屬怪物（平原 / 冰原 / 地獄 / 浮空・無盡）
+  thorn_boar: { hp: 62, speed: 2.75, gold: 12, coreDmg: 2, armor: 0.15 },
+  wind_sprite: { hp: 28, speed: 4.35, gold: 11, coreDmg: 1 },
+  frost_wolf: { hp: 48, speed: 3.6, gold: 13, coreDmg: 1, slowResist: 0.5 },
+  ice_titan: { hp: 105, speed: 1.35, gold: 22, coreDmg: 3, shieldPct: 0.35, slowResist: 0.3 },
+  magma_imp: { hp: 38, speed: 3.9, gold: 12, coreDmg: 1, burnImmune: true },
+  obsidian_knight: { hp: 135, speed: 1.45, gold: 26, coreDmg: 3, armor: 0.25, burnImmune: true },
+  void_wisp: { hp: 58, speed: 2.85, gold: 18, coreDmg: 2, flying: true, shieldPct: 0.3 },
 };
 function buildQueue(diff) {
   const list = [];
@@ -474,7 +487,8 @@ function spawnMob(kind, wave, opts = null) {
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
   const flying = !!t.flying;
   const airDist = flying ? Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z) : 0;
-  const m = { id: nextMobId++, kind, islandId, flying, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
+  const shMax = t.shieldPct ? Math.round(hp * t.shieldPct) : 0;
+  const m = { id: nextMobId++, kind, islandId, flying, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: t.armor || 0, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
   if (!flying) placeMob(m);
   else {
     const dx = CORE_POS.x - isl.pos.x, dz = CORE_POS.z - isl.pos.z;
@@ -660,23 +674,65 @@ function endlessQueue(w) {
   if (stQ && stQ.bossRush) return []; // Boss 連戰模式：跳過雜魚，純 Boss 連續挑戰
   // 放緩成長：第 1 波 12 隻、第 5 波 20、第 10 波 30，第 18 波起封頂 45
   const n = Math.min(MAX_WAVE_MOBS, 10 + w * 2);
+  const biome = stQ ? stQ.biome : 'endless';
+  // 無盡模式每 5 波輪替地區主題（平原 → 冰原 → 地獄 → 綜合虛空）
+  const region = biome === 'endless'
+    ? (w <= 3 ? 'plains' : ['plains', 'tundra', 'hell', 'mixed'][Math.floor((w - 1) / 5) % 4])
+    : biome;
   const list = [];
   for (let i = 0; i < n; i++) {
     if (stQ && stQ.hasFlyingMobs) {
-      if (w === 1) list.push(i % 4 === 3 ? 'sky_drone' : 'slime');
+      if (w === 1) list.push(i % 4 === 3 ? 'sky_drone' : i % 3 === 2 ? 'wind_sprite' : 'slime');
+      else if (i % 6 === 5 && w >= 4) list.push('void_wisp');
       else if (i % 5 === 4 && w >= 3) list.push('wyvern');
       else if (i % 3 === 2) list.push('sky_drone');
-      else if (i % 6 === 5) list.push('golem');
-      else list.push(i % 2 ? 'goblin' : 'slime');
+      else if (i % 7 === 6) list.push('golem');
+      else list.push(i % 2 ? 'wind_sprite' : 'goblin');
       continue;
     }
-    if (w === 1) list.push('slime');
-    else if (w === 2) list.push(i % 3 === 2 ? 'goblin' : 'slime'); // 第 2 波起混入哥布林
-    else if (i % 6 === 5) list.push('golem'); // 第 3 波起出魔像
-    else if (i % 3 === 2) list.push('goblin');
-    else list.push('slime');
+    if (region === 'tundra') {
+      if (w === 1) list.push(i % 3 === 2 ? 'frost_wolf' : 'slime');
+      else if (w === 2) list.push(i % 3 === 2 ? 'frost_wolf' : i % 4 === 3 ? 'goblin' : 'slime');
+      else if (i % 6 === 5) list.push('ice_titan');
+      else if (i % 4 === 3) list.push('frost_wolf');
+      else if (i % 7 === 6) list.push('golem');
+      else list.push(i % 2 ? 'goblin' : 'slime');
+    } else if (region === 'hell') {
+      if (w === 1) list.push(i % 3 === 2 ? 'magma_imp' : 'goblin');
+      else if (w === 2) list.push(i % 4 === 3 ? 'magma_imp' : i % 5 === 4 ? 'thorn_boar' : 'goblin');
+      else if (w >= 4 && i % 8 === 7) list.push('void_wisp');
+      else if (i % 6 === 5) list.push('obsidian_knight');
+      else if (i % 3 === 2) list.push('magma_imp');
+      else list.push(i % 5 === 4 ? 'golem' : 'goblin');
+    } else if (region === 'canyon') {
+      if (w === 1) list.push(i % 3 === 2 ? 'thorn_boar' : 'slime');
+      else if (w >= 4 && i % 7 === 6) list.push('obsidian_knight');
+      else if (i % 5 === 4) list.push('thorn_boar');
+      else if (i % 6 === 5) list.push('golem');
+      else list.push(i % 3 === 2 ? 'goblin' : 'slime');
+    } else if (region === 'mixed') {
+      if (i % 8 === 7) list.push('void_wisp');
+      else if (i % 7 === 6) list.push('obsidian_knight');
+      else if (i % 6 === 5) list.push('ice_titan');
+      else if (i % 5 === 4) list.push('thorn_boar');
+      else if (i % 4 === 3) list.push('frost_wolf');
+      else if (i % 3 === 2) list.push('magma_imp');
+      else list.push(i % 2 ? 'wind_sprite' : 'goblin');
+    } else {
+      // 平原（plains）
+      if (w === 1) list.push(i % 5 === 4 ? 'thorn_boar' : 'slime');
+      else if (w === 2) list.push(i % 4 === 3 ? 'thorn_boar' : i % 3 === 2 ? 'goblin' : 'slime');
+      else if (i % 7 === 6) list.push('golem');
+      else if (i % 5 === 4) list.push('thorn_boar');
+      else if (i % 4 === 3) list.push('wind_sprite');
+      else if (i % 3 === 2) list.push('goblin');
+      else list.push('slime');
+    }
   }
-  if (w % 3 === 0) for (let i = 0; i < 2 + Math.floor(w / 6); i++) list.push(stQ && stQ.hasFlyingMobs ? 'wyvern' : 'golem');
+  if (w % 3 === 0) {
+    const heavy = stQ && stQ.hasFlyingMobs ? 'wyvern' : region === 'tundra' ? 'ice_titan' : region === 'hell' ? 'obsidian_knight' : region === 'plains' ? 'thorn_boar' : 'golem';
+    for (let i = 0; i < 2 + Math.floor(w / 6); i++) list.push(heavy);
+  }
   return capWaveList(list, w);
 }
 // 生怪間隔：第 1 波 0.8 秒（原 1.1 秒），每波再縮 0.05 秒，最短 0.4 秒
@@ -890,8 +946,9 @@ function fullReset() {
 }
 
 // ---------- combat ----------
-const mobCenter = (m) => ({ x: m.x, y: m.y + (m.boss ? 2.4 : m.flying ? 0.6 : m.kind === 'golem' ? 1.1 : 0.7), z: m.z });
-const mobRadius = (m) => (m.boss ? 2.3 : m.kind === 'golem' ? 1.2 : 0.95);
+const isHeavyMob = (k) => k === 'golem' || k === 'ice_titan' || k === 'obsidian_knight';
+const mobCenter = (m) => ({ x: m.x, y: m.y + (m.boss ? 2.4 : m.flying ? 0.6 : isHeavyMob(m.kind) ? 1.15 : 0.75), z: m.z });
+const mobRadius = (m) => (m.boss ? 2.3 : isHeavyMob(m.kind) ? 1.2 : 0.95);
 function raySphere(o, d, c, r) {
   const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
   const b = ox * d.x + oy * d.y + oz * d.z;
@@ -939,8 +996,12 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
     if (m.staticLeft > 0 && typeof by === 'string' && by.startsWith('tower:') && towerById.get(by.slice(6))?.type === 'tesla') vuln = Math.max(vuln, 0.2);
     if (vuln > 0) dmg = dmg * (1 + vuln);
   }
+  if (m.armor > 0) {
+    const effArmor = (m.chillLeft > 0 || m.freezeLeft > 0 || m.markLeft > 0) ? m.armor * 0.5 : m.armor;
+    dmg = dmg * (1 - effArmor);
+  }
   dmg = Math.max(1, Math.round(dmg));
-  if (m.boss && m.shield > 0) {
+  if (m.shield > 0) {
     // 極寒護盾：先扣護盾，護盾吸收的傷害也算進傷害排行榜
     const absorbed = Math.min(dmg, m.shield);
     m.shield -= absorbed;
@@ -2705,6 +2766,7 @@ function statusTick(sdt) {
     }
     if (m.freezeLeft > 0) m.freezeLeft = Math.max(0, m.freezeLeft - sdt);
     if (m.rootLeft > 0) m.rootLeft = Math.max(0, m.rootLeft - sdt);
+    if (m.burnImmune) { m.burnLeft = 0; }
     if (m.burnLeft > 0) {
       m.burnLeft = Math.max(0, m.burnLeft - sdt);
       m._burnAcc = (m._burnAcc || 0) + sdt;
@@ -3864,7 +3926,7 @@ setInterval(() => {
         }
       }
     }
-    let slow = (m.freezeLeft > 0 || m.rootLeft > 0) ? 0 : (m.slowLeft > 0 ? 0.45 : 1);
+    let slow = (m.freezeLeft > 0 || m.rootLeft > 0) ? 0 : (m.slowLeft > 0 ? (0.45 + (m.slowResist || 0) * 0.55) : 1);
     const frenzyMult = m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1;
     if (!m.blockedBySoldier && !m.blockedByPlayer && !m.blockedByCharmed && slow > 0) {
       m.progress += m.speed * slow * frenzyMult * sdt;

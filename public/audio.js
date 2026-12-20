@@ -6,6 +6,18 @@ let mode = 'peace', playing = false, timer = null, nextTime = 0, step = 0;
 let bgmEl = null, wantBgm = false;
 // ---------- Boss 戰鬥音樂：與平時 BGM 平滑交叉淡入淡出 ----------
 const BOSS_BGM_SRC = { boss_lava: '/bgm_boss_lava.mp3?v=1', boss_frost: '/bgm_boss_frost.mp3?v=1', boss_void: '/bgm_boss_void.mp3?v=1' };
+const BIOME_BGM_SRC = {
+  hub: '/bgm_lobby.mp3?v=1',
+  plains: '/bgm_plains.mp3?v=1',
+  tundra: '/bgm_tundra.mp3?v=1',
+  hell: '/bgm_hell.mp3?v=1',
+  sky: '/bgm_plains.mp3?v=1',
+  canyon: '/bgm_plains.mp3?v=1',
+  boss_rush: '/bgm_hell.mp3?v=1',
+  endless: '/bgm_custom.mp3?v=2',
+};
+const biomeEls = {};
+let biomeWanted = 'hub';
 const bossEls = {};
 let bossWanted = null; // 目前應該播放的 Boss 種類（null = 平時音樂）
 const fades = new Map(); // el -> { target, timer }
@@ -42,13 +54,35 @@ function ensureBossEl(kind) {
   bossEls[kind] = el;
   return el;
 }
+function ensureBiomeEl(b) {
+  const url = BIOME_BGM_SRC[b] || BIOME_BGM_SRC.hub;
+  if (biomeEls[url]) return biomeEls[url];
+  const el = new Audio(url);
+  el.loop = true; el.preload = 'auto'; el.volume = 0;
+  biomeEls[url] = el;
+  return el;
+}
+function currentNormalEl() { return ensureBiomeEl(biomeWanted); }
+function applyBiomeBgm(b, fadeMs = 1100) {
+  biomeWanted = BIOME_BGM_SRC[b] ? b : 'hub';
+  const targetEl = currentNormalEl();
+  bgmEl = targetEl;
+  const lvl = bgmLevel();
+  for (const el of Object.values(biomeEls)) {
+    if (el !== targetEl) fadeTo(el, 0, fadeMs, true);
+  }
+  if (!bossWanted && wantBgm) {
+    if (targetEl.paused) targetEl.play().catch(() => {});
+    fadeTo(targetEl, lvl, fadeMs, false);
+  }
+}
 function applyBossBgm(kind, fadeMs = 1400) {
   const lvl = bgmLevel();
   const normal = ensureBgm();
   if (kind && BOSS_BGM_SRC[kind]) {
     const el = ensureBossEl(kind);
     for (const k of Object.keys(bossEls)) if (k !== kind) fadeTo(bossEls[k], 0, fadeMs, true);
-    fadeTo(normal, 0, fadeMs, true);
+    for (const bEl of Object.values(biomeEls)) fadeTo(bEl, 0, fadeMs, true);
     if (wantBgm) {
       if (el.paused) { try { el.currentTime = 0; } catch {} el.play().catch(() => {}); }
       fadeTo(el, lvl, fadeMs, false);
@@ -63,11 +97,12 @@ function applyBossBgm(kind, fadeMs = 1400) {
 }
 function syncBgmVol() {
   const lvl = bgmLevel();
+  const activeNormal = currentNormalEl();
   const set = (el, active) => { if (!el) return; const f = fades.get(el); if (f) { f.target = active ? lvl : 0; return; } el.volume = active ? lvl : 0; };
-  set(bgmEl, !bossWanted);
+  for (const el of Object.values(biomeEls)) set(el, !bossWanted && el === activeNormal);
   for (const k of Object.keys(bossEls)) set(bossEls[k], bossWanted === k);
 }
-function ensureBgm() { if (bgmEl) return bgmEl; bgmEl = new Audio('/bgm_custom.mp3?v=2'); bgmEl.loop = true; bgmEl.preload = 'auto'; syncBgmVol(); return bgmEl; }
+function ensureBgm() { bgmEl = currentNormalEl(); syncBgmVol(); return bgmEl; }
 // Boss 進場警報：3 聲急促升降的復古警報 + 低頻重擊
 function bossAlarm() {
   if (!ensure()) return false;
@@ -273,10 +308,16 @@ const audio = {
     wantBgm = false;
     playing = false;
     clearInterval(timer); timer = null;
-    if (bgmEl) bgmEl.pause();
+    for (const el of Object.values(biomeEls)) el.pause();
     for (const k of Object.keys(bossEls)) bossEls[k].pause();
   },
   playBossAlarm() { try { return bossAlarm(); } catch (e) { return false; } },
+  setBiomeBgm(b) {
+    const nb = BIOME_BGM_SRC[b] ? b : 'hub';
+    if (nb === biomeWanted && bgmEl === ensureBiomeEl(nb)) return;
+    applyBiomeBgm(nb);
+  },
+  getBiomeBgm() { return biomeWanted; },
   setBossBgm(kind) {
     kind = kind && BOSS_BGM_SRC[kind] ? kind : null;
     if (kind === bossWanted) return;

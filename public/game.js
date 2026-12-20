@@ -150,17 +150,30 @@ const skyDome = (() => {
       midColor: { value: new THREE.Color(0x86c8f5) },
       horizonColor: { value: new THREE.Color(0xdff3f8) },
       sunDir: { value: new THREE.Vector3(40, 70, 25).normalize() },
+      starAmt: { value: 0.0 },
+      auroraAmt: { value: 0.0 },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 topColor; uniform vec3 midColor; uniform vec3 horizonColor; uniform vec3 sunDir; varying vec3 vDir;
+    fragmentShader: `uniform vec3 topColor; uniform vec3 midColor; uniform vec3 horizonColor; uniform vec3 sunDir; uniform float starAmt; uniform float auroraAmt; varying vec3 vDir;
+      float hash3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       void main(){
         vec3 d = normalize(vDir);
         float h = clamp(d.y, -0.2, 1.0);
-        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
-        col = mix(col, topColor, smoothstep(0.18, 0.75, h));
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+        col = mix(col, topColor, smoothstep(0.16, 0.78, h));
         if (d.y < 0.0) col = mix(horizonColor, midColor, clamp(-d.y * 2.5, 0.0, 1.0));
         float sd = max(dot(d, sunDir), 0.0);
-        col += vec3(1.0, 0.95, 0.82) * (pow(sd, 220.0) * 0.9 + pow(sd, 12.0) * 0.16);
+        col += vec3(1.0, 0.95, 0.82) * (pow(sd, 260.0) * 1.15 + pow(sd, 16.0) * 0.22 + pow(sd, 4.0) * 0.06);
+        if (starAmt > 0.01 && d.y > 0.08) {
+          vec3 cell = floor(d * 110.0);
+          float s = step(0.992, hash3(cell)) * smoothstep(0.08, 0.45, d.y);
+          col += vec3(0.85, 0.92, 1.0) * s * starAmt;
+        }
+        if (auroraAmt > 0.01 && d.y > 0.05 && d.y < 0.65) {
+          float wave = sin(d.x * 7.0 + d.z * 5.0) * 0.5 + 0.5;
+          float band = smoothstep(0.05, 0.28, d.y) * (1.0 - smoothstep(0.32, 0.65, d.y));
+          col += mix(vec3(0.15, 0.95, 0.72), vec3(0.45, 0.55, 1.0), wave) * band * wave * auroraAmt * 0.32;
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -612,39 +625,54 @@ function voxel(w, h, d, color, x, y, z) {
 function makeWeapon(kind, level = 1) {
   const g = new THREE.Group();
   const accent = level >= 2 ? RARITIES[level].hex : null;
-  const glow = (w, h, d, x, y, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.7 }));
+  const glow = (w, h, d, x, y, z, col = accent) => {
+    const c = col || 0x38bdf8;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.78 }));
     m.position.set(x, y, z); g.add(m); return m;
   };
   if (kind === 'shotgun') {
-    g.add(voxel(0.2, 0.16, 0.8, 0x4e342e, 0, 0, 0.25));
-    g.add(voxel(0.22, 0.11, 0.7, 0x37474f, 0, 0.03, 0.95));
-    g.add(voxel(0.24, 0.14, 0.22, 0x6d4c41, 0, -0.1, 0.62));
-    g.add(voxel(0.18, 0.22, 0.32, 0x5d4037, 0, -0.05, -0.22));
-    if (accent) { glow(0.24, 0.04, 0.5, 0, 0.1, 0.3); glow(0.04, 0.12, 0.12, 0.12, 0.02, 0.95); }
+    g.add(voxel(0.22, 0.17, 0.82, 0x4e342e, 0, 0, 0.24));
+    g.add(voxel(0.24, 0.06, 0.34, 0x334155, 0, 0.09, 0.16)); // 金屬機匣
+    g.add(voxel(0.09, 0.09, 0.82, 0x475569, -0.055, 0.04, 0.96)); // 雙管左
+    g.add(voxel(0.09, 0.09, 0.82, 0x475569, 0.055, 0.04, 0.96));  // 雙管右
+    g.add(voxel(0.22, 0.05, 0.08, 0xf59e0b, 0, 0.09, 1.32)); // 準星箍
+    g.add(voxel(0.24, 0.14, 0.28, 0x7c4a26, 0, -0.1, 0.64)); // 護木泵把
+    g.add(voxel(0.18, 0.22, 0.36, 0x5d4037, 0, -0.06, -0.24)); // 槍托
+    g.add(voxel(0.19, 0.23, 0.06, 0x1e293b, 0, -0.07, -0.43)); // 托墊
+    if (accent) { glow(0.25, 0.04, 0.48, 0, 0.12, 0.28); glow(0.05, 0.05, 0.5, -0.11, 0.04, 0.95); glow(0.05, 0.05, 0.5, 0.11, 0.04, 0.95); }
   } else if (kind === 'sniper') {
-    g.add(voxel(0.12, 0.14, 0.9, 0x263238, 0, 0, 0.3));
-    g.add(voxel(0.07, 0.07, 1.1, 0x1c2024, 0, 0.02, 1.25));
-    g.add(voxel(0.1, 0.1, 0.16, 0x455a64, 0, 0.02, 1.82));
-    g.add(voxel(0.12, 0.12, 0.36, 0x111417, 0, 0.16, 0.3));
-    g.add(voxel(0.14, 0.24, 0.34, 0x37474f, 0, -0.06, -0.22));
-    g.add(voxel(0.16, 0.2, 0.06, 0x546e7a, 0, -0.12, -0.42));
-    if (accent) { glow(0.13, 0.13, 0.05, 0, 0.16, 0.5); glow(0.08, 0.03, 0.6, 0, 0.08, 0.2); }
+    g.add(voxel(0.14, 0.16, 0.94, 0x1e293b, 0, 0, 0.28));
+    g.add(voxel(0.08, 0.08, 1.25, 0x0f172a, 0, 0.02, 1.28)); // 長狙擊管
+    g.add(voxel(0.13, 0.13, 0.22, 0x475569, 0, 0.02, 1.92)); // 制退器
+    g.add(voxel(0.13, 0.13, 0.46, 0x0f172a, 0, 0.17, 0.3));  // 狙擊鏡筒
+    glow(0.11, 0.11, 0.05, 0, 0.17, 0.54, accent || 0x38bdf8); // 發光鏡片
+    g.add(voxel(0.06, 0.08, 0.06, 0x475569, 0, 0.1, 0.15));
+    g.add(voxel(0.06, 0.08, 0.06, 0x475569, 0, 0.1, 0.42));
+    g.add(voxel(0.14, 0.24, 0.38, 0x334155, 0, -0.06, -0.24));
+    g.add(voxel(0.16, 0.22, 0.07, 0x64748b, 0, -0.1, -0.45));
+    g.add(voxel(0.06, 0.16, 0.12, 0x1e293b, 0, -0.14, 0.35)); // 彈匣
+    if (accent) { glow(0.09, 0.03, 0.95, 0, 0.08, 1.05); glow(0.16, 0.04, 0.4, 0, 0.02, 0.25); }
   } else if (kind === 'rifle') {
-    g.add(voxel(0.14, 0.16, 0.9, 0x3a3f4a, 0, 0, 0.3));
-    g.add(voxel(0.1, 0.1, 0.5, 0x22252b, 0, 0.02, 0.95));
-    g.add(voxel(0.16, 0.22, 0.3, 0x7a4b25, 0, -0.05, -0.2));
-    g.add(voxel(0.08, 0.22, 0.1, 0x22252b, 0, -0.16, 0.2));
-    g.add(voxel(0.06, 0.06, 0.2, accent || 0x55c2ff, 0, 0.12, 0.35));
-    if (accent) glow(0.16, 0.04, 0.3, 0, -0.02, 0.1);
+    g.add(voxel(0.16, 0.17, 0.92, 0x334155, 0, 0, 0.28));
+    g.add(voxel(0.12, 0.12, 0.38, 0x475569, 0, 0.02, 0.85)); // 護木散熱套
+    g.add(voxel(0.08, 0.08, 0.35, 0x1e293b, 0, 0.02, 1.15)); // 槍管
+    g.add(voxel(0.16, 0.22, 0.32, 0x78350f, 0, -0.05, -0.22));
+    g.add(voxel(0.08, 0.25, 0.11, 0x1e293b, 0, -0.18, 0.22)); // 彈匣
+    g.add(voxel(0.12, 0.09, 0.22, 0x0f172a, 0, 0.13, 0.34)); // 全像瞄具
+    glow(0.08, 0.05, 0.18, 0, 0.14, 0.35, accent || 0x38bdf8);
+    if (accent) { glow(0.18, 0.04, 0.36, 0, -0.02, 0.16); glow(0.04, 0.04, 0.34, 0.08, 0.03, 0.85); }
   } else {
-    g.add(voxel(0.08, 0.08, 0.3, 0x5a3a1a, 0, 0, -0.1));
-    g.add(voxel(0.36, 0.08, 0.1, 0xd4a017, 0, 0, 0.08));
-    g.add(voxel(0.16, 0.06, 1.0, 0xcfd8e3, 0, 0, 0.62));
-    g.add(voxel(0.08, 0.06, 0.16, 0xeef3f8, 0, 0, 1.15));
+    // 精雕能量大劍：寶石劍首 + 纏柄 + 翼狀黃金護手 + 層次劍刃
+    g.add(voxel(0.11, 0.11, 0.11, accent || 0xf59e0b, 0, 0, -0.28)); // 劍首寶石
+    g.add(voxel(0.08, 0.08, 0.32, 0x5a3a1a, 0, 0, -0.09)); // 劍柄
+    g.add(voxel(0.44, 0.11, 0.12, 0xeab308, 0, 0, 0.1));   // 翼狀護手
+    g.add(voxel(0.12, 0.12, 0.14, accent || 0x38bdf8, 0, 0.01, 0.1)); // 護手寶石
+    g.add(voxel(0.2, 0.06, 1.02, 0xcbd5e1, 0, 0, 0.65));   // 主劍身
+    g.add(voxel(0.1, 0.08, 0.96, 0x94a3b8, 0, 0, 0.64));   // 劍脊
+    g.add(voxel(0.11, 0.06, 0.2, 0xf1f5f9, 0, 0, 1.2));    // 劍尖
     if (accent) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.9), new THREE.MeshLambertMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.8 }));
-      blade.position.set(0, 0.045, 0.62); g.add(blade);
+      glow(0.08, 0.03, 0.94, 0, 0.048, 0.65);
+      glow(0.08, 0.03, 0.94, 0, -0.048, 0.65);
     }
   }
   return g;
@@ -1031,6 +1059,11 @@ function applyTowerFx(list) {
 
 function makeMob(m) {
   const g = new THREE.Group();
+  const emBox = (w, h, d, c, x, y, z, ei = 0.85) => {
+    const mesh = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: ei }));
+    mesh.scale.set(w, h, d); mesh.position.set(x, y, z); g.add(mesh); return mesh;
+  };
+  let shieldDome = null;
   if (m.boss) {
     const extra = makeBossModel(m, g);
     const bar = makeHpBar(); bar.position.y = 5.6; bar.scale.set(2.2, 1.6, 1); g.add(bar);
@@ -1040,61 +1073,180 @@ function makeMob(m) {
     return { group: g, bar, kind: m.kind, boss: true, extra, emissiveMats, lastTint: 0, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
   }
   if (m.kind === 'slime') {
-    const body = voxel(1.1, 0.8, 1.1, 0xd946ef, 0, 0.4, 0);
-    body.material.transparent = true; body.material.opacity = 0.9;
+    const body = voxel(1.14, 0.82, 1.14, 0xd946ef, 0, 0.42, 0);
+    body.material.transparent = true; body.material.opacity = 0.78;
     g.add(body);
-    g.add(voxel(0.7, 0.35, 0.7, 0xe879f9, 0, 0.95, 0));
-    g.add(voxel(0.14, 0.18, 0.05, 0x111111, -0.22, 0.5, 0.56));
-    g.add(voxel(0.14, 0.18, 0.05, 0x111111, 0.22, 0.5, 0.56));
+    emBox(0.54, 0.42, 0.54, 0xf0abfc, 0, 0.42, 0, 0.55); // 發光內核
+    const cap = voxel(0.76, 0.34, 0.76, 0xe879f9, 0, 0.96, 0);
+    cap.material.transparent = true; cap.material.opacity = 0.85;
+    g.add(cap);
+    g.add(voxel(0.18, 0.14, 0.18, 0xfdf4ff, 0.24, 0.82, 0.24)); // 光澤泡
+    g.add(voxel(0.14, 0.18, 0.06, 0x111111, -0.22, 0.52, 0.57));
+    g.add(voxel(0.14, 0.18, 0.06, 0x111111, 0.22, 0.52, 0.57));
   } else if (m.kind === 'golem') {
-    g.add(voxel(1.2, 1.1, 0.9, 0x7d7f85, 0, 1.15, 0));
-    g.add(voxel(0.7, 0.6, 0.7, 0x8d8f96, 0, 2.0, 0));
-    g.add(voxel(0.12, 0.12, 0.05, 0xff7043, -0.16, 2.05, 0.36));
-    g.add(voxel(0.12, 0.12, 0.05, 0xff7043, 0.16, 2.05, 0.36));
-    g.add(voxel(0.4, 1.0, 0.45, 0x6b6d73, -0.82, 1.1, 0));
-    g.add(voxel(0.4, 1.0, 0.45, 0x6b6d73, 0.82, 1.1, 0));
-    g.add(voxel(0.42, 0.6, 0.5, 0x5f6167, -0.32, 0.3, 0));
-    g.add(voxel(0.42, 0.6, 0.5, 0x5f6167, 0.32, 0.3, 0));
-    g.add(voxel(0.3, 0.3, 0.1, 0x4fc3f7, 0, 1.2, 0.46));
+    g.add(voxel(1.26, 1.12, 0.94, 0x71717a, 0, 1.16, 0));
+    g.add(voxel(1.36, 0.32, 0.98, 0x52525b, 0, 1.62, 0)); // 石肩甲
+    g.add(voxel(0.55, 0.16, 0.45, 0x4d7c0f, -0.45, 1.8, 0.1)); // 苔蘚
+    g.add(voxel(0.74, 0.62, 0.72, 0x8d8f96, 0, 2.04, 0));
+    emBox(0.14, 0.12, 0.06, 0xff7043, -0.17, 2.08, 0.37, 0.95);
+    emBox(0.14, 0.12, 0.06, 0xff7043, 0.17, 2.08, 0.37, 0.95);
+    g.add(voxel(0.44, 1.06, 0.48, 0x6b6d73, -0.86, 1.1, 0));
+    g.add(voxel(0.44, 1.06, 0.48, 0x6b6d73, 0.86, 1.1, 0));
+    g.add(voxel(0.44, 0.62, 0.52, 0x52525b, -0.34, 0.31, 0));
+    g.add(voxel(0.44, 0.62, 0.52, 0x52525b, 0.34, 0.31, 0));
+    emBox(0.34, 0.34, 0.12, 0x38bdf8, 0, 1.18, 0.48, 0.95); // 符文胸核
   } else if (m.kind === 'sky_drone') {
-    g.add(voxel(0.75, 0.45, 0.85, 0x0ea5e9, 0, 0.55, 0));
-    g.add(voxel(0.32, 0.25, 0.12, 0xfef08a, 0, 0.58, 0.44));
-    const wingL = new THREE.Group(); wingL.position.set(-0.38, 0.6, 0);
-    wingL.add(voxel(0.95, 0.08, 0.5, 0xbae6fd, -0.48, 0, 0));
-    const wingR = new THREE.Group(); wingR.position.set(0.38, 0.6, 0);
-    wingR.add(voxel(0.95, 0.08, 0.5, 0xbae6fd, 0.48, 0, 0));
+    g.add(voxel(0.82, 0.46, 0.92, 0x0284c7, 0, 0.55, 0));
+    g.add(voxel(0.56, 0.22, 0.6, 0x38bdf8, 0, 0.82, -0.05));
+    emBox(0.42, 0.2, 0.12, 0xfef08a, 0, 0.56, 0.47, 1.0); // 掃描護目鏡
+    const wingL = new THREE.Group(); wingL.position.set(-0.42, 0.6, 0);
+    wingL.add(voxel(1.05, 0.09, 0.52, 0xbae6fd, -0.52, 0, 0));
+    wingL.add(voxel(0.28, 0.18, 0.28, 0x0369a1, -0.88, 0.05, 0));
+    const wingR = new THREE.Group(); wingR.position.set(0.42, 0.6, 0);
+    wingR.add(voxel(1.05, 0.09, 0.52, 0xbae6fd, 0.52, 0, 0));
+    wingR.add(voxel(0.28, 0.18, 0.28, 0x0369a1, 0.88, 0.05, 0));
     g.add(wingL, wingR);
     g.userData.wingL = wingL; g.userData.wingR = wingR;
   } else if (m.kind === 'wyvern') {
-    g.add(voxel(0.95, 0.65, 1.35, 0x9333ea, 0, 0.65, 0));
-    g.add(voxel(0.62, 0.52, 0.65, 0xc026d3, 0, 0.92, 0.78));
-    g.add(voxel(0.14, 0.14, 0.08, 0xfacc15, -0.18, 1.0, 1.12));
-    g.add(voxel(0.14, 0.14, 0.08, 0xfacc15, 0.18, 1.0, 1.12));
-    g.add(voxel(0.3, 0.24, 0.9, 0x6b21a8, 0, 0.55, -0.95));
-    const wingL = new THREE.Group(); wingL.position.set(-0.48, 0.8, 0.05);
-    wingL.add(voxel(1.45, 0.1, 0.8, 0xe879f9, -0.72, 0, 0));
-    const wingR = new THREE.Group(); wingR.position.set(0.48, 0.8, 0.05);
-    wingR.add(voxel(1.45, 0.1, 0.8, 0xe879f9, 0.72, 0, 0));
+    g.add(voxel(0.98, 0.68, 1.4, 0x7e22ce, 0, 0.65, 0));
+    g.add(voxel(0.22, 0.26, 1.1, 0xd946ef, 0, 1.06, -0.05)); // 背脊棘刺
+    g.add(voxel(0.66, 0.54, 0.72, 0xa21caf, 0, 0.94, 0.8));
+    g.add(voxel(0.14, 0.34, 0.14, 0xfef08a, -0.24, 1.32, 0.62)); // 龍角
+    g.add(voxel(0.14, 0.34, 0.14, 0xfef08a, 0.24, 1.32, 0.62));
+    emBox(0.15, 0.14, 0.08, 0xfacc15, -0.19, 1.02, 1.16, 1.0);
+    emBox(0.15, 0.14, 0.08, 0xfacc15, 0.19, 1.02, 1.16, 1.0);
+    g.add(voxel(0.32, 0.24, 1.0, 0x581c87, 0, 0.55, -1.0));
+    const wingL = new THREE.Group(); wingL.position.set(-0.5, 0.82, 0.05);
+    wingL.add(voxel(1.55, 0.1, 0.86, 0xe879f9, -0.78, 0, 0));
+    wingL.add(voxel(1.5, 0.16, 0.14, 0x6b21a8, -0.75, 0.04, 0.38));
+    const wingR = new THREE.Group(); wingR.position.set(0.5, 0.82, 0.05);
+    wingR.add(voxel(1.55, 0.1, 0.86, 0xe879f9, 0.78, 0, 0));
+    wingR.add(voxel(1.5, 0.16, 0.14, 0x6b21a8, 0.75, 0.04, 0.38));
     g.add(wingL, wingR);
     g.userData.wingL = wingL; g.userData.wingR = wingR;
+  } else if (m.kind === 'thorn_boar') {
+    // 🌿 荊棘野豬：厚實棕體 + 翠綠荊棘背甲 + 象牙獠牙
+    g.add(voxel(0.96, 0.68, 1.32, 0x7c4a26, 0, 0.62, 0));
+    g.add(voxel(0.76, 0.22, 1.05, 0x4d7c0f, 0, 1.02, -0.05)); // 荊棘背甲
+    for (const sz of [-0.36, 0.0, 0.34]) {
+      g.add(voxel(0.14, 0.34, 0.14, 0x84cc16, -0.18, 1.2, sz));
+      g.add(voxel(0.14, 0.34, 0.14, 0x84cc16, 0.18, 1.2, sz));
+    }
+    g.add(voxel(0.72, 0.56, 0.52, 0x9a5b2e, 0, 0.72, 0.78)); // 頭
+    g.add(voxel(0.42, 0.28, 0.22, 0xd97706, 0, 0.6, 1.08));  // 鼻
+    g.add(voxel(0.11, 0.28, 0.11, 0xfef3c7, -0.26, 0.66, 1.12)); // 左獠牙
+    g.add(voxel(0.11, 0.28, 0.11, 0xfef3c7, 0.26, 0.66, 1.12));  // 右獠牙
+    emBox(0.11, 0.11, 0.06, 0xef4444, -0.22, 0.84, 1.04, 0.9);
+    emBox(0.11, 0.11, 0.06, 0xef4444, 0.22, 0.84, 1.04, 0.9);
+    for (const [lx, lz] of [[-0.32, 0.42], [0.32, 0.42], [-0.32, -0.42], [0.32, -0.42]]) g.add(voxel(0.22, 0.36, 0.22, 0x451a03, lx, 0.18, lz));
+  } else if (m.kind === 'wind_sprite') {
+    // 🍃 疾風精靈：青翠發光菱核 + 雙風翼 + 底環
+    emBox(0.56, 0.78, 0.56, 0x2dd4bf, 0, 1.05, 0, 0.75);
+    g.add(voxel(0.36, 0.36, 0.36, 0x99f6e4, 0, 1.56, 0));
+    emBox(0.1, 0.12, 0.06, 0xffffff, -0.1, 1.16, 0.3, 1.0);
+    emBox(0.1, 0.12, 0.06, 0xffffff, 0.1, 1.16, 0.3, 1.0);
+    const wingL = new THREE.Group(); wingL.position.set(-0.32, 1.18, 0);
+    wingL.add(voxel(0.75, 0.1, 0.34, 0x99f6e4, -0.38, 0, 0));
+    const wingR = new THREE.Group(); wingR.position.set(0.32, 1.18, 0);
+    wingR.add(voxel(0.75, 0.1, 0.34, 0x99f6e4, 0.38, 0, 0));
+    g.add(wingL, wingR);
+    g.userData.wingL = wingL; g.userData.wingR = wingR;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.75 }));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.48; g.add(ring);
+  } else if (m.kind === 'frost_wolf') {
+    // ❄️ 霜牙冰狼：敏捷冰藍狼身 + 霜白鬃毛 + 尖耳
+    g.add(voxel(0.64, 0.54, 1.28, 0x7dd3fc, 0, 0.68, 0));
+    g.add(voxel(0.76, 0.42, 0.46, 0xe0f2fe, 0, 0.86, 0.35)); // 霜白鬃毛
+    g.add(voxel(0.52, 0.46, 0.56, 0xbae6fd, 0, 1.06, 0.76)); // 狼頭
+    g.add(voxel(0.28, 0.22, 0.3, 0xe0f2fe, 0, 0.96, 1.12));  // 狼吻
+    g.add(voxel(0.14, 0.28, 0.12, 0x38bdf8, -0.18, 1.4, 0.68)); // 尖耳
+    g.add(voxel(0.14, 0.28, 0.12, 0x38bdf8, 0.18, 1.4, 0.68));
+    emBox(0.1, 0.1, 0.05, 0x0284c7, -0.15, 1.12, 1.05, 1.0);
+    emBox(0.1, 0.1, 0.05, 0x0284c7, 0.15, 1.12, 1.05, 1.0);
+    g.add(voxel(0.22, 0.24, 0.62, 0xe0f2fe, 0, 0.86, -0.82)); // 狼尾
+    for (const [lx, lz] of [[-0.22, 0.45], [0.22, 0.45], [-0.22, -0.45], [0.22, -0.45]]) g.add(voxel(0.16, 0.46, 0.16, 0x0ea5e9, lx, 0.23, lz));
+  } else if (m.kind === 'ice_titan') {
+    // 🧊 寒冰巨靈：冰晶重裝巨人 + 永凍護盾罩
+    g.add(voxel(1.32, 1.18, 0.98, 0x0284c7, 0, 1.2, 0));
+    g.add(voxel(1.42, 0.34, 1.02, 0x7dd3fc, 0, 1.72, 0));
+    g.add(voxel(0.76, 0.66, 0.72, 0xbae6fd, 0, 2.12, 0));
+    g.add(voxel(0.16, 0.4, 0.16, 0xe0f2fe, -0.24, 2.58, 0)); // 冰晶冠
+    g.add(voxel(0.16, 0.48, 0.16, 0xe0f2fe, 0, 2.62, 0));
+    g.add(voxel(0.16, 0.4, 0.16, 0xe0f2fe, 0.24, 2.58, 0));
+    emBox(0.15, 0.12, 0.06, 0xffffff, -0.18, 2.16, 0.38, 1.0);
+    emBox(0.15, 0.12, 0.06, 0xffffff, 0.18, 2.16, 0.38, 1.0);
+    emBox(0.42, 0.42, 0.14, 0xe0f2fe, 0, 1.22, 0.5, 1.0); // 冰核
+    g.add(voxel(0.46, 1.1, 0.5, 0x38bdf8, -0.9, 1.16, 0));
+    g.add(voxel(0.46, 1.1, 0.5, 0x38bdf8, 0.9, 1.16, 0));
+    g.add(voxel(0.46, 0.64, 0.52, 0x0369a1, -0.36, 0.32, 0));
+    g.add(voxel(0.46, 0.64, 0.52, 0x0369a1, 0.36, 0.32, 0));
+    shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.55, 14, 10), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.26, wireframe: true }));
+    shieldDome.position.y = 1.3; shieldDome.visible = (m.shield || 0) > 0; g.add(shieldDome);
+  } else if (m.kind === 'magma_imp') {
+    // 🔥 熔岩小鬼：赤紅小惡魔 + 雙角 + 發光熔岩胸紋
+    g.add(voxel(0.62, 0.62, 0.44, 0xdc2626, 0, 0.78, 0));
+    emBox(0.28, 0.32, 0.12, 0xfb923c, 0, 0.8, 0.22, 0.95);
+    g.add(voxel(0.54, 0.48, 0.52, 0xef4444, 0, 1.32, 0));
+    g.add(voxel(0.12, 0.34, 0.12, 0xfb923c, -0.22, 1.66, 0.04)); // 魔角
+    g.add(voxel(0.12, 0.34, 0.12, 0xfb923c, 0.22, 1.66, 0.04));
+    emBox(0.12, 0.1, 0.05, 0xfef08a, -0.14, 1.34, 0.27, 1.0);
+    emBox(0.12, 0.1, 0.05, 0xfef08a, 0.14, 1.34, 0.27, 1.0);
+    g.add(voxel(0.18, 0.44, 0.2, 0xb91c1c, -0.42, 0.82, 0));
+    g.add(voxel(0.18, 0.44, 0.2, 0xb91c1c, 0.42, 0.82, 0));
+    g.add(voxel(0.22, 0.38, 0.24, 0x7f1d1d, -0.16, 0.2, 0));
+    g.add(voxel(0.22, 0.38, 0.24, 0x7f1d1d, 0.16, 0.2, 0));
+    emBox(0.14, 0.14, 0.45, 0xf97316, 0, 0.62, -0.36, 0.9); // 火焰尾
+  } else if (m.kind === 'obsidian_knight') {
+    // 🛡️ 黑曜石騎士：深紫黑曜重甲 + 熔岩面甲 + 巨盾 + 烈焰大劍
+    g.add(voxel(1.16, 1.1, 0.86, 0x1e1b4b, 0, 1.18, 0));
+    g.add(voxel(1.36, 0.32, 0.92, 0x312e81, 0, 1.64, 0)); // 肩甲
+    emBox(0.22, 0.52, 0.1, 0xf97316, 0, 1.2, 0.44, 0.95); // 胸前熔岩縫
+    g.add(voxel(0.68, 0.64, 0.68, 0x1e1b4b, 0, 2.06, 0)); // 頭盔
+    emBox(0.46, 0.12, 0.08, 0xf97316, 0, 2.06, 0.35, 1.0); // 烈焰面甲縫
+    g.add(voxel(0.14, 0.42, 0.14, 0x6366f1, -0.28, 2.48, 0)); // 頭盔雙角
+    g.add(voxel(0.14, 0.42, 0.14, 0x6366f1, 0.28, 2.48, 0));
+    g.add(voxel(0.38, 0.96, 0.42, 0x312e81, -0.78, 1.14, 0));
+    g.add(voxel(0.16, 1.18, 0.78, 0x334155, -1.04, 1.1, 0.18)); // 黑曜巨盾
+    g.add(voxel(0.38, 0.96, 0.42, 0x312e81, 0.78, 1.14, 0));
+    emBox(0.14, 0.16, 1.55, 0xf97316, 0.84, 1.16, 0.85, 0.95); // 烈焰大劍
+    g.add(voxel(0.42, 0.62, 0.48, 0x0f172a, -0.3, 0.31, 0));
+    g.add(voxel(0.42, 0.62, 0.48, 0x0f172a, 0.3, 0.31, 0));
+  } else if (m.kind === 'void_wisp') {
+    // 🌌 虛空幽魂：浮空暗紫能量核 + 雙翼 + 虛空護盾罩
+    g.add(voxel(0.76, 0.96, 0.76, 0x581c87, 0, 0.68, 0));
+    emBox(0.46, 0.56, 0.46, 0xa855f7, 0, 0.72, 0.18, 0.95);
+    emBox(0.12, 0.14, 0.06, 0xffffff, -0.14, 0.84, 0.42, 1.0);
+    emBox(0.12, 0.14, 0.06, 0xffffff, 0.14, 0.84, 0.42, 1.0);
+    const wingL = new THREE.Group(); wingL.position.set(-0.42, 0.8, 0);
+    wingL.add(voxel(0.88, 0.12, 0.44, 0xc084fc, -0.44, 0, 0));
+    const wingR = new THREE.Group(); wingR.position.set(0.42, 0.8, 0);
+    wingR.add(voxel(0.88, 0.12, 0.44, 0xc084fc, 0.44, 0, 0));
+    g.add(wingL, wingR);
+    g.userData.wingL = wingL; g.userData.wingR = wingR;
+    shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.12, 12, 8), new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.28, wireframe: true }));
+    shieldDome.position.y = 0.72; shieldDome.visible = (m.shield || 0) > 0; g.add(shieldDome);
   } else {
-    g.add(voxel(0.6, 0.6, 0.4, 0x8b5a2b, 0, 0.75, 0));
-    g.add(voxel(0.5, 0.45, 0.5, 0x6aa84f, 0, 1.28, 0));
-    g.add(voxel(0.12, 0.3, 0.12, 0x6aa84f, -0.25, 1.6, 0));
-    g.add(voxel(0.12, 0.3, 0.12, 0x6aa84f, 0.25, 1.6, 0));
-    g.add(voxel(0.1, 0.1, 0.05, 0xff3333, -0.12, 1.3, 0.26));
-    g.add(voxel(0.1, 0.1, 0.05, 0xff3333, 0.12, 1.3, 0.26));
-    g.add(voxel(0.18, 0.4, 0.2, 0x6aa84f, -0.4, 0.8, 0));
-    g.add(voxel(0.18, 0.4, 0.2, 0x6aa84f, 0.4, 0.8, 0));
-    g.add(voxel(0.22, 0.35, 0.24, 0x4a3520, -0.16, 0.18, 0));
-    g.add(voxel(0.22, 0.35, 0.24, 0x4a3520, 0.16, 0.18, 0));
-    g.add(voxel(0.1, 0.1, 0.7, 0x9e9e9e, 0.45, 0.75, 0.3));
+    // 哥布林：強化皮甲腰帶、耳飾與鋼鐵匕首
+    g.add(voxel(0.64, 0.62, 0.42, 0x8b5a2b, 0, 0.76, 0));
+    g.add(voxel(0.66, 0.1, 0.44, 0x3f2305, 0, 0.56, 0)); // 腰帶
+    g.add(voxel(0.16, 0.12, 0.08, 0xfacc15, 0, 0.56, 0.24)); // 扣環
+    g.add(voxel(0.52, 0.46, 0.5, 0x6aa84f, 0, 1.3, 0));
+    g.add(voxel(0.12, 0.32, 0.12, 0x6aa84f, -0.28, 1.56, 0));
+    g.add(voxel(0.12, 0.32, 0.12, 0x6aa84f, 0.28, 1.56, 0));
+    emBox(0.1, 0.1, 0.05, 0xff3333, -0.12, 1.32, 0.26, 0.9);
+    emBox(0.1, 0.1, 0.05, 0xff3333, 0.12, 1.32, 0.26, 0.9);
+    g.add(voxel(0.2, 0.42, 0.22, 0x6aa84f, -0.42, 0.8, 0));
+    g.add(voxel(0.2, 0.42, 0.22, 0x6aa84f, 0.42, 0.8, 0));
+    g.add(voxel(0.22, 0.36, 0.24, 0x4a3520, -0.16, 0.18, 0));
+    g.add(voxel(0.22, 0.36, 0.24, 0x4a3520, 0.16, 0.18, 0));
+    g.add(voxel(0.08, 0.1, 0.72, 0xcbd5e1, 0.46, 0.76, 0.34));
   }
-  const bar = makeHpBar(); bar.position.y = m.kind === 'slime' ? 1.55 : m.kind === 'golem' ? 2.6 : 2.05; g.add(bar);
+  const barY = m.kind === 'slime' ? 1.55 : (m.kind === 'golem' || m.kind === 'ice_titan' || m.kind === 'obsidian_knight') ? 2.85 : 2.1;
+  const bar = makeHpBar(); bar.position.y = barY; g.add(bar);
   const emissiveMats = [];
   g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
   scene.add(g);
-  return { group: g, bar, kind: m.kind, flying: !!m.flying, wingL: g.userData.wingL || null, wingR: g.userData.wingR || null, emissiveMats, lastTint: 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
+  return { group: g, bar, shieldDome, kind: m.kind, flying: !!m.flying, wingL: g.userData.wingL || null, wingR: g.userData.wingR || null, emissiveMats, lastTint: 0, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
 }
 
 // ---------------- towers ----------------
@@ -1181,7 +1333,10 @@ function makeTower(t) {
       head.add(voxel(0.9, 0.55, 0.9, 0x37474f, 0, 0.3, 0));
       head.add(voxel(0.16, 0.16, 1.3, 0x263238, -0.2, 0.35, 0.8));
       head.add(voxel(0.16, 0.16, 1.3, 0x263238, 0.2, 0.35, 0.8));
-      head.add(voxel(0.7, 0.12, 0.3, 0xffb300, 0, 0.62, -0.2));
+      head.add(voxel(0.72, 0.14, 0.34, 0xffb300, 0, 0.62, -0.2));
+      head.add(voxel(1.06, 0.42, 0.1, 0x475569, 0, 0.46, 0.46)); // 防彈護盾
+      head.add(voxel(0.24, 0.24, 0.18, 0xf59e0b, -0.2, 0.35, 1.42));
+      head.add(voxel(0.24, 0.24, 0.18, 0xf59e0b, 0.2, 0.35, 1.42));
       addMuzzle(-0.2, 0.35, 1.48);
       addMuzzle(0.2, 0.35, 1.48);
     } else if (t.type === 'ice') {
@@ -1191,6 +1346,10 @@ function makeTower(t) {
       const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, 0.35), ice); sp2.position.y = 1.7; sp2.rotation.y = Math.PI / 4; head.add(sp2);
       head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, 0.5, 0.4, 0));
       head.add(voxel(0.25, 0.6, 0.25, 0x4dd0e1, -0.5, 0.4, 0));
+      const frostHalo = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.055, 6, 16), new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.8 }));
+      frostHalo.rotation.x = Math.PI / 2; frostHalo.position.y = 1.05; head.add(frostHalo);
+      spinParts.push({ mesh: frostHalo, speed: 1.5, axis: 'z' });
+      spinParts.push({ mesh: sp1, speed: 0.6 });
       addMuzzle(0, 1.98, 0);
     } else if (t.type === 'sniper') {
       // 🎯 狙擊雷射塔：長管狙擊砲台＋發光能量鏡片
@@ -1249,12 +1408,18 @@ function makeTower(t) {
     } else {
       head.add(voxel(1.0, 0.6, 1.0, 0x4e342e, 0, 0.3, 0));
       const barrel = voxel(0.55, 0.55, 1.6, 0xd84315, 0, 0.55, 0.6); barrel.rotation.x = -0.35; head.add(barrel);
-      head.add(voxel(0.66, 0.66, 0.2, 0x3e2723, 0, 0.82, 1.35));
+      head.add(voxel(0.68, 0.68, 0.22, 0x292524, 0, 0.82, 1.35));
+      head.add(voxel(0.64, 0.64, 0.14, 0xf59e0b, 0, 0.68, 0.86)); // 銅製砲箍
+      head.add(voxel(1.16, 0.32, 0.32, 0x57534e, 0, 0.26, 0.15)); // 砲架軸
       addMuzzle(0, 0.86, 1.48);
     }
     g.add(head);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.1, 2.08), lambert(0x4b5563)); trim.position.y = 0.5; g.add(trim);
-    const trim2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 1.3), lambert(0xb0b6c0)); trim2.position.y = 1.42; g.add(trim2);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.12, 2.12), lambert(0x334155)); trim.position.y = 0.5; g.add(trim);
+    const trim2 = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.1, 1.36), lambert(0xcbd5e1)); trim2.position.y = 1.42; g.add(trim2);
+    // 四角石柱加固細節
+    for (const [cx, cz] of [[-0.92, -0.92], [0.92, -0.92], [-0.92, 0.92], [0.92, 0.92]]) {
+      const pil = new THREE.Mesh(boxGeo, lambert(0x475569)); pil.scale.set(0.24, 0.66, 0.24); pil.position.set(cx, 0.33, cz); g.add(pil);
+    }
   }
 
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.09, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
@@ -3308,7 +3473,8 @@ function handleTowerShot(m) {
   } else if (m.towerType === 'ice') {
     tracer(from, m.to, 0x80deea, 0.14, 0.22);
     burst(from.x, from.y, from.z, 0xb2ebf2, 3, 1.5);
-    burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 4, 2.4);
+    burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 6, 2.8);
+    shockRing(m.to.x, m.to.y + 0.15, m.to.z, 0x7dd3fc, 0.25, 1.6, 0.26);
   } else if (m.towerType === 'sniper') {
     sniperBeamFx(from, m.to);
   } else if (m.towerType === 'tesla') {
@@ -3341,6 +3507,7 @@ function handleTowerShot(m) {
     burst(from.x, from.y, from.z, 0xff7043, 4, 2.8);
     burst(m.to.x, m.to.y, m.to.z, 0xff7043, 9, 6.2);
     burst(m.to.x, m.to.y, m.to.z, 0x424242, 4, 3.8);
+    shockRing(m.to.x, m.to.y + 0.15, m.to.z, 0xfb923c, 0.35, Math.max(2.0, m.splash || 2.6), 0.32);
   } else {
     tracer(from, m.to, 0xffee58, 0.08, 0.08);
     burst(from.x, from.y, from.z, 0xffd54f, 2, 1.6);
@@ -3441,7 +3608,9 @@ function upsertMob(m) {
   mv.slowed = !!m.slowed;
   mv.burn = !!m.burning || !!m.burn; mv.poison = !!m.poison;
   mv.charmed = !!m.charmed; mv.attacking = !!m.attacking;
-  if (mv.boss) { mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0; if (mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0; }
+  mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0;
+  if (mv.boss && mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0;
+  if (mv.shieldDome) mv.shieldDome.visible = mv.shield > 0;
   mv.group.visible = m.alive;
   const fg = mv.bar.userData.fg;
   const ratio = Math.max(0, m.hp / m.maxHp);
@@ -4963,7 +5132,7 @@ function renderTowerInspector() {
             }).join('')
           + '</div>' : '') + '</div>'
         : '';
-      return brHtml + tgtHtml + comboHtml;
+      return tgtHtml + brHtml + comboHtml;
     })()
     + synergyHtml(gears, tv.type)
     + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
@@ -5265,6 +5434,9 @@ function applyBiome(name) {
   const d = BIOMES[b];
   const u = skyDome.material.uniforms;
   u.topColor.value.setHex(d.top); u.midColor.value.setHex(d.mid); u.horizonColor.value.setHex(d.horizon);
+  if (u.starAmt) u.starAmt.value = (b === 'endless' || b === 'tundra' || b === 'boss_rush') ? 0.9 : (b === 'hell' ? 0.45 : 0.0);
+  if (u.auroraAmt) u.auroraAmt.value = (b === 'tundra' ? 1.0 : b === 'endless' ? 0.65 : 0.0);
+  if (audio && audio.setBiomeBgm) audio.setBiomeBgm(b);
   if (scene.fog) scene.fog.color.setHex(d.fog);
   scene.background = new THREE.Color(d.fog);
   hemiLight.color.setHex(d.hemiSky); hemiLight.groundColor.setHex(d.hemiGround); hemiLight.intensity = d.hemiInt;
@@ -5350,6 +5522,18 @@ function buildHubStations() {
   hubBox(tc, 0.6, 0.9, 0.04, 0x38bdf8, 1.45, 1.25, -0.41, 0x0c4a6e);
 }
 buildHubStations();
+// 主島中央廣場四角體素光柱燈籠（增添主城與戰場立體光影層次）
+(() => {
+  const lg = new THREE.Group();
+  for (const [lx, lz] of [[-5.2, -5.2], [5.2, -5.2], [-5.2, 5.2], [5.2, 5.2]]) {
+    hubBox(lg, 0.56, 0.28, 0.56, 0x475569, lx, FLOOR_Y + 0.14, lz);
+    hubBox(lg, 0.24, 2.2, 0.24, 0x64748b, lx, FLOOR_Y + 1.38, lz);
+    hubBox(lg, 0.52, 0.14, 0.52, 0x334155, lx, FLOOR_Y + 2.52, lz);
+    hubBox(lg, 0.36, 0.44, 0.36, 0xfef08a, lx, FLOOR_Y + 2.8, lz, 0xf59e0b);
+    hubBox(lg, 0.56, 0.16, 0.56, 0x334155, lx, FLOOR_Y + 3.08, lz);
+  }
+  scene.add(lg);
+})();
 hubStations.push({ id: 'core', x: 0, z: 0, group: null, label: null }); // 中央核心水晶：hub 狀態下按 E 選關
 
 // ---------- 通關大寶箱 ----------
@@ -5674,6 +5858,7 @@ lobbyEl.addEventListener('click', (e) => {
 });
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
+if (params.get('debug') === '1') window.__voxelTest = { applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, towerViews, mobViews, openLobby, camera, me };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

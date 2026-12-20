@@ -176,7 +176,7 @@ function publicTower(t) {
     branch: t.branch || null,
     targetPriority: t.targetPriority || 'default',
     gears,
-    stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted,
+    stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, redeployBuff: (t.redeployBuffLeft || 0) > 0,
     damage: r2(towerDamage(t)), paidCost: t.paidCost,
     aura: auraBuffs.get(t.id) || undefined,
     auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null) : undefined,
@@ -1226,6 +1226,11 @@ function moveTower(p, msg) {
   t.z = tgz * TILE_SIZE;
   t.onHighland = game.highlandTiles.has(tKey);
   t.y = t.onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y;
+  const nowMove = Date.now();
+  if ((t.redeployCdUntil || 0) <= nowMove) {
+    t.redeployBuffLeft = 6.0;
+    t.redeployCdUntil = nowMove + 12000;
+  }
   recomputeAuras();
   if (t.type === 'barracks') { t.guardTile = null; refreshBarracksGuard(t); syncBarracksSoldiers(t); }
   if (t.type === 'aura') syncAuraBarracks();
@@ -1338,15 +1343,69 @@ function killMob(m, by) {
   // 🔥 凝固汽油罐（flame_napalm）：燃燒中的敵人死亡時，火焰蔓延到 2.5 格內最近的敵人
   if (m.burnLeft > 0 && typeof by === 'string' && by.startsWith('tower:')) {
     const ft = towerById.get(by.slice(6));
-    if (ft && ft.type === 'flamethrower' && hasTr(towerStatsOf(ft), 'flame_spread')) {
-      const o = nearestOther(m, 2.5);
-      if (o) { o.burnLeft = Math.max(o.burnLeft || 0, m.burnLeft); o.burnDmg = Math.max(o.burnDmg || 0, m.burnDmg || 3); o.burnBy = by; emitGearFx({ kind: 'shock', x: r2(o.x), y: r2(o.y + 0.6), z: r2(o.z) }); }
+    const fst = ft && towerStatsOf(ft);
+    if (ft && ft.type === 'flamethrower' && hasTr(fst, 'flame_spread')) {
+      const wildfire = hasSyn(fst, 'pair_flame_wildfire');
+      const spreadR = wildfire ? 3.8 : 2.5;
+      const spreadN = wildfire ? 2 : 1;
+      const excl = new Set();
+      for (let k = 0; k < spreadN; k++) {
+        const o = nearestOther(m, spreadR, excl);
+        if (!o) break;
+        excl.add(o);
+        o.burnLeft = Math.max(o.burnLeft || 0, m.burnLeft); o.burnDmg = Math.max(o.burnDmg || 0, m.burnDmg || 3); o.burnBy = by;
+        emitGearFx({ kind: 'shock', x: r2(o.x), y: r2(o.y + 0.6), z: r2(o.z) });
+      }
     }
   }
-  // 📣 激勵擴音器（aura_haste）：光環內的塔擊殺敵人時，該塔下一次攻擊冷卻縮短 30%
+  // 🧪 劇毒倒鉤（pair_spike_acid）：腐蝕與流血並存的敵人死亡時，向 2.5 格內擴散流血
+  if ((m.bleedLeft || 0) > 0 && (m.corrodeLeft || 0) > 0 && m.bleedAcidSpread) {
+    for (const o of [...mobs]) {
+      if (o === m || o._dead || o.charmedLeft > 0) continue;
+      if (Math.hypot(o.x - m.x, o.z - m.z) <= 2.5) {
+        o.bleedLeft = Math.max(o.bleedLeft || 0, 3); o.bleedDmg = Math.max(o.bleedDmg || 0, m.bleedDmg || 2); o.bleedBy = m.bleedBy || by;
+      }
+    }
+  }
+  // 💥 接地爆裂核（tesla_nova）+ 靜電引爆（pair_tesla_detonate）
+  if ((m.staticLeft || 0) > 0 && m.teslaNovaDmg > 0) {
+    const nDmg = m.teslaNovaDmg, nBy = m.teslaNovaBy || by, reStatic = !!m.teslaNovaChain;
+    emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.7), z: r2(m.z) });
+    for (const o of [...mobs]) {
+      if (o === m || o._dead || o.charmedLeft > 0) continue;
+      if (Math.hypot(o.x - m.x, o.z - m.z) <= 2.6) {
+        if (reStatic) { o.staticLeft = Math.max(o.staticLeft || 0, 3); o.teslaNovaDmg = Math.max(o.teslaNovaDmg || 0, nDmg); o.teslaNovaBy = nBy; o.teslaNovaChain = true; }
+        damageMob(nBy, o, nDmg, false, 0, 'chain');
+      }
+    }
+  }
+  // 💔 心碎咒印（charm_detonate）+ 噬魂咒印（pair_charm_vamp）：被魅惑敵人陣亡時引爆心靈衝擊
+  if ((m.charmedLeft || 0) > 0 && m.charmDetonateDmg > 0) {
+    const cDmg = m.charmDetonateDmg, cBy = m.charmDetonateBy || by, vamp = !!m.charmVamp;
+    emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
+    let hitAny = false;
+    for (const o of [...mobs]) {
+      if (o === m || o._dead || o.charmedLeft > 0) continue;
+      if (Math.hypot(o.x - m.x, o.z - m.z) <= 2.8) { hitAny = true; damageMob(cBy, o, cDmg, false, 0, 'shock'); }
+    }
+    if (hitAny && vamp) {
+      for (const ally of mobs) {
+        if (ally !== m && !ally._dead && (ally.charmedLeft || 0) > 0 && Math.hypot(ally.x - m.x, ally.z - m.z) <= 4.5) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(1, Math.round(ally.maxHp * 0.15)));
+        }
+      }
+    }
+  }
+  // 📣 共鳴增幅器（aura_haste）+ 狂熱信標（pair_aura_frenzy）
   if (typeof by === 'string' && by.startsWith('tower:')) {
     const kt = towerById.get(by.slice(6));
-    if (kt && towers.some((a) => a.type === 'aura' && Math.hypot(a.x - kt.x, a.z - kt.z) <= (towerStatsOf(a).range || 7) && hasTr(towerStatsOf(a), 'aura_haste'))) kt.cd = Math.max(0, (kt.cd || 0) * 0.7);
+    if (kt) {
+      const hasteAura = towers.find((a) => a.type === 'aura' && Math.hypot(a.x - kt.x, a.z - kt.z) <= (towerStatsOf(a).range || 7) && hasTr(towerStatsOf(a), 'aura_haste'));
+      if (hasteAura) {
+        const isFrenzy = (m.markLeft || 0) > 0 && hasSyn(towerStatsOf(hasteAura), 'pair_aura_frenzy');
+        kt.cd = Math.max(0, (kt.cd || 0) * (isFrenzy ? 0.5 : 0.7));
+      }
+    }
   }
   killCounter++;
   const luckOwner = killer || null;
@@ -1966,19 +2025,49 @@ function chainLightning(t, st, target, baseDmg, by, jumps, ratio) {
     from = m;
   }
 }
+const hasSyn = (st, k) => !!(st && Array.isArray(st.synergies) && st.synergies.includes(k));
 function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
   if (!target || target._dead) return;
   let dmg = baseDmg;
+  // ⚔️ 搬移部署超載：傷害 +15%
+  if (t && (t.redeployBuffLeft || 0) > 0) dmg *= 1.15;
+  // 💫 光環暴擊共鳴（aura_crit_share）：友軍暫時傷害 +10%
+  if (t && (t.auraEchoLeft || 0) > 0) dmg *= 1.10;
+  // 🎯 目標優先戰術專精
+  const prio = (t && t.targetPriority) || 'default';
+  if (prio === 'first' && game.poly && game.poly.total > 0 && (target.progress || 0) / game.poly.total > 0.5) dmg *= 1.12;
+  else if (prio === 'strongest' && (target.boss || target.kind === 'golem' || target.kind === 'ice_titan' || target.kind === 'obsidian_knight')) dmg *= 1.15;
+  else if (prio === 'flying' && target.flying) dmg *= 1.18;
+  // 🔦 照明彈易傷 / 🧪 腐蝕易傷 / ❄️ 冰矛斬殺 / 🔥 焦油易傷
+  if ((target.flareLeft || 0) > 0) dmg *= 1.12;
+  if ((target.corrodeLeft || 0) > 0) dmg *= 1.14;
+  if (t && t.type === 'ice' && hasTr(st, 'ice_execute') && isSlowedOrFrozen(target)) {
+    const thr = hasSyn(st, 'pair_ice_reaper') && (target.freezeLeft || 0) > 0 ? 0.55 : 0.40;
+    if (target.maxHp > 0 && target.hp / target.maxHp <= thr) dmg *= 1.45;
+  }
+  if (t && t.type === 'flamethrower' && (target.oilLeft || 0) > 0 && hasSyn(st, 'pair_flame_quagmire')) dmg *= 1.18;
   if (st.execBonus > 0 && (target.boss || (target.maxHp > 0 && target.hp / target.maxHp <= 0.35))) {
     dmg *= (1 + st.execBonus);
   }
   if (st.bossBonus > 0 && target.boss) dmg *= (1 + st.bossBonus);
   let isCrit = false;
-  // ❄️ 碎冰處決：對被凍結或減速的目標必定暴擊，暴擊傷害額外 +35%
+  // ❄️ 碎冰處決 / 🔋 蓄能必暴 / 🌊 光環脈衝共鳴必暴
   const shatter = !!st.shatterCrit && isSlowedOrFrozen(target);
-  if (shatter || (st.critChance > 0 && Math.random() < st.critChance)) {
+  const forceCrit = !isSecondary && ((t && t._nextCrit) || (t && t._sniperCharged));
+  if (forceCrit && t) { t._nextCrit = false; }
+  if (forceCrit || shatter || (st.critChance > 0 && Math.random() < st.critChance)) {
     isCrit = true;
     dmg *= st.critMult + (shatter ? 0.35 : 0);
+  }
+  // 💫 光環暴擊共鳴核（aura_crit_share）：光環內塔暴擊時，周圍友軍塔傷害 +10% (2.5s)
+  if (isCrit && !isSecondary && t && auraBuffs.get(t.id)) {
+    const au = towerById.get(auraBuffs.get(t.id).mainId);
+    if (au && hasTr(towerStatsOf(au), 'aura_crit_share')) {
+      const ar = towerStatsOf(au).range || 7;
+      for (const ally of towers) {
+        if (ally.type !== 'aura' && Math.hypot(ally.x - au.x, ally.z - au.z) <= ar) ally.auraEchoLeft = Math.max(ally.auraEchoLeft || 0, 2.5);
+      }
+    }
   }
   const finalDmg = Math.max(1, Math.round(dmg));
   damageMob(by, target, finalDmg, isCrit, 0, isSecondary ? 'split' : null);
@@ -2061,7 +2150,9 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     if (m._dead || m.charmedLeft > 0) continue;
     if (Math.hypot(m.x - cx, m.z - cz) > splash) continue;
     let hitDmg = st.damage * mult;
-    if (sky && m.flying) hitDmg *= st.exclusiveSet ? 1.8 : SKY_CANNON_ANTI_AIR_MULT; // 未湊套裝：對飛行怪 +35%；套裝（9.B）：+80%
+    if (!sky && hasSyn(st, 'pair_cannon_vortex') && Math.hypot(m.x - cx, m.z - cz) <= 1.6) hitDmg *= 1.20;
+    if (sky && m.flying) hitDmg *= (st.exclusiveSet ? 1.8 : SKY_CANNON_ANTI_AIR_MULT) * (hasSyn(st, 'pair_sky_aegis') ? 1.25 : 1);
+    if (sky && hasSyn(st, 'pair_sky_target') && (m.flareLeft || 0) > 0) hitDmg *= 1.22;
     if (sky && st.branch === 'b' && (m.flying || m.boss)) hitDmg *= 1.40;
     // ❄️💣 組合效果【碎冰爆裂】：寒冰緩速或凍結的敵人被加農砲／天空砲擊中時碎裂
     const nowMs = Date.now();
@@ -2085,9 +2176,37 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
       emitComboFx('frost_shatter', comboLabelOf('❄️碎冰爆裂!', auraOn), '#38bdf8', m.x, m.y + 1.5, m.z);
     }
     if (m._dead) continue;
-    if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) { m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m); }
+    if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) {
+      m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m);
+      if (hasSyn(st, 'pair_cannon_inferno')) { m.burnLeft = Math.max(m.burnLeft || 0, 4.0); m.burnDmg = Math.max(m.burnDmg || 0, Math.max(2, st.damage * 0.24)); m.burnBy = by; }
+    }
     if (sky && hasTr(st, 'sky_heavy')) m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
+    if (sky && hasTr(st, 'sky_emp') && m.flying) m.slowLeft = Math.max(m.slowLeft || 0, hasSyn(st, 'pair_sky_aegis') ? 2.8 : 1.4);
     if (sky && st.branch === 'b') markMob(m, 0.20, 3.0);
+  }
+  if (!sky && mult >= 1 && hasTr(st, 'cannon_pull')) {
+    for (const m of mobs) {
+      if (m._dead || m.boss || m.flying || m.charmedLeft > 0) continue;
+      const d = Math.hypot(m.x - cx, m.z - cz);
+      if (d > 0.3 && d <= 3.0) {
+        const pull = Math.min(0.4, d * 0.35);
+        m.x += ((cx - m.x) / d) * pull; m.z += ((cz - m.z) / d) * pull;
+      }
+    }
+  }
+  const shrapCount = (!sky && hasTr(st, 'cannon_shrapnel')) ? (mult >= 1 ? 3 : (hasSyn(st, 'pair_cannon_cluster') ? 2 : 0)) : 0;
+  if (shrapCount > 0) {
+    const shTargets = mobs.filter((m) => !m._dead && m.charmedLeft <= 0 && Math.hypot(m.x - cx, m.z - cz) <= 4.5).slice(0, shrapCount);
+    const shDmg = Math.max(1, Math.round(st.damage * 0.35));
+    for (const sm of shTargets) {
+      emitGearFx({ kind: 'split', from: { x: r2(cx), y: r2(FLOOR_Y + 0.8), z: r2(cz) }, to: { x: r2(sm.x), y: r2(sm.y + 0.7), z: r2(sm.z) } });
+      applyTowerHit(t, st, sm, shDmg, by, true);
+    }
+  }
+  if (sky && mult >= 1 && hasTr(st, 'sky_flare')) {
+    for (const m of mobs) {
+      if (!m._dead && m.charmedLeft <= 0 && Math.hypot(m.x - cx, m.z - cz) <= 3.5) m.flareLeft = Math.max(m.flareLeft || 0, 4.0);
+    }
   }
   if (!sky && mult >= 1 && hasTr(st, 'cannon_burn')) burnZones.push({ x: cx, z: cz, r: st.splash, left: 2.5, tickCd: 0.2, dps: Math.max(1, st.damage * 0.12), by });
   if (!sky && mult >= 1 && hasTr(st, 'cannon_double') && t && t.shellCount % 3 === 0) {
@@ -2133,10 +2252,37 @@ function resolveSkyImpact(tid, t, st, cx, cz, by) {
           applyTowerHit(t, st, m, oDmg, by, true);
         }
       }
+      if (hasSyn(st, 'pair_sky_barrage')) {
+        for (let i = 0; i < 2; i++) {
+          const ang = Math.random() * Math.PI * 2, rr = st.splash * 0.9;
+          const bx = orbT.x + Math.cos(ang) * rr, bz = orbT.z + Math.sin(ang) * rr;
+          emitGearFx({ kind: 'orbital', from: { x: r2(bx), y: r2(FLOOR_Y + 6), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
+          const keep = st.splash; st.splash = keep * 0.5;
+          shellImpact(t, st, bx, bz, by, true, 0.35);
+          st.splash = keep;
+        }
+      }
     }
   }
 }
 function tickShellsAndZones(dt) {
+  for (const m of [...mobs]) {
+    if (m._dead) continue;
+    if (m.flareLeft > 0) m.flareLeft = Math.max(0, m.flareLeft - dt);
+    if (m.corrodeLeft > 0) m.corrodeLeft = Math.max(0, m.corrodeLeft - dt);
+    if (m.oilLeft > 0) { m.oilLeft = Math.max(0, m.oilLeft - dt); m.slowLeft = Math.max(m.slowLeft || 0, 0.35); }
+    if (m.ashTimer > 0 && m.burnLeft > 0) {
+      m.ashTimer -= dt;
+      if (m.ashTimer <= 0 && !m._dead) {
+        const ashDmg = Math.max(1, Math.round(m.ashDmg || 10));
+        const ashBy = m.ashBy || m.burnBy;
+        if (m.ashRefresh) m.burnLeft = Math.max(m.burnLeft || 0, 3.0);
+        m.ashTimer = 0; m.ashDmg = 0;
+        emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
+        damageMob(ashBy, m, ashDmg, false, 0, 'burn');
+      }
+    }
+  }
   for (let i = skyShells.length - 1; i >= 0; i--) {
     const sh = skyShells[i]; sh.left -= dt;
     if (sh.left > 0) continue;
@@ -2201,12 +2347,19 @@ function towerTick(dt, now) {
   // 戰神鼓舞結束時同步一次，讓 E 詳情面板移除「戰神鼓舞中」
   { let ended = false; for (const t of towers) if (t.warGodUntil && t.warGodUntil <= Date.now()) { t.warGodUntil = 0; ended = true; } if (ended) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) }); }
   for (const t of towers) {
+    if (t.redeployBuffLeft > 0) t.redeployBuffLeft = Math.max(0, t.redeployBuffLeft - dt);
+    if (t.auraEchoLeft > 0) t.auraEchoLeft = Math.max(0, t.auraEchoLeft - dt);
+    if (t.type === 'sniper') t.sniperIdle = Math.min(10, (t.sniperIdle || 0) + dt);
     if (t.type === 'aura') {
       const ast = towerStatsOf(t);
       if (hasTr(ast, 'aura_pulse') || ast.branch === 'b') {
         t.pulseCd = (t.pulseCd ?? (ast.branch === 'b' ? 4.5 : 6)) - dt;
         if (t.pulseCd <= 0) {
           t.pulseCd = ast.branch === 'b' ? 4.5 : 6;
+          if (hasSyn(ast, 'pair_aura_storm')) {
+            const pr2 = ast.range || 7;
+            for (const ally of towers) if (ally.type !== 'aura' && Math.hypot(ally.x - t.x, ally.z - t.z) <= pr2) ally._nextCrit = true;
+          }
           const pr = ast.range || 7;
           for (const m of mobs) {
             if (m._dead || m.charmedLeft > 0) continue;
@@ -2230,6 +2383,11 @@ function towerTick(dt, now) {
       t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
       if (t.cd > 0) continue;
       const inRange = mobs.filter((m) => !(m.charmedLeft > 0) && !m.flying && Math.hypot(m.x - t.x, m.z - t.z) <= st.range);
+      if (inRange.length >= 2 && hasTr(st, 'spike_shock')) {
+        const sDmg = Math.max(1, Math.round(st.damage * 0.4));
+        emitGearFx({ kind: 'shock', x: r2(t.x), y: r2(t.y + 0.4), z: r2(t.z) });
+        for (const sm of inRange) if (!sm._dead) damageMob('tower:' + t.id, sm, sDmg, false, 0, 'chain');
+      }
       if (!inRange.length) continue;
       t.cd = st.cooldown;
       emitTowerShot({ towerId: t.id, towerType: 'spikes', from: { x: t.x, y: r2(t.y + 0.1), z: t.z }, to: { x: t.x, y: r2(t.y + 0.8), z: t.z } });
@@ -2259,9 +2417,19 @@ function towerTick(dt, now) {
             m.bleedLeft = Math.max(m.bleedLeft || 0, dur); m.bleedDmg = Math.max(m.bleedDmg || 0, bDps); m.bleedBy = by;
           }
           if (hasTr(st, 'spike_snare') || st.branch === 'a') m.slowLeft = Math.max(m.slowLeft || 0, st.branch === 'a' ? 1.5 : 1.2);
+          if (hasTr(st, 'spike_corrode')) m.corrodeLeft = Math.max(m.corrodeLeft || 0, 3.5);
+          if (hasSyn(st, 'pair_spike_acid')) m.bleedAcidSpread = true;
+          if (hasSyn(st, 'pair_spike_hemorrhage') && (m.slowLeft || 0) > 0 && (m.bleedLeft || 0) > 0) m.bleedDmg = Math.max(m.bleedDmg || 0, Math.max(2, Math.round(st.damage * 0.32)));
           if (hasTr(st, 'spike_bounce')) {
             const o = nearestOther(m, 3.0);
-            if (o) { emitGearFx({ kind: 'split', from: { x: r2(m.x), y: r2(m.y + 0.4), z: r2(m.z) }, to: { x: r2(o.x), y: r2(o.y + 0.4), z: r2(o.z) } }); applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * 0.5)), by, true); }
+            if (o) {
+              emitGearFx({ kind: 'split', from: { x: r2(m.x), y: r2(m.y + 0.4), z: r2(m.z) }, to: { x: r2(o.x), y: r2(o.y + 0.4), z: r2(o.z) } });
+              applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * 0.5)), by, true);
+              if (hasSyn(st, 'pair_spike_overcharge') && !o._dead) {
+                emitGearFx({ kind: 'shock', x: r2(o.x), y: r2(o.y + 0.5), z: r2(o.z) });
+                damageMob(by, o, Math.max(1, Math.round(st.damage * 0.4)), false, 0, 'chain');
+              }
+            }
           }
         }
         if (!m._dead && st.exclusiveSet) {
@@ -2315,7 +2483,7 @@ function towerTick(dt, now) {
     t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
     if (!target || t.cd > 0) continue;
     // 🔫 機槍塔專屬三件套（1.A）：連續攻擊同一目標射速越來越快（最高 2.2×），換目標重置
-    let shotCd = st.cooldown;
+    let shotCd = t.redeployBuffLeft > 0 ? Math.max(0.05, +(st.cooldown / 1.35).toFixed(3)) : st.cooldown;
     if (t.type === 'mg' && st.exclusiveSet) {
       if (t.rampTargetId === target.id) t.rampStacks = Math.min(10, (t.rampStacks || 0) + 1);
       else { t.rampTargetId = target.id; t.rampStacks = 0; }
@@ -2323,6 +2491,9 @@ function towerTick(dt, now) {
     } else if (t.type === 'mg') { t.rampTargetId = null; t.rampStacks = 0; }
     // 🎯 狙擊雷射塔專屬三件套（6.B）：持續照射同一目標傷害逐步提高（最高 3.0×），換目標重置
     let sniperDmgMult = 1;
+    if (t.type === 'sniper' && hasTr(st, 'sniper_charge') && (t.sniperIdle || 0) >= 2.5) t._sniperCharged = true;
+    else if (t.type === 'sniper') t._sniperCharged = false;
+    if (t.type === 'sniper') t.sniperIdle = 0;
     if (t.type === 'sniper' && st.exclusiveSet) {
       if (t.focusTargetId === target.id) t.focusStacks = Math.min(8, (t.focusStacks || 0) + 1);
       else { t.focusTargetId = target.id; t.focusStacks = 0; }
@@ -2355,6 +2526,13 @@ function towerTick(dt, now) {
         const dot = dist > 0.01 ? (dx * aimX + dz * aimZ) / dist : 1;
         if (dist <= 1.8 || Math.acos(Math.max(-1, Math.min(1, dot))) <= cone) {
           const flameDmg = (hasTr(st, 'flame_ignite') && m.burnLeft > 0) ? Math.round(st.damage * 1.2) : st.damage;
+          if (hasTr(st, 'flame_oil_pool')) m.oilLeft = Math.max(m.oilLeft || 0, 3.0);
+          if (hasTr(st, 'flame_ash_burst') && !(m.ashTimer > 0)) {
+            m.ashTimer = 2.0;
+            m.ashDmg = Math.max(1, Math.round(st.damage * (hasSyn(st, 'pair_flame_meltdown') ? 1.0 : 0.65)));
+            m.ashBy = by;
+            m.ashRefresh = hasSyn(st, 'pair_flame_meltdown');
+          }
           applyTowerHit(t, st, m, flameDmg, by, false);
           // 🔥 熱浪擊退：基礎噴火槍每 2.2 秒輕微推開普通地面怪（便於觸發地刺「熱浪穿刺」組合）；分支 A 爆燃推力與套裝更強更頻繁
           const kbCdMs = st.exclusiveSet ? 1200 : (st.branch === 'a' ? 1500 : 2200);
@@ -2386,11 +2564,22 @@ function towerTick(dt, now) {
       } else {
         applyTowerHit(t, st, target, st.damage, by, false);
         if (!target._dead) {
-          target.charmedLeft = (st.charmDur || 4.5) + (hasTr(st, 'charm_long') ? 1.2 : 0);
+          const cDur = (st.charmDur || 4.5) + (hasTr(st, 'charm_long') ? 1.2 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.8 : 0);
+          target.charmedLeft = cDur;
           target.charmRage = hasTr(st, 'charm_rage') || st.branch === 'a';
           target.charmDrain = hasTr(st, 'charm_drain');
           target.charmedBy = by;
-          target.charmedDmgMult = (1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0)) * (st.branch === 'a' ? 1.40 : 1);
+          target.charmedDmgMult = (1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.30 : 0)) * (st.branch === 'a' ? 1.40 : 1);
+          if (hasTr(st, 'charm_detonate')) { target.charmDetonateDmg = Math.max(1, Math.round(st.damage * 1.1)); target.charmDetonateBy = by; target.charmVamp = hasSyn(st, 'pair_charm_vamp'); }
+          if (hasTr(st, 'charm_split') && Math.random() < (hasSyn(st, 'pair_charm_horde') ? 0.48 : 0.30)) {
+            const c2 = nearestOther(target, 3.0);
+            if (c2 && !c2.boss) {
+              c2.charmedLeft = cDur; c2.charmRage = target.charmRage; c2.charmDrain = target.charmDrain; c2.charmedBy = by;
+              c2.charmedDmgMult = target.charmedDmgMult; c2.charmedTaunt = !!st.exclusiveSet;
+              if (hasTr(st, 'charm_detonate')) { c2.charmDetonateDmg = target.charmDetonateDmg; c2.charmDetonateBy = by; c2.charmVamp = target.charmVamp; }
+              emitGearFx({ kind: 'charm_hit', to: { x: r2(c2.x), y: r2(c2.y + 0.8), z: r2(c2.z) } });
+            }
+          }
           target.charmAtkCd = st.branch === 'a' ? 0.16 : 0.25;
           target.blockedBySoldier = false;
           target.blockedByPlayer = 0;
@@ -2417,8 +2606,19 @@ function towerTick(dt, now) {
       target.slowLeft = Math.max(target.slowLeft || 0, iceSlowT);
       target.chillLeft = Math.max(target.chillLeft || 0, iceSlowT);
       if (hasTr(st, 'ice_deep') && target.freezeLeft > 0) target.deepFreeze = true;
+      if (hasTr(st, 'ice_chill_zone')) {
+        for (const o of mobs) if (!o._dead && !(o.charmedLeft > 0) && Math.hypot(o.x - target.x, o.z - target.z) <= 2.2) { o.slowLeft = Math.max(o.slowLeft || 0, 2.0); o.chillLeft = Math.max(o.chillLeft || 0, 2.0); }
+      }
       if (hasTr(st, 'ice_spread') && (target.slowLeft > 0)) {
-        for (const o of mobs) { if (o === target || o._dead || o.charmedLeft > 0) continue; if (Math.hypot(o.x - target.x, o.z - target.z) <= 3) { o.slowLeft = Math.max(o.slowLeft || 0, 1.5); o.chillLeft = Math.max(o.chillLeft || 0, 1.5); } }
+        const whiteout = hasSyn(st, 'pair_ice_whiteout');
+        const sprR = whiteout ? 4.2 : 3.0;
+        for (const o of mobs) {
+          if (o === target || o._dead || o.charmedLeft > 0) continue;
+          if (Math.hypot(o.x - target.x, o.z - target.z) <= sprR) {
+            o.slowLeft = Math.max(o.slowLeft || 0, 1.5); o.chillLeft = Math.max(o.chillLeft || 0, 1.5);
+            if (whiteout) markMob(o, 0.12, 2.5);
+          }
+        }
       }
       if (wasFrozen && hasTr(st, 'ice_shard')) {
         const o = nearestOther(target, 4.0);
@@ -2458,7 +2658,21 @@ function towerTick(dt, now) {
         if (hasTr(st, 'tesla_static') || st.branch === 'a') target.staticLeft = 3;
         triggerOverload(target);
       }
-      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0) + (st.branch === 'a' ? 3 : 0);
+      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0) + (hasSyn(st, 'pair_tesla_chainstorm') ? 1 : 0) + (st.branch === 'a' ? 3 : 0);
+      if (hasTr(st, 'tesla_nova')) {
+        target.teslaNovaDmg = Math.max(target.teslaNovaDmg || 0, Math.round(st.damage * 0.75));
+        target.teslaNovaBy = by;
+        if (hasSyn(st, 'pair_tesla_detonate')) target.teslaNovaChain = true;
+      }
+      if (hasTr(st, 'tesla_fork') && Math.random() < 0.35) {
+        const fMult = hasSyn(st, 'pair_tesla_matrix') ? 0.65 : 0.50;
+        const forkTargets = mobs.filter((m) => m !== target && !m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - target.x, m.z - target.z) <= 5.5).slice(0, 2);
+        for (const fm of forkTargets) {
+          emitGearFx({ kind: 'chain', from: { x: r2(target.x), y: r2(target.y + 1), z: r2(target.z) }, to: { x: r2(fm.x), y: r2(fm.y + 1), z: r2(fm.z) } });
+          applyTowerHit(t, st, fm, Math.max(1, Math.round(st.damage * fMult)), by, true);
+          if (!fm._dead && hasSyn(st, 'pair_tesla_matrix')) fm.slowLeft = Math.max(fm.slowLeft || 0, 0.8);
+        }
+      }
       const jumpRange = st.branch === 'a' ? 7.5 : 6.0;
       const hitSet = new Set([target]);
       let fromM = target;
@@ -2540,9 +2754,22 @@ function towerTick(dt, now) {
         }
         if (extra) { emitGearFx({ kind: 'split', from, to: { x: r2(extra.x), y: r2(extra.y + 0.7), z: r2(extra.z) } }); applyTowerHit(t, st, extra, st.damage, by, true); }
       }
-      if (t.type === 'mg' && hasTr(st, 'mg_burst')) {
+      if (t.type === 'mg') {
         if (t.burstTargetId === target.id) t.burstCount = (t.burstCount || 0) + 1; else { t.burstTargetId = target.id; t.burstCount = 1; }
-        if (t.burstCount % 4 === 0 && !target._dead) { emitGearFx({ kind: 'split', from, to }); applyTowerHit(t, st, target, Math.max(1, Math.round(st.damage * 0.5)), by, true); }
+        t.mgShotCount = (t.mgShotCount || 0) + 1;
+        if (hasTr(st, 'mg_pin') && t.burstCount >= 3 && !target._dead) target.slowLeft = Math.max(target.slowLeft || 0, 1.2);
+        if (hasTr(st, 'mg_mark') && t.mgShotCount % 3 === 0 && !target._dead) markMob(target, 0.10, 3.0);
+        if (hasTr(st, 'mg_burst')) {
+          const bMod = (hasSyn(st, 'pair_mg_lock') && (target.markLeft || 0) > 0) ? 3 : 4;
+          if (t.burstCount % bMod === 0 && !target._dead) {
+            const bDmg = Math.max(1, Math.round(st.damage * 0.5 * (hasSyn(st, 'pair_mg_shred') && target.boss ? 1.15 : 1)));
+            applyTowerHit(t, st, target, bDmg, by, true);
+            if (hasSyn(st, 'pair_mg_shred')) {
+              const po = nearestOther(target, 4.0);
+              if (po) applyTowerHit(t, st, po, Math.max(1, Math.round(bDmg * 0.8)), by, true);
+            }
+          }
+        }
       }
       if (t.type === 'mg' && hasTr(st, 'mg_pierce') && !target._dead) {
         const fx2 = target.x - t.x, fz2 = target.z - t.z, fl = Math.hypot(fx2, fz2) || 1;
@@ -2562,7 +2789,17 @@ function towerTick(dt, now) {
         if (rt) { emitGearFx({ kind: 'split', from, to: { x: r2(rt.x), y: r2(rt.y + 0.7), z: r2(rt.z) } }); applyTowerHit(t, st, rt, Math.max(1, Math.round(st.damage * 0.55)), by, true); }
       }
       if (t.type === 'sniper') {
-        if (hasTr(st, 'sniper_mark')) markMob(target, 0.12, 4);
+        if (hasTr(st, 'sniper_mark')) markMob(target, 0.12, (t._sniperCharged && hasSyn(st, 'pair_sniper_overdrive')) ? 8 : 4);
+        if (t._sniperCharged) { if (!target._dead) damageMob(by, target, Math.max(1, Math.round(st.damage * 0.55)), true, 0, 'split'); t._sniperCharged = false; }
+        if (target._dead && hasTr(st, 'sniper_bounce')) {
+          let best = null;
+          for (const m of mobs) if (m !== target && !m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - target.x, m.z - target.z) <= 7.0 && (!best || m.hp > best.hp)) best = m;
+          if (best) {
+            const rMult = (hasSyn(st, 'pair_sniper_domino') && best.maxHp > 0 && best.hp / best.maxHp <= 0.4) ? 0.95 : 0.70;
+            emitGearFx({ kind: 'split', from: { x: r2(target.x), y: r2(target.y + 1), z: r2(target.z) }, to: { x: r2(best.x), y: r2(best.y + 1), z: r2(best.z) } });
+            applyTowerHit(t, st, best, Math.max(1, Math.round(st.damage * rMult)), by, true);
+          }
+        }
         if (hasTr(st, 'sniper_disrupt') && !target._dead) target.slowLeft = Math.max(target.slowLeft || 0, 0.8);
         if (hasTr(st, 'sniper_pierce') || st.branch === 'a') {
           const fx2 = target.x - t.x, fz2 = target.z - t.z, fl = Math.hypot(fx2, fz2) || 1;
@@ -2710,9 +2947,26 @@ function soldierTick(sdt) {
               if (Math.hypot(o.x - target.x, o.z - target.z) <= 2.2) applyTowerHit(t, st, o, Math.round(solDmg * 1.0), by, true);
             }
           }
+          if (hasTr(st, 'bar_lifesteal')) s.hp = Math.min(s.maxHp, s.hp + Math.max(1, Math.round(s.maxHp * 0.10)));
           if (hasTr(st, 'bar_cleave')) {
             const o = targets.find((x) => x !== target && !x._dead && Math.hypot(x.x - target.x, x.z - target.z) <= 2.2);
-            if (o) applyTowerHit(t, st, o, Math.max(1, Math.round(solDmg * 0.5)), by, true);
+            if (o) {
+              applyTowerHit(t, st, o, Math.max(1, Math.round(solDmg * 0.5)), by, true);
+              if (hasSyn(st, 'pair_bar_berserk')) s.hp = Math.min(s.maxHp, s.hp + Math.max(1, Math.round(s.maxHp * 0.08)));
+            }
+          }
+          if (hasTr(st, 'bar_shockwave')) {
+            s.atkHits = (s.atkHits || 0) + 1;
+            if (s.atkHits % 4 === 0) {
+              const qR = hasSyn(st, 'pair_bar_quake') ? 3.4 : 2.5;
+              emitGearFx({ kind: 'shock', x: r2(s.x), y: r2(s.y + 0.4), z: r2(s.z) });
+              for (const qm of targets) {
+                if (!qm._dead && Math.hypot(qm.x - s.x, qm.z - s.z) <= qR) {
+                  qm.slowLeft = Math.max(qm.slowLeft || 0, 1.2);
+                  if (hasSyn(st, 'pair_bar_quake')) qm.quakeWeakUntil = Date.now() + 2500;
+                }
+              }
+            }
           }
           emitSoldierHit({ soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) });
         }
@@ -2733,6 +2987,8 @@ function soldierTick(sdt) {
       for (const s of alive) { const d = Math.hypot(m.x - s.x, m.z - s.z); if (d < vd) { vd = d; victim = s; } }
       let mDmg = m.boss ? 28 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 8 : 6;
       if (hasTr(st, 'bar_guard')) mDmg = Math.max(1, Math.round(mDmg * 0.8));
+      if (hasSyn(st, 'pair_bar_phalanx') && (victim.spawnShieldUntil || 0) > Date.now()) mDmg = Math.max(1, Math.round(mDmg * 0.5));
+      if ((m.quakeWeakUntil || 0) > Date.now()) mDmg = Math.max(1, Math.round(mDmg * 0.75));
       victim.hp -= mDmg;
       if (st.thornsPct > 0 && !m._dead) {
         const reflect = Math.max(1, Math.round(mDmg * st.thornsPct));
@@ -3164,7 +3420,7 @@ function selectStage(p, msg) {
   game.launchLeft = LAUNCH_COUNTDOWN;
   game.launchBy = p.name;
   game.biome = st.biome; // 選關後先預覽主題氛圍
-  broadcast({ type: 'launch_countdown', stage: id, launchLeft: LAUNCH_COUNTDOWN, by: p.id, byName: p.name, ...phaseInfo() });
+  broadcast({ type: 'launch_countdown', ...phaseInfo(), stage: id, launchStage: id, launchLeft: LAUNCH_COUNTDOWN, by: p.id, byName: p.name });
 }
 
 function cancelLaunch(p) {

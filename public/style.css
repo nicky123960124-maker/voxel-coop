@@ -1308,3 +1308,22 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   .tiAct { padding: 6px 10px; }
   .tiFoot .tiHint { margin-top: 3px; }
 }
+
+
+/* === 防禦塔面板 2 分頁、目標專精提示、部署超載與專屬兩件配合樣式 === */
+.tiTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 8px; }
+.tiTab { padding: 8px 10px; border-radius: 9px; border: 1.5px solid rgba(148, 163, 184, .3); background: rgba(15, 23, 42, .65); color: #cbd5e1; font-size: 13px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: .15s; }
+.tiTab:hover { border-color: rgba(125, 211, 252, .65); color: #f8fafc; }
+.tiTab.on { background: linear-gradient(135deg, rgba(14, 165, 233, .28), rgba(56, 189, 248, .18)); border-color: #38bdf8; color: #f8fafc; box-shadow: 0 2px 10px rgba(56, 189, 248, .22); }
+.tiTabBadge { background: rgba(34, 197, 94, .22); border: 1px solid rgba(74, 222, 128, .6); color: #86efac; border-radius: 999px; padding: 1px 6px; font-size: 11px; }
+.tiRedeployBadge { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: rgba(250, 204, 21, .2); border: 1px solid #facc15; color: #fef08a; vertical-align: middle; }
+.tiPrioPerk { margin-top: 6px; padding: 6px 9px; border-radius: 7px; background: rgba(56, 189, 248, .1); border: 1px solid rgba(56, 189, 248, .28); font-size: 12px; color: #e0f2fe; line-height: 1.4; }
+.synBadge.pair { background: linear-gradient(135deg, rgba(14, 165, 233, .28), rgba(99, 102, 241, .25)); border-color: #38bdf8; color: #e0f2fe; }
+.tiPairGuide { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.tiPairRow { padding: 7px 10px; border-radius: 8px; background: rgba(15, 23, 42, .62); border: 1px solid rgba(148, 163, 184, .25); }
+.tiPairRow.on { background: rgba(14, 165, 233, .14); border-color: rgba(56, 189, 248, .65); }
+.tiPairTop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: #f8fafc; }
+.tiPairReq { font-size: 11.5px; color: #94a3b8; }
+.tiPairReq .have { color: #fde047; font-weight: 800; }
+.tiPairOn { margin-left: auto; font-size: 11px; font-weight: 800; color: #4ade80; background: rgba(34, 197, 94, .18); padding: 1px 7px; border-radius: 999px; }
+.tiPairDesc { margin-top: 3px; font-size: 11.8px; color: #cbd5e1; line-height: 1.4; }

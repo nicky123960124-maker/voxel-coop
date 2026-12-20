@@ -334,6 +334,29 @@ export const GEAR_TRAIT_DESC = {
   charm_long: '魅惑時間 +1.2 秒',
   charm_rage: '被魅惑的隊友攻擊速度 +35%',
   charm_drain: '被魅惑的隊友每次攻擊回復自身 6% 最大生命',
+  // --- 新增 22 件專屬裝備玩法特效（每塔 5 件，5 選 3）---
+  mg_pin: '連續命中同一目標 3 發後將其壓制減速 1.2 秒',
+  mg_mark: '每第 3 發射出曳光彈，標記目標 3 秒使其受到所有塔傷害 +10%',
+  ice_chill_zone: '命中時在目標腳下留下 2 秒寒霜地帶，經過敵人減速',
+  ice_execute: '對減速或凍結中的殘血目標（<40% HP）追加 45% 冰矛斬殺傷害',
+  cannon_shrapnel: '爆炸向外飛散 3 枚破片，擊中 4.5 格內敵人造成 35% 傷害',
+  cannon_pull: '砲彈落地將半徑 3 格內普通敵人往爆心拉近 0.4 格聚怪',
+  bar_lifesteal: '士兵每次近戰攻擊回復自身 10% 最大生命',
+  bar_shockwave: '士兵每第 4 次攻擊震擊周圍 2.5 格敵人並減速 1.2 秒',
+  spike_corrode: '被刺中的敵人護甲腐蝕 3.5 秒，受到所有塔傷害 +14%',
+  spike_shock: '同時刺中 2 名以上敵人時釋放電弧，額外造成 40% 範圍傷害',
+  sniper_bounce: '雷射擊殺目標後折射到 7 格內血量最高的敵人（70% 傷害）',
+  sniper_charge: '超過 2.5 秒未開火後，下一發雷射傷害 +55% 並必暴擊',
+  aura_crit_share: '光環內的塔暴擊時，周圍友軍塔傷害暫時 +10%（持續 2.5 秒）',
+  aura_range_boost: '為光環內所有友軍塔額外提供 +15% 射程增益',
+  tesla_fork: '連鎖閃電有 35% 機率在主目標處分裂成兩條支鏈各彈跳 2 人',
+  tesla_nova: '身上帶靜電的敵人死亡時引發雷暴新星（半徑 2.6 格、75% 傷害）',
+  sky_flare: '落彈區域亮起 4 秒照明區（半徑 3.5 格），區內敵人受到所有塔傷害 +12%',
+  sky_emp: '爆炸對飛行怪額外造成 1.4 秒麻痺減速',
+  flame_oil_pool: '噴火在路徑留下 3 秒燃燒焦油，踩上敵人持續灼燒並減速',
+  flame_ash_burst: '敵人被點燃滿 2 秒後觸發餘燼爆燃（造成 65% 傷害）',
+  charm_split: '魅惑成功時有 30% 機率同時魅惑 3 格內另一名普通敵人',
+  charm_detonate: '被魅惑敵人結束或陣亡時引爆心靈衝擊（半徑 2.8 格、110% 傷害）',
 };
 export const GEAR_TEMPLATES = {
   // === 11 座防禦塔專屬裝備（各 3 件，彼此不可通用；每件帶玩法特效，湊齊三件套觸發質變）===
@@ -381,7 +404,30 @@ export const GEAR_TEMPLATES = {
   charm_crown: { id: 'charm_crown', trait: 'charm_long', towerType: 'charm', name: '支配王冠', icon: '👑', desc: '【迷惑塔專屬】延長魅惑時間並擴大射程 +12%、對 Boss 處決 +18%（湊齊三件套：被迷惑敵人化為路障吸引圍攻）；玩法：魅惑時間 +1.2 秒', rangePct: 0.12, execBonus: 0.18 },
   charm_hypno: { id: 'charm_hypno', trait: 'charm_rage', towerType: 'charm', name: '催眠水晶', icon: '🌀', desc: '【迷惑塔專屬】施法頻率 +18%、16% 機率精神凍結目標 1.3 秒；玩法：被魅惑的隊友攻擊速度 +35%', ratePct: 0.18, freezeChance: 0.16, freezeDur: 1.3 },
   charm_siphon: { id: 'charm_siphon', trait: 'charm_drain', towerType: 'charm', name: '心靈虹吸鏡', icon: '💜', desc: '【迷惑塔專屬】擊殺額外 +5G、20% 機率觸發心靈連鎖跳彈（2 目標）；玩法：被魅惑的隊友每次攻擊回復自身 6% 最大生命', killGold: 5, chainChance: 0.20, chainTargets: 2, chainDmgRatio: 0.55 },
-  // === 舊版通用裝備（絕版保留，確保既有玩家已持有/已裝備資料 0 遺失）===
+  // === 每塔第 4、5 件專屬裝備（每塔共 5 件，5 選 3 配裝＋兩件配合共鳴）===
+  mg_suppressor: { id: 'mg_suppressor', trait: 'mg_pin', towerType: 'mg', name: '壓制消音管', icon: '🔇', desc: '【機槍塔專屬】玩法：連續命中同一目標 3 發後將其壓制減速 1.2 秒（攻速 +6%）', ratePct: 0.06 },
+  mg_tracer: { id: 'mg_tracer', trait: 'mg_mark', towerType: 'mg', name: '曳光標記彈', icon: '🔆', desc: '【機槍塔專屬】玩法：每第 3 發射出曳光彈，標記目標 3 秒使其受到所有塔傷害 +10%（射程 +8%）', rangePct: 0.08 },
+  ice_permafrost: { id: 'ice_permafrost', trait: 'ice_chill_zone', towerType: 'ice', name: '永凍晶核', icon: '💎', desc: '【寒冰塔專屬】玩法：命中時在目標腳下留下 2 秒寒霜地帶，經過敵人減速（射程 +6%）', rangePct: 0.06 },
+  ice_icicle: { id: 'ice_icicle', trait: 'ice_execute', towerType: 'ice', name: '霜矛凝結器', icon: '🗡️', desc: '【寒冰塔專屬】玩法：對減速或凍結中的殘血目標（<40% HP）追加 45% 冰矛斬殺傷害（傷害 +8%）', dmgPct: 0.08 },
+  cannon_shrapnel: { id: 'cannon_shrapnel', trait: 'cannon_shrapnel', towerType: 'cannon', name: '破片霰彈艙', icon: '🧨', desc: '【加農砲專屬】玩法：爆炸向外飛散 3 枚破片，擊中 4.5 格內敵人造成 35% 傷害（爆炸半徑 +0.3 格）', splashBonus: 0.30 },
+  cannon_gravity: { id: 'cannon_gravity', trait: 'cannon_pull', towerType: 'cannon', name: '引力震盪彈', icon: '🌀', desc: '【加農砲專屬】玩法：砲彈落地將半徑 3 格內普通敵人往爆心拉近 0.4 格聚怪（傷害 +6%）', dmgPct: 0.06 },
+  barracks_vanguard: { id: 'barracks_vanguard', trait: 'bar_lifesteal', towerType: 'barracks', name: '吸血聖劍', icon: '⚔️', desc: '【士兵塔專屬】玩法：士兵每次近戰攻擊回復自身 10% 最大生命（傷害 +10%）', dmgPct: 0.10 },
+  barracks_fortress: { id: 'barracks_fortress', trait: 'bar_shockwave', towerType: 'barracks', name: '震地戰靴', icon: '🥾', desc: '【士兵塔專屬】玩法：士兵每第 4 次攻擊震擊周圍 2.5 格敵人並減速 1.2 秒（士兵血量 +18%）', soldierHpPct: 0.18 },
+  spikes_venom: { id: 'spikes_venom', trait: 'spike_corrode', towerType: 'spikes', name: '腐蝕毒液槽', icon: '🧪', desc: '【地刺專屬】玩法：被刺中的敵人護甲腐蝕 3.5 秒，受到所有塔傷害 +14%（傷害 +6%）', dmgPct: 0.06 },
+  spikes_tesla_pad: { id: 'spikes_tesla_pad', trait: 'spike_shock', towerType: 'spikes', name: '高壓感應板', icon: '⚡', desc: '【地刺專屬】玩法：同時刺中 2 名以上敵人時釋放電弧，額外造成 40% 範圍傷害（觸發頻率 +8%）', ratePct: 0.08 },
+  sniper_ricochet: { id: 'sniper_ricochet', trait: 'sniper_bounce', towerType: 'sniper', name: '折射鏡片', icon: '🪞', desc: '【狙擊雷射塔專屬】玩法：雷射擊殺目標後折射到 7 格內血量最高的敵人（70% 傷害）（射程 +6%）', rangePct: 0.06 },
+  sniper_capacitor: { id: 'sniper_capacitor', trait: 'sniper_charge', towerType: 'sniper', name: '蓄能電容', icon: '🔋', desc: '【狙擊雷射塔專屬】玩法：超過 2.5 秒未開火後，下一發雷射傷害 +55% 並必暴擊（暴傷 +20%）', critDmg: 0.20 },
+  aura_echo: { id: 'aura_echo', trait: 'aura_crit_share', towerType: 'aura', name: '暴擊共鳴核', icon: '💫', desc: '【光環輔助塔專屬】玩法：光環內的塔暴擊時，周圍友軍塔傷害暫時 +10%（覆蓋半徑 +8%）', rangePct: 0.08 },
+  aura_prism: { id: 'aura_prism', trait: 'aura_range_boost', towerType: 'aura', name: '遠距折射陣', icon: '📡', desc: '【光環輔助塔專屬】玩法：為光環內所有友軍塔額外提供 +15% 射程增益（攻速增益 +6%）', ratePct: 0.06 },
+  tesla_conductor: { id: 'tesla_conductor', trait: 'tesla_fork', towerType: 'tesla', name: '分叉避雷針', icon: '🔱', desc: '【磁暴雷電塔專屬】玩法：連鎖閃電有 35% 機率在主目標處分裂成兩條支鏈各彈跳 2 人（攻速 +8%）', ratePct: 0.08 },
+  tesla_grounding: { id: 'tesla_grounding', trait: 'tesla_nova', towerType: 'tesla', name: '接地爆裂核', icon: '💥', desc: '【磁暴雷電塔專屬】玩法：身上帶靜電的敵人死亡時引發雷暴新星（半徑 2.6 格、75% 傷害）（傷害 +8%）', dmgPct: 0.08 },
+  sky_flare: { id: 'sky_flare', trait: 'sky_flare', towerType: 'sky_cannon', name: '信號照明彈', icon: '🔦', desc: '【天空砲專屬】玩法：落彈區域亮起 4 秒照明區（半徑 3.5 格），區內敵人受到所有塔傷害 +12%（射速 +6%）', ratePct: 0.06 },
+  sky_emp: { id: 'sky_emp', trait: 'sky_emp', towerType: 'sky_cannon', name: '高空電磁彈', icon: '📡', desc: '【天空砲專屬】玩法：爆炸對飛行怪額外造成 1.4 秒麻痺減速（傷害 +8%）', dmgPct: 0.08 },
+  flame_oil: { id: 'flame_oil', trait: 'flame_oil_pool', towerType: 'flamethrower', name: '焦油噴灑器', icon: '🛢️', desc: '【噴火槍專屬】玩法：噴火在路徑留下 3 秒燃燒焦油，踩上敵人持續灼燒並減速（射程 +6%）', rangePct: 0.06 },
+  flame_ash: { id: 'flame_ash', trait: 'flame_ash_burst', towerType: 'flamethrower', name: '餘燼爆燃罐', icon: '🎇', desc: '【噴火槍專屬】玩法：敵人被點燃滿 2 秒後觸發餘燼爆燃（造成 65% 傷害）（傷害 +8%）', dmgPct: 0.08 },
+  charm_mirror: { id: 'charm_mirror', trait: 'charm_split', towerType: 'charm', name: '幻象折鏡', icon: '🪞', desc: '【迷惑塔專屬】玩法：魅惑成功時有 30% 機率同時魅惑 3 格內另一名普通敵人（射程 +8%）', rangePct: 0.08 },
+  charm_curse: { id: 'charm_curse', trait: 'charm_detonate', towerType: 'charm', name: '心碎咒印', icon: '💔', desc: '【迷惑塔專屬】玩法：被魅惑敵人結束或陣亡時引爆心靈衝擊（半徑 2.8 格、110% 傷害）（攻速 +8%）', ratePct: 0.08 },
+    // === 舊版通用裝備（絕版保留，確保既有玩家已持有/已裝備資料 0 遺失）===
   split_prism: {
     id: 'split_prism', legacy: true, name: '分裂稜鏡(舊)', icon: '💠',
     desc: '【舊版保留】攻擊有機率額外射出 1 發分裂彈，並提升基礎傷害',
@@ -772,6 +818,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (onHighland) effects.push('🏔️ 高地加成：射程 +20%');
   if (branchDef) effects.push(branchDef.icon + ' 升級分支【' + branchDef.name + '】：' + branchDef.desc);
   if (synIds.includes('storm_chain')) { chainTargets += 2; if (chainChance <= 0) { chainChance = 1; chainDmgRatio = 0.5; } }
+  if (synIds.includes('pair_cannon_vortex')) splash = +(splash + 0.4).toFixed(2);
 
   return {
     towerType, level: lv, branch: activeBranch, branchDef, damage, cooldown, aps, range, globalRange, splash, exclusiveSet, orbitalStrikeChance, traits,
@@ -1044,11 +1091,18 @@ export function normalizeOwnedSkins(list) {
 
 // ---------- 主城安全島 + 主題關卡 ----------
 export const HUB_STATIONS = [
-  { id: 'blacksmith', label: '🔨 鐵匠鋪', x: -4.2, z: 0 },
-  { id: 'shop', label: '🛒 商店', x: 4.2, z: 0 },
-  { id: 'tactics', label: '📘 戰術台', x: 0, z: 4.2 },
+  { id: 'blacksmith', label: '🔨 鐵匠鋪', x: -5.0, z: -1.4 },
+  { id: 'shop', label: '🛒 商店', x: 5.0, z: -1.4 },
+  { id: 'tactics', label: '📘 戰術台', x: 0, z: 5.0 },
   { id: 'core', label: '💎 核心・選擇關卡', x: 0, z: 0 },
 ];
+
+export const TARGET_PRIORITY_PERKS = {
+  default:   { label: '預設', perk: '標準均衡模式（無條件穩定輸出）' },
+  first:     { label: '最前面', perk: '攔截專精：對已走過路徑 >50% 的敵人傷害 +12%' },
+  strongest: { label: '血量最高', perk: '破甲專精：對 Boss 與重裝敵人傷害 +15%' },
+  flying:    { label: '飛行中', perk: '防空專精：對飛行敵人傷害 +18%、對空射程 +12%' },
+};
 export const LAUNCH_COUNTDOWN = 5;
 export const RESULT_AUTO_RETURN = 8;
 export const STAGES = {
@@ -1222,6 +1276,65 @@ export function makeStageClearGear(stageId, preferredTowers = null) {
 }
 
 // ---------- 防禦塔裝備共鳴系統（6 組）----------
+// 11 座塔專屬兩件套配合效果（每塔 3 組，搭配 5 選 3 配裝可自由構築 1～2 組兩件共鳴＋任意 3 件不同專屬裝備觸發三件套質變）
+export const EXCLUSIVE_PAIR_SYNERGIES = {
+  mg: [
+    { id: 'pair_mg_shred', items: ['mg_rotary', 'mg_ap_rounds'], icon: '🔥', name: '狂風破甲', desc: '連射追加彈必具貫穿效果，且對 Boss 傷害 +15%' },
+    { id: 'pair_mg_sweep', items: ['mg_twin_feed', 'mg_suppressor'], icon: '🌪️', name: '壓制掃蕩', desc: '擊殺接力射擊命中時同時壓制減速目標 1.5 秒' },
+    { id: 'pair_mg_lock', items: ['mg_rotary', 'mg_tracer'], icon: '🎯', name: '曳光鎖定', desc: '射擊被標記目標時，連射觸發門檻由每 4 發降為每 3 發' },
+  ],
+  ice: [
+    { id: 'pair_ice_glacier', items: ['ice_cryo_lens', 'ice_shatter'], icon: '🧊', name: '冰封粉碎', desc: '冰屑飛彈命中時有 30% 機率直接凍結副目標 1 秒' },
+    { id: 'pair_ice_whiteout', items: ['ice_blizzard', 'ice_permafrost'], icon: '🌨️', name: '暴雪永凍', desc: '寒氣擴散半徑增至 4.2 格，範圍內敵人易傷 +12%' },
+    { id: 'pair_ice_reaper', items: ['ice_cryo_lens', 'ice_icicle'], icon: '❄️', name: '極寒處決', desc: '凍結中目標的冰矛斬殺門檻提高至 55% HP' },
+  ],
+  cannon: [
+    { id: 'pair_cannon_inferno', items: ['cannon_howitzer', 'cannon_thermite'], icon: '🔥', name: '震盪烈焰', desc: '被震退的敵人燃燒傷害加倍並延長 1.5 秒' },
+    { id: 'pair_cannon_cluster', items: ['cannon_autoloader', 'cannon_shrapnel'], icon: '💥', name: '連環破片', desc: '第 3 發副爆炸額外再散射 2 枚破片' },
+    { id: 'pair_cannon_vortex', items: ['cannon_howitzer', 'cannon_gravity'], icon: '🌀', name: '聚怪轟炸', desc: '引力聚怪後對爆心目標傷害 +20%，爆炸半徑 +0.4 格' },
+  ],
+  barracks: [
+    { id: 'pair_bar_phalanx', items: ['barracks_shield', 'barracks_banner'], icon: '🛡️', name: '不朽方陣', desc: '士兵重生時獲得 3 秒減傷 50% 護盾' },
+    { id: 'pair_bar_berserk', items: ['barracks_warhorn', 'barracks_vanguard'], icon: '⚔️', name: '嗜血順劈', desc: '順劈命中的副目標也會觸發吸血回復' },
+    { id: 'pair_bar_quake', items: ['barracks_shield', 'barracks_fortress'], icon: '💥', name: '鐵壁震盪', desc: '震地範圍擴大至 3.4 格，受震敵人對士兵傷害 -25%' },
+  ],
+  spikes: [
+    { id: 'pair_spike_hemorrhage', items: ['spikes_barbs', 'spikes_greed'], icon: '🩸', name: '血債陷阱', desc: '流血中的敵人被減速時，流血傷害提升 60%' },
+    { id: 'pair_spike_acid', items: ['spikes_barbs', 'spikes_venom'], icon: '🧪', name: '劇毒倒鉤', desc: '腐蝕與流血並存的敵人死亡時，向 2.5 格內擴散流血' },
+    { id: 'pair_spike_overcharge', items: ['spikes_spring', 'spikes_tesla_pad'], icon: '⚡', name: '彈跳電網', desc: '傷害彈跳命中副目標時額外觸發一次感應電弧' },
+  ],
+  sniper: [
+    { id: 'pair_sniper_hunter', items: ['sniper_scope', 'sniper_prism'], icon: '🎯', name: '貫穿標記', desc: '穿透命中的後方敵人也會一併被標記易傷' },
+    { id: 'pair_sniper_domino', items: ['sniper_prism', 'sniper_ricochet'], icon: '🪞', name: '骨牌折射', desc: '折射雷射對殘血敵人造成 +35% 處決傷害' },
+    { id: 'pair_sniper_overdrive', items: ['sniper_scope', 'sniper_capacitor'], icon: '⚡', name: '蓄能鎖定', desc: '蓄能首發命中目標時易傷標記時間加倍至 8 秒' },
+  ],
+  aura: [
+    { id: 'pair_aura_frenzy', items: ['aura_amplifier', 'aura_beacon'], icon: '✨', name: '狂熱信標', desc: '光環內塔擊殺被標記目標時，冷卻縮短提升至 50%' },
+    { id: 'pair_aura_storm', items: ['aura_capacitor', 'aura_echo'], icon: '🌊', name: '脈衝共鳴', desc: '能量脈衝釋放時，光環內友軍下一次攻擊必暴擊' },
+    { id: 'pair_aura_command', items: ['aura_amplifier', 'aura_prism'], icon: '📡', name: '全場指揮', desc: '光環覆蓋半徑再 +15%，且協同追擊機率 +8%' },
+  ],
+  tesla: [
+    { id: 'pair_tesla_chainstorm', items: ['tesla_arc', 'tesla_overvolt'], icon: '⚡', name: '過載風暴', desc: '連鎖額外 +1 目標，且最後 2 名敵人都被超載麻痺' },
+    { id: 'pair_tesla_detonate', items: ['tesla_static', 'tesla_grounding'], icon: '💥', name: '靜電引爆', desc: '雷暴新星會重新為周圍敵人附加靜電，形成連鎖引爆' },
+    { id: 'pair_tesla_matrix', items: ['tesla_arc', 'tesla_conductor'], icon: '🔱', name: '雷電矩陣', desc: '分叉支鏈命中時傷害 +20% 並減速 0.8 秒' },
+  ],
+  sky_cannon: [
+    { id: 'pair_sky_barrage', items: ['sky_orbital', 'sky_cluster'], icon: '☄️', name: '軌道齊射', desc: '軌道二次轟炸也會在落點散落 2 枚小炸彈' },
+    { id: 'pair_sky_target', items: ['sky_payload', 'sky_flare'], icon: '🔦', name: '精準轟炸', desc: '落彈命中照明區內敵人時傷害 +22%' },
+    { id: 'pair_sky_aegis', items: ['sky_orbital', 'sky_emp'], icon: '🛰️', name: '空域封鎖', desc: '對飛行怪傷害再 +25%，麻痺減速時間加倍' },
+  ],
+  flamethrower: [
+    { id: 'pair_flame_wildfire', items: ['flame_nozzle', 'flame_napalm'], icon: '🔥', name: '燎原之火', desc: '死後火焰蔓延範圍增至 3.8 格並蔓延給 2 名敵人' },
+    { id: 'pair_flame_meltdown', items: ['flame_turbo', 'flame_ash'], icon: '🎇', name: '爆燃過載', desc: '餘燼爆燃傷害提升至 100% 並刷新燃燒時間' },
+    { id: 'pair_flame_quagmire', items: ['flame_nozzle', 'flame_oil'], icon: '🛢️', name: '烈焰泥沼', desc: '焦油區域半徑 +0.8 格，區內敵人受到噴火傷害 +18%' },
+  ],
+  charm: [
+    { id: 'pair_charm_legion', items: ['charm_crown', 'charm_hypno'], icon: '👑', name: '狂亂支配', desc: '被魅惑隊友攻擊力 +30%，魅惑時間再 +0.8 秒' },
+    { id: 'pair_charm_vamp', items: ['charm_siphon', 'charm_curse'], icon: '💜', name: '噬魂咒印', desc: '心靈衝擊命中敵人時為附近魅惑隊友回復 15% 生命' },
+    { id: 'pair_charm_horde', items: ['charm_crown', 'charm_mirror'], icon: '🪞', name: '幻象叛變', desc: '雙重魅惑觸發機率提升至 48%' },
+  ],
+};
+
 export const GEAR_SYNERGIES = {
   exclusive_set: { id: 'exclusive_set', icon: '👑', name: '專屬三件套', need: [], desc: '集齊此防禦塔全部 3 件不同專屬裝備，解鎖該塔專屬玩法質變效果！' },
   shatter_exec: { id: 'shatter_exec', icon: '❄️', name: '碎冰處決', need: ['frost_core', 'exec_chip'], desc: '對被凍結或減速的目標必定暴擊，且暴擊傷害額外 +35%' },
@@ -1244,9 +1357,16 @@ export function computeGearSynergies(gearItems, towerType = null) {
   const active = [], hints = [];
   const add = (id, extra = {}) => { const d = GEAR_SYNERGIES[id]; active.push({ id, icon: d.icon, name: d.name, desc: d.desc, ...extra }); };
   const exSet = towerType && TOWER_EXCLUSIVE_GEARS[towerType];
-  if (exSet && exSet.length === 3 && exSet.every((id) => has(id))) {
+  const equippedEx = exSet ? exSet.filter((id) => has(id)) : [];
+  if (exSet && exSet.length >= 3 && equippedEx.length >= 3) {
     const fx = TOWER_EXCLUSIVE_SET_EFFECTS[towerType];
     add('exclusive_set', fx ? { name: '專屬三件套・' + fx.title, desc: fx.desc } : {});
+  }
+  const exPairs = (towerType && EXCLUSIVE_PAIR_SYNERGIES[towerType]) || [];
+  for (const pr of exPairs) {
+    if (has(pr.items[0]) && has(pr.items[1])) {
+      active.push({ id: pr.id, pair: true, icon: pr.icon, name: '兩件配合・' + pr.name, desc: pr.desc, items: pr.items });
+    }
   }
   if (has('frost_core') && has('exec_chip')) add('shatter_exec');
   if (has('split_prism') && has('chain_coil')) add('storm_chain');
@@ -1279,9 +1399,15 @@ export function computeGearSynergies(gearItems, towerType = null) {
     } else if (sameCount === 1) {
       // noop
     }
-    if (exSet && exSet.length === 3) {
-      const missing = exSet.filter((id) => !has(id));
-      if (missing.length === 1) hints.push({ id: 'exclusive_set', text: '👑 專屬三件套：再裝 ' + tplName(missing[0]) + ' 即可觸發' });
+    for (const pr of exPairs) {
+      if (act.has(pr.id)) continue;
+      if (has(pr.items[0]) !== has(pr.items[1])) {
+        const need = has(pr.items[0]) ? pr.items[1] : pr.items[0];
+        hints.push({ id: pr.id, text: pr.icon + ' 兩件配合・' + pr.name + '：再裝 ' + tplName(need) + ' 即可觸發' });
+      }
+    }
+    if (exSet && exSet.length >= 3 && equippedEx.length === 2) {
+      hints.push({ id: 'exclusive_set', text: '👑 專屬三件套：再裝任意 1 件不同的本塔專屬裝備即可觸發' });
     }
     if (sameCount === 2) hints.push({ id: 'same_origin', text: '🌟 同源共鳴：再裝 1 件「' + GEAR_TEMPLATES[sameTpl].name + '」可提升至 ×1.35' });
   }
@@ -1298,12 +1424,15 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
   const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
   const ocMult = st.branch === 'a' ? 1.30 : 1;
   const def = TOWER_DEFS.aura;
+  const hasRangeBoost = Array.isArray(st.traits) && st.traits.includes('aura_range_boost');
+  const hasCmdPair = Array.isArray(st.synergies) && st.synergies.includes('pair_aura_command');
   return {
-    radius: st.range,
+    radius: +(st.range * (hasCmdPair ? 1.15 : 1)).toFixed(2),
     rate: +(def.auraRate * grow * (1 + 0.5 * (st.gearRatePct || 0)) * legion * ocMult).toFixed(3),
     crit: +Math.min(0.5, def.auraCrit * grow * (1 + 0.5 * (st.gearCritChance || 0)) * legion * ocMult).toFixed(3),
     critDmg: +(def.auraCritDmg * grow * (1 + 0.5 * (st.gearCritDmg || 0)) * legion * ocMult).toFixed(3),
-    assistChance: st.exclusiveSet ? 0.28 : 0,
+    rangePct: hasRangeBoost ? 0.15 : 0,
+    assistChance: (st.exclusiveSet ? 0.28 : 0) + (hasCmdPair ? 0.08 : 0),
     ward: st.branch === 'b',
     branch: st.branch || null,
     level: lv,
@@ -1335,7 +1464,8 @@ export function computeAuraBuffs(towers) {
     critDmg += Math.min(ed, main.a.critDmg * AURA_EXTRA_CAP);
     assistChance = +Math.min(0.65, assistChance).toFixed(3);
     const ward = cover.some((au) => au.a.ward);
-    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), assistChance, ward, count: cover.length, mainId: main.t.id });
+    const rangePct = cover.some((au) => (au.a.rangePct || 0) > 0) ? 0.15 : 0;
+    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), rangePct, assistChance, ward, count: cover.length, mainId: main.t.id });
   }
   return out;
 }
@@ -1345,6 +1475,7 @@ export function applyAuraToStats(st, buff) {
   out.critChance = Math.min(0.95, +(st.critChance + buff.crit).toFixed(3));
   out.critMult = +(st.critMult + buff.critDmg).toFixed(2);
   out.assistChance = buff.assistChance || 0;
+  if (buff.rangePct > 0 && !out.globalRange) out.range = +(out.range * (1 + buff.rangePct)).toFixed(2);
   if (st.towerType === 'barracks') {
     out.soldierAtkCd = Math.max(0.2, +(st.soldierAtkCd / (1 + buff.rate)).toFixed(3));
   } else {

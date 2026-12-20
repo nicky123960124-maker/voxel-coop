@@ -2,7 +2,7 @@
 import { icon } from '/icons.js';
 import {
   TOWER_DEFS, LOADOUT_TOWERS, TOWER_BRANCHES, TOWER_BRANCH_LEVEL, TOWER_COMBOS, getCombosForTower,
-  TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, GEAR_TEMPLATES, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES,
+  TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES,
   TOWER_NO_ANTI_AIR, BOSS_DEFS, BOSS_AFFIXES, STAGES,
 } from '/shared/world.js';
 
@@ -182,6 +182,7 @@ function towerDetailHtml(k) {
   const combos = getCombosForTower(k);
   const gears = (TOWER_EXCLUSIVE_TEMPLATES[k] || []).map((id) => GEAR_TEMPLATES[id]);
   const set = TOWER_EXCLUSIVE_SET_EFFECTS[k];
+  const pairs = EXCLUSIVE_PAIR_SYNERGIES[k] || [];
   const noAir = TOWER_NO_ANTI_AIR.has(k);
   const stats = [];
   stats.push(['建造費用', d.cost + 'G']);
@@ -212,9 +213,12 @@ function towerDetailHtml(k) {
     + (combos.length ? '<div class="cxCombos">' + combos.map((c) => '<div class="cxCombo" style="--cc:' + c.color + '"><div class="cxComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span>'
       + (c.auraBoost ? '光環輔助塔' : '搭配：' + c.towers.filter((t) => t !== k).map(towerName).map(esc).join('、')) + '</span></div><p>' + esc(c.desc) + '</p></div>').join('') + '</div>'
       : '<p class="cxMuted">目前沒有相關組合效果。</p>')
-    + '<h3 class="cxSec">⚙️ 專屬裝備' + (set ? '（湊齊三件套：' + set.icon + ' ' + esc(set.title) + '）' : '') + '</h3>'
+    + '<h3 class="cxSec">⚙️ 專屬裝備（5 選 3 配裝' + (set ? ' · 任 3 件不同觸發三件套：' + set.icon + ' ' + esc(set.title) : '') + '）</h3>'
     + (set ? '<p class="cxSetDesc">' + esc(set.desc) + '</p>' : '')
-    + '<div class="cxGears">' + gears.map((g) => '<div class="cxGear"><b>' + g.icon + ' ' + esc(g.name) + '</b><p>' + esc(g.desc) + '</p></div>').join('') + '</div>';
+    + '<div class="cxGears">' + gears.map((g) => '<div class="cxGear"><b>' + g.icon + ' ' + esc(g.name) + '</b><p>' + esc(g.desc) + '</p></div>').join('') + '</div>'
+    + (pairs.length ? '<h3 class="cxSec">🔗 兩件專屬配合（指定 2 件同時裝備即觸發）</h3><div class="cxCombos">'
+      + pairs.map((pr) => '<div class="cxCombo" style="--cc:#38bdf8"><div class="cxComboHead"><b>' + pr.icon + ' ' + esc(pr.name) + '</b><span>'
+        + esc((GEAR_TEMPLATES[pr.items[0]]?.name || pr.items[0]) + ' ＋ ' + (GEAR_TEMPLATES[pr.items[1]]?.name || pr.items[1])) + '</span></div><p>' + esc(pr.desc) + '</p></div>').join('') + '</div>' : '');
 }
 
 function mobDetailHtml(kind) {

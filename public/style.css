@@ -1123,7 +1123,14 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 /* 上方中央 HUD 寬度自適應，避免操作提示換行或裁切；#msg 與搬移橫幅置於其下方不重疊 */
 .top-center { width: auto; min-width: 300px; max-width: min(440px, 56vw); padding: 8px 16px 9px; }
 .waveInfo { font-size: 12.5px; line-height: 1.35; }
-#msg { top: 118px; z-index: 25; white-space: nowrap; max-width: 92vw; text-align: center; }
+/* #msg 移到畫面下方、快捷列與互動提示上方，避免和畫面中央的怪物水晶、上方 HUD 重疊 */
+#msg { top: auto; bottom: 196px; z-index: 25; white-space: nowrap; max-width: 92vw; text-align: center; }
+#msg:not(:empty) { padding: 6px 18px; border-radius: 999px; background: rgba(8, 12, 24, .82); border: 1.5px solid rgba(253, 224, 71, .6); box-shadow: 0 6px 22px rgba(0, 0, 0, .5); text-shadow: 0 1px 2px #000, 1px 1px 0 #000; }
+@media (max-height: 560px) { #msg { bottom: 150px; font-size: 17px; } }
+/* 主城時狀態面板停靠在下方，訊息改放到它上方 */
+.top-center.hubDock ~ #msg { bottom: 300px; }
+#comboFloatLayer { position: fixed; inset: 0; pointer-events: none; z-index: 24; overflow: hidden; }
+.comboFloat { position: absolute; transform: translate(-50%, -50%); padding: 3px 12px; border-radius: 999px; background: rgba(8, 12, 24, .86); border: 2px solid; font-weight: 800; font-size: 18px; line-height: 1.25; white-space: nowrap; text-shadow: 0 1px 2px #000; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
 
 .tiCard { width: min(640px, 94vw); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .tiHead { flex: 0 0 auto; padding: 14px 20px 11px; }

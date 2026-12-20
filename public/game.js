@@ -1503,6 +1503,59 @@ function floatText(text, x, y, z, color, crit = false) {
   floaters.push({ sp, life: crit ? 1.0 : 0.72, maxLife: crit ? 1.0 : 0.72, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
 }
 
+// ---------- 組合效果名稱：改用畫面層 DOM 標籤，限制在上方 HUD 下方與快捷列上方，並彼此錯開 ----------
+const comboLayer = document.createElement('div');
+comboLayer.id = 'comboFloatLayer';
+document.body.appendChild(comboLayer);
+const comboLabels = [];
+const _comboProj = new THREE.Vector3();
+function showComboLabel(text, x, y, z, color) {
+  // 同名組合連續觸發時只保留最新一個
+  for (let i = comboLabels.length - 1; i >= 0; i--) {
+    if (comboLabels[i].text === text) { comboLabels[i].el.remove(); comboLabels.splice(i, 1); }
+  }
+  if (comboLabels.length >= 4) { comboLabels.shift().el.remove(); }
+  const el = document.createElement('div');
+  el.className = 'comboFloat';
+  el.textContent = text;
+  el.style.color = color;
+  el.style.borderColor = color;
+  comboLayer.appendChild(el);
+  comboLabels.push({ el, text, x, y, z, life: 1.5, maxLife: 1.5 });
+}
+function updateComboLabels(dt) {
+  if (!comboLabels.length) return;
+  const W = window.innerWidth, H = window.innerHeight;
+  const placed = [];
+  for (let i = comboLabels.length - 1; i >= 0; i--) {
+    const c = comboLabels[i];
+    c.life -= dt;
+    if (c.life <= 0) { c.el.remove(); comboLabels.splice(i, 1); continue; }
+    c.y += dt * 0.5;
+    _comboProj.set(c.x, c.y, c.z).project(camera);
+    if (_comboProj.z > 1) { c.el.style.display = 'none'; continue; }
+    c.el.style.display = '';
+    const hw = c.el.offsetWidth / 2, hh = c.el.offsetHeight / 2;
+    let sx = (_comboProj.x * 0.5 + 0.5) * W;
+    let sy = (-_comboProj.y * 0.5 + 0.5) * H;
+    const topLimit = 118 + hh, botLimit = H - 215 - hh;
+    sx = Math.max(hw + 6, Math.min(W - hw - 6, sx));
+    sy = Math.max(topLimit, Math.min(botLimit, sy));
+    // 與其他組合名稱重疊時往下或往旁邊移
+    for (let k = 0; k < 8; k++) {
+      const hit = placed.find((p) => Math.abs(p.x - sx) < p.hw + hw + 6 && Math.abs(p.y - sy) < p.hh + hh + 4);
+      if (!hit) break;
+      if (sy + (hit.hh + hh + 6) <= botLimit) sy += hit.hh + hh + 6;
+      else sx = hit.x + hit.hw + hw + 8;
+    }
+    sx = Math.max(hw + 6, Math.min(W - hw - 6, sx));
+    placed.push({ x: sx, y: sy, hw, hh });
+    c.el.style.left = sx + 'px';
+    c.el.style.top = sy + 'px';
+    c.el.style.opacity = String(Math.max(0, Math.min(1, c.life / (c.maxLife * 0.35))));
+  }
+}
+
 // ---------- 視覺升級：擊殺爆小方塊粒子（物件池 + 上限） ----------
 const VOXEL_MAX = 64;
 const voxelBits = [];
@@ -3325,7 +3378,7 @@ function handleGearFx(m) {
   } else if (m.kind === 'combo') {
     const cHex = m.color ? parseInt(String(m.color).replace('#', ''), 16) : 0x38bdf8;
     burst(m.x, m.y - 0.5, m.z, Number.isFinite(cHex) ? cHex : 0x38bdf8, 14, 4.8);
-    floatText(m.label || '⚡組合技!', m.x, m.y + 0.5, m.z, m.color || '#fde047', true);
+    showComboLabel(m.label || '⚡組合技!', m.x, m.y + 2.0, m.z, m.color || '#fde047');
   } else if (m.kind === 'gold') {
     floatText('+' + m.amount + 'G', m.x, m.y, m.z, '#fde047');
   }
@@ -4525,6 +4578,7 @@ function tick() {
     f.sp.material.opacity = Math.max(0, Math.min(1, f.life / (f.maxLife * 0.6)));
     if (f.life <= 0) { scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1); }
   }
+  updateComboLabels(dt);
   for (let i = 0; i < tracers.length; i++) {
     const t = tracers[i];
     if (!t.active) continue;

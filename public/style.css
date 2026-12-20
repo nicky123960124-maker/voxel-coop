@@ -1186,3 +1186,25 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .top-center.hubDock ~ #msg { bottom: 70px; }
 @media (max-height: 560px) { #msg { bottom: 66px; font-size: 16px; max-width: min(340px, 32vw); } }
 @media (max-width: 900px) { #msg { max-width: 34vw; font-size: 16px; } }
+
+/* t60 優化 2：分支確認、無法對空塔的目標選項、組合效果收合 */
+.tiBranchConfirm { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--bc, #fde047); background: rgba(15, 23, 42, .92); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tiBrConfirmText { flex: 1 1 220px; font-size: 15px; line-height: 1.4; }
+.tiBrConfirmText b { color: var(--bc, #fde047); font-size: 16px; }
+.tiBrConfirmText small { display: block; font-size: 12.5px; color: #fbbf24; margin-top: 2px; }
+.tiBrConfirmBtns { display: flex; gap: 8px; }
+.tiBrConfirmYes, .tiBrConfirmNo { padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 800; cursor: pointer; border: 1.5px solid transparent; }
+.tiBrConfirmYes { background: linear-gradient(180deg, #22c55e, #15803d); color: #fff; }
+.tiBrConfirmNo { background: rgba(51, 65, 85, .9); color: #e2e8f0; border-color: rgba(148, 163, 184, .5); }
+.tiTargetBtns.cols3 { grid-template-columns: repeat(3, 1fr); }
+.tiTargetNoteMuted { color: #94a3b8; font-size: 12px; }
+.tiComboToggle { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; cursor: pointer; text-align: left;
+  background: rgba(30, 41, 59, .7); border: 1.5px solid rgba(125, 211, 252, .4); color: #7dd3fc; font-size: 14px; font-weight: 800; }
+.tiComboToggle:hover { border-color: #7dd3fc; }
+.tiComboReady { font-size: 12.5px; color: #4ade80; font-weight: 800; }
+.tiComboArrow { margin-left: auto; font-size: 12.5px; color: #cbd5e1; font-weight: 700; white-space: nowrap; }
+.tiComboSec .tiComboHead { font-size: 14.5px; margin-bottom: 4px; }
+.tiComboSec .tiComboPair { font-size: 13px; }
+.tiComboSec .tiComboOn { font-size: 12px; }
+.tiComboSec .tiComboDesc { font-size: 13.5px; line-height: 1.5; color: #e2e8f0; }
+.tiComboSec .tiComboItem { padding: 9px 12px; }

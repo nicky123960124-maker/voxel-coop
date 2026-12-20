@@ -43,6 +43,8 @@ const ROUTES = {
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/game.js': ['public/game.js', 'text/javascript; charset=utf-8'],
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
+  '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
+  '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
   '/bgm_boss_lava.mp3': ['public/bgm_boss_lava.mp3', 'audio/mpeg'],
@@ -1119,6 +1121,8 @@ function setTowerTarget(p, msg) {
   if (!t) return reject('找不到這座防禦塔');
   if (t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能設定自己建造的防禦塔攻擊目標');
   if (!isValidTargetPriority(msg.targetPriority)) return reject('無效的攻擊目標優先選項');
+  // 無法對空的塔不接受「飛行中」，避免存下無效設定
+  if (msg.targetPriority === 'flying' && TOWER_NO_ANTI_AIR.has(t.type)) return reject('此防禦塔無法攻擊空中飛行怪，不能設定為「飛行中」');
   t.targetPriority = msg.targetPriority;
   broadcast({ type: 'tower_target_updated', tower: publicTower(t), targetPriority: t.targetPriority, by: p.id, towers: towers.map(publicTower) });
 }

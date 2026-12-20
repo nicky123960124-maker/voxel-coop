@@ -1503,7 +1503,7 @@ function floatText(text, x, y, z, color, crit = false) {
   floaters.push({ sp, life: crit ? 1.0 : 0.72, maxLife: crit ? 1.0 : 0.72, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
 }
 
-// ---------- 組合效果名稱：畫面層 DOM 標籤，固定排在畫面左側（左上狀態面板下方），避免蓋住怪物水晶並彼此錯開 ----------
+// ---------- 組合效果名稱：畫面層 DOM 標籤，固定排在畫面右側（右上狀態面板下方），避開左側藍色水晶、中央怪物水晶與角色，並彼此錯開 ----------
 const comboLayer = document.createElement('div');
 comboLayer.id = 'comboFloatLayer';
 document.body.appendChild(comboLayer);
@@ -1525,15 +1525,18 @@ function showComboLabel(text, x, y, z, color) {
 function updateComboLabels(dt) {
   if (!comboLabels.length) return;
   const W = window.innerWidth, H = window.innerHeight;
-  // 固定排在畫面左側、左上狀態面板下方，直向堆疊：不跟怪物水晶、角色、右側 #msg 重疊
-  const tl = document.querySelector('.top-left');
-  const tlRect = tl && tl.offsetParent !== null ? tl.getBoundingClientRect() : null;
-  let y = Math.max(140, tlRect ? tlRect.bottom + 14 : 140);
-  const leftX = 16;
-  // 聊天框在左下角，標籤不能壓到它
-  const chat = document.getElementById('chatBox');
+  // 固定排在畫面右側、右上狀態面板下方，靠右直向堆疊：
+  // 左側藍色友方水晶、中央紅色怪物水晶、中央角色、上方 HUD 都不會被蓋住
+  const rs = document.getElementById('rightTopStack');
+  const rsRect = rs && rs.getClientRects().length ? rs.getBoundingClientRect() : null;
+  let y = Math.max(120, rsRect ? rsRect.bottom + 14 : 120);
+  const rightX = W - 16;
+  // 右下角的系統訊息 #msg 與「?」按鈕，標籤不能壓到它們
   let bottomLimit = H - 110;
-  if (chat && chat.offsetParent !== null) { const cr = chat.getBoundingClientRect(); if (cr.height > 0 && cr.top > 0) bottomLimit = Math.min(bottomLimit, cr.top - 8); }
+  const msg = document.getElementById('msg');
+  if (msg && msg.textContent.trim() && msg.offsetParent !== null) { const mr = msg.getBoundingClientRect(); if (mr.height > 0) bottomLimit = Math.min(bottomLimit, mr.top - 8); }
+  const help = document.getElementById('helpBtn');
+  if (help && help.offsetParent !== null) { const hr = help.getBoundingClientRect(); if (hr.height > 0) bottomLimit = Math.min(bottomLimit, hr.top - 8); }
   for (let i = comboLabels.length - 1; i >= 0; i--) {
     const c = comboLabels[i];
     c.life -= dt;
@@ -1544,7 +1547,7 @@ function updateComboLabels(dt) {
     const hh = c.el.offsetHeight / 2, hw = c.el.offsetWidth / 2;
     if (y + hh * 2 > bottomLimit) { c.el.style.display = 'none'; continue; }
     c.el.style.display = '';
-    c.el.style.left = (leftX + hw) + 'px';
+    c.el.style.left = (rightX - hw) + 'px';
     c.el.style.top = (y + hh) + 'px';
     c.el.style.opacity = String(Math.max(0, Math.min(1, c.life / (c.maxLife * 0.35))));
     y += hh * 2 + 6;
@@ -4719,6 +4722,8 @@ function updateLootViews(dt, t) {
 // ---------- 面對防禦塔按 E 查看詳情與數值介面 ----------
 let inspectTarget = null;
 let inspectTowerId = null;
+let pendingBranchPick = null; // Lv5 分支：點卡片後先確認 { towerId, branch }
+let comboSecOpen = false; // 組合效果區預設收合
 const inspectorEl = $('towerInspector');
 const promptEl = document.createElement('div');
 promptEl.id = 'socketPrompt'; promptEl.className = 'hidden';
@@ -4780,6 +4785,7 @@ function updateTowerPrompt() {
 function openTowerInspector(tv) {
   if (!tv || !inspectorEl) return;
   inspectTowerId = tv.id;
+  pendingBranchPick = null;
   clearHeldButtons();
   keysClear();
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
@@ -4791,6 +4797,7 @@ function openTowerInspector(tv) {
 function closeTowerInspector() {
   if (!inspectTowerId) return;
   inspectTowerId = null;
+  pendingBranchPick = null;
   if (inspectorEl) inspectorEl.classList.add('hidden');
 }
 
@@ -4907,28 +4914,44 @@ function renderTowerInspector() {
                 return '<button type="button" class="tiBranchCard" data-ti="branch" data-branch="' + k + '"' + (isMine ? '' : ' disabled title="只能為自己的塔選擇分支"') + ' style="--bc:' + bd.color + '">'
                   + '<div class="tiBrHead"><span>' + bd.icon + ' ' + esc(bd.name) + '</span><span class="tiBrTag">' + esc(bd.tag) + '</span></div>'
                   + '<div class="tiBrBody">' + esc(bd.desc) + '</div>'
-                  + '<div class="tiBrPick">' + (isMine ? '點擊進化為此分支' : '限建塔者選擇') + '</div>'
+                  + '<div class="tiBrPick">' + (isMine ? '點擊選擇此分支' : '限建塔者選擇') + '</div>'
                   + '</button>';
               }).join('')
-            + '</div></div>';
+            + '</div>'
+            + (() => {
+                const pend = pendingBranchPick && pendingBranchPick.towerId === tv.id ? brPair[pendingBranchPick.branch] : null;
+                if (!pend || !isMine) return '';
+                return '<div class="tiBranchConfirm" style="--bc:' + pend.color + '">'
+                  + '<div class="tiBrConfirmText">確定要進化為 <b>' + pend.icon + ' ' + esc(pend.name) + '</b> 嗎？<small>選定後永久保留，無法更換。</small></div>'
+                  + '<div class="tiBrConfirmBtns"><button type="button" class="tiBrConfirmYes" data-ti="branch_confirm" data-branch="' + pendingBranchPick.branch + '">✓ 確認選擇</button>'
+                  + '<button type="button" class="tiBrConfirmNo" data-ti="branch_cancel">取消</button></div></div>';
+              })()
+            + '</div>';
         } else {
           brHtml = '<div class="tiSec tiBranchPreview"><span>⭐ 升至 <b>Lv' + TOWER_BRANCH_LEVEL + '</b> 解鎖升級分支：' + brPair.a.icon + ' ' + esc(brPair.a.name) + ' ／ ' + brPair.b.icon + ' ' + esc(brPair.b.name) + '</span></div>';
         }
       }
       let tgtHtml = '';
       if (tv.type !== 'aura') {
-        const curP = tv.targetPriority || 'default';
         const noAir = TOWER_NO_ANTI_AIR.has(tv.type);
-        tgtHtml = '<div class="tiSec tiTargetSec"><h3>🎯 攻擊目標優先</h3><div class="tiTargetBtns">'
-          + TARGET_PRIORITIES.map((tp) => '<button type="button" class="tiTargetBtn' + (curP === tp.id ? ' on' : '') + '" data-ti="target" data-tp="' + tp.id + '"' + (isMine ? '' : ' disabled') + ' title="' + esc(tp.desc) + '">' + tp.icon + ' ' + esc(tp.label) + '</button>').join('')
+        const savedP = tv.targetPriority || 'default';
+        // 無法對空的塔：隱藏「飛行中」；若舊設定是 flying，實際行為等同預設，顯示也標為預設
+        const legacyFlying = noAir && savedP === 'flying';
+        const curP = legacyFlying ? 'default' : savedP;
+        const tpList = noAir ? TARGET_PRIORITIES.filter((tp) => tp.id !== 'flying') : TARGET_PRIORITIES;
+        tgtHtml = '<div class="tiSec tiTargetSec"><h3>🎯 攻擊目標優先</h3><div class="tiTargetBtns' + (noAir ? ' cols3' : '') + '">'
+          + tpList.map((tp) => '<button type="button" class="tiTargetBtn' + (curP === tp.id ? ' on' : '') + '" data-ti="target" data-tp="' + tp.id + '"' + (isMine ? '' : ' disabled') + ' title="' + esc(tp.desc) + '">' + tp.icon + ' ' + esc(tp.label) + '</button>').join('')
           + '</div>'
-          + (curP === 'flying' && noAir ? '<div class="tiTargetNote">⚠️ 此塔無法攻擊空中飛行怪，將自動攻擊地面敵人，不會停火</div>' : '')
+          + (noAir ? '<div class="tiTargetNote tiTargetNoteMuted">🚫 此塔無法攻擊空中飛行怪，因此不提供「飛行中」' + (legacyFlying ? '（先前的「飛行中」設定已視為預設）' : '') + '</div>' : '')
           + '</div>';
       }
       const combos = getCombosForTower(tv.type);
       const builtTypes = new Set([...towerViews.values()].map((o) => o.type));
       const comboHtml = combos.length
-        ? '<div class="tiSec tiComboSec"><h3>🔗 相關防禦塔組合效果</h3><div class="tiComboList">'
+        ? '<div class="tiSec tiComboSec"><button type="button" class="tiComboToggle" data-ti="combo_toggle" aria-expanded="' + comboSecOpen + '"><span>🔗 相關防禦塔組合效果（' + combos.length + '）</span>'
+          + (() => { const ready = combos.filter((c) => c.auraBoost ? [...builtTypes].some((tk) => tk !== 'aura') : c.towers.some((tk) => tk !== tv.type && builtTypes.has(tk))).length; return ready ? '<span class="tiComboReady">✓ ' + ready + ' 組已就緒</span>' : ''; })()
+          + '<span class="tiComboArrow">' + (comboSecOpen ? '▲ 收合' : '▼ 點開看說明') + '</span></button>'
+          + (comboSecOpen ? '<div class="tiComboList">'
           + combos.map((c) => {
               const partnerBuilt = c.auraBoost
                 ? [...builtTypes].some((tk) => tk !== 'aura')
@@ -4938,7 +4961,7 @@ function renderTowerInspector() {
                 + '<div class="tiComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span class="tiComboPair">' + esc(partnerNames) + '</span>' + (partnerBuilt ? '<span class="tiComboOn">✓ 場上已就緒</span>' : '') + '</div>'
                 + '<div class="tiComboDesc">' + esc(c.desc) + '</div></div>';
             }).join('')
-          + '</div></div>'
+          + '</div>' : '') + '</div>'
         : '';
       return brHtml + tgtHtml + comboHtml;
     })()
@@ -4964,7 +4987,15 @@ if (inspectorEl) {
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
-    else if (b.dataset.ti === 'branch' && b.dataset.branch) send({ type: 'choose_tower_branch', towerId: inspectTowerId, branch: b.dataset.branch });
+    else if (b.dataset.ti === 'branch' && b.dataset.branch) { pendingBranchPick = { towerId: inspectTowerId, branch: b.dataset.branch }; renderTowerInspector(); }
+    else if (b.dataset.ti === 'branch_confirm' && b.dataset.branch) {
+      const pend = pendingBranchPick;
+      pendingBranchPick = null;
+      if (pend && pend.towerId === inspectTowerId && pend.branch === b.dataset.branch) send({ type: 'choose_tower_branch', towerId: inspectTowerId, branch: pend.branch });
+      else renderTowerInspector();
+    }
+    else if (b.dataset.ti === 'branch_cancel') { pendingBranchPick = null; renderTowerInspector(); }
+    else if (b.dataset.ti === 'combo_toggle') { comboSecOpen = !comboSecOpen; renderTowerInspector(); }
     else if (b.dataset.ti === 'target' && b.dataset.tp) send({ type: 'set_tower_target', towerId: inspectTowerId, targetPriority: b.dataset.tp });
     else if (b.dataset.ti === 'move') startMoveTower(inspectTowerId);
     else if (b.dataset.ti === 'remove') { send({ type: 'remove_tower', towerId: inspectTowerId }); closeTowerInspector(); }

@@ -3027,7 +3027,7 @@ function handle(m) {
     case 'tower_branch_chosen': {
       audio.playSfx('socketCore');
       if (m.towers) syncTowers(m.towers);
-      if (m.tower) floatText('⭐ ' + (m.branchName || '升級分支'), m.tower.x, m.tower.y + 3.8, m.tower.z, '#fde047', true);
+      if (m.tower) floatText('⭐ ' + (m.branchName || '升級分支'), m.tower.x, m.tower.y + 2.1, m.tower.z, '#fde047', false);
       if (inspectTowerId) renderTowerInspector();
       showMsg((m.by === me.id ? '⭐ 已選擇升級分支：' : (m.name || '隊友') + ' 選擇了分支：') + (m.branchName || ''));
       break;
@@ -4822,11 +4822,14 @@ function renderTowerInspector() {
     upSub = '使用強化鎚 ×1（持有 ×' + hc + '） · ' + previews.join(' · ');
   }
 
+  const prevBody = inspectorEl.querySelector('.tiBody');
+  const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
   inspectorEl.innerHTML = '<div class="tiCard">'
     + '<div class="tiHead"><div class="tiIco">' + icon(def.icon) + '</div>'
     + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span></h2>'
     + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
     + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
+    + '<div class="tiBody">'
     + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
     + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
     + '</div>'
@@ -4890,13 +4893,16 @@ function renderTowerInspector() {
     })()
     + synergyHtml(gears, tv.type)
     + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
-    + '<div class="tiActions">'
+    + '</div>'
+    + '<div class="tiFoot"><div class="tiActions">'
     + '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>'
     + '<button type="button" class="tiMoveBtn" data-ti="move"' + (tv.ownerId !== me.id || (me.gold || 0) < TOWER_MOVE_COST ? ' disabled' : '') + '>📦 搬移防禦塔<br><small>' + (tv.ownerId !== me.id ? '限搬自己的塔' : '花費 ' + TOWER_MOVE_COST + 'G') + '</small></button>'
     + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
     + '</div>'
-    + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p>'
+    + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p></div>'
     + '</div>';
+  const nextBody = inspectorEl.querySelector('.tiBody');
+  if (nextBody && prevScrollTop > 0) nextBody.scrollTop = prevScrollTop;
 }
 
 if (inspectorEl) {

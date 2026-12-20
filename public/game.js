@@ -1465,7 +1465,9 @@ function setTowerBadge(tv) {
   const txt = towerBadgeText(tv);
   tv.badge = makeCapsuleLabel(txt, col);
   tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1;
-  tv.badge.scale.set(txt.length > 7 ? 2.25 : ((tv.gears || []).length || bDef || tv.level >= TOWER_BRANCH_LEVEL ? 1.95 : 1.5), 0.47, 1);
+  const bw = txt.length > 7 ? 2.15 : ((tv.gears || []).length || bDef || tv.level >= TOWER_BRANCH_LEVEL ? 1.85 : 1.45);
+  tv.badge.scale.set(bw, 0.45, 1);
+  tv.badge.userData.baseScale = { x: bw, y: 0.45 };
   tv.group.add(tv.badge);
 }
 function applyTowerOwnerColor(tv, c) {
@@ -2083,11 +2085,16 @@ const _aimCenter = new THREE.Vector2(0, 0);
 function fadeLabel(sp, allow, near, far) {
   if (!sp) return;
   if (!allow) { sp.visible = false; return; }
+  if (!sp.userData.baseScale) sp.userData.baseScale = { x: sp.scale.x, y: sp.scale.y };
   sp.getWorldPosition(_lblPos);
   const d = camera.position.distanceTo(_lblPos);
-  const a = d <= near ? 1 : d >= far ? 0 : 1 - (d - near) / (far - near);
+  const farAlpha = d <= near ? 1 : d >= far ? 0 : 1 - (d - near) / (far - near);
+  const nearAlpha = d < 2.2 ? Math.max(0, (d - 1.1) / 1.1) : 1;
+  const a = farAlpha * nearAlpha;
   sp.visible = a > 0.03;
   sp.material.opacity = a;
+  const ns = Math.max(0.28, Math.min(1, d / 6.0));
+  sp.scale.set(sp.userData.baseScale.x * ns, sp.userData.baseScale.y * ns, 1);
 }
 let _lastLabelCheck = 0;
 function updateOverheadLabels() {
@@ -5481,7 +5488,7 @@ function buildHubStations() {
     g.position.set(x, FLOOR_Y, z);
     g.rotation.y = Math.atan2(-x, -z); // 面向中央核心
     const lab = makeCapsuleLabel(label, color);
-    lab.position.y = 3.35; lab.scale.set(3.4, 1.05, 1);
+    lab.position.y = 3.25; lab.scale.set(2.45, 0.74, 1); lab.userData.baseScale = { x: 2.45, y: 0.74 };
     g.add(lab);
     hubGroup.add(g);
     hubStations.push({ id, x, z, group: g, label: lab });
@@ -5522,17 +5529,17 @@ function buildHubStations() {
   hubBox(tc, 0.6, 0.9, 0.04, 0x38bdf8, 1.45, 1.25, -0.41, 0x0c4a6e);
 }
 buildHubStations();
-// 主島中央廣場四角體素光柱燈籠（增添主城與戰場立體光影層次）
+// 主城島外緣四角體素小燈柱（置於島嶼最外角且縮小比例，不擋角色與鏡頭）
 (() => {
   const lg = new THREE.Group();
-  for (const [lx, lz] of [[-5.2, -5.2], [5.2, -5.2], [-5.2, 5.2], [5.2, 5.2]]) {
-    hubBox(lg, 0.56, 0.28, 0.56, 0x475569, lx, FLOOR_Y + 0.14, lz);
-    hubBox(lg, 0.24, 2.2, 0.24, 0x64748b, lx, FLOOR_Y + 1.38, lz);
-    hubBox(lg, 0.52, 0.14, 0.52, 0x334155, lx, FLOOR_Y + 2.52, lz);
-    hubBox(lg, 0.36, 0.44, 0.36, 0xfef08a, lx, FLOOR_Y + 2.8, lz, 0xf59e0b);
-    hubBox(lg, 0.56, 0.16, 0.56, 0x334155, lx, FLOOR_Y + 3.08, lz);
+  for (const [lx, lz] of [[-6.55, -6.55], [6.55, -6.55], [-6.55, 6.55], [6.55, 6.55]]) {
+    hubBox(lg, 0.38, 0.2, 0.38, 0x475569, lx, FLOOR_Y + 0.1, lz);
+    hubBox(lg, 0.15, 1.55, 0.15, 0x64748b, lx, FLOOR_Y + 0.96, lz);
+    hubBox(lg, 0.32, 0.09, 0.32, 0x334155, lx, FLOOR_Y + 1.76, lz);
+    hubBox(lg, 0.22, 0.28, 0.22, 0xfef08a, lx, FLOOR_Y + 1.94, lz, 0xf59e0b);
+    hubBox(lg, 0.36, 0.1, 0.36, 0x334155, lx, FLOOR_Y + 2.13, lz);
   }
-  scene.add(lg);
+  hubGroup.add(lg);
 })();
 hubStations.push({ id: 'core', x: 0, z: 0, group: null, label: null }); // 中央核心水晶：hub 狀態下按 E 選關
 
@@ -5567,7 +5574,17 @@ function updateHubVisuals(dt, t) {
   if (hubGroup.visible !== showNpc) hubGroup.visible = showNpc;
   if (showNpc) {
     hubAnimT += dt;
-    for (const s of hubStations) if (s.label) s.label.position.y = 3.35 + Math.sin(hubAnimT * 2 + s.x) * 0.08;
+    for (const s of hubStations) if (s.label) {
+      s.label.position.y = 3.25 + Math.sin(hubAnimT * 2 + s.x) * 0.08;
+      s.label.getWorldPosition(_lblPos);
+      const d = camera.position.distanceTo(_lblPos);
+      const bs = s.label.userData.baseScale || { x: 2.45, y: 0.74 };
+      const ns = Math.max(0.3, Math.min(1, d / 7.5));
+      s.label.scale.set(bs.x * ns, bs.y * ns, 1);
+      const na = d < 2.6 ? Math.max(0, (d - 1.3) / 1.3) : 1;
+      s.label.visible = na > 0.03;
+      s.label.material.opacity = na;
+    }
   }
   if (victoryChest) victoryChest.rotation.y += dt * 0.6;
   // 主城 / 出征倒數期間隱藏怪物島地標（怪物島尚未升起）

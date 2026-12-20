@@ -1277,8 +1277,8 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   box-shadow: 0 24px 68px rgba(0, 0, 0, .72), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
 .tiHead { padding: 12px 20px 10px; }
-.tiBody { padding: 2px 20px 10px; }
-.tiFoot { padding: 9px 20px 11px; }
+.tiBody { padding: 2px 20px 14px; }
+.tiFoot { padding: 9px 20px 11px; border-top: 1px solid rgba(148, 163, 184, .22); }
 .tiTargetSec { margin-top: 8px; }
 .tiBranchPick { padding: 9px 11px; margin-top: 8px; }
 .tiBranchConfirm { margin-top: 8px; padding: 8px 11px; }
@@ -1287,15 +1287,24 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .tiBrConfirmYes, .tiBrConfirmNo { padding: 6px 14px; font-size: 13.5px; }
 
 @media (max-height: 820px) {
-  .tiCard { max-height: 95vh; }
-  .tiHead { padding: 9px 18px 8px; }
-  .tiStats { gap: 6px; }
-  .tiStat { padding: 6px 9px; }
-  .tiTargetSec, .tiBranchPick { margin-top: 6px; }
-  .tiBranchPick { padding: 7px 10px; }
-  .tiBranchCard { padding: 7px 10px; }
-  .tiBrBody { margin-bottom: 4px; }
-  .tiBranchConfirm { margin-top: 6px; padding: 7px 10px; }
-  .tiFoot { padding: 7px 18px 9px; }
-  .tiFoot .tiHint { margin-top: 4px; }
+  .tiCard { max-height: 96vh; }
+  .tiHead { padding: 7px 18px 5px; }
+  .tiBody { padding: 2px 18px 12px; }
+  .tiSecTitle { margin: 4px 0 4px; font-size: 12px; }
+  .tiStats { gap: 4px; }
+  .tiStat { padding: 4px 8px; }
+  .tiStatVal { font-size: 15px; }
+  .tiTechNote { padding: 3px 9px; margin-top: 4px; font-size: 11.5px; }
+  .tiRefund { margin-top: 4px; font-size: 12px; }
+  .tiTargetSec, .tiBranchPick { margin-top: 5px; }
+  .tiTargetBtn { padding: 5px 8px; font-size: 12.5px; }
+  .tiBranchPick { padding: 6px 9px; }
+  .tiBranchCard { padding: 5px 9px; }
+  .tiBrBody { margin-bottom: 2px; }
+  .tiBranchConfirm { margin-top: 5px; padding: 5px 9px; }
+  .tiComboSec { margin-top: 6px; }
+  .tiComboToggle { padding: 7px 10px; }
+  .tiFoot { padding: 6px 18px 7px; }
+  .tiAct { padding: 6px 10px; }
+  .tiFoot .tiHint { margin-top: 3px; }
 }

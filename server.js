@@ -441,14 +441,14 @@ const MOB_TYPES = {
   golem: { hp: 110, speed: 1.3, gold: 18, coreDmg: 3 },
   sky_drone: { hp: 42, speed: 3.0, gold: 14, coreDmg: 1, flying: true },
   wyvern: { hp: 105, speed: 2.35, gold: 26, coreDmg: 2, flying: true },
-  // 地區專屬怪物（平原 / 冰原 / 地獄 / 浮空・無盡）
-  thorn_boar: { hp: 62, speed: 2.75, gold: 12, coreDmg: 2, armor: 0.15 },
-  wind_sprite: { hp: 28, speed: 4.35, gold: 11, coreDmg: 1 },
-  frost_wolf: { hp: 48, speed: 3.6, gold: 13, coreDmg: 1, slowResist: 0.5 },
-  ice_titan: { hp: 105, speed: 1.35, gold: 22, coreDmg: 3, shieldPct: 0.35, slowResist: 0.3 },
-  magma_imp: { hp: 38, speed: 3.9, gold: 12, coreDmg: 1, burnImmune: true },
-  obsidian_knight: { hp: 135, speed: 1.45, gold: 26, coreDmg: 3, armor: 0.25, burnImmune: true },
-  void_wisp: { hp: 58, speed: 2.85, gold: 18, coreDmg: 2, flying: true, shieldPct: 0.3 },
+  // 地區專屬怪物（平原 / 冰原 / 地獄 / 浮空・無盡；數值經平衡校正以維持各波總難度平滑）
+  thorn_boar: { hp: 42, speed: 2.6, gold: 12, coreDmg: 2, armor: 0.12 },
+  wind_sprite: { hp: 22, speed: 4.1, gold: 11, coreDmg: 1 },
+  frost_wolf: { hp: 34, speed: 3.3, gold: 13, coreDmg: 1, slowResist: 0.4 },
+  ice_titan: { hp: 82, speed: 1.35, gold: 22, coreDmg: 3, shieldPct: 0.3, slowResist: 0.3 },
+  magma_imp: { hp: 28, speed: 3.6, gold: 12, coreDmg: 1, burnImmune: true },
+  obsidian_knight: { hp: 90, speed: 1.4, gold: 26, coreDmg: 3, armor: 0.2, burnImmune: true },
+  void_wisp: { hp: 44, speed: 2.8, gold: 18, coreDmg: 2, flying: true, shieldPct: 0.25 },
 };
 function buildQueue(diff) {
   const list = [];
@@ -682,55 +682,53 @@ function endlessQueue(w) {
   const list = [];
   for (let i = 0; i < n; i++) {
     if (stQ && stQ.hasFlyingMobs) {
-      if (w === 1) list.push(i % 4 === 3 ? 'sky_drone' : i % 3 === 2 ? 'wind_sprite' : 'slime');
+      if (w === 1) list.push(i % 4 === 3 ? 'sky_drone' : i % 5 === 4 ? 'wind_sprite' : 'slime');
+      else if (w === 2) list.push(i % 3 === 2 ? 'sky_drone' : i % 4 === 3 ? 'wind_sprite' : 'slime');
       else if (i % 6 === 5 && w >= 4) list.push('void_wisp');
       else if (i % 5 === 4 && w >= 3) list.push('wyvern');
       else if (i % 3 === 2) list.push('sky_drone');
-      else if (i % 7 === 6) list.push('golem');
-      else list.push(i % 2 ? 'wind_sprite' : 'goblin');
+      else list.push(i % 4 === 3 ? 'wind_sprite' : i % 2 ? 'goblin' : 'slime');
       continue;
     }
     if (region === 'tundra') {
-      if (w === 1) list.push(i % 3 === 2 ? 'frost_wolf' : 'slime');
+      if (w === 1) list.push(i % 4 === 3 ? 'frost_wolf' : 'slime');
       else if (w === 2) list.push(i % 3 === 2 ? 'frost_wolf' : i % 4 === 3 ? 'goblin' : 'slime');
       else if (i % 6 === 5) list.push('ice_titan');
-      else if (i % 4 === 3) list.push('frost_wolf');
-      else if (i % 7 === 6) list.push('golem');
-      else list.push(i % 2 ? 'goblin' : 'slime');
+      else if (i % 3 === 2) list.push('frost_wolf');
+      else list.push(i % 4 === 3 ? 'goblin' : 'slime');
     } else if (region === 'hell') {
-      if (w === 1) list.push(i % 3 === 2 ? 'magma_imp' : 'goblin');
-      else if (w === 2) list.push(i % 4 === 3 ? 'magma_imp' : i % 5 === 4 ? 'thorn_boar' : 'goblin');
-      else if (w >= 4 && i % 8 === 7) list.push('void_wisp');
+      if (w === 1) list.push(i % 4 === 3 ? 'magma_imp' : 'slime');
+      else if (w === 2) list.push(i % 3 === 2 ? 'magma_imp' : i % 4 === 3 ? 'goblin' : 'slime');
       else if (i % 6 === 5) list.push('obsidian_knight');
+      else if (w >= 4 && i % 9 === 8) list.push('void_wisp');
       else if (i % 3 === 2) list.push('magma_imp');
-      else list.push(i % 5 === 4 ? 'golem' : 'goblin');
+      else list.push(i % 4 === 3 ? 'goblin' : 'slime');
     } else if (region === 'canyon') {
-      if (w === 1) list.push(i % 3 === 2 ? 'thorn_boar' : 'slime');
-      else if (w >= 4 && i % 7 === 6) list.push('obsidian_knight');
-      else if (i % 5 === 4) list.push('thorn_boar');
+      if (w === 1) list.push(i % 6 === 5 ? 'thorn_boar' : 'slime');
+      else if (w === 2) list.push(i % 5 === 4 ? 'thorn_boar' : i % 3 === 2 ? 'goblin' : 'slime');
+      else if (w >= 4 && i % 6 === 5) list.push('obsidian_knight');
       else if (i % 6 === 5) list.push('golem');
+      else if (i % 5 === 4) list.push('thorn_boar');
       else list.push(i % 3 === 2 ? 'goblin' : 'slime');
     } else if (region === 'mixed') {
-      if (i % 8 === 7) list.push('void_wisp');
-      else if (i % 7 === 6) list.push('obsidian_knight');
-      else if (i % 6 === 5) list.push('ice_titan');
+      if (i % 9 === 8) list.push('void_wisp');
+      else if (i % 6 === 5) list.push(i % 12 === 5 ? 'ice_titan' : 'obsidian_knight');
       else if (i % 5 === 4) list.push('thorn_boar');
       else if (i % 4 === 3) list.push('frost_wolf');
       else if (i % 3 === 2) list.push('magma_imp');
-      else list.push(i % 2 ? 'wind_sprite' : 'goblin');
+      else list.push(i % 2 ? 'wind_sprite' : 'slime');
     } else {
       // 平原（plains）
-      if (w === 1) list.push(i % 5 === 4 ? 'thorn_boar' : 'slime');
-      else if (w === 2) list.push(i % 4 === 3 ? 'thorn_boar' : i % 3 === 2 ? 'goblin' : 'slime');
-      else if (i % 7 === 6) list.push('golem');
+      if (w === 1) list.push(i % 6 === 5 ? 'thorn_boar' : 'slime');
+      else if (w === 2) list.push(i % 5 === 4 ? 'thorn_boar' : i % 3 === 2 ? 'wind_sprite' : 'slime');
+      else if (i % 6 === 5) list.push('golem');
       else if (i % 5 === 4) list.push('thorn_boar');
-      else if (i % 4 === 3) list.push('wind_sprite');
-      else if (i % 3 === 2) list.push('goblin');
+      else if (i % 3 === 2) list.push(i % 2 ? 'wind_sprite' : 'goblin');
       else list.push('slime');
     }
   }
   if (w % 3 === 0) {
-    const heavy = stQ && stQ.hasFlyingMobs ? 'wyvern' : region === 'tundra' ? 'ice_titan' : region === 'hell' ? 'obsidian_knight' : region === 'plains' ? 'thorn_boar' : 'golem';
+    const heavy = stQ && stQ.hasFlyingMobs ? 'wyvern' : region === 'tundra' ? 'ice_titan' : region === 'hell' ? 'obsidian_knight' : 'golem';
     for (let i = 0; i < 2 + Math.floor(w / 6); i++) list.push(heavy);
   }
   return capWaveList(list, w);

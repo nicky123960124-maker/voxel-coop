@@ -369,7 +369,7 @@ export const GEAR_TEMPLATES = {
   tesla_arc: { id: 'tesla_arc', trait: 'tesla_extra', towerType: 'tesla', name: '高壓電弧線圈', icon: '⚡', desc: '【磁暴雷電塔專屬】24% 機率額外觸發二次連鎖彈跳（+2 目標）、攻速 +10%（配合三件套在終點留電場）；玩法：天生電弧連鎖額外 +1 名敵人', ratePct: 0.10, chainChance: 0.24, chainTargets: 2, chainDmgRatio: 0.60 },
   tesla_overvolt: { id: 'tesla_overvolt', trait: 'tesla_overload', towerType: 'tesla', name: '超壓變壓器', icon: '🌩️', desc: '【磁暴雷電塔專屬】高壓放電附帶暴擊傷害 +35%、範圍感電濺射 +0.5 格；玩法：連鎖最後一名敵人被超載麻痺 1.5 秒', critDmg: 0.35, splashBonus: 0.50 },
   tesla_static: { id: 'tesla_static', trait: 'tesla_static', towerType: 'tesla', name: '靜電凝滯場', icon: '❄️', desc: '【磁暴雷電塔專屬】放電射程 +10%、18% 機率靜電凍結敵人 1.3 秒；玩法：命中的敵人附加靜電 3 秒，期間受到磁暴雷電塔傷害 +20%', rangePct: 0.10, freezeChance: 0.18, freezeDur: 1.3 },
-  // 9. 天空砲（三件套 B：解鎖全圖防空，可攻擊飛行怪物且對飛行怪傷害 +80%；全圖射程基礎永久保留）
+  // 9. 天空砲（三件套 B：強化全圖防空，對飛行怪傷害由 +35% 提升至 +80%；未湊套裝也能攻擊飛行怪；全圖射程基礎永久保留）
   sky_orbital: { id: 'sky_orbital', trait: 'sky_fast', towerType: 'sky_cannon', name: '軌道校準儀', icon: '🛰️', desc: '【天空砲專屬】衛星校準：每次開火 28% 機率呼叫軌道衛星，對全圖最高血量敵人降下二次轟炸（75%傷）＋暴擊率 +10%；玩法：砲彈飛行時間 -35%', orbitalStrikeChance: 0.28, critChance: 0.10 },
   sky_cluster: { id: 'sky_cluster', trait: 'sky_bomblet', towerType: 'sky_cannon', name: '集束天降彈', icon: '☄️', desc: '【天空砲專屬】擴大轟炸半徑 +0.85 格，20% 機率散落分裂子彈（65%傷）；玩法：落點周圍額外散落 2 枚小炸彈（各 35% 傷害，小範圍）', splashBonus: 0.85, splitChance: 0.20, splitDmgRatio: 0.65 },
   sky_payload: { id: 'sky_payload', trait: 'sky_heavy', towerType: 'sky_cannon', name: '高爆彈藥艙', icon: '💣', desc: '【天空砲專屬】重型天降彈頭，傷害 +16%、對殘血／Boss 處決 +24%；玩法：爆炸將範圍內敵人減速 1.2 秒', dmgPct: 0.16, execBonus: 0.24 },
@@ -437,8 +437,8 @@ export const TOWER_EXCLUSIVE_SET_EFFECTS = {
   sniper:       { icon: '🎯', title: '聚焦升溫', desc: '雷射持續照射同一目標時傷害逐步提高（每發 +25%，最高 3.0×），換目標後重置' },
   aura:         { icon: '✨', title: '協同齊射', desc: '光環範圍內的砲台攻擊時，28% 機率觸發附近友軍砲台立即跟著追擊一次（75% 傷害）' },
   tesla:        { icon: '⚡', title: '殘留靜電場', desc: '連鎖閃電最後擊中的敵人腳下生成電場（3.5 秒、半徑 3.4 格），持續電擊周圍敵人' },
-  sky_cannon:   { icon: '🛰️', title: '全圖防空模式', desc: '解鎖攻擊飛行怪物能力，且對飛行怪物造成 1.8× 傷害（保留全圖射程）' },
-  flamethrower: { icon: '🔥', title: '烈焰擊退', desc: '火焰將敵人沿路徑往後推（普通怪 0.75 格／Boss 0.18 格）並減速 1.4 秒，拖慢前進' },
+  sky_cannon:   { icon: '🛰️', title: '全圖防空強化', desc: '對飛行怪物的傷害由 +35% 提升至 +80%（天空砲未湊三件套也能攻擊飛行怪；保留全圖射程）' },
+  flamethrower: { icon: '🔥', title: '烈焰擊退', desc: '火焰將敵人沿路徑往後推（普通怪 0.4 格／Boss 0.1 格，同一敵人每 1.2 秒最多被推一次）並減速 1.4 秒，拖慢前進' },
   charm:        { icon: '💜', title: '魅惑路障', desc: '被迷惑的敵人會擋住其他靠近的怪物，迫使其他怪物停下來攻擊它' },
 };
 export const TOWER_EXCLUSIVE_GEARS = Object.fromEntries(
@@ -718,7 +718,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (innateCrit) effects.push('💥 天生暴擊 ' + Math.round(innateCrit * 100) + '%');
   if (def.chainJumps) effects.push('⚡ 天生電弧連鎖 ' + def.chainJumps + ' 名敵人＋麻痺 ' + def.paralyze + ' 秒');
   if (orbitalStrikeChance > 0) effects.push('🛰️ 衛星二次落彈 ' + Math.round(orbitalStrikeChance * 100) + '%（轟炸全圖最高血量目標）');
-  if (towerType === 'sky_cannon') effects.push(exclusiveSet ? '🛰️ 全地圖射程＋防空模式（可攻擊飛行怪且 +80% 傷害・濺射 ' + splash.toFixed(1) + '）' : '🛰️ 全地圖射程・高空天降轟炸地面目標（濺射 ' + splash.toFixed(1) + '；湊齊專屬三件套解鎖對空）');
+  if (towerType === 'sky_cannon') effects.push(exclusiveSet ? '🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 +80% 傷害・濺射 ' + splash.toFixed(1) + '）' : '🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 +35% 傷害・濺射 ' + splash.toFixed(1) + '；湊齊專屬三件套提升至 +80%）');
   if (exclusiveSet && TOWER_EXCLUSIVE_SET_EFFECTS[towerType]) effects.push('👑 專屬質變【' + TOWER_EXCLUSIVE_SET_EFFECTS[towerType].title + '】：' + TOWER_EXCLUSIVE_SET_EFFECTS[towerType].desc);
   if (towerType === 'flamethrower') effects.push('🔥 扇形烈焰＋持續灼燒 ' + burnDmg + '/秒（' + burnDur.toFixed(1) + '秒）');
   if (towerType === 'charm') effects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）');
@@ -1032,7 +1032,7 @@ export const STAGES = {
   },
   boss_rush: {
     id: 'boss_rush', icon: '👹', name: 'Boss 連戰模式', short: 'Boss連戰', waves: 6, requires: null, biome: 'boss_rush',
-    hpMult: 1.0, speedMult: 1.0, bossHpMult: 0.65, startGoldBonus: 450, bossRush: true, bossRushDiamonds: 25,
+    hpMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, startGoldBonus: 450, bossRush: true, bossRushDiamonds: 25,
     clearDiamonds: 120, clearGearMin: 3, twoSidesAtWave: 0,
     dropText: '史詩～神話（6 波詞條 Boss 連戰・開局 +450G・每隻王 +25💎）', bossName: '雙重煉獄領主', bossKind: 'boss_lava',
     normalWeights: [0, 10, 45, 35, 10], bossWeights: [0, 0, 30, 46, 24],

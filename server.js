@@ -506,7 +506,8 @@ function spawnBoss(w, kindOverride, opts = null) {
     if (BOSS_AFFIXES[af].speedMult) spdMult *= BOSS_AFFIXES[af].speedMult;
   }
   const effectiveWave = opts && Number.isFinite(opts.hpWave) ? opts.hpWave : w;
-  const hp = Math.round(bossHpFor(effectiveWave, tier) * hpMult);
+  const hpTier = opts && Number.isFinite(opts.hpTier) ? opts.hpTier : tier; // 只影響血量，不改變 Boss 階級與速度
+  const hp = Math.round(bossHpFor(effectiveWave, hpTier) * hpMult);
   const speed = (kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult;
   const ids = connectedIslandIds();
   const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
@@ -689,12 +690,12 @@ function spawnWaveBoss(w) {
   const st = stageDef();
   if (st && st.bossRush) {
     const affixCount = w >= 3 ? 2 : 1;
-    const hpWave = 6 + w * 2; // 6 波平滑成長（約 5 分鐘完成）
+    const hpWave = 80; // Boss 血量以無盡模式第 80 波為基準（各波相同；詞條「鋼鐵」仍另外 +30%）
     const kind = BOSS_KINDS[(w - 1) % BOSS_KINDS.length];
-    spawnBoss(w, w >= st.waves ? st.bossKind : kind, { affixes: pickRandomAffixes(affixCount), hpWave });
+    spawnBoss(w, w >= st.waves ? st.bossKind : kind, { affixes: pickRandomAffixes(affixCount), hpWave, hpTier: 3 });
     if (w >= st.waves) {
       const kind2 = BOSS_KINDS[w % BOSS_KINDS.length];
-      spawnBoss(w, kind2, { affixes: pickRandomAffixes(2), hpWave, laneOffset: 0.7 });
+      spawnBoss(w, kind2, { affixes: pickRandomAffixes(2), hpWave, hpTier: 3, laneOffset: 0.7 });
     }
     return;
   }

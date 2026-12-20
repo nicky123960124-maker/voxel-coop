@@ -2533,6 +2533,9 @@ function updateTopHud() {
   else { badge.textContent = '挑戰成功（' + dl + '）'; info = '怪物水晶已碎裂'; }
   badge.className = 'waveBadge ' + gs.crystalState;
   $('crystalInfo').textContent = info;
+  // 主城時把狀態面板移到下方互動提示上方，避免蓋住「戰術台 [E]」等地標文字
+  const tcPanel = badge.closest('.top-center');
+  if (tcPanel) tcPanel.classList.toggle('hubDock', hub.phase === 'hub');
   $('goldText').textContent = me.gold + 'G';
   const banner = $('diffBanner');
   if (canPickDifficulty()) {
@@ -5593,3 +5596,4 @@ lobbyEl.addEventListener('click', (e) => {
   const cm = e.target.closest('button[data-claimmail]');
   if (cm) { claimMail(cm.dataset.claimmail, false); return; }
 });
+

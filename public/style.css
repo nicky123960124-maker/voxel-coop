@@ -813,3 +813,15 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .mailFoot { display: flex; justify-content: flex-end; }
 .mailClaimBtn { padding: 6px 14px; border-radius: 7px; border: none; background: linear-gradient(135deg, #f59e0b, #eab308); color: #111827; font-weight: 800; cursor: pointer; font-size: 13px; }
 .mailClaimBtn:disabled { background: #334155; color: #94a3b8; cursor: default; }
+
+/* 主城：狀態面板從上方中央下方互動提示上方，不再遮住中央的地標文字（戰術台 [E] 等） */
+.top-center.hubDock { top: auto; bottom: 196px; }
+/* 裝備鎖定：鎖定徽章改到下一行，名稱與狀態不再被擠成直排；按鈕多時自動換行，不超出卡片 */
+.gearCard { overflow-x: hidden; }
+.gearCardTop { flex-wrap: wrap; }
+.gearCardTop .gName { flex: 1 1 auto; min-width: 0; }
+.gearCardTop .gName small { word-break: keep-all; }
+.gearCardTop .gearLockBadge { order: 5; flex: 0 0 auto; margin-left: auto; }
+.gearCardTop:has(.gearLockBadge) .gName { flex-basis: calc(100% - 36px); }
+.gearCardBtns { flex-wrap: wrap; }
+.gearCardBtns button { flex: 1 1 auto; min-width: max-content; white-space: nowrap; }

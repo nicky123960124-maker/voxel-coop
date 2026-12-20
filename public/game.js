@@ -3655,7 +3655,7 @@ function renderLobbyGearPane() {
       const tpl = GEAR_TEMPLATES[g.templateId] || {};
       const gs = computeGearStats(g, selectedGearTower);
       slotsHtml += '<div class="gearSlot" style="border-color:' + r.color + '">'
-        + '<div class="gearSlotHead"><span class="gIco">' + (tpl.icon || '⚙') + '</span><span style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
+        + '<div class="gearSlotHead"><span class="gIco">' + (tpl.icon || '⚙') + '</span><span class="gearSlotName" title="' + esc(g.name) + (g.level ? ' +' + g.level : '') + '" style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
         + '<div class="gearSlotTags">' + gs.tags.map(esc).join('<br>') + '</div>'
         + '<button type="button" class="gearSlotUnequip" data-gact="unequip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>卸下</button>'
         + '</div>';
@@ -3742,9 +3742,9 @@ function renderLobbyGearPane() {
     const smithDisc = computeTechBonuses(meta.techTree).smithDiscount;
     const disVal = gearDismantleValue(g);
     const canUp = !maxed && (meta.diamonds || 0) >= upCost && !lobbyBusy;
-    return '<div class="gearCard' + (allowed ? '' : ' fuseDim') + '" style="border-color:' + r.color + '">'
+    return '<div class="gearCard' + (allowed ? '' : ' fuseDim') + (g.locked ? ' gearLocked' : '') + '" style="border-color:' + r.color + '">'
       + '<div class="gearCardTop"><span class="gIco">' + (tpl.icon || '⚙') + '</span>'
-      + '<div class="gName"><b style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b>'
+      + '<div class="gName"><b title="' + esc(g.name) + (g.level ? ' +' + g.level : '') + '" style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b>'
       + '<small>' + r.name + ' · Lv+' + (g.level || 0) + '/' + TOWER_GEAR_MAX_LEVEL + (ownerTag ? ' · ' + ownerTag : '') + '</small></div>'
       + (g.locked ? '<span class="gearEqBadge gearLockBadge" style="background:#b45309">🔒 已鎖定</span>' : '')
       + (eqTk ? '<span class="gearEqBadge">已裝：' + TOWER_DEFS[eqTk].name + '</span>' : '')

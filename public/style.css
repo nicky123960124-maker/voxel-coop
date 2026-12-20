@@ -825,3 +825,162 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .gearCardTop:has(.gearLockBadge) .gName { flex-basis: calc(100% - 36px); }
 .gearCardBtns { flex-wrap: wrap; }
 .gearCardBtns button { flex: 1 1 auto; min-width: max-content; white-space: nowrap; }
+
+/* ================= 鐵匠鋪：防禦塔裝備畫面整理（T-59） ================= */
+/* 視窗加寬、固定高度；只有裝備庫捲動，上方裝備槽與數值預覽不會被捲走，也不會出現雙捲軸 */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) { width: min(1080px, 96vw); height: min(94vh, 1000px); }
+.lobbyBody:has(> .lobbyPane[data-pane="gear"]:not(.hidden)) { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.lobbyPane[data-pane="gear"]:not(.hidden) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.lobbyPane[data-pane="gear"] .gearModeBar { flex: 0 0 auto; margin-bottom: 8px; }
+.lobbyPane[data-pane="gear"] .gearModeBtn { padding: 6px 10px; font-size: 13.5px; }
+.lobbyPane[data-pane="gear"] .gearTowerTabs { flex: 0 0 auto; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; margin-bottom: 8px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab { padding: 5px 8px; font-size: 12.5px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab svg { width: 18px; height: 18px; flex-basis: 18px; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { flex: 0 0 auto; grid-template-columns: 1.2fr 1fr; gap: 10px; margin-bottom: 10px; align-items: stretch; }
+.lobbyPane[data-pane="gear"] .gearFusionPanel { flex: 0 0 auto; }
+.lobbyPane[data-pane="gear"] .gearBagHead { flex: 0 0 auto; }
+.lobbyPane[data-pane="gear"] .gearBagGrid { flex: 1 1 auto; min-height: 120px; max-height: none; overflow-y: auto; overflow-x: hidden;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 2px 6px 6px 2px; align-content: start; }
+.lobbyPane[data-pane="gear"] .gearBagGrid::-webkit-scrollbar { width: 9px; }
+.lobbyPane[data-pane="gear"] .gearBagGrid::-webkit-scrollbar-thumb { background: rgba(125, 211, 252, .45); border-radius: 9px; }
+.lobbyPane[data-pane="gear"] .gearBagGrid::-webkit-scrollbar-track { background: rgba(15, 23, 42, .6); border-radius: 9px; }
+
+/* 已裝備槽：名稱可換行完整顯示 */
+.gearSlot { min-height: 112px; background: linear-gradient(160deg, rgba(30, 41, 59, .85), rgba(15, 23, 42, .85)); }
+.gearSlotHead { align-items: flex-start; }
+.gearSlotHead .gearSlotName { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+.gearSlotTags { font-size: 12px; line-height: 1.4; color: #e2e8f0; }
+.gearSlotUnequip { padding: 4px 8px; font-size: 12px; }
+
+/* 數值預覽：字級加大、效果條列整齊 */
+.gearStatsWrap { display: flex; flex-direction: column; }
+.gearStatsPreview { gap: 7px; font-size: 13px; }
+.gsItem { padding: 5px 10px; font-size: 13px; }
+.gsItem b { font-size: 14px; }
+.gsEffects { gap: 5px; }
+.gsTag { font-size: 12px; line-height: 1.4; padding: 3px 9px; border-radius: 8px; white-space: normal; text-align: left; }
+.synHint { font-size: 12px; line-height: 1.4; white-space: normal; }
+
+/* 裝備庫卡片 */
+.lobbyPane[data-pane="gear"] .gearCard { gap: 7px; padding: 10px 12px; background: linear-gradient(165deg, rgba(30, 41, 59, .78), rgba(15, 23, 42, .92)); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+.gearCardTop .gName b { font-size: 14px; line-height: 1.3; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; word-break: break-word; }
+.gearCardTop .gName small { font-size: 12px; color: #cbd5e1; opacity: 1; }
+.gearCardTags span { font-size: 12px; padding: 2px 7px; line-height: 1.4; color: #f1f5f9; }
+.gearCardBtns { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding-top: 4px; }
+.gearCardBtns button { grid-column: span 3; flex: none !important; min-width: 0; padding: 6px 6px; font-size: 12.5px; border-radius: 8px; }
+.gearCardBtns .gearLockBtn, .gearCardBtns .gearBtnRf, .gearCardBtns .gearBtnDis { grid-column: span 2; }
+.gearCardBtns button[data-gact="convert_open"] { grid-column: 1 / -1; }
+.gearCardBtns .gearBtnRf { border-color: #a78bfa; background: linear-gradient(180deg, rgba(109, 40, 217, .85), rgba(76, 29, 149, .85)); color: #f5f3ff; font-weight: 800; }
+.gearCardBtns .gearLockBtn { background: rgba(51, 65, 85, .8); border-color: #94a3b8 !important; color: #e2e8f0; }
+.gearCardBtns .gearLockBtn[data-gact="unlock"] { background: rgba(180, 83, 9, .55); border-color: #fbbf24 !important; color: #fef3c7; }
+.gearCardBtns button:disabled { opacity: .5; }
+
+/* 鎖定的裝備：金色虛線外框光暈 + 徽章，仍保留品質顏色邊框；文字維持橫排 */
+.gearCard.gearLocked { box-shadow: 0 0 0 2px rgba(251, 191, 36, .55), inset 0 0 18px rgba(251, 191, 36, .08); }
+.gearCard .gearLockBadge { background: #b45309 !important; border-color: #fcd34d; color: #fffbeb; white-space: nowrap; }
+
+/* 鐵匠鋪：左右分欄——左邊選塔、裝備槽與數值預覽，右邊裝備庫；裝備庫自己捲動 */
+.lobbyPane[data-pane="gear"]:not(.hidden) { display: grid; grid-template-columns: minmax(0, 43fr) minmax(0, 57fr); grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 12px; row-gap: 8px; align-content: stretch; }
+.lobbyPane[data-pane="gear"] .gearModeBar { grid-column: 1 / -1; grid-row: 1; }
+.lobbyPane[data-pane="gear"] .gearTowerTabs { grid-column: 1; grid-row: 2 / 4; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; margin-bottom: 0; }
+.lobbyPane[data-pane="gear"] .gearFusionPanel { grid-column: 1 / -1; grid-row: 2; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { grid-column: 1; grid-row: 4; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; align-content: start; padding-right: 2px; }
+.lobbyPane[data-pane="gear"] .gearWorkspace.hidden { display: none; }
+.lobbyPane[data-pane="gear"] .gearBagHead { grid-column: 2; grid-row: 2; align-self: end; }
+.lobbyPane[data-pane="gear"] .gearBagGrid { grid-column: 2; grid-row: 3 / 5; min-height: 0; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.lobbyPane[data-pane="gear"] .gearSlots { gap: 6px; }
+.lobbyPane[data-pane="gear"] .gearSlot { min-height: 96px; padding: 7px; }
+.lobbyPane[data-pane="gear"]:has(> .gearFusionPanel:not(.hidden)) .gearBagHead,
+.lobbyPane[data-pane="gear"]:has(> .gearFusionPanel:not(.hidden)) .gearBagGrid { grid-column: 1 / -1; }
+
+/* 選塔列改為上方單排，左側下方空間留給裝備槽與數值預覽 */
+.lobbyPane[data-pane="gear"] .gearTowerTabs { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab { padding: 5px 5px; font-size: 12px; gap: 3px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab svg { width: 16px; height: 16px; flex-basis: 16px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab .gtCnt { padding: 0 4px; font-size: 10.5px; }
+.lobbyPane[data-pane="gear"] .gearBagHead { grid-row: 3; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { grid-row: 3 / 5; }
+.lobbyPane[data-pane="gear"] .gearFusionPanel { grid-row: 2 / 4; align-self: start; }
+
+.lobbyPane[data-pane="gear"] .gearBagGrid { grid-row: 4 / 5; }
+.lobbyPane[data-pane="gear"] .gearTowerTabs { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab { padding: 4px 8px; font-size: 12.5px; gap: 6px; }
+.lobbyPane[data-pane="gear"] .gearTowerTab svg { width: 17px; height: 17px; flex-basis: 17px; }
+.lobbyPane[data-pane="gear"] .gearFusionPanel { grid-row: 2 / 4; }
+
+/* 720p 高度也要讓左側數值預覽完整顯示：壓縮標題列、分頁與間距 */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) { height: min(97vh, 1040px); padding-top: 10px; padding-bottom: 10px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTitle h1 { font-size: 22px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .loginEmblem.small { width: 36px; height: 36px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .loginEmblem.small svg { width: 32px; height: 32px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyDia { font-size: 20px; padding: 4px 14px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTabs { margin: 8px 0 6px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTab { padding: 6px 10px; font-size: 14px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot { margin-top: 6px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot button { padding: 6px 16px; }
+.lobbyPane[data-pane="gear"] .gearSlotsWrap, .lobbyPane[data-pane="gear"] .gearStatsWrap { padding: 8px; }
+.lobbyPane[data-pane="gear"] .gearSecTitle { margin-bottom: 6px; }
+.lobbyPane[data-pane="gear"] .gearSlot { min-height: 0; }
+.lobbyPane[data-pane="gear"] .gearSlotsWrap { display: flex; flex-direction: column; }
+.lobbyPane[data-pane="gear"] .gearSlots { flex: 1 1 auto; }
+
+/* 選塔列移到右側裝備庫上方，左側從分頁下方開始，裝備槽與數值預覽在 720p 也能完整顯示 */
+.lobbyPane[data-pane="gear"] .gearTowerTabs { grid-column: 2; grid-row: 2; align-content: start; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { grid-column: 1; grid-row: 2 / 5; }
+.lobbyPane[data-pane="gear"]:has(> .gearFusionPanel:not(.hidden)) .gearTowerTabs { grid-column: 1 / -1; }
+.lobbyPane[data-pane="gear"] .gearTowerTabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* 舊版裝備的「免費隨機轉專屬」與鎖定、重鑄、分解同一排，卡片少一排按鈕 */
+.gearCardBtns button[data-gact="convert_open"] { grid-column: span 3; }
+.gearCardBtns { gap: 5px; }
+.gearCardBtns button { padding: 5px 4px; }
+.lobbyPane[data-pane="gear"] .gearSlotTags { word-break: keep-all; overflow-wrap: anywhere; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { overflow-y: auto; }
+
+/* 按鈕改為三欄：第一排 裝備／卸下＋強化，第二排 轉換（若有）＋鎖定＋重鑄＋分解 */
+.gearCardBtns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gearCardBtns button { grid-column: span 1; }
+.gearCardBtns button[data-gact="convert_open"] { grid-column: span 1; }
+.gearCardBtns button { white-space: normal; line-height: 1.25; }
+
+/* 還原：選塔列回到上方整排（6 欄 2 列，名稱完整），左右分欄 */
+.lobbyPane[data-pane="gear"] .gearTowerTabs { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lobbyPane[data-pane="gear"] .gearWorkspace { grid-column: 1; grid-row: 3 / 5; }
+/* 按鈕：第一排 裝備／卸下＋強化；第二排 隨機轉換（舊裝備）＋鎖定；第三排 重鑄＋分解 */
+.gearCardBtns { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.gearCardBtns button { grid-column: span 3; white-space: nowrap; }
+.gearCardBtns .gearLockBtn { grid-column: span 3; }
+.gearCardBtns button[data-gact="convert_open"] { grid-column: span 3; }
+.gearCardBtns .gearBtnRf, .gearCardBtns .gearBtnDis { grid-column: span 3; }
+.gearCardBtns button { padding: 5px 4px; }
+
+/* 視窗高度上限放寬到 98vh；沒有錯誤訊息時不保留空白列 */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) { max-height: 98vh; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) > #lobbyErr:empty { display: none; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { gap: 6px; }
+.lobbyPane[data-pane="gear"] .gearSlotsWrap, .lobbyPane[data-pane="gear"] .gearStatsWrap { padding: 7px 8px; }
+
+.lobbyPane[data-pane="gear"] .synergyBox { margin-top: 5px; }
+.lobbyPane[data-pane="gear"] .techBonusLine { margin: 4px 0; }
+.lobbyPane[data-pane="gear"] .gearStatsPreview { gap: 5px; }
+.lobbyPane[data-pane="gear"] .gearSlot { padding: 6px; gap: 3px; }
+.lobbyPane[data-pane="gear"] .gearSlotUnequip { padding: 3px 8px; }
+
+/* 裝備槽詞條盡量不在詞中間斷行；非舊裝備的第三排按鈕改為 鎖定／重鑄／分解 同一排 */
+.lobbyPane[data-pane="gear"] .gearSlotTags { overflow-wrap: break-word; }
+.gearCardBtns:not(:has(button[data-gact="convert_open"])) .gearLockBtn,
+.gearCardBtns:not(:has(button[data-gact="convert_open"])) .gearBtnRf,
+.gearCardBtns:not(:has(button[data-gact="convert_open"])) .gearBtnDis { grid-column: span 2; }
+
+/* 1280×720 且 3 個裝備槽都裝滿時，左側數值預覽底部也不被截掉 */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) { padding-top: 6px; padding-bottom: 4px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTabs { margin: 6px 0 4px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot { margin-top: 4px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot button { padding: 5px 16px; }
+.lobbyPane[data-pane="gear"] .gearModeBar { margin-bottom: 6px; }
+.lobbyPane[data-pane="gear"] .gearTowerTabs { margin-bottom: 6px; }
+.lobbyPane[data-pane="gear"] .gsItem { padding: 4px 10px; }
+
+.lobbyPane[data-pane="gear"] .gearSecTitle { margin-bottom: 4px; }
+.lobbyPane[data-pane="gear"] .gearWorkspace { gap: 5px; }
+.lobbyPane[data-pane="gear"] .gearSlotsWrap, .lobbyPane[data-pane="gear"] .gearStatsWrap { padding: 6px 8px; }

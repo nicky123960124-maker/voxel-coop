@@ -53,23 +53,33 @@
 .cxMuted { font-size: 12.5px; color: #94a3b8; margin: 5px 0; }
 .cxStats { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 7px; margin: 8px 0; }
 .cxStat { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 9px; background: rgba(30, 41, 59, .75); border: 1px solid rgba(148, 163, 184, .22); }
-.cxStat span { font-size: 12px; color: #94a3b8; white-space: nowrap; flex: none; }
-.cxStat b { font-size: 13.5px; color: #fff; text-align: right; white-space: nowrap; }
-.cxSec { margin: 12px 0 6px; font-size: 15.5px; color: #7dd3fc; border-left: 4px solid #0ea5e9; padding-left: 9px; }
-.cxBranches { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-.cxBranch { padding: 9px 11px; border-radius: 11px; background: rgba(30, 41, 59, .75); border: 1.5px solid var(--bc, #fde047); }
-.cxBrHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.cxBrHead b { font-size: 15px; color: var(--bc, #fde047); }
-.cxBrHead span { font-size: 11.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--bc, #fde047); color: var(--bc, #fde047); white-space: nowrap; }
-.cxBranch p, .cxCombo p, .cxGear p { margin: 4px 0 0; font-size: 13px; line-height: 1.45; color: #e2e8f0; }
-.cxCombos { display: flex; flex-direction: column; gap: 6px; }
-.cxCombo { padding: 8px 11px; border-radius: 9px; background: rgba(30, 41, 59, .72); border-left: 4px solid var(--cc, #7dd3fc); }
-.cxComboHead { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.cxComboHead b { font-size: 14.5px; color: var(--cc, #7dd3fc); }
-.cxComboHead span { font-size: 12px; color: #cbd5e1; }
-.cxSetDesc { margin: 0 0 6px; font-size: 13px; color: #fde68a; line-height: 1.4; }
-.cxGears { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-bottom: 6px; }
-.cxGear { padding: 8px 10px; border-radius: 10px; background: rgba(30, 41, 59, .75); border: 1px solid rgba(196, 181, 253, .4); }
-.cxGear b { font-size: 13.5px; color: #ddd6fe; }
-.cxSkills { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.65; }
+.cxStat span { font-size: 13px; color: #94a3b8; white-space: nowrap; flex: none; }
+.cxStat b { font-size: 14.5px; color: #fff; text-align: right; white-space: nowrap; }
+.cxDesc { font-size: 15px; line-height: 1.65; color: #e2e8f0; margin: 10px 0 12px; }
+.cxBlock { margin-top: 16px; padding: 14px 16px; border-radius: 13px; background: rgba(15, 23, 42, .52); border: 1px solid rgba(148, 163, 184, .2); }
+.cxSec { margin: 0 0 10px; font-size: 16.5px; font-weight: 800; color: #7dd3fc; border-left: 4px solid #0ea5e9; padding-left: 10px; line-height: 1.35; }
+.cxSetRule { margin: 0 0 10px; font-size: 14px; line-height: 1.55; color: #fef08a; }
+.cxBranches { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+.cxBranch { padding: 11px 13px; border-radius: 11px; background: rgba(30, 41, 59, .8); border: 1.5px solid var(--bc, #fde047); }
+.cxBrHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cxBrHead b { font-size: 15.5px; color: var(--bc, #fde047); }
+.cxBrHead span { font-size: 12.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--bc, #fde047); color: var(--bc, #fde047); white-space: nowrap; }
+.cxBranch p, .cxCombo p, .cxGear p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: #e2e8f0; }
+.cxCombos { display: flex; flex-direction: column; gap: 9px; }
+.cxCombo { padding: 10px 13px; border-radius: 10px; background: rgba(30, 41, 59, .78); border-left: 4px solid var(--cc, #7dd3fc); }
+.cxComboHead { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cxComboHead b { font-size: 15.5px; color: var(--cc, #7dd3fc); }
+.cxComboHead span { font-size: 13px; color: #cbd5e1; font-weight: 600; }
+.cxSetDesc { margin: 0 0 8px; font-size: 14px; color: #fde68a; line-height: 1.55; }
+.cxGears { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; padding-bottom: 4px; }
+.cxGear { padding: 11px 13px; border-radius: 11px; background: rgba(30, 41, 59, .82); border: 1px solid rgba(196, 181, 253, .42); }
+.cxGearHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cxGear b { font-size: 15px; color: #e9d5ff; }
+.cxGearTag { font-size: 11.5px; padding: 2px 7px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
+.cxGearTag.orig { background: rgba(250, 204, 21, .16); border: 1px solid rgba(250, 204, 21, .5); color: #fde047; }
+.cxGearTag.ext { background: rgba(56, 189, 248, .16); border: 1px solid rgba(56, 189, 248, .5); color: #7dd3fc; }
+.cxGearTrait { color: #fef08a !important; font-weight: 600; }
+.cxGearDesc { color: #cbd5e1 !important; font-size: 13px !important; }
+.cxSkills { margin: 0; padding-left: 20px; font-size: 14.5px; line-height: 1.7; }
+#codexDetail { overflow-y: auto; min-height: 0; padding-bottom: 28px; }
 @media (max-width: 900px) { .cxBody { grid-template-columns: 190px 1fr; } .cxBranches, .cxGears { grid-template-columns: 1fr; } }

@@ -8,12 +8,12 @@ import {
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText, computeGearSynergies, computeAuraStats, applyAuraToStats, nextGearRarity, checkFusion,
-  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, TOWER_EXCLUSIVE_TEMPLATES, EXCLUSIVE_PAIR_SYNERGIES, TARGET_PRIORITY_PERKS, isGearAllowedOnTower,
+  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, TARGET_PRIORITY_PERKS, isGearAllowedOnTower,
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
-  TOWER_BRANCH_LEVEL, TOWER_MOVE_COST, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
+  TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -402,39 +402,199 @@ function buildDecor() {
   addVoxels(rocks, lambert(0x8d8f96));
 }
 
-// ---------- 裝飾花草（InstancedMesh，純視覺無碰撞）----------
-function buildFlowers() {
+// ---------- 地區主題地面裝飾（InstancedMesh，純視覺無碰撞，隨地區切換重建）----------
+const decorGroup = new THREE.Group();
+scene.add(decorGroup);
+const biomeLandmarkGroup = new THREE.Group();
+scene.add(biomeLandmarkGroup);
+
+function clearGroupMeshes(grp) {
+  for (const c of [...grp.children]) {
+    grp.remove(c);
+    if (c.material && !c.material.userData?.shared) {
+      if (Array.isArray(c.material)) c.material.forEach((mm) => mm.dispose && mm.dispose());
+      else if (c.material.dispose) c.material.dispose();
+    }
+    if (c.geometry && c.geometry !== boxGeo && c.geometry.dispose) c.geometry.dispose();
+  }
+}
+
+function buildFlowers(biome = currentBiome) {
+  clearGroupMeshes(decorGroup);
   const deco = getDecorations(seed);
-  const stems = [], petals = [];
+  const normalParts = [], glowParts = [];
   for (const d of deco) {
     const s = d.s;
-    if (d.type === 'tuft') {
-      for (let i = 0; i < 3; i++) {
-        const a = d.rot + i * 2.1;
-        stems.push({ x: d.x + Math.cos(a) * 0.12, y: d.y + 0.16 * s, z: d.z + Math.sin(a) * 0.12, sx: 0.08, sy: 0.32 * s, sz: 0.08, c: i === 1 ? 0x5cc24a : 0x4aa838 });
+    if (biome === 'hell') {
+      // 🔥 地獄：焦黑玄武岩、炙熱餘燼、熔岩裂縫（完全不放綠草與花朵）
+      if (d.type === 'tuft') {
+        normalParts.push({ x: d.x, y: d.y + 0.14 * s, z: d.z, sx: 0.34 * s, sy: 0.28 * s, sz: 0.30 * s, c: 0x261f23 });
+        normalParts.push({ x: d.x + 0.16, y: d.y + 0.09 * s, z: d.z - 0.12, sx: 0.22 * s, sy: 0.18 * s, sz: 0.22 * s, c: 0x3b292c });
+        glowParts.push({ x: d.x - 0.08, y: d.y + 0.06, z: d.z + 0.1, sx: 0.12 * s, sy: 0.06, sz: 0.12 * s, c: 0xff5722 });
+      } else {
+        // 熔岩裂縫＋焦岩邊框＋餘燼
+        normalParts.push({ x: d.x, y: d.y + 0.04, z: d.z, sx: 0.52 * s, sy: 0.08, sz: 0.28 * s, c: 0x1c1417 });
+        glowParts.push({ x: d.x, y: d.y + 0.065, z: d.z, sx: 0.38 * s, sy: 0.05, sz: 0.12 * s, c: 0xff6d00 });
+        glowParts.push({ x: d.x + 0.05, y: d.y + 0.14 * s, z: d.z, sx: 0.10 * s, sy: 0.18 * s, sz: 0.10 * s, c: 0xffab00 });
+      }
+    } else if (biome === 'tundra') {
+      // ❄️ 冰原：雪堆、覆霜枯枝、冰晶簇（完全不放綠草與彩色花朵）
+      if (d.type === 'tuft') {
+        normalParts.push({ x: d.x, y: d.y + 0.09 * s, z: d.z, sx: 0.44 * s, sy: 0.18 * s, sz: 0.40 * s, c: 0xe6f3fc });
+        normalParts.push({ x: d.x + 0.14, y: d.y + 0.06 * s, z: d.z + 0.1, sx: 0.26 * s, sy: 0.12 * s, sz: 0.26 * s, c: 0xcbe4f6 });
+        normalParts.push({ x: d.x - 0.06, y: d.y + 0.20 * s, z: d.z, sx: 0.07, sy: 0.26 * s, sz: 0.07, c: 0x8fb8d6 });
+      } else {
+        // 冰晶簇
+        glowParts.push({ x: d.x, y: d.y + 0.28 * s, z: d.z, sx: 0.16 * s, sy: 0.56 * s, sz: 0.16 * s, c: 0x7dd3fc });
+        glowParts.push({ x: d.x + 0.14, y: d.y + 0.18 * s, z: d.z + 0.08, sx: 0.12 * s, sy: 0.36 * s, sz: 0.12 * s, c: 0x38bdf8 });
+        normalParts.push({ x: d.x - 0.11, y: d.y + 0.13 * s, z: d.z - 0.07, sx: 0.13 * s, sy: 0.26 * s, sz: 0.13 * s, c: 0xe0f2fe });
+      }
+    } else if (biome === 'sky_islands') {
+      if (d.type === 'tuft') {
+        normalParts.push({ x: d.x, y: d.y + 0.08 * s, z: d.z, sx: 0.38 * s, sy: 0.14 * s, sz: 0.38 * s, c: 0xe0f2fe });
+        normalParts.push({ x: d.x, y: d.y + 0.18 * s, z: d.z, sx: 0.10, sy: 0.24 * s, sz: 0.10, c: 0x67e8f9 });
+      } else {
+        glowParts.push({ x: d.x, y: d.y + 0.24 * s, z: d.z, sx: 0.18 * s, sy: 0.44 * s, sz: 0.18 * s, c: 0xfde047 });
+        normalParts.push({ x: d.x, y: d.y + 0.06, z: d.z, sx: 0.32 * s, sy: 0.12, sz: 0.32 * s, c: 0xf8fafc });
+      }
+    } else if (biome === 'boss_rush' || biome === 'endless') {
+      if (d.type === 'tuft') {
+        normalParts.push({ x: d.x, y: d.y + 0.12 * s, z: d.z, sx: 0.30 * s, sy: 0.24 * s, sz: 0.30 * s, c: 0x2e1f47 });
+      } else {
+        glowParts.push({ x: d.x, y: d.y + 0.26 * s, z: d.z, sx: 0.15 * s, sy: 0.50 * s, sz: 0.15 * s, c: biome === 'boss_rush' ? 0xf43f5e : 0xa855f7 });
       }
     } else {
-      stems.push({ x: d.x, y: d.y + 0.18 * s, z: d.z, sx: 0.06, sy: 0.36 * s, sz: 0.06, c: 0x3f9a3a });
-      petals.push({ x: d.x, y: d.y + 0.4 * s, z: d.z, sx: 0.26 * s, sy: 0.14, sz: 0.26 * s, c: d.color });
-      petals.push({ x: d.x, y: d.y + 0.44 * s, z: d.z, sx: 0.1, sy: 0.08, sz: 0.1, c: 0xfff59d });
+      // 🌿 平原 / 主城：翠綠草叢與繽紛花朵
+      if (d.type === 'tuft') {
+        for (let i = 0; i < 3; i++) {
+          const a = d.rot + i * 2.1;
+          normalParts.push({ x: d.x + Math.cos(a) * 0.12, y: d.y + 0.16 * s, z: d.z + Math.sin(a) * 0.12, sx: 0.08, sy: 0.32 * s, sz: 0.08, c: i === 1 ? 0x5cc24a : 0x4aa838 });
+        }
+      } else {
+        normalParts.push({ x: d.x, y: d.y + 0.18 * s, z: d.z, sx: 0.06, sy: 0.36 * s, sz: 0.06, c: 0x3f9a3a });
+        normalParts.push({ x: d.x, y: d.y + 0.4 * s, z: d.z, sx: 0.26 * s, sy: 0.14, sz: 0.26 * s, c: d.color });
+        normalParts.push({ x: d.x, y: d.y + 0.44 * s, z: d.z, sx: 0.1, sy: 0.08, sz: 0.1, c: 0xfff59d });
+      }
     }
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
-  for (const list of [stems, petals]) {
-    if (!list.length) continue;
-    const mesh = new THREE.InstancedMesh(boxGeo, new THREE.MeshLambertMaterial(), list.length);
+  const emitInst = (list, emissiveHex) => {
+    if (!list.length) return;
+    const mat = emissiveHex
+      ? new THREE.MeshLambertMaterial({ emissive: emissiveHex, emissiveIntensity: 0.45 })
+      : new THREE.MeshLambertMaterial();
+    const mesh = new THREE.InstancedMesh(boxGeo, mat, list.length);
     list.forEach((b, i) => {
       pos.set(b.x, b.y, b.z); sc.set(b.sx, b.sy, b.sz);
       m.compose(pos, q, sc); mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, col.setHex(b.c));
     });
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    decorGroup.add(mesh);
+  };
+  emitInst(normalParts, 0);
+  emitInst(glowParts, biome === 'hell' ? 0xb71c1c : biome === 'tundra' ? 0x0284c7 : 0x6d28d9);
+}
+
+// ---------- 地區專屬場景布置與水晶底座風格（純視覺，不擋路也不佔玩家建造地塊）----------
+function buildBiomeLandmarks(biome = currentBiome) {
+  clearGroupMeshes(biomeLandmarkGroup);
+  // 同步調整核心水晶底座配色（不同地區底座材質不同）
+  if (corePedestalBlocks.length) {
+    const stoneCol = biome === 'hell' ? 0x2d1f24 : biome === 'tundra' ? 0x8bb6d4 : biome === 'sky_islands' ? 0xdbeafe : biome === 'endless' ? 0x312e59 : 0x8d8f96;
+    const centerCol = biome === 'hell' ? 0xb91c1c : biome === 'tundra' ? 0x38bdf8 : biome === 'sky_islands' ? 0xf59e0b : biome === 'endless' ? 0x7c3aed : 0x5c6bc0;
+    for (const blk of corePedestalBlocks) {
+      blk.mesh.material.color.setHex(blk.center ? centerCol : stoneCol);
+    }
+  }
+  if (biome === 'hub') { biomeLandmarkGroup.visible = false; return; }
+  biomeLandmarkGroup.visible = true;
+
+  const addBox = (w, h, d, color, x, y, z, emissive = 0, ry = 0) => {
+    const mat = emissive
+      ? new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: 0.65 })
+      : new THREE.MeshLambertMaterial({ color });
+    const mesh = new THREE.Mesh(boxGeo, mat);
+    mesh.scale.set(w, h, d);
+    mesh.position.set(x, y, z);
+    if (ry) mesh.rotation.y = ry;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    biomeLandmarkGroup.add(mesh);
+    return mesh;
+  };
+
+  if (biome === 'tundra') {
+    // ❄️ 冰原：核心周圍冰錐拱柱 + 外圍冰山浮島與巨型冰晶拱門
+    for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
+      addBox(0.38, 2.3, 0.38, 0x7dd3fc, CORE_POS.x + ox, CORE_POS.y + 1.15, CORE_POS.z + oz, 0x0284c7, Math.PI / 4);
+    }
+    // 怪物水晶旁冰牆尖柱
+    for (const [ox, oz] of [[-2.1, -1.8], [-2.1, 1.8], [2.1, -1.8], [2.1, 1.8]]) {
+      addBox(0.65, 3.2, 0.65, 0x93c5fd, CRYSTAL_POS.x + ox, CRYSTAL_POS.y + 1.6, CRYSTAL_POS.z + oz, 0x0369a1);
+      addBox(0.4, 1.4, 0.4, 0xe0f2fe, CRYSTAL_POS.x + ox, CRYSTAL_POS.y + 3.8, CRYSTAL_POS.z + oz, 0x38bdf8);
+    }
+    // 場地南北兩側外圍漂浮冰山與冰柱（位於建造/路徑區外側）
+    const icebergs = [
+      [10, -14, 4.2, 3.4], [20, -13, 3.6, 4.6], [10, 14, 4.0, 3.2], [20, 13, 3.8, 4.2],
+      [-11, -10, 3.5, 3.8], [-11, 10, 3.5, 3.4], [34, -9, 4.5, 5.2], [34, 9, 4.5, 4.8],
+    ];
+    for (const [x, z, w, h] of icebergs) {
+      addBox(w, 1.4, w * 0.9, 0xdbeafe, x, FLOOR_Y - 1.2, z);
+      addBox(w * 0.55, h, w * 0.55, 0xbae6fd, x, FLOOR_Y - 0.5 + h / 2, z, 0x0284c7, 0.35);
+      addBox(w * 0.28, h * 0.65, w * 0.28, 0xe0f2fe, x + w * 0.22, FLOOR_Y - 0.5 + h * 0.32, z - w * 0.15, 0x38bdf8);
+    }
+  } else if (biome === 'hell') {
+    // 🔥 地獄：核心旁黑曜石熔岩火盆 + 怪物島黑曜石角門 + 外圍熔岩火山岩柱
+    for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
+      addBox(0.5, 1.9, 0.5, 0x1c1417, CORE_POS.x + ox, CORE_POS.y + 0.95, CORE_POS.z + oz);
+      addBox(0.36, 0.45, 0.36, 0xff5722, CORE_POS.x + ox, CORE_POS.y + 2.1, CORE_POS.z + oz, 0xd84315);
+    }
+    // 怪物水晶後方地獄黑曜石拱門
+    addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z - 2.3);
+    addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z + 2.3);
+    addBox(0.9, 0.9, 5.8, 0x2a181e, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z);
+    addBox(0.5, 0.5, 4.6, 0xff6d00, CRYSTAL_POS.x + 2.5, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z, 0xe65100);
+    // 外圍火山黑曜石尖塔與熔岩火柱
+    const crags = [
+      [11, -13, 3.8, 5.2], [21, -12, 3.2, 6.4], [11, 13, 3.8, 5.0], [21, 12, 3.2, 6.0],
+      [-10, -10, 3.4, 4.8], [-10, 10, 3.4, 4.5], [34, -8, 4.2, 7.0], [34, 8, 4.2, 6.5],
+    ];
+    for (const [x, z, w, h] of crags) {
+      addBox(w, 1.5, w, 0x1c1417, x, FLOOR_Y - 1.2, z);
+      addBox(w * 0.52, h, w * 0.52, 0x291c20, x, FLOOR_Y - 0.5 + h / 2, z);
+      addBox(w * 0.24, h * 0.35, w * 0.24, 0xff5722, x, FLOOR_Y - 0.5 + h + h * 0.12, z, 0xff3d00);
+    }
+  } else if (biome === 'plains') {
+    // 🌿 平原：核心四角溫馨木石燈柱 + 外圍浮空綠樹小島
+    for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
+      addBox(0.28, 1.7, 0.28, 0x7c5434, CORE_POS.x + ox, CORE_POS.y + 0.85, CORE_POS.z + oz);
+      addBox(0.42, 0.42, 0.42, 0xfef08a, CORE_POS.x + ox, CORE_POS.y + 1.85, CORE_POS.z + oz, 0xf59e0b);
+    }
+    const islets = [
+      [11, -13], [21, -12], [11, 13], [21, 12], [-10, -10], [-10, 10],
+    ];
+    for (const [x, z] of islets) {
+      addBox(3.4, 0.8, 3.4, 0x5cb85c, x, FLOOR_Y - 0.8, z);
+      addBox(3.2, 1.0, 3.2, 0x8b6b4a, x, FLOOR_Y - 1.7, z);
+      addBox(0.55, 2.4, 0.55, 0x6d4c33, x, FLOOR_Y + 0.8, z);
+      addBox(2.2, 1.6, 2.2, 0x3f9a3a, x, FLOOR_Y + 2.4, z);
+      addBox(1.4, 1.0, 1.4, 0x5cc24a, x, FLOOR_Y + 3.5, z);
+    }
+  } else {
+    // ☁️ 天空島 / 👹 Boss 連戰 / 🌌 無盡：浮空方尖碑柱
+    const obCol = biome === 'sky_islands' ? 0xf8fafc : biome === 'boss_rush' ? 0x2a1420 : 0x1e1b4b;
+    const glowCol = biome === 'sky_islands' ? 0x38bdf8 : biome === 'boss_rush' ? 0xf43f5e : 0xa855f7;
+    const pts = [[12, -13], [22, -12], [12, 13], [22, 12], [-10, -10], [-10, 10]];
+    for (const [x, z] of pts) {
+      addBox(1.4, 5.5, 1.4, obCol, x, FLOOR_Y + 1.8, z);
+      addBox(0.7, 0.7, 0.7, glowCol, x, FLOOR_Y + 5.1, z, glowCol, Math.PI / 4);
+    }
   }
 }
 
 // ---------- 核心水晶 & 多方向怪物水晶（最多 4 座）----------
-let coreCrystal = null, coreRing = null;
+let coreCrystal = null, coreRing = null, corePedestal = null;
+const corePedestalBlocks = [];
 let monsterCrystal = null, monsterCrystalGroup = null, monsterLight = null, monsterRing = null;
 const monsterCrystalViews = new Map(); // islandId -> { root, crystalGroup, ring, light, beacon, label, pos, id, connected }
 let shatterTimer = 0;
@@ -518,12 +678,23 @@ function syncMonsterIslands(count, islandsList) {
 function buildLandmarks() {
   const C = CORE_POS;
   const core = new THREE.Group();
-  const stone = lambert(0x8d8f96);
+  corePedestal = new THREE.Group();
+  corePedestal.position.y = C.y;
+  corePedestalBlocks.length = 0;
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-    const b = new THREE.Mesh(boxGeo, Math.abs(dx) + Math.abs(dz) === 0 ? lambert(0x5c6bc0) : stone);
-    b.position.set(dx, C.y + 0.5, dz); b.castShadow = true; core.add(b);
+    const isCenter = Math.abs(dx) + Math.abs(dz) === 0;
+    const mat = new THREE.MeshLambertMaterial({ color: isCenter ? 0x5c6bc0 : 0x8d8f96 });
+    const b = new THREE.Mesh(boxGeo, mat);
+    b.position.set(dx, 0.5, dz); b.castShadow = true; corePedestal.add(b);
+    corePedestalBlocks.push({ mesh: b, center: isCenter });
   }
-  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.5), stone); b.position.set(dx, C.y + 1.4, dz); core.add(b); }
+  for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const mat = new THREE.MeshLambertMaterial({ color: 0x8d8f96 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.5), mat);
+    b.position.set(dx, 1.4, dz); corePedestal.add(b);
+    corePedestalBlocks.push({ mesh: b, center: false });
+  }
+  core.add(corePedestal);
   coreCrystal = new THREE.Group();
   const blue = new THREE.MeshLambertMaterial({ color: 0x4fc3f7, emissive: 0x1565c0, emissiveIntensity: 0.8 });
   coreCrystal.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.6, 0.9), blue));
@@ -2125,36 +2296,7 @@ function updateEnvironment(dt, t) {
 
 // ---------------- build mode ----------------
 let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove | removeTower
-let movingTowerId = null;
-const moveBannerEl = document.createElement('div');
-moveBannerEl.id = 'moveBanner';
-moveBannerEl.className = 'moveBanner hidden';
-document.body.appendChild(moveBannerEl);
-function startMoveTower(towerId) {
-  const tv = towerViews.get(towerId);
-  if (!tv) return;
-  if (tv.ownerId !== me.id) { showMsg('只能搬移自己建造的防禦塔'); return; }
-  if ((me.gold || 0) < TOWER_MOVE_COST) { showMsg('金幣不足，搬移需要 ' + TOWER_MOVE_COST + 'G'); return; }
-  closeTowerInspector();
-  movingTowerId = towerId;
-  buildMode = false;
-  $('buildBar').classList.remove('on');
-  document.body.classList.remove('buildOn');
-  $('crosshair').classList.add('build');
-  const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
-  const bDef = getTowerBranchDef(tv.type, tv.branch);
-  moveBannerEl.innerHTML = '<span>📦 搬移中：<b>' + esc(def.name) + ' Lv.' + tv.level + (bDef ? '（' + esc(bDef.name) + '）' : '') + '</b>（費用 ' + TOWER_MOVE_COST + 'G）— 左鍵點目標地板放下 · 右鍵或 Esc 取消</span><button type="button" id="cancelMoveBtn">取消</button>';
-  moveBannerEl.classList.remove('hidden');
-  const cb = $('cancelMoveBtn');
-  if (cb) cb.onclick = (e) => { e.stopPropagation(); cancelMoveTower(); };
-  ghost.visible = true;
-}
-function cancelMoveTower() {
-  if (!movingTowerId) return;
-  movingTowerId = null;
-  moveBannerEl.classList.add('hidden');
-  if (!buildMode) { ghost.visible = false; hideRangeRing(); $('crosshair').classList.remove('build'); }
-}
+
 const ghost = new THREE.Group();
 const ghostMat = new THREE.MeshLambertMaterial({ color: 0x00ff00, transparent: true, opacity: 0.45, depthWrite: false });
 const ghostTower = new THREE.Group();
@@ -2206,7 +2348,6 @@ const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoado
 
 function setBuildMode(on) {
   if (on && hub.phase !== 'combat') { showMsg('主城安全島不能建造，請先面向中央 💎 核心按 [E] 選擇關卡出征'); on = false; }
-  if (on && movingTowerId) cancelMoveTower();
   buildMode = on;
   clearHeldButtons();
   if (on && !['floor', 'remove', 'removeTower', ...activeSlots()].includes(buildType)) {
@@ -2273,48 +2414,6 @@ function findDismantleTarget() {
 }
 
 function updateGhost() {
-  if (movingTowerId) {
-    const mtv = towerViews.get(movingTowerId);
-    if (!mtv) { cancelMoveTower(); return; }
-    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-    const o = raycaster.ray.origin, d = raycaster.ray.direction;
-    let hit = null;
-    if (d.y < -0.01) {
-      const t = (FLOOR_Y - o.y) / d.y;
-      if (t > 0 && t < 80) hit = o.clone().addScaledVector(d, t);
-    }
-    if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 6);
-    const { gx, gz } = worldToTile(hit.x, hit.z);
-    const x = gx * TILE_SIZE, z = gz * TILE_SIZE;
-    ghostCell = { x, z, gx, gz };
-    const ck = tkey(gx, gz);
-    const oldT = worldToTile(mtv.group.position.x, mtv.group.position.z);
-    const sameTile = oldT.gx === gx && oldT.gz === gz;
-    const tList = towerList();
-    const others = tList.filter((tw) => tw.id !== movingTowerId);
-    const def = TOWER_DEFS[mtv.type] || TOWER_DEFS.mg;
-    ghostTower.visible = true;
-    ghostFloor.visible = false;
-    ghostValid = !sameTile && playerTiles.has(ck) && ck !== '0,0' && !isAnyMonsterCrystalTile(gx, gz, gs.unlockedIslands || 1) && canBuildTower(x, z, playerTiles, others) && (me.gold || 0) >= TOWER_MOVE_COST;
-    if (ghostValid && !def.walkable) {
-      const curBlock = blockingTowerTilesOf(tList);
-      const nextBlock = blockingTowerTilesOf(others);
-      nextBlock.add(ck);
-      const n = Math.max(1, gs.unlockedIslands || 1);
-      for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
-        if (findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, curBlock)) {
-          if (!findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, nextBlock)) { ghostValid = false; break; }
-        }
-      }
-    }
-    ghostMat.color.setHex(ghostValid ? 0x38bdf8 : 0xff1744);
-    ghostMat.opacity = 0.55;
-    ghost.position.set(x, FLOOR_Y, z);
-    ghost.visible = true;
-    const st = computeTowerCombatStats(mtv.type, mtv.level || 1, mtv.gears || [], mtv.techBonus || null, false, mtv.branch || null);
-    showRangeRing(x, z, st.globalRange ? 16 : st.range, 0x38bdf8, !ghostValid);
-    return;
-  }
   if (!buildMode) { ghost.visible = false; hideRangeRing(); return; }
   hideRangeRing();
   // 瞄準已蓋好的砲台（任何建造工具，包括 [6] 拆砲台）：顯示該塔目前實際射程
@@ -2593,14 +2692,6 @@ function buildHoldTick() {
 function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; }
 canvas.addEventListener('mousedown', (e) => {
   if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId) return;
-  if (movingTowerId) {
-    if (e.button === 2) { cancelMoveTower(); return; }
-    if (e.button === 0) {
-      if (!ghostCell || !ghostValid) { showMsg((me.gold || 0) < TOWER_MOVE_COST ? '金幣不足（需要 ' + TOWER_MOVE_COST + 'G）' : '這裡不能搬移（請選其他已擴建的合法地板，且不能封死怪物路線）'); return; }
-      send({ type: 'move_tower', towerId: movingTowerId, x: ghostCell.x, z: ghostCell.z });
-    }
-    return;
-  }
   if (buildMode) {
     if (e.button === 0) {
       tryPlace();
@@ -2913,7 +3004,7 @@ function handle(m) {
       pendingTiles.clear(); startPingLoop();
       playerTiles = new Set(m.playerTiles || []); monsterTiles = new Set(m.monsterTiles || []);
       if (!playerTiles.size) { const t = createInitialTiles(); playerTiles = t.playerTiles; monsterTiles = t.monsterTiles; }
-      buildSea(); buildInitialTiles(); buildFlowers(); buildLandmarks();
+      buildSea(); buildInitialTiles(); buildLandmarks(); buildFlowers(currentBiome); buildBiomeLandmarks(currentBiome);
       blockCells = new Set(['0,0', '27,0']);
       const self = m.players.find((p) => p.id === m.id);
       me.name = self.name;
@@ -3267,25 +3358,8 @@ function handle(m) {
       break;
     }
     case 'tower_target_rejected': showMsg(m.reason); break;
-    case 'tower_moved': {
-      audio.playSfx('placeTower');
-      if (m.tower && m.tower.redeployBuff) floatText('⚡ 部署超載 6s', m.tower.x, (m.tower.y || 0) + 2.3, m.tower.z, '#fde047', false);
-      if (m.by === me.id) {
-        if (m.gold !== undefined) me.gold = m.gold;
-        cancelMoveTower();
-      }
-      if (m.towers) syncTowers(m.towers);
-      if (m.tower) {
-        burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0x38bdf8, 16, 4);
-        floatText('📦 已搬移 (-' + (m.cost || TOWER_MOVE_COST) + 'G)', m.tower.x, m.tower.y + 3.4, m.tower.z, '#7dd3fc');
-      }
-      updateHud();
-      if (m.by === me.id) showMsg('📦 防禦塔已搬移（花費 ' + (m.cost || TOWER_MOVE_COST) + 'G）');
-      break;
-    }
     case 'tower_move_rejected': {
-      if (m.gold !== undefined) { me.gold = m.gold; updateHud(); }
-      showMsg(m.reason);
+      if (m.reason) showMsg(m.reason);
       break;
     }
     case 'gear_fx': handleGearFx(m); break;
@@ -4623,7 +4697,7 @@ function tick() {
   floatersThisFrame = 0;
   const dt = Math.min(0.05, clock.getDelta());
   elapsed += dt;
-  if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; coreCrystal.position.y = CORE_POS.y + 3.0 + Math.sin(elapsed * 2) * 0.2; coreRing.rotation.z += dt * 0.8; }
+  if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; const baseY = hubActive() ? CORE_POS.y + 1.65 : CORE_POS.y + 3.0; coreCrystal.position.y = baseY + Math.sin(elapsed * 2) * (hubActive() ? 0.08 : 0.2); coreRing.rotation.z += dt * 0.8; }
   for (const view of monsterCrystalViews.values()) {
     if (!view.crystalGroup.visible) continue;
     const active = gs.crystalState === 'active';
@@ -4985,7 +5059,6 @@ function closeTowerInspector() {
 }
 
 function toggleTowerInspector() {
-  if (movingTowerId) { cancelMoveTower(); return; }
   if (inspectTowerId) { closeTowerInspector(); return; }
   const tv = inspectTarget || findInspectTarget();
   if (tv) openTowerInspector(tv);
@@ -5043,9 +5116,12 @@ function renderTowerInspector() {
       const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
       const tpl = GEAR_TEMPLATES[g.templateId] || {};
       const gs = computeGearStats(g, tv.type);
+      const traitText = tpl.trait && GEAR_TRAIT_DESC[tpl.trait] ? GEAR_TRAIT_DESC[tpl.trait] : (tpl.desc || '');
       gearHtml += '<div class="tiGear" style="border-color:' + r.color + '">'
         + '<b style="color:' + r.color + '">' + (tpl.icon || '⚙') + ' ' + esc(g.name || (GEAR_TEMPLATES[g.templateId] && GEAR_TEMPLATES[g.templateId].name) || g.templateId) + (g.level ? ' +' + g.level : '') + '</b>'
-        + '<small>' + gs.tags.map(esc).join('<br>') + '</small></div>';
+        + (traitText ? '<div class="tiGearTrait">✨ ' + esc(traitText) + '</div>' : '')
+        + (gs.tags.length ? '<div class="tiGearNums">' + gs.tags.map(esc).join(' · ') + '</div>' : '')
+        + '</div>';
     } else {
       gearHtml += '<div class="tiGear empty">空槽位 ' + (i + 1) + '<br><small>可於大廳配置</small></div>';
     }
@@ -5065,14 +5141,14 @@ function renderTowerInspector() {
   const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
   inspectorEl.innerHTML = '<div class="tiCard">'
     + '<div class="tiHead"><div class="tiIco">' + icon(def.icon) + '</div>'
-    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span>' + (tv.redeployBuff ? '<span class="tiRedeployBadge">⚡ 部署超載中</span>' : '') + '</h2>'
+    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span></h2>'
     + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
     + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
     + '<div class="tiBody">'
     + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
     + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
     + '</div>'
-    + (st.effects.length ? '<div class="tiEffects">' + st.effects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
+    + ((st.combatEffects && st.combatEffects.length) ? '<div class="tiEffects">' + st.combatEffects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
     + '</div>'
     + techBonusLineHtml(tvTech)
     + (warGodOn ? '<div class="warGodLine">🔥 戰神鼓舞中（攻速 +15%）</div>' : '')
@@ -5083,14 +5159,29 @@ function renderTowerInspector() {
         + '<button type="button" class="tiTab' + (inspectorTab === 'combat' ? ' on' : '') + '" data-ti="tab" data-tab="combat">⚔️ 戰鬥設定</button>'
         + '<button type="button" class="tiTab' + (inspectorTab === 'gear' ? ' on' : '') + '" data-ti="tab" data-tab="gear">⚙️ 裝備共鳴（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）' + (synCnt ? '<span class="tiTabBadge">✨' + synCnt + '</span>' : '') + '</button>'
         + '</div>';
-      const metaLines = '<div class="tiRefundNote small">♻️ 拆塔退費 ' + Math.round(refundRate * 100) + '%' + (refundRate > 0.7 ? '（含精準拆解）' : '') + ' · 📦 搬移觸發 6 秒部署超載（攻速 +35%／傷害 +15%）</div>'
+      const metaLines = '<div class="tiRefundNote small">♻️ 拆塔退費 ' + Math.round(refundRate * 100) + '%' + (refundRate > 0.7 ? '（含精準拆解）' : '') + '</div>'
         + (auraBuff ? '<div class="auraBuffLine">✨ 受到光環輔助（攻速 +' + Math.round(auraBuff.rate * 100) + '%／暴擊 +' + Math.round(auraBuff.crit * 100) + '%／暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%' + (auraBuff.rangePct ? '／射程 +' + Math.round(auraBuff.rangePct * 100) + '%' : '') + '）' + (auraBuff.count > 1 ? ' · ' + auraBuff.count + ' 座覆蓋' : '') + '</div>' : '');
       if (inspectorTab === 'gear') {
         const pairList = EXCLUSIVE_PAIR_SYNERGIES[tv.type] || [];
         const actIds = new Set(synInfo.ids || []);
         const eqIds = new Set((gears || []).map((x) => x.templateId));
+        const setVars = TOWER_EXCLUSIVE_SET_VARIANTS[tv.type];
+        const activeVarKey = synInfo.exclusiveSetVariant ? synInfo.exclusiveSetVariant.variant : null;
+        const setVarGuide = setVars
+          ? '<div class="tiSec tiSetVarGuide"><h3>👑 專屬三件套變化（依所裝 3 件組合決定效果）</h3>'
+            + ['classic', 'varA', 'varB', 'hybrid'].map((vk) => {
+                const sv = setVars[vk];
+                if (!sv) return '';
+                const on = activeVarKey === vk;
+                return '<div class="tiPairRow' + (on ? ' on' : '') + '">'
+                  + '<div class="tiPairTop"><b>' + sv.icon + ' ' + esc(sv.title) + '</b><span class="tiPairReq">' + esc(sv.tag) + '</span>'
+                  + (on ? '<span class="tiPairOn">✓ 生效中</span>' : '') + '</div>'
+                  + '<div class="tiPairDesc">' + esc(sv.desc) + '</div></div>';
+              }).join('')
+            + '</div>'
+          : '';
         const pairGuide = pairList.length
-          ? '<div class="tiSec tiPairGuide"><h3>🔗 本塔專屬兩件配合（5 選 3 自由構築 · 任 3 件不同專屬觸發三件套）</h3>'
+          ? '<div class="tiSec tiPairGuide"><h3>🔗 本塔專屬兩件配合（指定 2 件同時裝備即觸發）</h3>'
             + pairList.map((pr) => {
                 const on = actIds.has(pr.id);
                 const n0 = (GEAR_TEMPLATES[pr.items[0]]?.icon || '') + (GEAR_TEMPLATES[pr.items[0]]?.name || pr.items[0]);
@@ -5107,6 +5198,7 @@ function renderTowerInspector() {
         return tabBar
           + synergyHtml(gears, tv.type)
           + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
+          + setVarGuide
           + pairGuide;
       }
       const isMine = tv.ownerId === me.id;
@@ -5182,7 +5274,7 @@ function renderTowerInspector() {
     + '</div>'
     + '<div class="tiFoot"><div class="tiActions">'
     + '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>'
-    + '<button type="button" class="tiMoveBtn" data-ti="move"' + (tv.ownerId !== me.id || (me.gold || 0) < TOWER_MOVE_COST ? ' disabled' : '') + '>📦 搬移防禦塔<br><small>' + (tv.ownerId !== me.id ? '限搬自己的塔' : '花費 ' + TOWER_MOVE_COST + 'G') + '</small></button>'
+
     + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
     + '</div>'
     + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p></div>'
@@ -5210,7 +5302,6 @@ if (inspectorEl) {
     else if (b.dataset.ti === 'combo_toggle') { comboSecOpen = !comboSecOpen; renderTowerInspector(); }
     else if (b.dataset.ti === 'tab' && b.dataset.tab) { inspectorTab = b.dataset.tab; renderTowerInspector(); }
     else if (b.dataset.ti === 'target' && b.dataset.tp) send({ type: 'set_tower_target', towerId: inspectTowerId, targetPriority: b.dataset.tp });
-    else if (b.dataset.ti === 'move') startMoveTower(inspectTowerId);
     else if (b.dataset.ti === 'remove') { send({ type: 'remove_tower', towerId: inspectTowerId }); closeTowerInspector(); }
   });
 }
@@ -5390,7 +5481,6 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
-  if (movingTowerId) { cancelMoveTower(); escJustClosedInv = performance.now(); return; }
   if (lobbyOpen) { closeLobbyToGame(); return; }
   if (inspectTowerId) { closeTowerInspector(); escJustClosedInv = performance.now(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
@@ -5493,6 +5583,8 @@ function applyBiome(name) {
   }
   if (seaFloorMesh) seaFloorMesh.material.color.setHex(d.floor);
   setWeather(d.weather);
+  buildFlowers(b);
+  buildBiomeLandmarks(b);
   markTilesDirty();
   if (!hubActive() && typeof updateTopHud === 'function') updateTopHud();
 }
@@ -5611,10 +5703,11 @@ function updateHubVisuals(dt, t) {
   const showNpc = hubActive();
   if (hubGroup.visible !== showNpc) hubGroup.visible = showNpc;
   if (coreCrystal && coreRing) {
-    const sc = showNpc ? 0.62 : 1.0;
+    const sc = showNpc ? 0.40 : 1.0;
     coreCrystal.scale.setScalar(sc);
     coreRing.scale.setScalar(sc);
-    const cy = CORE_POS.y + (showNpc ? 2.2 : 3.0);
+    if (corePedestal) corePedestal.scale.setScalar(showNpc ? 0.58 : 1.0);
+    const cy = CORE_POS.y + (showNpc ? 1.65 : 3.0);
     coreCrystal.position.y = cy + Math.sin((t || 0) * 2) * 0.08;
     coreRing.position.y = cy;
   }
@@ -5931,7 +6024,7 @@ function synergyHtml(gears, towerType) {
   const syn = computeGearSynergies(gears || [], towerType);
   let h = '<div class="synergyBox">';
   if (syn.active.length) h += syn.active.map((a) => '<span class="synBadge' + (a.pair ? ' pair' : '') + '" title="' + esc(a.desc) + '">' + a.icon + ' ' + esc(a.name) + '</span>').join('');
-  else h += '<span class="synNone">尚未觸發裝備共鳴（同塔裝 2 件指定專屬觸發兩件配合，任 3 件不同專屬觸發三件套）</span>';
+  else h += '<span class="synNone">尚未觸發裝備共鳴（指定 2 件專屬觸發兩件配合；不同 3 件組合觸發對應三件套變化）</span>';
   h += syn.hints.map((x) => '<span class="synHint">' + esc(x.text) + '</span>').join('');
   return h + '</div>';
 }

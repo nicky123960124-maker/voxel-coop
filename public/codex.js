@@ -2,7 +2,7 @@
 import { icon } from '/icons.js';
 import {
   TOWER_DEFS, LOADOUT_TOWERS, TOWER_BRANCHES, TOWER_BRANCH_LEVEL, TOWER_COMBOS, getCombosForTower,
-  TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES,
+  TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES,
   TOWER_NO_ANTI_AIR, BOSS_DEFS, BOSS_AFFIXES, STAGES,
 } from '/shared/world.js';
 
@@ -202,23 +202,43 @@ function towerDetailHtml(k) {
   stats.push(['對空攻擊', noAir ? (k === 'aura' ? '— 不攻擊' : '🚫 無法對空') : '✅ 可以']);
   const unlock = TOWER_UNLOCK_STAGE[k] ? '<span class="cxBadge lock">🔒 通關' + esc(STAGE_SHORT_NAMES[TOWER_UNLOCK_STAGE[k]] || '') + '解鎖</span>' : '<span class="cxBadge">預設解鎖</span>';
 
+  const setVars = TOWER_EXCLUSIVE_SET_VARIANTS[k];
+  const setVarHtml = setVars
+    ? '<section class="cxBlock"><h3 class="cxSec">👑 專屬三件套變化（依所選 3 件組合決定效果）</h3>'
+      + '<p class="cxSetRule">同塔裝滿 3 件不同專屬裝備即可觸發三件套：裝齊<b>原版 3 件</b>保留經典效果；改搭<b>第 4 件</b>、<b>第 5 件</b>或<b>同時裝備第 4＋5 件</b>，會各自觸發不同的專屬三件套變化。</p>'
+      + '<div class="cxCombos">'
+      + ['classic', 'varA', 'varB', 'hybrid'].map((vk) => {
+          const sv = setVars[vk];
+          if (!sv) return '';
+          return '<div class="cxCombo cxSetVar" style="--cc:' + (vk === 'classic' ? '#facc15' : vk === 'hybrid' ? '#c084fc' : '#38bdf8') + '"><div class="cxComboHead"><b>' + sv.icon + ' ' + esc(sv.title) + '</b><span>' + esc(sv.tag) + '</span></div><p>' + esc(sv.desc) + '</p></div>';
+        }).join('')
+      + '</div></section>'
+    : '';
+
   return '<div class="cxDHead"><div class="cxDIco">' + icon(d.icon) + '</div><div class="cxDTitle"><h2>' + esc(d.name) + '</h2>'
     + '<div class="cxBadges">' + unlock + '<span class="cxBadge gold">🪙 ' + d.cost + 'G</span>' + (d.support ? '<span class="cxBadge">輔助塔</span>' : '') + '</div></div></div>'
     + '<p class="cxDesc">' + esc(d.desc) + '</p>'
     + '<div class="cxStats">' + stats.map(([a, b]) => '<div class="cxStat"><span>' + esc(a) + '</span><b>' + esc(b) + '</b></div>').join('') + '</div>'
-    + (br ? '<h3 class="cxSec">⭐ Lv' + TOWER_BRANCH_LEVEL + ' 升級分支（二選一，選定後永久保留）</h3><div class="cxBranches">'
+    + (br ? '<section class="cxBlock"><h3 class="cxSec">⭐ Lv' + TOWER_BRANCH_LEVEL + ' 升級分支（二選一，選定後永久保留）</h3><div class="cxBranches">'
       + ['a', 'b'].map((x) => { const v = br[x]; return '<div class="cxBranch" style="--bc:' + v.color + '"><div class="cxBrHead"><b>' + v.icon + ' ' + esc(v.name) + '</b><span>' + esc(v.tag) + '</span></div><p>' + esc(v.desc) + '</p></div>'; }).join('')
-      + '</div>' : '')
-    + '<h3 class="cxSec">🔗 相關組合效果</h3>'
+      + '</div></section>' : '')
+    + '<section class="cxBlock"><h3 class="cxSec">🔗 相關組合效果</h3>'
     + (combos.length ? '<div class="cxCombos">' + combos.map((c) => '<div class="cxCombo" style="--cc:' + c.color + '"><div class="cxComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span>'
       + (c.auraBoost ? '光環輔助塔' : '搭配：' + c.towers.filter((t) => t !== k).map(towerName).map(esc).join('、')) + '</span></div><p>' + esc(c.desc) + '</p></div>').join('') + '</div>'
       : '<p class="cxMuted">目前沒有相關組合效果。</p>')
-    + '<h3 class="cxSec">⚙️ 專屬裝備（5 選 3 配裝' + (set ? ' · 任 3 件不同觸發三件套：' + set.icon + ' ' + esc(set.title) : '') + '）</h3>'
-    + (set ? '<p class="cxSetDesc">' + esc(set.desc) + '</p>' : '')
-    + '<div class="cxGears">' + gears.map((g) => '<div class="cxGear"><b>' + g.icon + ' ' + esc(g.name) + '</b><p>' + esc(g.desc) + '</p></div>').join('') + '</div>'
-    + (pairs.length ? '<h3 class="cxSec">🔗 兩件專屬配合（指定 2 件同時裝備即觸發）</h3><div class="cxCombos">'
+    + '</section>'
+    + setVarHtml
+    + '<section class="cxBlock"><h3 class="cxSec">⚙️ 專屬裝備（5 選 3 配裝）</h3>'
+    + '<div class="cxGears">' + gears.map((g, idx) => {
+        const trait = g.trait && GEAR_TRAIT_DESC[g.trait] ? GEAR_TRAIT_DESC[g.trait] : '';
+        const badge = idx < 3 ? '<span class="cxGearTag orig">原版</span>' : '<span class="cxGearTag ext">擴充</span>';
+        return '<div class="cxGear"><div class="cxGearHead"><b>' + g.icon + ' ' + esc(g.name) + '</b>' + badge + '</div>'
+          + (trait ? '<p class="cxGearTrait">✨ ' + esc(trait) + '</p>' : '')
+          + '<p class="cxGearDesc">' + esc(g.desc) + '</p></div>';
+      }).join('') + '</div></section>'
+    + (pairs.length ? '<section class="cxBlock"><h3 class="cxSec">🔗 兩件專屬配合（指定 2 件同時裝備即觸發）</h3><div class="cxCombos">'
       + pairs.map((pr) => '<div class="cxCombo" style="--cc:#38bdf8"><div class="cxComboHead"><b>' + pr.icon + ' ' + esc(pr.name) + '</b><span>'
-        + esc((GEAR_TEMPLATES[pr.items[0]]?.name || pr.items[0]) + ' ＋ ' + (GEAR_TEMPLATES[pr.items[1]]?.name || pr.items[1])) + '</span></div><p>' + esc(pr.desc) + '</p></div>').join('') + '</div>' : '');
+        + esc((GEAR_TEMPLATES[pr.items[0]]?.name || pr.items[0]) + ' ＋ ' + (GEAR_TEMPLATES[pr.items[1]]?.name || pr.items[1])) + '</span></div><p>' + esc(pr.desc) + '</p></div>').join('') + '</div></section>' : '');
 }
 
 function mobDetailHtml(kind) {

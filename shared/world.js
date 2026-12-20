@@ -487,6 +487,95 @@ export const TOWER_EXCLUSIVE_SET_EFFECTS = {
   flamethrower: { icon: '🔥', title: '烈焰擊退', desc: '火焰將敵人沿路徑往後推（普通怪 0.4 格／Boss 0.1 格，同一敵人每 1.2 秒最多被推一次）並減速 1.4 秒，拖慢前進' },
   charm:        { icon: '💜', title: '魅惑路障', desc: '被迷惑的敵人會擋住其他靠近的怪物，迫使其他怪物停下來攻擊它' },
 };
+
+// 依實際裝備的 3 件不同專屬裝備組合決定三件套變化：
+// - classic（原版 3 件 [0,1,2]）：保留原本經典質變效果
+// - varA（含第 4 件專屬 [3]、不含 [4]）：以第 4 件為核心的流派變化
+// - varB（含第 5 件專屬 [4]、不含 [3]）：以第 5 件為核心的流派變化
+// - hybrid（同時含 [3] 與 [4]＋任 1 件原版）：雙新裝備融合質變
+export const TOWER_EXCLUSIVE_SET_VARIANTS = {
+  mg: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.mg, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🔫', variant: 'varA', tag: '含壓制消音管', title: '鎮壓風暴', desc: '連續攻擊同一目標第 3 發起，對目標周圍 2.5 格造成壓制震盪（35% 傷害並減速 1.2 秒）' },
+    varB:    { icon: '🎯', variant: 'varB', tag: '含曳光標記彈', title: '曳光齊射', desc: '每第 4 發追加 1 發追蹤曳光彈，自動鎖定附近被標記或血量最低的敵人（85% 傷害並延長標記 2 秒）' },
+    hybrid:  { icon: '🔥', variant: 'hybrid', tag: '壓制＋曳光融合', title: '全彈壓制', desc: '攻擊已被標記或壓制減速的目標時，射速暫時提升 45% 並附帶 20% 周圍震盪傷害' },
+  },
+  ice: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.ice, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🧊', variant: 'varA', tag: '含永凍晶核', title: '永凍冰原', desc: '寒霜地帶延長至 3.5 秒、半徑擴大至 3.2 格，範圍內敵人每 0.8 秒受到 25% 寒冰傷害' },
+    varB:    { icon: '❄️', variant: 'varB', tag: '含霜矛凝結器', title: '極寒處刑', desc: '對減速或凍結敵人每第 3 發改射穿刺冰矛，造成 165% 傷害並延長凍結 0.8 秒' },
+    hybrid:  { icon: '💎', variant: 'hybrid', tag: '永凍＋霜矛融合', title: '冰河裂隙', desc: '觸發霜矛斬殺或擊殺受寒敵人時，在原地引爆 3.0 格寒霜波（110% 傷害並凍結周圍敵人 1.0 秒）' },
+  },
+  cannon: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.cannon, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '💥', variant: 'varA', tag: '含破片霰彈艙', title: '破片風暴', desc: '爆炸改為向外飛散 5 枚高爆破片（每枚 45% 傷害，範圍擴大至 5.5 格）' },
+    varB:    { icon: '🌀', variant: 'varB', tag: '含引力震盪彈', title: '重力奇點', desc: '砲彈落地將 4.0 格內普通敵人強烈聚向爆心並減速 1.8 秒，隨即對聚怪核心追加 55% 內爆傷害' },
+    hybrid:  { icon: '💣', variant: 'hybrid', tag: '破片＋引力融合', title: '聚能轟擊', desc: '每次聚怪每拉進 1 名敵人，本次爆炸與破片傷害額外 +12%（最高 +60%）' },
+  },
+  barracks: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.barracks, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🩸', variant: 'varA', tag: '含吸血聖劍', title: '血戰狂潮', desc: '士兵吸血提高至 18% 最大生命，血量低於 60% 時攻速 +40%、傷害 +25%' },
+    varB:    { icon: '👢', variant: 'varB', tag: '含震地戰靴', title: '震地鐵壁', desc: '保留正面擋怪能力，且士兵每第 3 次攻擊釋放 3.2 格震地波（80% 傷害並減速 1.8 秒）' },
+    hybrid:  { icon: '⚔️', variant: 'hybrid', tag: '聖劍＋戰靴融合', title: '不屈先鋒', desc: '保留正面擋怪能力，每次震地波依命中敵人數回復士兵生命（每命中 1 人回 8% 最大生命）' },
+  },
+  spikes: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.spikes, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🧪', variant: 'varA', tag: '含腐蝕毒液槽', title: '劇毒酸沼', desc: '踩到地刺的敵人護甲腐蝕增傷提高至 +24%，且 4 秒內每秒持續流失 35% 地刺傷害' },
+    varB:    { icon: '⚡', variant: 'varB', tag: '含高壓感應板', title: '磁暴地網', desc: '踩中地刺時即使僅 1 名敵人也釋放電弧，連鎖 3.5 格內 2 名敵人（60% 傷害並減速 1.2 秒）' },
+    hybrid:  { icon: '☣️', variant: 'hybrid', tag: '毒液＋感應板融合', title: '感電酸蝕', desc: '已受腐蝕的敵人觸發地刺電弧時，電弧傷害提高至 110% 並額外定身 0.9 秒' },
+  },
+  sniper: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.sniper, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '💎', variant: 'varA', tag: '含折射鏡片', title: '連環折射', desc: '每次命中都有 60% 機率折射至 7 格內高血量敵人（65% 傷害；擊殺時必觸發 85% 傷害）' },
+    varB:    { icon: '🔋', variant: 'varB', tag: '含蓄能電容', title: '過載狙擊', desc: '蓄能等待時間縮短至 1.8 秒，蓄能發射傷害提高至 +85% 且必定暴擊' },
+    hybrid:  { icon: '🎯', variant: 'hybrid', tag: '折射＋蓄能融合', title: '蓄能分光', desc: '蓄能必暴擊命中時，同時向周圍 2 名敵人折射 70% 暴擊雷射' },
+  },
+  aura: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.aura, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '💫', variant: 'varA', tag: '含暴擊共鳴核', title: '暴擊共振', desc: '光環內砲台暴擊時，周圍友軍傷害增幅提高至 +18%（持續 3 秒）並縮短其冷卻 15%' },
+    varB:    { icon: '🔭', variant: 'varB', tag: '含遠距折射陣', title: '廣域折射場', desc: '光環自身覆蓋半徑 +20%，並為友軍提供 +25% 射程增益' },
+    hybrid:  { icon: '✨', variant: 'hybrid', tag: '共鳴核＋折射陣融合', title: '全域超頻陣', desc: '兼具 18% 機率協同齊射與友軍 +20% 射程，暴擊共鳴期間友軍攻速額外 +12%' },
+  },
+  tesla: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.tesla, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🔱', variant: 'varA', tag: '含分叉避雷針', title: '雷網分裂', desc: '連鎖分叉機率提升至 65%，兩條支鏈各額外多彈跳 1 名敵人（各 3 人）' },
+    varB:    { icon: '💥', variant: 'varB', tag: '含接地爆裂核', title: '超載新星', desc: '帶靜電敵人死亡或靜電持續結束時，引爆 3.2 格雷暴新星（95% 傷害並減速 1.2 秒）' },
+    hybrid:  { icon: '⚡', variant: 'hybrid', tag: '避雷針＋爆裂核融合', title: '連鎖雷爆', desc: '每次觸發支鏈分叉時，主目標周圍立即爆發 2.4 格靜電衝擊（55% 傷害並附加靜電）' },
+  },
+  sky_cannon: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.sky_cannon, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🔦', variant: 'varA', tag: '含信號照明彈', title: '軌道標定', desc: '照明區擴大至半徑 4.5 格、持續 5 秒，區內敵人受到全塔傷害 +20%（對飛行怪 +55%；保留全圖射程）' },
+    varB:    { icon: '📡', variant: 'varB', tag: '含高空電磁彈', title: '高空脈衝鎖定', desc: '對飛行怪傷害 +60% 並強麻痺 2.2 秒，落點 3.5 格內地面怪同步減速 1.5 秒（保留全圖射程）' },
+    hybrid:  { icon: '🛰️', variant: 'hybrid', tag: '照明彈＋電磁彈融合', title: '天基壓制網', desc: '照明區內敵人被擊中時附帶電磁共振（+15% 傷害並減速 1.2 秒，對飛行怪 +65%；保留全圖射程）' },
+  },
+  flamethrower: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.flamethrower, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🛢️', variant: 'varA', tag: '含焦油噴灑器', title: '煉獄油海', desc: '燃燒焦油延長至 4.5 秒，踩在焦油上的敵人受到火焰與燃燒傷害 +30%' },
+    varB:    { icon: '🌋', variant: 'varB', tag: '含餘燼爆燃罐', title: '連鎖爆燃', desc: '餘燼爆燃提前至點燃滿 1.4 秒觸發（85% 傷害），並向 2.8 格內擴散點燃' },
+    hybrid:  { icon: '🔥', variant: 'hybrid', tag: '焦油＋餘燼融合', title: '焦油引爆', desc: '焦油上的敵人觸發餘燼爆燃時引發 3.0 格大火爆（100% 傷害並震退 0.3 格）' },
+  },
+  charm: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.charm, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🪞', variant: 'varA', tag: '含幻象折鏡', title: '群體叛亂', desc: '雙重魅惑機率提升至 60%，且被魅惑敵人周圍 2.8 格怪物減速 1.5 秒' },
+    varB:    { icon: '💔', variant: 'varB', tag: '含心碎咒印', title: '心碎連鎖', desc: '魅惑結束爆發擴大至 3.2 格（120% 傷害），魅惑期間目標受到所有塔傷害 +18%' },
+    hybrid:  { icon: '💜', variant: 'hybrid', tag: '折鏡＋咒印融合', title: '鏡像詛咒', desc: '保留被魅惑敵人擋怪能力，且其攻擊周圍敵人時附加 15% 易傷咒印（2.5 秒）' },
+  },
+};
+
+export function resolveExclusiveSetVariant(towerType, equippedTemplateIds) {
+  const exList = towerType && TOWER_EXCLUSIVE_GEARS[towerType];
+  if (!exList || exList.length < 3) return null;
+  const idSet = new Set(Array.isArray(equippedTemplateIds) ? equippedTemplateIds : []);
+  const equippedEx = exList.filter((id) => idSet.has(id));
+  if (equippedEx.length < 3) return null;
+  const has3 = exList[3] ? idSet.has(exList[3]) : false;
+  const has4 = exList[4] ? idSet.has(exList[4]) : false;
+  const variantKey = (has3 && has4) ? 'hybrid' : has3 ? 'varA' : has4 ? 'varB' : 'classic';
+  const vMap = TOWER_EXCLUSIVE_SET_VARIANTS[towerType];
+  if (vMap && vMap[variantKey]) return vMap[variantKey];
+  const base = TOWER_EXCLUSIVE_SET_EFFECTS[towerType];
+  return base ? { ...base, variant: 'classic', tag: '原版 3 件' } : null;
+}
 export const TOWER_EXCLUSIVE_GEARS = Object.fromEntries(
   LOADOUT_TOWERS.map((tk) => [tk, EXCLUSIVE_GEAR_IDS.filter((id) => GEAR_TEMPLATES[id].towerType === tk)])
 );
@@ -718,6 +807,8 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   }
   if (synIds.includes('heavy_overclock')) ratePct += 0.20;
   const exclusiveSet = synIds.includes('exclusive_set');
+  const exclusiveSetVariant = syn.exclusiveSetVariant || null;
+  const exclusiveSetKey = exclusiveSetVariant ? exclusiveSetVariant.variant : null;
   orbitalStrikeChance = Math.min(0.75, +orbitalStrikeChance.toFixed(3));
   if (exclusiveSet && towerType === 'ice') freezeChance += 0.18;
   const innateCrit = def.critChance || 0;
@@ -810,18 +901,26 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (innateCrit) effects.push('💥 天生暴擊 ' + Math.round(innateCrit * 100) + '%');
   if (def.chainJumps) effects.push('⚡ 天生電弧連鎖 ' + def.chainJumps + ' 名敵人＋麻痺 ' + def.paralyze + ' 秒');
   if (orbitalStrikeChance > 0) effects.push('🛰️ 衛星二次落彈 ' + Math.round(orbitalStrikeChance * 100) + '%（轟炸全圖最高血量目標）');
-  if (towerType === 'sky_cannon') effects.push(exclusiveSet ? '🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 +80% 傷害・濺射 ' + splash.toFixed(1) + '）' : '🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 +35% 傷害・濺射 ' + splash.toFixed(1) + '；湊齊專屬三件套提升至 +80%）');
-  if (exclusiveSet && TOWER_EXCLUSIVE_SET_EFFECTS[towerType]) effects.push('👑 專屬質變【' + TOWER_EXCLUSIVE_SET_EFFECTS[towerType].title + '】：' + TOWER_EXCLUSIVE_SET_EFFECTS[towerType].desc);
-  if (towerType === 'flamethrower') effects.push('🔥 扇形烈焰＋持續灼燒 ' + burnDmg + '/秒（' + burnDur.toFixed(1) + '秒）');
-  if (towerType === 'charm') effects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）');
-  for (const tr of traits) if (GEAR_TRAIT_DESC[tr]) effects.push('✨ ' + GEAR_TRAIT_DESC[tr]);
-  if (onHighland) effects.push('🏔️ 高地加成：射程 +20%');
-  if (branchDef) effects.push(branchDef.icon + ' 升級分支【' + branchDef.name + '】：' + branchDef.desc);
+  const baseEffects = [];
+  const gearEffects = [];
+  if (towerType === 'sky_cannon') {
+    const skyAntiAirText = exclusiveSetKey === 'classic' ? '+80%' : exclusiveSetKey === 'hybrid' ? '+65%' : exclusiveSetKey === 'varB' ? '+60%' : exclusiveSetKey === 'varA' ? '+55%' : '+35%';
+    baseEffects.push('🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 ' + skyAntiAirText + ' 傷害・濺射 ' + splash.toFixed(1) + '）');
+  }
+  if (towerType === 'flamethrower') baseEffects.push('🔥 扇形烈焰＋持續灼燒 ' + burnDmg + '/秒（' + burnDur.toFixed(1) + '秒）');
+  if (towerType === 'charm') baseEffects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）');
+  if (onHighland) baseEffects.push('🏔️ 高地加成：射程 +20%');
+  if (branchDef) baseEffects.push(branchDef.icon + ' 升級分支【' + branchDef.name + '】：' + branchDef.desc);
+  if (exclusiveSet && exclusiveSetVariant) gearEffects.push('👑 三件套【' + exclusiveSetVariant.title + '】：' + exclusiveSetVariant.desc);
+  for (const tr of traits) if (GEAR_TRAIT_DESC[tr]) gearEffects.push('✨ ' + GEAR_TRAIT_DESC[tr]);
+  // 保留原本 effects 相容性，同時讓面板可區分基礎戰鬥標籤與裝備效果
+  const combatEffects = [...effects.filter((e) => !e.startsWith('✨ ') && !e.startsWith('👑 ')), ...baseEffects];
+  effects.push(...baseEffects, ...gearEffects);
   if (synIds.includes('storm_chain')) { chainTargets += 2; if (chainChance <= 0) { chainChance = 1; chainDmgRatio = 0.5; } }
   if (synIds.includes('pair_cannon_vortex')) splash = +(splash + 0.4).toFixed(2);
 
   return {
-    towerType, level: lv, branch: activeBranch, branchDef, damage, cooldown, aps, range, globalRange, splash, exclusiveSet, orbitalStrikeChance, traits,
+    towerType, level: lv, branch: activeBranch, branchDef, damage, cooldown, aps, range, globalRange, splash, exclusiveSet, exclusiveSetVariant, exclusiveSetKey, orbitalStrikeChance, traits, combatEffects, gearEffects,
     techBonus: (techDmg || techRate || techRange) ? { dmgPct: +techDmg.toFixed(3), ratePct: +techRate.toFixed(3), rangePct: +techRange.toFixed(3) } : null,
     critChance, critMult,
     splitChance, splitDmgRatio,
@@ -1098,10 +1197,10 @@ export const HUB_STATIONS = [
 ];
 
 export const TARGET_PRIORITY_PERKS = {
-  default:   { label: '預設', perk: '標準均衡模式（無條件穩定輸出）' },
-  first:     { label: '最前面', perk: '攔截專精：對已走過路徑 >50% 的敵人傷害 +12%' },
-  strongest: { label: '血量最高', perk: '破甲專精：對 Boss 與重裝敵人傷害 +15%' },
-  flying:    { label: '飛行中', perk: '防空專精：對飛行敵人傷害 +18%、對空射程 +12%' },
+  default:   { label: '預設', perk: '均衡模式：標準索敵與穩定射擊，無額外條件限制' },
+  first:     { label: '最前面', perk: '攔截壓制：命中已走過路徑 >50% 的敵人時施加 0.9 秒攔截緩速（同目標每 3 秒觸發一次）' },
+  strongest: { label: '血量最高', perk: '破甲標記：命中 Boss、重裝或高血量（>60% HP）目標時附加 3 秒破甲，護甲減半且全隊對其暴擊率 +12%' },
+  flying:    { label: '飛行中', perk: '防空擊墜：對空射程 +15%，命中飛行怪時施加 1.2 秒氣流減速並額外彈跳 1 名 3.5 格內飛行怪（40% 傷害，1.5 秒冷卻）' },
 };
 export const LAUNCH_COUNTDOWN = 5;
 export const RESULT_AUTO_RETURN = 8;
@@ -1358,9 +1457,16 @@ export function computeGearSynergies(gearItems, towerType = null) {
   const add = (id, extra = {}) => { const d = GEAR_SYNERGIES[id]; active.push({ id, icon: d.icon, name: d.name, desc: d.desc, ...extra }); };
   const exSet = towerType && TOWER_EXCLUSIVE_GEARS[towerType];
   const equippedEx = exSet ? exSet.filter((id) => has(id)) : [];
-  if (exSet && exSet.length >= 3 && equippedEx.length >= 3) {
-    const fx = TOWER_EXCLUSIVE_SET_EFFECTS[towerType];
-    add('exclusive_set', fx ? { name: '專屬三件套・' + fx.title, desc: fx.desc } : {});
+  const exclusiveSetVariant = (exSet && exSet.length >= 3 && equippedEx.length >= 3)
+    ? resolveExclusiveSetVariant(towerType, equippedEx)
+    : null;
+  if (exclusiveSetVariant) {
+    add('exclusive_set', {
+      name: '專屬三件套・' + exclusiveSetVariant.title + '（' + exclusiveSetVariant.tag + '）',
+      desc: exclusiveSetVariant.desc,
+      variant: exclusiveSetVariant.variant,
+      variantTag: exclusiveSetVariant.tag,
+    });
   }
   const exPairs = (towerType && EXCLUSIVE_PAIR_SYNERGIES[towerType]) || [];
   for (const pr of exPairs) {
@@ -1407,11 +1513,11 @@ export function computeGearSynergies(gearItems, towerType = null) {
       }
     }
     if (exSet && exSet.length >= 3 && equippedEx.length === 2) {
-      hints.push({ id: 'exclusive_set', text: '👑 專屬三件套：再裝任意 1 件不同的本塔專屬裝備即可觸發' });
+      hints.push({ id: 'exclusive_set', text: '👑 專屬三件套：再裝 1 件不同的本塔專屬裝備即觸發（依所選第 3 件觸發不同三件套變化）' });
     }
     if (sameCount === 2) hints.push({ id: 'same_origin', text: '🌟 同源共鳴：再裝 1 件「' + GEAR_TEMPLATES[sameTpl].name + '」可提升至 ×1.35' });
   }
-  return { active, hints, ids: active.map((a) => a.id), sameCount, sameTpl, sameMult, towerType };
+  return { active, hints, ids: active.map((a) => a.id), sameCount, sameTpl, sameMult, towerType, exclusiveSetVariant };
 }
 
 // ---------- 光環輔助塔 ----------
@@ -1426,13 +1532,18 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
   const def = TOWER_DEFS.aura;
   const hasRangeBoost = Array.isArray(st.traits) && st.traits.includes('aura_range_boost');
   const hasCmdPair = Array.isArray(st.synergies) && st.synergies.includes('pair_aura_command');
+  const setKey = st.exclusiveSetKey || null;
+  const radiusMult = (hasCmdPair ? 1.15 : 1) * (setKey === 'varB' ? 1.20 : 1);
+  const rangePct = setKey === 'varB' ? 0.25 : setKey === 'hybrid' ? 0.20 : (hasRangeBoost ? 0.15 : 0);
+  const baseAssist = setKey === 'classic' ? 0.28 : setKey === 'hybrid' ? 0.18 : 0;
   return {
-    radius: +(st.range * (hasCmdPair ? 1.15 : 1)).toFixed(2),
+    radius: +(st.range * radiusMult).toFixed(2),
     rate: +(def.auraRate * grow * (1 + 0.5 * (st.gearRatePct || 0)) * legion * ocMult).toFixed(3),
     crit: +Math.min(0.5, def.auraCrit * grow * (1 + 0.5 * (st.gearCritChance || 0)) * legion * ocMult).toFixed(3),
     critDmg: +(def.auraCritDmg * grow * (1 + 0.5 * (st.gearCritDmg || 0)) * legion * ocMult).toFixed(3),
-    rangePct: hasRangeBoost ? 0.15 : 0,
-    assistChance: (st.exclusiveSet ? 0.28 : 0) + (hasCmdPair ? 0.08 : 0),
+    rangePct,
+    assistChance: baseAssist + (hasCmdPair ? 0.08 : 0),
+    setKey,
     ward: st.branch === 'b',
     branch: st.branch || null,
     level: lv,
@@ -1600,12 +1711,11 @@ export const MAX_WAVE_MOBS = 45;
 
 // ---------- 防禦塔升級分支（Lv5 解鎖，11 座塔各兩條玩法分支） ----------
 export const TOWER_BRANCH_LEVEL = 5;
-export const TOWER_MOVE_COST = 30;
 export const TARGET_PRIORITIES = [
-  { id: 'default',   label: '預設',     icon: '🎯', desc: '維持防禦塔原本的預設目標邏輯' },
-  { id: 'first',     label: '最前面',   icon: '🏃', desc: '優先攻擊最靠近基地核心的敵人' },
-  { id: 'strongest', label: '血量最高', icon: '💪', desc: '優先攻擊目前血量最高的敵人' },
-  { id: 'flying',    label: '飛行中',   icon: '🪽', desc: '優先攻擊空中飛行怪（無飛行怪或無法對空時自動退回一般目標）' },
+  { id: 'default',   label: '預設',     icon: '🎯', desc: '均衡模式：標準索敵與穩定射擊' },
+  { id: 'first',     label: '最前面',   icon: '🏃', desc: '攔截壓制：優先最前敵人，過半路徑命中施加 0.9 秒緩速' },
+  { id: 'strongest', label: '血量最高', icon: '💪', desc: '破甲標記：優先高血量目標，命中附加 3 秒破甲與全隊 +12% 暴擊率' },
+  { id: 'flying',    label: '飛行中',   icon: '🪽', desc: '防空擊墜：對空射程 +15%，命中飛行怪氣流減速並彈跳另一名飛行怪' },
 ];
 export const TOWER_NO_ANTI_AIR = new Set(['spikes', 'barracks', 'aura']);
 export function isValidTargetPriority(v) {

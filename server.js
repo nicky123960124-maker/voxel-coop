@@ -26,7 +26,7 @@ import {
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
-  TOWER_BRANCH_LEVEL, TOWER_MOVE_COST, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR,
+  TOWER_BRANCH_LEVEL, TOWER_MOVE_COST, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -1975,6 +1975,12 @@ function canTriggerCombo(m, comboId, cdMs, now) {
   m.comboCd[comboId] = now + cdMs;
   return true;
 }
+// ✨🔗 光環共鳴：觸發組合效果的塔若在光環輔助塔範圍內，該組合效果的傷害（與士兵回血）+40%
+function auraComboBoost(t) {
+  return !!(t && auraBuffs.get(t.id));
+}
+function boostComboBonus(mult, boosted) { return boosted ? 1 + (mult - 1) * (1 + AURA_COMBO_BONUS) : mult; }
+function comboLabelOf(label, boosted) { return boosted ? label + ' ✨光環強化' : label; }
 function emitComboFx(comboId, label, color, x, y, z) {
   emitGearFx({ kind: 'combo', comboId, label, color, x: r2(x), y: r2(y), z: r2(z) });
 }
@@ -2001,10 +2007,11 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     const wasFrozenForShatter = (m.freezeLeft || 0) > 0;
     applyTowerHit(t, st, m, Math.max(1, Math.round(hitDmg)), by, mult < 1);
     if (shatterTrigger) {
-      const bonusMult = wasFrozenForShatter ? 0.55 : 0.35;
+      const auraOn = auraComboBoost(t);
+      const bonusMult = (wasFrozenForShatter ? 0.55 : 0.35) * (auraOn ? 1 + AURA_COMBO_BONUS : 1);
       const bonusDmg = Math.max(2, Math.round(hitDmg * bonusMult));
       if (!m._dead) damageMob(by, m, bonusDmg, true, 0, 'split');
-      const fragDmg = Math.max(1, Math.round(hitDmg * 0.25));
+      const fragDmg = Math.max(1, Math.round(hitDmg * 0.25 * (auraOn ? 1 + AURA_COMBO_BONUS : 1)));
       for (const o of [...mobs]) {
         if (o === m || o._dead || o.charmedLeft > 0) continue;
         if (Math.hypot(o.x - m.x, o.z - m.z) <= 2.6) {
@@ -2012,7 +2019,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
           if (!o._dead) o.slowLeft = Math.max(o.slowLeft || 0, 1.0);
         }
       }
-      emitComboFx('frost_shatter', '❄️碎冰爆裂!', '#38bdf8', m.x, m.y + 1.5, m.z);
+      emitComboFx('frost_shatter', comboLabelOf('❄️碎冰爆裂!', auraOn), '#38bdf8', m.x, m.y + 1.5, m.z);
     }
     if (m._dead) continue;
     if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) { m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m); }
@@ -2166,19 +2173,20 @@ function towerTick(dt, now) {
       for (const m of [...inRange]) {
         const wasHit = !m._dead;
         let spDmg = st.damage;
+        const auraOnSp = auraComboBoost(t);
         // 🔥⚙️ 組合效果【熱浪穿刺】：被噴火槍擊退（2.5s內）或燃燒中撞上地刺
         if ((m.flameKnockedUntil || 0) > now && canTriggerCombo(m, 'scorch_impale', 1500, now)) {
-          spDmg = Math.round(st.damage * 2.2);
+          spDmg = Math.round(st.damage * boostComboBonus(2.2, auraOnSp));
           if (!m.boss) m.rootLeft = Math.max(m.rootLeft || 0, 0.8);
-          emitComboFx('scorch_impale', '🔥熱浪穿刺!', '#f87171', m.x, m.y + 1.3, m.z);
+          emitComboFx('scorch_impale', comboLabelOf('🔥熱浪穿刺!', auraOnSp), '#f87171', m.x, m.y + 1.3, m.z);
         } else if ((m.burnLeft || 0) > 0 && canTriggerCombo(m, 'scorch_impale', 1500, now)) {
-          spDmg = Math.round(st.damage * 1.45);
-          emitComboFx('scorch_impale', '🔥灼熱穿刺!', '#fb923c', m.x, m.y + 1.3, m.z);
+          spDmg = Math.round(st.damage * boostComboBonus(1.45, auraOnSp));
+          emitComboFx('scorch_impale', comboLabelOf('🔥灼熱穿刺!', auraOnSp), '#fb923c', m.x, m.y + 1.3, m.z);
         }
         // 💜🛡️ 組合效果【混亂夾擊】：心靈脆弱或與叛徒交戰時被地刺命中
         if (((m.psychicLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - m.x, cm.z - m.z) <= 3.2)) && canTriggerCombo(m, 'chaos_ambush', 2000, now)) {
-          spDmg = Math.round(spDmg * 1.35);
-          emitComboFx('chaos_ambush', '💜混亂夾擊!', '#f472b6', m.x, m.y + 1.5, m.z);
+          spDmg = Math.round(spDmg * boostComboBonus(1.35, auraOnSp));
+          emitComboFx('chaos_ambush', comboLabelOf('💜混亂夾擊!', auraOnSp), '#f472b6', m.x, m.y + 1.5, m.z);
         }
         applyTowerHit(t, st, m, spDmg, by, false);
         if (wasHit && !m._dead) {
@@ -2367,8 +2375,9 @@ function towerTick(dt, now) {
       // ⚡ 磁暴雷電塔：命中主目標並麻痺，天生電弧彈跳連鎖 3 名敵人
       const triggerOverload = (m) => {
         if (!m || m._dead || !(m.burnLeft > 0) || !canTriggerCombo(m, 'overload', 2000, now)) return;
-        const ovBase = Math.max(4, Math.round(st.damage * 0.9));
-        emitComboFx('overload', '⚡超載引爆!', '#fb923c', m.x, m.y + 1.6, m.z);
+        const auraOnOv = auraComboBoost(t);
+        const ovBase = Math.max(4, Math.round(st.damage * 0.9 * (auraOnOv ? 1 + AURA_COMBO_BONUS : 1)));
+        emitComboFx('overload', comboLabelOf('⚡超載引爆!', auraOnOv), '#fb923c', m.x, m.y + 1.6, m.z);
         emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
         for (const o of [...mobs]) {
           if (o._dead || o.charmedLeft > 0) continue;
@@ -2427,10 +2436,11 @@ function towerTick(dt, now) {
       if (t.type === 'sniper' && st.branch === 'b' && (target.boss || (target.maxHp > 0 && target.hp / target.maxHp <= 0.40))) baseHitDmg = Math.round(baseHitDmg * 1.45);
       // ⚡🎯 組合效果【導電狙殺】：感電中的敵人被狙擊雷射塔命中
       const snipeConduct = t.type === 'sniper' && (target.electroLeft || 0) > 0 && canTriggerCombo(target, 'conductive_snipe', 2000, now);
-      if (snipeConduct) baseHitDmg = Math.round(baseHitDmg * 1.25);
+      const auraOnSn = snipeConduct && auraComboBoost(t);
+      if (snipeConduct) baseHitDmg = Math.round(baseHitDmg * boostComboBonus(1.25, auraOnSn));
       applyTowerHit(t, st, target, baseHitDmg, by, false);
       if (snipeConduct) {
-        emitComboFx('conductive_snipe', '⚡導電狙殺!', '#22d3ee', target.x, target.y + 1.6, target.z);
+        emitComboFx('conductive_snipe', comboLabelOf('⚡導電狙殺!', auraOnSn), '#22d3ee', target.x, target.y + 1.6, target.z);
         chainLightning(t, st, target, baseHitDmg, by, 2, 0.30);
       }
       // ❄️🔫 組合效果【脆冰連射】：機槍塔連擊寒冰減速／凍結敵人第 5 發擊碎冰層
@@ -2438,8 +2448,9 @@ function towerTick(dt, now) {
         target.mgIceHits = (target.mgIceHits || 0) + 1;
         if (target.mgIceHits >= 5 && canTriggerCombo(target, 'brittle_barrage', 1800, now)) {
           target.mgIceHits = 0;
-          damageMob(by, target, Math.max(2, Math.round(st.damage * 1.8)), true, 0, 'split');
-          emitComboFx('brittle_barrage', '❄️脆冰連射!', '#7dd3fc', target.x, target.y + 1.4, target.z);
+          const auraOnBr = auraComboBoost(t);
+          damageMob(by, target, Math.max(2, Math.round(st.damage * 1.8 * (auraOnBr ? 1 + AURA_COMBO_BONUS : 1))), true, 0, 'split');
+          emitComboFx('brittle_barrage', comboLabelOf('❄️脆冰連射!', auraOnBr), '#7dd3fc', target.x, target.y + 1.4, target.z);
         }
       }
       // 🔩 機槍分支 A【穿甲連射】：每 3 發貫穿後方 4.5 格另一敵人
@@ -2621,9 +2632,10 @@ function soldierTick(sdt) {
           let solDmg = (st.exclusiveSet && inTile.includes(target)) ? Math.round(s.dmg * 1.2) : s.dmg;
           const nowSol = Date.now();
           if (((target.psychicLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - target.x, cm.z - target.z) <= 3.2)) && canTriggerCombo(target, 'chaos_ambush', 2000, nowSol)) {
-            solDmg = Math.round(solDmg * 1.35);
-            for (const allyS of mine) allyS.hp = Math.min(allyS.maxHp, allyS.hp + Math.round(allyS.maxHp * 0.10));
-            emitComboFx('chaos_ambush', '💜混亂夾擊!', '#f472b6', target.x, target.y + 1.5, target.z);
+            const auraOnSol = auraComboBoost(t);
+            solDmg = Math.round(solDmg * boostComboBonus(1.35, auraOnSol));
+            for (const allyS of mine) allyS.hp = Math.min(allyS.maxHp, allyS.hp + Math.round(allyS.maxHp * 0.10 * (auraOnSol ? 1 + AURA_COMBO_BONUS : 1)));
+            emitComboFx('chaos_ambush', comboLabelOf('💜混亂夾擊!', auraOnSol), '#f472b6', target.x, target.y + 1.5, target.z);
           }
           s.hitCount = (s.hitCount || 0) + 1;
           const isAssaultCleave = st.branch === 'b' && s.hitCount % 3 === 0;

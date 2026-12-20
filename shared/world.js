@@ -1584,7 +1584,19 @@ export const TOWER_COMBOS = [
     towers: ['charm', 'barracks', 'spikes'],
     desc: '受迷惑塔心靈震盪或與叛徒交戰的敵人被士兵／地刺命中：傷害 +35% 並為附近士兵回復 10% 血量（冷卻 2.0s）',
   },
+  {
+    id: 'aura_resonance',
+    name: '光環共鳴',
+    icon: '✨🔗',
+    color: '#fde047',
+    towers: ['aura'],
+    auraBoost: true,
+    desc: '光環範圍內的防禦塔觸發任一組合效果時，該組合效果的傷害 +40%（士兵回血也 +40%：10% → 14%），名稱會加上「✨光環強化」',
+  },
 ];
+
+// ✨🔗 光環共鳴：光環範圍內的塔觸發組合效果時，組合傷害的加成倍率
+export const AURA_COMBO_BONUS = 0.40;
 
 export function getCombosForTower(towerType) {
   return TOWER_COMBOS.filter((c) => c.towers.includes(towerType));

@@ -1503,12 +1503,11 @@ function floatText(text, x, y, z, color, crit = false) {
   floaters.push({ sp, life: crit ? 1.0 : 0.72, maxLife: crit ? 1.0 : 0.72, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
 }
 
-// ---------- 組合效果名稱：改用畫面層 DOM 標籤，限制在上方 HUD 下方與快捷列上方，並彼此錯開 ----------
+// ---------- 組合效果名稱：畫面層 DOM 標籤，固定排在畫面左側（左上狀態面板下方），避免蓋住怪物水晶並彼此錯開 ----------
 const comboLayer = document.createElement('div');
 comboLayer.id = 'comboFloatLayer';
 document.body.appendChild(comboLayer);
 const comboLabels = [];
-const _comboProj = new THREE.Vector3();
 function showComboLabel(text, x, y, z, color) {
   // 同名組合連續觸發時只保留最新一個
   for (let i = comboLabels.length - 1; i >= 0; i--) {
@@ -1526,33 +1525,29 @@ function showComboLabel(text, x, y, z, color) {
 function updateComboLabels(dt) {
   if (!comboLabels.length) return;
   const W = window.innerWidth, H = window.innerHeight;
-  const placed = [];
+  // 固定排在畫面左側、左上狀態面板下方，直向堆疊：不跟怪物水晶、角色、右側 #msg 重疊
+  const tl = document.querySelector('.top-left');
+  const tlRect = tl && tl.offsetParent !== null ? tl.getBoundingClientRect() : null;
+  let y = Math.max(140, tlRect ? tlRect.bottom + 14 : 140);
+  const leftX = 16;
+  // 聊天框在左下角，標籤不能壓到它
+  const chat = document.getElementById('chatBox');
+  let bottomLimit = H - 110;
+  if (chat && chat.offsetParent !== null) { const cr = chat.getBoundingClientRect(); if (cr.height > 0 && cr.top > 0) bottomLimit = Math.min(bottomLimit, cr.top - 8); }
   for (let i = comboLabels.length - 1; i >= 0; i--) {
     const c = comboLabels[i];
     c.life -= dt;
     if (c.life <= 0) { c.el.remove(); comboLabels.splice(i, 1); continue; }
-    c.y += dt * 0.5;
-    _comboProj.set(c.x, c.y, c.z).project(camera);
-    if (_comboProj.z > 1) { c.el.style.display = 'none'; continue; }
+  }
+  // 由舊到新由上往下排
+  for (const c of comboLabels) {
+    const hh = c.el.offsetHeight / 2, hw = c.el.offsetWidth / 2;
+    if (y + hh * 2 > bottomLimit) { c.el.style.display = 'none'; continue; }
     c.el.style.display = '';
-    const hw = c.el.offsetWidth / 2, hh = c.el.offsetHeight / 2;
-    let sx = (_comboProj.x * 0.5 + 0.5) * W;
-    let sy = (-_comboProj.y * 0.5 + 0.5) * H;
-    const topLimit = 118 + hh, botLimit = H - 215 - hh;
-    sx = Math.max(hw + 6, Math.min(W - hw - 6, sx));
-    sy = Math.max(topLimit, Math.min(botLimit, sy));
-    // 與其他組合名稱重疊時往下或往旁邊移
-    for (let k = 0; k < 8; k++) {
-      const hit = placed.find((p) => Math.abs(p.x - sx) < p.hw + hw + 6 && Math.abs(p.y - sy) < p.hh + hh + 4);
-      if (!hit) break;
-      if (sy + (hit.hh + hh + 6) <= botLimit) sy += hit.hh + hh + 6;
-      else sx = hit.x + hit.hw + hw + 8;
-    }
-    sx = Math.max(hw + 6, Math.min(W - hw - 6, sx));
-    placed.push({ x: sx, y: sy, hw, hh });
-    c.el.style.left = sx + 'px';
-    c.el.style.top = sy + 'px';
+    c.el.style.left = (leftX + hw) + 'px';
+    c.el.style.top = (y + hh) + 'px';
     c.el.style.opacity = String(Math.max(0, Math.min(1, c.life / (c.maxLife * 0.35))));
+    y += hh * 2 + 6;
   }
 }
 
@@ -4935,8 +4930,10 @@ function renderTowerInspector() {
       const comboHtml = combos.length
         ? '<div class="tiSec tiComboSec"><h3>🔗 相關防禦塔組合效果</h3><div class="tiComboList">'
           + combos.map((c) => {
-              const partnerBuilt = c.towers.some((tk) => tk !== tv.type && builtTypes.has(tk));
-              const partnerNames = c.towers.map((tk) => TOWER_DEFS[tk]?.name || tk).join(' ＋ ');
+              const partnerBuilt = c.auraBoost
+                ? [...builtTypes].some((tk) => tk !== 'aura')
+                : c.towers.some((tk) => tk !== tv.type && builtTypes.has(tk));
+              const partnerNames = c.auraBoost ? '光環輔助塔 ＋ 光環範圍內觸發組合的防禦塔' : c.towers.map((tk) => TOWER_DEFS[tk]?.name || tk).join(' ＋ ');
               return '<div class="tiComboItem' + (partnerBuilt ? ' active' : '') + '">'
                 + '<div class="tiComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span class="tiComboPair">' + esc(partnerNames) + '</span>' + (partnerBuilt ? '<span class="tiComboOn">✓ 場上已就緒</span>' : '') + '</div>'
                 + '<div class="tiComboDesc">' + esc(c.desc) + '</div></div>';

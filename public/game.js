@@ -3628,6 +3628,45 @@ function techBonusLineHtml(tb) {
   return '<div class="techBonusLine">🧬 科技加成：傷害 ' + pc(tb.dmgPct) + ' / 攻速 ' + pc(tb.ratePct) + ' / 射程 ' + pc(tb.rangePct) + '</div>';
 }
 
+function splitGearNameParts(rawName) {
+  const s = String(rawName || '');
+  const sepIdx = s.search(/[·・]/);
+  const prefix = sepIdx > 0 ? s.slice(0, sepIdx) : '';
+  const body = sepIdx > 0 ? s.slice(sepIdx + 1) : s;
+  const legacyMatch = body.match(/^(.*?)([（(]舊[)）])$/);
+  return {
+    prefix,
+    base: legacyMatch ? legacyMatch[1] : body,
+    legacy: legacyMatch ? legacyMatch[2] : '',
+  };
+}
+
+function renderGearSlotHeadHtml(g, r, tpl) {
+  const p = splitGearNameParts(g.name);
+  const fullTitle = g.name + (g.level ? ' +' + g.level : '');
+  const rarityLabel = p.prefix || r.name || '';
+  return '<div class="gearSlotHead" title="' + esc(fullTitle) + '">'
+    + '<div class="gearSlotMeta">'
+    + '<span class="gIco">' + (tpl.icon || '⚙') + '</span>'
+    + (rarityLabel ? '<span class="gearSlotRarity" style="color:' + r.color + '">' + esc(rarityLabel) + '</span>' : '')
+    + (g.level ? '<span class="gearSlotLv">+' + g.level + '</span>' : '')
+    + '</div>'
+    + '<div class="gearSlotName" style="color:' + r.color + '">'
+    + '<span class="gearBaseName">' + esc(p.base) + (p.legacy ? '<span class="gearLegacyTag">' + esc(p.legacy) + '</span>' : '') + '</span>'
+    + '</div>'
+    + '</div>';
+}
+
+function renderGearCardTitleHtml(g, r) {
+  const p = splitGearNameParts(g.name);
+  const fullTitle = g.name + (g.level ? ' +' + g.level : '');
+  return '<b class="gearCardTitle" title="' + esc(fullTitle) + '" style="color:' + r.color + '">'
+    + (p.prefix ? '<span class="gNamePrefix">' + esc(p.prefix) + '·</span>' : '')
+    + '<span class="gNameCore">' + esc(p.base) + (p.legacy ? '<span class="gNameLegacy">' + esc(p.legacy) + '</span>' : '') + '</span>'
+    + (g.level ? '<span class="gNameLv">+' + g.level + '</span>' : '')
+    + '</b>';
+}
+
 function renderLobbyGearPane() {
   const tabsEl = $('gearTowerTabs'), slotsEl = $('gearSlots'), statsEl = $('gearStatsPreview'), bagEl = $('gearBagGrid');
   if (!tabsEl || !slotsEl || !statsEl || !bagEl) return;
@@ -3655,7 +3694,7 @@ function renderLobbyGearPane() {
       const tpl = GEAR_TEMPLATES[g.templateId] || {};
       const gs = computeGearStats(g, selectedGearTower);
       slotsHtml += '<div class="gearSlot" style="border-color:' + r.color + '">'
-        + '<div class="gearSlotHead"><span class="gIco">' + (tpl.icon || '⚙') + '</span><span class="gearSlotName" title="' + esc(g.name) + (g.level ? ' +' + g.level : '') + '" style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
+        + renderGearSlotHeadHtml(g, r, tpl)
         + '<div class="gearSlotTags">' + gs.tags.map(esc).join('<br>') + '</div>'
         + '<button type="button" class="gearSlotUnequip" data-gact="unequip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>卸下</button>'
         + '</div>';
@@ -3720,7 +3759,7 @@ function renderLobbyGearPane() {
       const gs = computeGearStats(g, selectedGearTower);
       return '<div class="gearCard fusePick' + (sel ? ' fuseSel' : '') + (dim ? ' fuseDim' : '') + '" data-fusepick="' + esc(g.id) + '" style="border-color:' + r.color + '">'
         + '<div class="gearCardTop"><span class="gIco">' + (tpl.icon || '⚙') + '</span>'
-        + '<div class="gName"><b style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b><small>' + r.name + ' · Lv+' + (g.level || 0) + '</small></div>'
+        + '<div class="gName">' + renderGearCardTitleHtml(g, r) + '<small>' + r.name + ' · Lv+' + (g.level || 0) + '</small></div>'
         + (g.locked ? '<span class="gearEqBadge gearLockBadge" style="background:#b45309">🔒 已鎖定</span>' : '')
         + (eqTk ? '<span class="gearEqBadge">已裝：' + TOWER_DEFS[eqTk].name + '</span>' : sel ? '<span class="gearEqBadge">✨ 已放入</span>' : '')
         + '</div><div class="gearCardTags">' + gs.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>';
@@ -3744,7 +3783,7 @@ function renderLobbyGearPane() {
     const canUp = !maxed && (meta.diamonds || 0) >= upCost && !lobbyBusy;
     return '<div class="gearCard' + (allowed ? '' : ' fuseDim') + (g.locked ? ' gearLocked' : '') + '" style="border-color:' + r.color + '">'
       + '<div class="gearCardTop"><span class="gIco">' + (tpl.icon || '⚙') + '</span>'
-      + '<div class="gName"><b title="' + esc(g.name) + (g.level ? ' +' + g.level : '') + '" style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b>'
+      + '<div class="gName">' + renderGearCardTitleHtml(g, r)
       + '<small>' + r.name + ' · Lv+' + (g.level || 0) + '/' + TOWER_GEAR_MAX_LEVEL + (ownerTag ? ' · ' + ownerTag : '') + '</small></div>'
       + (g.locked ? '<span class="gearEqBadge gearLockBadge" style="background:#b45309">🔒 已鎖定</span>' : '')
       + (eqTk ? '<span class="gearEqBadge">已裝：' + TOWER_DEFS[eqTk].name + '</span>' : '')

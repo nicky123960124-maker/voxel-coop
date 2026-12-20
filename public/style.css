@@ -984,3 +984,137 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .lobbyPane[data-pane="gear"] .gearSecTitle { margin-bottom: 4px; }
 .lobbyPane[data-pane="gear"] .gearWorkspace { gap: 5px; }
 .lobbyPane[data-pane="gear"] .gearSlotsWrap, .lobbyPane[data-pane="gear"] .gearStatsWrap { padding: 6px 8px; }
+
+/* ================= 鐵匠鋪：名稱換行整理與大螢幕自適應放大（v2） ================= */
+/* 左側已裝備槽：第一行放圖示＋品質＋等級徽章，第二行完整放裝備本名與(舊)，避免 (舊)+10 孤立換行 */
+.lobbyPane[data-pane="gear"] .gearSlotHead { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+.lobbyPane[data-pane="gear"] .gearSlotMeta { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.lobbyPane[data-pane="gear"] .gearSlotMeta .gIco { font-size: 16px; line-height: 1; flex: 0 0 auto; }
+.lobbyPane[data-pane="gear"] .gearSlotRarity { font-size: 11px; font-weight: 800; line-height: 1.2; opacity: .92; white-space: nowrap; }
+.lobbyPane[data-pane="gear"] .gearSlotLv { margin-left: auto; flex: 0 0 auto; font-size: 11px; font-weight: 800; line-height: 1.2; padding: 1px 5px; border-radius: 6px;
+  background: rgba(251, 191, 36, .16); border: 1px solid rgba(251, 191, 36, .45); color: #fde68a; white-space: nowrap; }
+.lobbyPane[data-pane="gear"] .gearSlotHead .gearSlotName { font-size: 12.5px; font-weight: 800; line-height: 1.28; white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
+.lobbyPane[data-pane="gear"] .gearSlotHead .gearBaseName { display: inline; white-space: nowrap; }
+.lobbyPane[data-pane="gear"] .gearSlotHead .gearLegacyTag { font-size: .88em; font-weight: 700; opacity: .88; white-space: nowrap; }
+
+/* 裝備庫卡片名稱：保持本名與(舊)黏在一起，等級不孤立換行 */
+.lobbyPane[data-pane="gear"] .gearCardTop .gName b.gearCardTitle { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px;
+  white-space: normal; overflow: visible; text-overflow: clip; word-break: keep-all; overflow-wrap: break-word; }
+.lobbyPane[data-pane="gear"] .gearCardTitle .gNamePrefix { white-space: nowrap; }
+.lobbyPane[data-pane="gear"] .gearCardTitle .gNameCore { white-space: nowrap; }
+.lobbyPane[data-pane="gear"] .gearCardTitle .gNameLegacy { font-size: .9em; font-weight: 700; opacity: .88; }
+.lobbyPane[data-pane="gear"] .gearCardTitle .gNameLv { margin-left: 5px; white-space: nowrap; font-size: .9em; color: #fde68a; }
+
+/* 裝備庫捲動區底部柔化，讓下方露出下一排卡片時看起來自然可捲動 */
+.lobbyPane[data-pane="gear"] .gearBagGrid {
+  padding: 2px 6px 20px 2px;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 16px), rgba(0, 0, 0, .22) 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 16px), rgba(0, 0, 0, .22) 100%);
+}
+
+/* 中大螢幕（>=1500x820）：視窗與字級適度放大，1280x720 與 1366x768 不受影響 */
+@media (min-width: 1500px) and (min-height: 820px) {
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) {
+    width: min(1320px, 92vw);
+    height: min(93vh, 920px);
+    padding: 14px 20px;
+  }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyHead h2 { font-size: 21px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTab { padding: 7px 12px; font-size: 14.5px; }
+  .lobbyPane[data-pane="gear"]:not(.hidden) { column-gap: 15px; row-gap: 10px; }
+  .lobbyPane[data-pane="gear"] .gearModeBtn { padding: 8px 12px; font-size: 14.5px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTab { padding: 6px 10px; font-size: 13.5px; gap: 6px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTab svg { width: 19px; height: 19px; flex-basis: 19px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTab .gtCnt { font-size: 11.5px; padding: 1px 5px; }
+  .lobbyPane[data-pane="gear"] .gearSecTitle { font-size: 14.5px; margin-bottom: 8px; }
+  .lobbyPane[data-pane="gear"] .gearSlotsWrap,
+  .lobbyPane[data-pane="gear"] .gearStatsWrap { padding: 10px 12px; }
+  .lobbyPane[data-pane="gear"] .gearSlots { gap: 8px; }
+  .lobbyPane[data-pane="gear"] .gearSlot { padding: 8px; gap: 5px; min-height: 120px; }
+  .lobbyPane[data-pane="gear"] .gearSlotMeta .gIco { font-size: 17px; }
+  .lobbyPane[data-pane="gear"] .gearSlotRarity,
+  .lobbyPane[data-pane="gear"] .gearSlotLv { font-size: 12px; }
+  .lobbyPane[data-pane="gear"] .gearSlotHead .gearSlotName { font-size: 13.5px; }
+  .lobbyPane[data-pane="gear"] .gearSlotTags { font-size: 12.5px; line-height: 1.45; }
+  .lobbyPane[data-pane="gear"] .gearSlotUnequip { padding: 5px 10px; font-size: 12.5px; }
+  .lobbyPane[data-pane="gear"] .gsItem { padding: 6px 11px; font-size: 14px; }
+  .lobbyPane[data-pane="gear"] .gsItem b { font-size: 15px; }
+  .lobbyPane[data-pane="gear"] .gsTag,
+  .lobbyPane[data-pane="gear"] .synHint { font-size: 12.5px; padding: 4px 10px; }
+  .lobbyPane[data-pane="gear"] .gearBagHead { font-size: 14.5px; }
+  .lobbyPane[data-pane="gear"] .gearBagGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 3px 8px 20px 2px; }
+  .lobbyPane[data-pane="gear"] .gearCard { padding: 12px 14px; gap: 8px; }
+  .lobbyPane[data-pane="gear"] .gearCardTop .gName b.gearCardTitle { font-size: 15px; }
+  .lobbyPane[data-pane="gear"] .gearCardTop .gName small { font-size: 12.5px; }
+  .lobbyPane[data-pane="gear"] .gearCardTags { font-size: 13px; }
+  .lobbyPane[data-pane="gear"] .gearCardBtns button { padding: 6px 6px; font-size: 13px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot button { padding: 7px 20px; font-size: 14.5px; }
+}
+
+/* 1920x1080 及以上大螢幕：視窗放大並同步提高文字與卡片可讀性 */
+@media (min-width: 1760px) and (min-height: 940px) {
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) {
+    width: min(1580px, 90vw);
+    height: min(92vh, 990px);
+    padding: 18px 24px;
+  }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyHead { margin-bottom: 10px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyHead h2 { font-size: 24px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyUser { font-size: 14px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyGems { font-size: 18px; padding: 6px 14px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTabs { margin-bottom: 10px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyTab { padding: 9px 14px; font-size: 16px; }
+  .lobbyPane[data-pane="gear"]:not(.hidden) { grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); column-gap: 18px; row-gap: 12px; }
+  .lobbyPane[data-pane="gear"] .gearModeBtn { padding: 9px 14px; font-size: 16px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTabs { gap: 7px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTab { padding: 7px 11px; font-size: 14.5px; gap: 7px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTab svg { width: 21px; height: 21px; flex-basis: 21px; }
+  .lobbyPane[data-pane="gear"] .gearTowerTab .gtCnt { font-size: 12.5px; padding: 1px 6px; }
+  .lobbyPane[data-pane="gear"] .gearWorkspace { gap: 12px; }
+  .lobbyPane[data-pane="gear"] .gearSlotsWrap,
+  .lobbyPane[data-pane="gear"] .gearStatsWrap { padding: 12px 14px; }
+  .lobbyPane[data-pane="gear"] .gearSecTitle { font-size: 16px; margin-bottom: 10px; }
+  .lobbyPane[data-pane="gear"] .gearSlots { gap: 10px; }
+  .lobbyPane[data-pane="gear"] .gearSlot { padding: 10px; gap: 6px; min-height: 142px; }
+  .lobbyPane[data-pane="gear"] .gearSlot.empty { font-size: 13.5px; }
+  .lobbyPane[data-pane="gear"] .gearSlotMeta .gIco { font-size: 19px; }
+  .lobbyPane[data-pane="gear"] .gearSlotRarity { font-size: 13px; }
+  .lobbyPane[data-pane="gear"] .gearSlotLv { font-size: 12.5px; padding: 1px 6px; }
+  .lobbyPane[data-pane="gear"] .gearSlotHead .gearSlotName { font-size: 15px; }
+  .lobbyPane[data-pane="gear"] .gearSlotTags { font-size: 13.5px; line-height: 1.5; }
+  .lobbyPane[data-pane="gear"] .gearSlotUnequip { padding: 6px 10px; font-size: 13.5px; }
+  .lobbyPane[data-pane="gear"] .gearStatsPreview { gap: 8px; font-size: 15px; }
+  .lobbyPane[data-pane="gear"] .gsItem { padding: 8px 13px; font-size: 15px; }
+  .lobbyPane[data-pane="gear"] .gsItem b { font-size: 16px; }
+  .lobbyPane[data-pane="gear"] .gsEffects { gap: 7px; }
+  .lobbyPane[data-pane="gear"] .gsTag { font-size: 13.5px; padding: 5px 11px; }
+  .lobbyPane[data-pane="gear"] .synHint,
+  .lobbyPane[data-pane="gear"] .techBonusLine { font-size: 13.5px; }
+  .lobbyPane[data-pane="gear"] .gearBagHead { font-size: 16px; }
+  .lobbyPane[data-pane="gear"] .gearBagHead button { padding: 7px 14px; font-size: 14px; }
+  .lobbyPane[data-pane="gear"] .gearBagGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 4px 10px 24px 2px; }
+  .lobbyPane[data-pane="gear"] .gearCard { padding: 14px 16px; gap: 10px; }
+  .lobbyPane[data-pane="gear"] .gearCardTop { gap: 9px; }
+  .lobbyPane[data-pane="gear"] .gearCardTop .gIco { font-size: 25px; }
+  .lobbyPane[data-pane="gear"] .gearCardTop .gName b.gearCardTitle { font-size: 16.5px; }
+  .lobbyPane[data-pane="gear"] .gearCardTop .gName small { font-size: 13.5px; }
+  .lobbyPane[data-pane="gear"] .gearEqBadge { font-size: 12.5px; padding: 2px 9px; }
+  .lobbyPane[data-pane="gear"] .gearCardTags { font-size: 14px; gap: 6px 12px; }
+  .lobbyPane[data-pane="gear"] .gearCardBtns { gap: 7px; }
+  .lobbyPane[data-pane="gear"] .gearCardBtns button { padding: 8px 8px; font-size: 14px; border-radius: 9px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot { margin-top: 8px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="gear"]:not(.hidden)) .lobbyFoot button { padding: 9px 24px; font-size: 16px; }
+}
+
+/* 微調：1280x720 左側零捲軸、1920x1080 鎖定卡片圖示與名稱同行對齊 */
+.lobbyPane[data-pane="gear"] .gearSlot { padding: 5px 6px; gap: 2px; }
+.lobbyPane[data-pane="gear"] .gearSlotHead { gap: 1px; }
+.lobbyPane[data-pane="gear"] .gearSlotMeta .gIco { font-size: 15px; }
+.lobbyPane[data-pane="gear"] .gearSlotLv { padding: 0 5px; }
+.lobbyPane[data-pane="gear"] .gearCardTop:has(.gearLockBadge) .gName { flex: 1 1 calc(100% - 48px); }
+@media (min-width: 1760px) and (min-height: 940px) {
+  .lobbyPane[data-pane="gear"] .gearSlot { padding: 10px; gap: 6px; }
+  .lobbyPane[data-pane="gear"] .gearSlotHead { gap: 4px; }
+  .lobbyPane[data-pane="gear"] .gearSlotMeta .gIco { font-size: 19px; }
+  .lobbyPane[data-pane="gear"] .gearSlotLv { padding: 1px 6px; }
+}

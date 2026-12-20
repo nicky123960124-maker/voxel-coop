@@ -129,6 +129,17 @@ const DRAW = {
     + '<path d="M50 6l-5 8h4l-3 7 7-9h-4l3-6z" fill="#fde047" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/>'
     + '<path d="M10 12l3 4-2 1 4 5" fill="none" stroke="#a5f3fc" stroke-width="1.8" stroke-linecap="round"/>',  tile_add: (o) => cube(-3, 0, -3, 6, 3.2, 6, '#8a5a34', { top: '#6cc04a', left: '#7a4e2c', right: '#8a5a34' })
     + cube(-1.2, 3.2, -1.2, 2.4, 0.25, 2.4, '#86d95e', { stroke: false }) + badge(o.badge === false ? '' : 'plus'),
+  skyCannonTower: () => glow('#38bdf8', 18, 0.35) + cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#475569')
+    + cube(-2.0, 1.2, -2.0, 4.0, 2.0, 4.0, '#334155', { top: '#64748b' })
+    + cube(-1.2, 3.2, -1.2, 2.4, 4.8, 2.4, '#0284c7', { top: '#7dd3fc', left: '#0369a1', right: '#0ea5e9' })
+    + cube(-1.5, 7.6, -1.5, 3.0, 0.9, 3.0, '#f59e0b', { top: '#fde68a' }),
+  flameTower: () => glow('#fb923c', 20, 0.4) + cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#57534e')
+    + cube(-1.8, 1.2, -1.8, 3.6, 2.4, 3.6, '#b91c1c', { top: '#ef4444' })
+    + cube(-0.8, 2.4, 1.5, 1.6, 1.2, 4.2, '#44403c', { top: '#78716c' })
+    + '<circle cx="48" cy="26" r="7" fill="#f97316" opacity="0.85"/><circle cx="52" cy="23" r="4.5" fill="#fde047" opacity="0.9"/>',
+  charmTower: () => glow('#e879f9', 22, 0.45) + cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#6b21a8')
+    + cube(-1.5, 1.2, -1.5, 3.0, 3.0, 3.0, '#9333ea', { top: '#c084fc' })
+    + cube(-1.3, 4.8, -1.3, 2.6, 2.6, 2.6, '#f472b6', { top: '#fbcfe8', left: '#db2777', right: '#ec4899' }),
   tile_remove: () => cube(-3, 0, -3, 6, 3.2, 6, '#7d7f85', { top: '#a3a6ad', left: '#5f6168', right: '#6f727a' })
     + '<path d="M22 27l5 4-3 4 5 3" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>'
     + '<path d="M36 40l-3-4 4-2" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>' + badge('x'),

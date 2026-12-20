@@ -8,7 +8,7 @@ import {
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText, computeGearSynergies, computeAuraStats, applyAuraToStats, nextGearRarity, checkFusion,
-  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES,
+  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, isGearAllowedOnTower,
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
@@ -1167,6 +1167,32 @@ function makeTower(t) {
       spinParts.push({ mesh: orb, speed: 2.2 });
       spinParts.push({ mesh: arc, speed: 3.0, axis: 'z' });
       addMuzzle(0, 1.85, 0);
+    } else if (t.type === 'sky_cannon') {
+      // 🛰️ 天空砲：重型裝甲基座＋朝天發射管＋旋轉雷達盤
+      head.add(voxel(1.05, 0.55, 1.05, 0x334155, 0, 0.28, 0));
+      const tube = voxel(0.55, 1.55, 0.55, 0x0284c7, 0, 1.15, 0.08); tube.rotation.x = 0.22; head.add(tube);
+      const lip = voxel(0.72, 0.22, 0.72, 0xf59e0b, 0, 1.88, 0.24); lip.rotation.x = 0.22; head.add(lip);
+      const dish = voxel(0.65, 0.12, 0.45, 0x38bdf8, -0.55, 0.95, -0.35); head.add(dish);
+      spinParts.push({ mesh: dish, speed: 1.8 });
+      addMuzzle(0, 2.05, 0.26);
+    } else if (t.type === 'flamethrower') {
+      // 🔥 噴火槍：紅色燃料罐＋寬口火焰噴嘴＋引火橘光
+      head.add(voxel(0.95, 0.6, 0.95, 0x57534e, 0, 0.3, 0));
+      head.add(voxel(0.45, 0.75, 0.55, 0xdc2626, -0.36, 0.48, -0.25));
+      head.add(voxel(0.45, 0.75, 0.55, 0xdc2626, 0.36, 0.48, -0.25));
+      head.add(voxel(0.42, 0.34, 1.35, 0x292524, 0, 0.42, 0.78));
+      head.add(voxel(0.58, 0.44, 0.24, 0xf97316, 0, 0.42, 1.48));
+      addMuzzle(0, 0.42, 1.62);
+    } else if (t.type === 'charm') {
+      // 💜 迷惑塔：紫水晶基座＋浮空旋轉粉紫心靈稜晶＋魅惑光環
+      head.add(voxel(0.85, 0.35, 0.85, 0x6b21a8, 0, 0.18, 0));
+      const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.48, 0), new THREE.MeshLambertMaterial({ color: 0xf472b6, emissive: 0xd946ef, emissiveIntensity: 0.75 }));
+      prism.position.y = 1.25; head.add(prism);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.06, 6, 20), new THREE.MeshBasicMaterial({ color: 0xf0abfc, transparent: true, opacity: 0.85 }));
+      halo.position.y = 1.25; halo.rotation.x = Math.PI / 2; head.add(halo);
+      spinParts.push({ mesh: prism, speed: 1.6 });
+      spinParts.push({ mesh: halo, speed: -2.0, axis: 'z' });
+      addMuzzle(0, 1.25, 0);
     } else {
       head.add(voxel(1.0, 0.6, 1.0, 0x4e342e, 0, 0.3, 0));
       const barrel = voxel(0.55, 0.55, 1.6, 0xd84315, 0, 0.55, 0.6); barrel.rotation.x = -0.35; head.add(barrel);
@@ -1493,41 +1519,104 @@ function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
 
 // ---------- 🦅 飛鳥坐騎（按 Z 騎乘升空） ----------
 const MOUNT_FLY_HEIGHT = 4.0;
-const MOUNT_SPEED_MULT = 1.2;
+const MOUNT_SPEED_MULT = 1.45;
 let mounted = false;
-function makeBirdMount() {
+function currentMountDef() { return MOUNTS[meta.equippedMount] || MOUNTS.sky_bird; }
+function makeBirdMount(mountId = 'sky_bird') {
   const g = new THREE.Group();
-  const body = voxel(0.7, 0.45, 1.1, 0x38bdf8, 0, 0, 0); g.add(body);
-  g.add(voxel(0.5, 0.45, 0.45, 0x7dd3fc, 0, 0.32, 0.62)); // 頭
-  g.add(voxel(0.16, 0.12, 0.3, 0xfbbf24, 0, 0.28, 0.98)); // 鳥喙
-  g.add(voxel(0.07, 0.07, 0.04, 0x111827, -0.16, 0.38, 0.84));
-  g.add(voxel(0.07, 0.07, 0.04, 0x111827, 0.16, 0.38, 0.84));
-  g.add(voxel(0.55, 0.08, 0.5, 0x0ea5e9, 0, 0.02, -0.75)); // 尾羽
-  g.add(voxel(0.6, 0.1, 0.7, 0xfde68a, 0, 0.26, -0.05)); // 鞍座
-  const wingL = new THREE.Group(); wingL.position.set(-0.32, 0.12, 0);
-  wingL.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, -0.55, 0, 0));
-  wingL.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, -1.25, 0, -0.08));
-  const wingR = new THREE.Group(); wingR.position.set(0.32, 0.12, 0);
-  wingR.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, 0.55, 0, 0));
-  wingR.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, 1.25, 0, -0.08));
-  g.add(wingL, wingR);
-  g.position.y = -0.35; // 鳥在玩家腳下
+  let wingL = null, wingR = null, flames = [];
+  if (mountId === 'frost_dragon') {
+    // 🐉 冰霜幼龍：冰藍龍身、雙角、長尾、冰晶巨翼
+    g.add(voxel(0.76, 0.5, 1.35, 0x0284c7, 0, 0, 0));
+    g.add(voxel(0.56, 0.48, 0.62, 0x38bdf8, 0, 0.36, 0.78));
+    g.add(voxel(0.1, 0.32, 0.1, 0xe0f2fe, -0.2, 0.68, 0.68));
+    g.add(voxel(0.1, 0.32, 0.1, 0xe0f2fe, 0.2, 0.68, 0.68));
+    g.add(voxel(0.08, 0.08, 0.04, 0x67e8f9, -0.18, 0.42, 1.1));
+    g.add(voxel(0.08, 0.08, 0.04, 0x67e8f9, 0.18, 0.42, 1.1));
+    g.add(voxel(0.28, 0.22, 1.05, 0x0369a1, 0, -0.02, -1.05));
+    g.add(voxel(0.62, 0.1, 0.72, 0xbae6fd, 0, 0.28, -0.05));
+    wingL = new THREE.Group(); wingL.position.set(-0.36, 0.18, 0.05);
+    wingL.add(voxel(1.35, 0.09, 0.85, 0x7dd3fc, -0.68, 0, 0));
+    wingL.add(voxel(0.65, 0.07, 0.55, 0xe0f2fe, -1.55, 0.04, -0.14));
+    wingR = new THREE.Group(); wingR.position.set(0.36, 0.18, 0.05);
+    wingR.add(voxel(1.35, 0.09, 0.85, 0x7dd3fc, 0.68, 0, 0));
+    wingR.add(voxel(0.65, 0.07, 0.55, 0xe0f2fe, 1.55, 0.04, -0.14));
+    g.add(wingL, wingR);
+  } else if (mountId === 'mech_jet') {
+    // 🚀 噴射飛行器：體素滑板＋雙側推進引擎＋橘藍尾焰
+    g.add(voxel(0.95, 0.18, 1.35, 0x475569, 0, 0.05, 0));
+    g.add(voxel(0.68, 0.1, 0.95, 0x38bdf8, 0, 0.16, 0.05));
+    g.add(voxel(0.34, 0.34, 0.88, 0x94a3b8, -0.58, 0.12, -0.15));
+    g.add(voxel(0.34, 0.34, 0.88, 0x94a3b8, 0.58, 0.12, -0.15));
+    const fL = voxel(0.24, 0.24, 0.55, 0xf97316, -0.58, 0.12, -0.82);
+    const fR = voxel(0.24, 0.24, 0.55, 0xf97316, 0.58, 0.12, -0.82);
+    g.add(fL, fR); flames.push(fL, fR);
+  } else if (mountId === 'phoenix') {
+    // 🔥 烈焰鳳凰：金紅羽身、鳳冠、三道長尾羽、巨型烈焰翼
+    g.add(voxel(0.75, 0.48, 1.25, 0xdc2626, 0, 0, 0));
+    g.add(voxel(0.52, 0.46, 0.52, 0xf97316, 0, 0.36, 0.72));
+    g.add(voxel(0.16, 0.12, 0.32, 0xfef08a, 0, 0.32, 1.08));
+    g.add(voxel(0.12, 0.36, 0.32, 0xfacc15, 0, 0.68, 0.68)); // 鳳冠
+    g.add(voxel(0.2, 0.08, 1.25, 0xfacc15, 0, 0.06, -1.1));
+    g.add(voxel(0.16, 0.07, 1.05, 0xf97316, -0.28, 0.02, -0.95));
+    g.add(voxel(0.16, 0.07, 1.05, 0xf97316, 0.28, 0.02, -0.95));
+    g.add(voxel(0.62, 0.1, 0.72, 0xfef08a, 0, 0.28, -0.05));
+    wingL = new THREE.Group(); wingL.position.set(-0.35, 0.16, 0.05);
+    wingL.add(voxel(1.4, 0.09, 0.85, 0xf97316, -0.7, 0, 0));
+    wingL.add(voxel(0.75, 0.07, 0.6, 0xfacc15, -1.65, 0.05, -0.1));
+    wingR = new THREE.Group(); wingR.position.set(0.35, 0.16, 0.05);
+    wingR.add(voxel(1.4, 0.09, 0.85, 0xf97316, 0.7, 0, 0));
+    wingR.add(voxel(0.75, 0.07, 0.6, 0xfacc15, 1.65, 0.05, -0.1));
+    g.add(wingL, wingR);
+  } else {
+    // 🦅 蒼穹飛鳥
+    g.add(voxel(0.7, 0.45, 1.1, 0x38bdf8, 0, 0, 0));
+    g.add(voxel(0.5, 0.45, 0.45, 0x7dd3fc, 0, 0.32, 0.62));
+    g.add(voxel(0.16, 0.12, 0.3, 0xfbbf24, 0, 0.28, 0.98));
+    g.add(voxel(0.07, 0.07, 0.04, 0x111827, -0.16, 0.38, 0.84));
+    g.add(voxel(0.07, 0.07, 0.04, 0x111827, 0.16, 0.38, 0.84));
+    g.add(voxel(0.55, 0.08, 0.5, 0x0ea5e9, 0, 0.02, -0.75));
+    g.add(voxel(0.6, 0.1, 0.7, 0xfde68a, 0, 0.26, -0.05));
+    wingL = new THREE.Group(); wingL.position.set(-0.32, 0.12, 0);
+    wingL.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, -0.55, 0, 0));
+    wingL.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, -1.25, 0, -0.08));
+    wingR = new THREE.Group(); wingR.position.set(0.32, 0.12, 0);
+    wingR.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, 0.55, 0, 0));
+    wingR.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, 1.25, 0, -0.08));
+    g.add(wingL, wingR);
+  }
+  g.position.y = -0.35;
   g.visible = false;
-  return { group: g, wingL, wingR, phase: Math.random() * 6 };
+  return { group: g, wingL, wingR, flames, mountId, phase: Math.random() * 6 };
+}
+function ensureMountMesh(av, mountId) {
+  const id = MOUNTS[mountId] ? mountId : 'sky_bird';
+  if (av.bird && av.bird.mountId === id) return av.bird;
+  if (av.bird) av.group.remove(av.bird.group);
+  av.bird = makeBirdMount(id);
+  av.group.add(av.bird.group);
+  return av.bird;
 }
 function animateBird(bird, dt, flying) {
   if (!bird || !bird.group.visible) return;
   bird.phase += dt * (flying ? 14 : 6);
-  const a = Math.sin(bird.phase) * (flying ? 0.55 : 0.25);
-  bird.wingL.rotation.z = -a; bird.wingR.rotation.z = a;
+  if (bird.wingL && bird.wingR) {
+    const a = Math.sin(bird.phase) * (flying ? 0.55 : 0.25);
+    bird.wingL.rotation.z = -a; bird.wingR.rotation.z = a;
+  }
+  if (bird.flames && bird.flames.length) {
+    const s = 0.8 + Math.sin(bird.phase * 2.2) * 0.35;
+    for (const fl of bird.flames) fl.scale.z = s;
+  }
 }
 function hasMount() { return normalizeOwnedMounts(meta.ownedMounts).length > 0 && !!meta.equippedMount; }
 function toggleMount() {
-  if (!hasMount()) { showToast('🦅 需先至主城商店以 300💎 購買飛鳥坐騎', 2); return; }
+  if (!hasMount()) { showToast('🦅 需先至主城商店購買飛行坐騎（300💎 起）', 2); return; }
+  const mt = currentMountDef();
   mounted = !mounted;
   if (mounted) { me.vy = 0; me.onGround = false; }
-  if (avatar) { if (!avatar.bird) { avatar.bird = makeBirdMount(); avatar.group.add(avatar.bird.group); } avatar.bird.group.visible = mounted; }
-  showToast(mounted ? '🦅 騎上蒼穹飛鳥！再按 Z 降落' : '🦅 飛鳥降落', 3);
+  if (avatar) { const b = ensureMountMesh(avatar, mt.id); b.group.visible = mounted; }
+  showToast(mounted ? mt.icon + ' 騎上' + mt.name + '！再按 Z 降落' : mt.icon + ' ' + mt.name + '降落', 3);
   lastMoveSig = '';
 }
 // ---------------- local player state ----------------
@@ -1539,7 +1628,7 @@ const me = {
   gunType: 'rifle', gunLevel: 1, bladeLevel: 1,
 };
 const inv = { items: [], gun: null, blade: null };
-const gs = { coreHp: 20, maxCoreHp: 20, crystalState: 'dormant', difficulty: null, remainingMobs: 0, totalMobs: 0, over: false, endlessWave: 0, nextWaveIn: 0, unlockedIslands: 1, awaitingIslandLink: false, allIslandsConnected: false, islands: [] };
+const gs = { coreHp: 20, maxCoreHp: 20, crystalState: 'dormant', difficulty: null, remainingMobs: 0, totalMobs: 0, over: false, endlessWave: 0, nextWaveIn: 0, unlockedIslands: 1, awaitingIslandLink: false, nextWaveBlockedByIsland: false, allIslandsConnected: false, islands: [] };
 let avatar = null;
 const remotes = new Map();
 const mobViews = new Map();
@@ -2021,7 +2110,7 @@ function tryPlace(quiet = false) {
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
 }
 
-function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over && !gs.awaitingIslandLink; }
+function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over && !gs.awaitingIslandLink && !gs.nextWaveBlockedByIsland; }
 function canContinueIsland() { return gs.crystalState === 'active' && gs.awaitingIslandLink && gs.allIslandsConnected && !gs.over; }
 function continueAfterIsland() {
   if (!me.id || gs.over) return;
@@ -2324,6 +2413,7 @@ function syncTiles(m, animate) {
 function applyGame(m) {
   if (m.unlockedIslands !== undefined && m.unlockedIslands !== gs.unlockedIslands) { gs.unlockedIslands = m.unlockedIslands; _pathDirty = true; }
   if (m.awaitingIslandLink !== undefined) gs.awaitingIslandLink = !!m.awaitingIslandLink;
+  if (m.nextWaveBlockedByIsland !== undefined) gs.nextWaveBlockedByIsland = !!m.nextWaveBlockedByIsland;
   if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
   if (Array.isArray(m.islands)) gs.islands = m.islands;
   if (m.monsterTiles || m.playerTiles) syncTiles(m, false);
@@ -2812,7 +2902,9 @@ function handle(m) {
       bossState.delete(m.bossId);
       setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
-      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G・必掉 1 件高品質防禦塔裝備！</small>', '#facc15', 4500);
+      const diaTxt = m.diamonds > 0 ? '・💎 +' + m.diamonds + ' 鑽石（無盡第 ' + (m.bossKillIndex || 1) + ' 隻王）' : '';
+      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G' + diaTxt + '・必掉 1 件高品質防禦塔裝備！</small>', '#facc15', 4800);
+      if (m.diamonds > 0) showToast('💎 無盡第 ' + (m.bossKillIndex || 1) + ' 隻王掉落 +' + m.diamonds + ' 鑽石！', 4);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
       burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
       audio.playSfx('victory');
@@ -2879,9 +2971,15 @@ function handle(m) {
       updateBuildBar();
       break;
     }
+    case 'mob_attack_player': {
+      const mv = mobViews.get(m.mobId);
+      if (mv) { mv.atkAnim = 0.35; mv.yaw = m.yaw; }
+      burst(m.x + Math.sin(m.yaw) * 0.8, m.y + 1.0, m.z + Math.cos(m.yaw) * 0.8, m.boss ? 0xff5722 : 0xf87171, m.boss ? 10 : 5, 3.2);
+      break;
+    }
     case 'player_hit': {
       me.hp = m.hp; audio.playSfx('hurt');
-      floatText('-', me.pos.x, me.pos.y + 2.2, me.pos.z, '#ff5252');
+      floatText('-' + (m.dmg || ''), me.pos.x, me.pos.y + 2.2, me.pos.z, '#ff5252');
       if (m.knock) {
         let kx = m.knock.x, kz = m.knock.z; const kl = Math.hypot(kx, kz);
         if (kl < 0.05) { kx = Math.sin(me.yaw); kz = Math.cos(me.yaw); } else { kx /= kl; kz /= kl; }
@@ -2954,6 +3052,26 @@ function handleTowerShot(m) {
     const mid = { x: (from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.8, y: (from.y + m.to.y) / 2 + 0.5, z: (from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.8 };
     tracer(from, mid, 0xecfeff, 0.05, 0.14); tracer(mid, m.to, 0xecfeff, 0.05, 0.14);
     burst(m.to.x, m.to.y, m.to.z, 0x67e8f9, 5, 3.0);
+  } else if (m.towerType === 'sky_cannon') {
+    const skyTop = { x: m.to.x, y: m.to.y + 14, z: m.to.z };
+    tracer(from, { x: from.x, y: from.y + 10, z: from.z }, 0x38bdf8, 0.16, 0.18);
+    tracer(skyTop, m.to, 0xfbbf24, 0.24, 0.24);
+    shockRing(m.to.x, m.to.y, m.to.z, 0x38bdf8, 0.6, Math.max(2.6, m.splash || 3.4), 0.45);
+    burst(m.to.x, m.to.y + 0.4, m.to.z, 0xf97316, 12, 6.5);
+    burst(m.to.x, m.to.y + 0.8, m.to.z, 0x38bdf8, 6, 4.5);
+  } else if (m.towerType === 'flamethrower') {
+    const dx = m.to.x - from.x, dz = m.to.z - from.z, dist = Math.hypot(dx, dz) || 1;
+    for (let i = 1; i <= 4; i++) {
+      const k = i / 4;
+      const sx = from.x + dx * k + (Math.random() - 0.5) * 0.7 * k;
+      const sz = from.z + dz * k + (Math.random() - 0.5) * 0.7 * k;
+      burst(sx, from.y - 0.25 * k, sz, i % 2 ? 0xf97316 : 0xfef08a, 2, 2.2);
+    }
+    tracer(from, m.to, 0xfb923c, 0.16, 0.11);
+  } else if (m.towerType === 'charm') {
+    tracer(from, m.to, 0xf472b6, 0.16, 0.26);
+    burst(from.x, from.y, from.z, 0xe879f9, 4, 2.2);
+    burst(m.to.x, m.to.y + 0.6, m.to.z, 0xf472b6, 10, 3.6);
   } else if (m.towerType === 'cannon') {
     tracer(from, m.to, 0xffab40, 0.22, 0.13);
     burst(from.x, from.y, from.z, 0xff7043, 4, 2.8);
@@ -2989,6 +3107,8 @@ function handleGearFx(m) {
     burst(m.x, m.y, m.z, 0x67e8f9, 6, 2.8);
   } else if (m.kind === 'thorns') {
     burst(m.x, m.y, m.z, 0xf87171, 5, 2.5);
+  } else if (m.kind === 'charm_hit' && m.to) {
+    burst(m.to.x, m.to.y, m.to.z, 0xf472b6, 5, 2.8);
   } else if (m.kind === 'gold') {
     floatText('+' + m.amount + 'G', m.x, m.y, m.z, '#fde047');
   }
@@ -3033,8 +3153,8 @@ function upsertRemote(p) {
   r.yaw = p.yaw;
   if (r.weapon !== p.weapon) { r.weapon = p.weapon; setWeaponVisible(r.avatar, p.weapon); }
   r.avatar.group.visible = p.hp > 0;
-  if (p.mounted && !r.avatar.bird) { r.avatar.bird = makeBirdMount(); r.avatar.group.add(r.avatar.bird.group); }
-  if (r.avatar.bird) r.avatar.bird.group.visible = !!p.mounted;
+  if (p.mounted) { const b = ensureMountMesh(r.avatar, p.mountId || 'sky_bird'); b.group.visible = true; }
+  else if (r.avatar.bird) r.avatar.bird.group.visible = false;
   r.mounted = !!p.mounted;
   applyPlayerColorTag(r.avatar, p.color);
   return r;
@@ -3051,13 +3171,14 @@ function upsertMob(m) {
   mv.yaw = m.yaw;
   mv.alive = m.alive !== false;
   mv.slowed = !!m.slowed;
-  mv.burn = !!m.burn; mv.poison = !!m.poison;
+  mv.burn = !!m.burning || !!m.burn; mv.poison = !!m.poison;
+  mv.charmed = !!m.charmed; mv.attacking = !!m.attacking;
   if (mv.boss) { mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0; if (mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0; }
   mv.group.visible = m.alive;
   const fg = mv.bar.userData.fg;
   const ratio = Math.max(0, m.hp / m.maxHp);
   fg.scale.x = ratio; fg.position.x = -(1 - ratio) * 0.52;
-  fg.material.color.setHex(mv.slowed ? 0x4fc3f7 : ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xffb300 : 0xe53935);
+  fg.material.color.setHex(mv.charmed ? 0xf472b6 : mv.slowed ? 0x4fc3f7 : ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xffb300 : 0xe53935);
   return mv;
 }
 
@@ -3365,11 +3486,17 @@ function renderMountShop() {
   const el = $('mountGrid');
   if (!el) return;
   const owned = normalizeOwnedMounts(meta.ownedMounts);
+  const cur = meta.equippedMount || '';
   const dia = meta.diamonds || 0;
   el.innerHTML = Object.values(MOUNTS).map((mt) => {
     const has = owned.includes(mt.id);
-    return '<div class="supplyCard mountCard" data-mountcard="' + mt.id + '"><div class="cIco">' + mt.icon + '</div><b>' + esc(mt.name) + ' · ' + mt.cost + '💎</b><small>' + esc(mt.desc) + '</small>'
-      + (has ? '<button type="button" disabled>✅ 已擁有 · 按 Z 召喚</button>' : '<button type="button" data-buymount="' + mt.id + '"' + (dia < mt.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎 ' + mt.cost + '</button>') + '</div>';
+    const eq = has && cur === mt.id;
+    const btn = eq
+      ? '<button type="button" disabled>✅ 使用中 · 按 Z 召喚</button>'
+      : has
+        ? '<button type="button" data-equipmount="' + mt.id + '"' + (lobbyBusy ? ' disabled' : '') + '>裝備此坐騎</button>'
+        : '<button type="button" data-buymount="' + mt.id + '"' + (dia < mt.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎 ' + mt.cost + '</button>';
+    return '<div class="supplyCard mountCard' + (eq ? ' on' : '') + '" data-mountcard="' + mt.id + '"><div class="cIco">' + mt.icon + '</div><b>' + esc(mt.name) + ' · ' + mt.cost + '💎</b><small>' + esc(mt.desc) + '</small>' + btn + '</div>';
   }).join('');
 }
 function renderTechTree() {
@@ -3518,28 +3645,34 @@ function renderLobbyGearPane() {
     }).join('');
     return;
   }
-  bagEl.innerHTML = sorted.map((g) => {
+  const ordered = [...sorted].sort((a, b) => (isGearAllowedOnTower(b, selectedGearTower) ? 1 : 0) - (isGearAllowedOnTower(a, selectedGearTower) ? 1 : 0));
+  bagEl.innerHTML = ordered.map((g) => {
     const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
     const tpl = GEAR_TEMPLATES[g.templateId] || {};
     const eqTk = findGearEquippedTower(eq, g.id);
     const onCur = eqTk === selectedGearTower;
-    const gs = computeGearStats(g, selectedGearTower);
+    const allowed = isGearAllowedOnTower(g, selectedGearTower);
+    const reqName = tpl.towerType && TOWER_DEFS[tpl.towerType] ? TOWER_DEFS[tpl.towerType].name : '';
+    const ownerTag = reqName ? '【' + reqName + '專屬】' : (tpl.legacy ? '【舊版通用】' : '');
+    const gs = computeGearStats(g, tpl.towerType || selectedGearTower);
     const maxed = (g.level || 0) >= TOWER_GEAR_MAX_LEVEL;
     const upCost = smithCost(gearUpgradeCost(g), meta.techTree);
     const smithDisc = computeTechBonuses(meta.techTree).smithDiscount;
     const disVal = gearDismantleValue(g);
     const canUp = !maxed && (meta.diamonds || 0) >= upCost && !lobbyBusy;
-    return '<div class="gearCard" style="border-color:' + r.color + '">'
+    return '<div class="gearCard' + (allowed ? '' : ' fuseDim') + '" style="border-color:' + r.color + '">'
       + '<div class="gearCardTop"><span class="gIco">' + (tpl.icon || '⚙') + '</span>'
       + '<div class="gName"><b style="color:' + r.color + '">' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</b>'
-      + '<small>' + r.name + ' · Lv+' + (g.level || 0) + '/' + TOWER_GEAR_MAX_LEVEL + '</small></div>'
+      + '<small>' + r.name + ' · Lv+' + (g.level || 0) + '/' + TOWER_GEAR_MAX_LEVEL + (ownerTag ? ' · ' + ownerTag : '') + '</small></div>'
       + (eqTk ? '<span class="gearEqBadge">已裝：' + TOWER_DEFS[eqTk].name + '</span>' : '')
       + '</div>'
       + '<div class="gearCardTags">' + gs.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>'
       + '<div class="gearCardBtns">'
       + (onCur
         ? '<button type="button" class="gearBtnEq un" data-gact="unequip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>卸下</button>'
-        : '<button type="button" class="gearBtnEq" data-gact="equip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>' + (eqTk ? '轉裝到此塔' : '裝備') + '</button>')
+        : allowed
+          ? '<button type="button" class="gearBtnEq" data-gact="equip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>' + (eqTk ? '轉裝到此塔' : '裝備') + '</button>'
+          : '<button type="button" class="gearBtnEq" disabled title="此裝備為' + esc(reqName) + '專屬">限 ' + esc(reqName) + '</button>')
       + '<button type="button" class="gearBtnUp" data-gact="upgrade" data-gid="' + esc(g.id) + '"' + (canUp ? '' : ' disabled') + '>' + (maxed ? '已滿級' : '強化 💎' + upCost + (smithDisc > 0 ? ' <small class="smithDisc">-' + Math.round(smithDisc * 100) + '%</small>' : '')) + '</button>'
       + '<button type="button" class="gearBtnDis" data-gact="dismantle" data-gid="' + esc(g.id) + '"' + (eqTk || lobbyBusy ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + disVal + '💎</button>'
       + '</div></div>';
@@ -3610,7 +3743,7 @@ async function lobbyAction(kind, payload) {
         await new Promise((res) => setTimeout(res, 120));
       }
       audio.playSfx('placeTower');
-    } else if ((kind === 'color' || kind === 'buy_mount' || kind === 'reset_tech') && hasJoined && ws && ws.readyState === 1) {
+    } else if ((kind === 'color' || kind === 'buy_mount' || kind === 'equip_mount' || kind === 'reset_tech') && hasJoined && ws && ws.readyState === 1) {
       send({ type: 'guest_meta', action: kind, color: payload.color, mountId: payload.mountId });
       await new Promise((res) => setTimeout(res, 200));
     } else if (kind === 'gear' && hasJoined && ws && ws.readyState === 1) {
@@ -3910,7 +4043,8 @@ function updateLocal(dt) {
 
   const mvInput = moveInput();
   const moving = mvInput.lengthSq() > 0;
-  const spd = 6.2 * (me.speedMult || 1) * (me.chilled ? 0.75 : 1) * (mounted ? MOUNT_SPEED_MULT : 1);
+  const curMt = mounted ? currentMountDef() : null;
+  const spd = 6.2 * (me.speedMult || 1) * (me.chilled ? 0.75 : 1) * (curMt ? (curMt.speedMult || MOUNT_SPEED_MULT) : 1);
   const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
@@ -3920,8 +4054,8 @@ function updateLocal(dt) {
   if (heightAt(me.pos.x, nz) - me.pos.y <= stepUp && !blocked(me.pos.x, nz, me.pos.y)) me.pos.z = nz;
 
   if (mounted) {
-    // 平滑升到離地約 +4 的高度並懸停
-    const targetY = groundHeight(me.pos.x, me.pos.z) + MOUNT_FLY_HEIGHT;
+    // 依坐騎飛行高度平滑升空並懸停
+    const targetY = groundHeight(me.pos.x, me.pos.z) + (curMt && curMt.flyHeight ? curMt.flyHeight : MOUNT_FLY_HEIGHT);
     me.pos.y += (targetY - me.pos.y) * Math.min(1, dt * 3.2);
     me.vy = 0; me.onGround = false;
   } else {
@@ -3937,6 +4071,7 @@ function updateLocal(dt) {
   }
 
   avatar.group.position.copy(me.pos);
+  if (mounted && meta.equippedMount) ensureMountMesh(avatar, meta.equippedMount);
   if (avatar.bird) { avatar.bird.group.visible = mounted; animateBird(avatar.bird, dt, mounted); }
   avatar.group.rotation.y = me.yaw;
   animatePlayer(avatar, moving, dt);
@@ -4064,8 +4199,14 @@ function tick() {
         if (mv.kind === 'boss_void') g.position.y = mv.target.y + 0.35 + Math.sin(mv.bob * 0.6) * 0.15;
         if (ex.dome && ex.dome.visible) { ex.dome.rotation.y += dt * 0.8; ex.dome.material.opacity = 0.22 + Math.sin(mv.bob * 1.5) * 0.06; }
       }
+      if (mv.atkAnim > 0) {
+        mv.atkAnim = Math.max(0, mv.atkAnim - dt);
+        g.rotation.x = Math.sin((mv.atkAnim / 0.35) * Math.PI) * 0.45;
+      } else if (g.rotation.x !== 0) {
+        g.rotation.x = 0;
+      }
       mv.flash = Math.max(0, mv.flash - dt);
-      const tint = mv.flash > 0 ? 0xffffff : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
+      const tint = mv.flash > 0 ? 0xffffff : mv.charmed ? 0xc026d3 : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
       if (tint !== mv.lastTint) {
         mv.lastTint = tint;
         for (const mat of mv.emissiveMats) mat.emissive.setHex(tint);
@@ -4844,7 +4985,7 @@ function findHubTarget() {
 const HUB_PROMPT = {
   blacksmith: '🔨 開啟鐵匠鋪（裝備穿脫・強化・重鑄・分解）',
   shop: '🛒 開啟商店（裝備盲盒・開局補給・造型）',
-  tactics: '📘 開啟戰術台（8 選 3 配裝・角色科技）',
+  tactics: '📘 開啟戰術台（11 選 3 配裝・角色科技）',
   core: '💎 選擇關卡出征',
 };
 function showHubPrompt(s) {
@@ -5089,6 +5230,8 @@ lobbyEl.addEventListener('click', (e) => {
   if (cs) { choosePlayerColor(cs.dataset.pcolor); return; }
   const bm = e.target.closest('button[data-buymount]');
   if (bm) { lobbyAction('buy_mount', { mountId: bm.dataset.buymount }); return; }
+  const em = e.target.closest('button[data-equipmount]');
+  if (em) { lobbyAction('equip_mount', { mountId: em.dataset.equipmount }); return; }
   const rf = e.target.closest('button[data-greforge]');
   if (rf) { lobbyAction('gear', { action: 'reforge', gearId: rf.dataset.greforge }); return; }
   const ch = e.target.closest('button[data-chest]');

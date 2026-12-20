@@ -9,7 +9,7 @@ import {
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
   monsterTilesForCount, isAnyMonsterCrystalTile,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
-  towerLevelMult, BOSS_DEFS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
+  towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
   validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, validEquippedMount, techRefundTotal, MAX_WAVE_MOBS,
   blockingTowerTilesOf, LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
@@ -19,7 +19,7 @@ import {
   normalizeTowerGearBag, normalizeTowerGearEquipped, findGearEquippedTower, getEquippedGearsForTower, computeTowerCombatStats,
   STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN, normalizeClearedStages, stageUnlocked, nextStageOf,
   normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, gearReforgeCost, rollChestGear, rollStageGear, makeStageClearGear,
-  GEAR_TEMPLATE_IDS, GEAR_RARITY_IDS,
+  GEAR_TEMPLATE_IDS, EXCLUSIVE_GEAR_IDS, TOWER_EXCLUSIVE_GEARS, isGearAllowedOnTower, GEAR_RARITY_IDS,
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
@@ -71,7 +71,7 @@ const game = {
   crystalState: 'dormant', difficulty: null, gameover: false,
   activeSpawners: [], totalMobs: 0,
   coreHp: MAX_CORE_HP, coreMaxHp: MAX_CORE_HP,
-  endlessWave: 0, nextWaveIn: 0,
+  endlessWave: 0, nextWaveIn: 0, endlessBossKillCount: 0,
   gameSpeed: 1,
   // 主城安全島流程：hub → launching（5 秒出征倒數）→ combat → victory / gameover → hub
   phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '',
@@ -87,7 +87,7 @@ function initWorld() {
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   mobs = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   resetWaveQuotas();
-  game.endlessWave = 0; game.nextWaveIn = 0;
+  game.endlessWave = 0; game.nextWaveIn = 0; game.endlessBossKillCount = 0;
   game.gameSpeed = 1;
   killCounter = 0; // reset
   // 開機 / 重開一律回到主城安全島：怪物島尚未升起
@@ -138,13 +138,16 @@ function publicMob(m) {
   if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; if (m.finalBoss) o.finalBoss = true; o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); o.wave = m.wave || 0; }
   if (m.slowLeft > 0) o.slowed = true;
   if (m.freezeLeft > 0) o.frozen = true;
+  if (m.burnLeft > 0) o.burning = true;
+  if (m.charmedLeft > 0) o.charmed = true;
+  if (m.attackingPlayer) o.attacking = true;
   return o;
 }
 function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
     gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
-    color: playerColorOf(p), mounted: !!p.mounted };
+    color: playerColorOf(p), mounted: !!p.mounted, mountId: p.equippedMount || '' };
 }
 function publicTower(t) {
   const gears = Array.isArray(t.gears) ? t.gears : [];
@@ -236,7 +239,7 @@ function gameInfo() {
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
-    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
+    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands, nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
     ...phaseInfo(),
   };
 }
@@ -464,7 +467,7 @@ function bossHpFor(w, tier) {
   const n = Math.max(0, wave - 10);
   return Math.round(3600 * Math.pow(1.078, n) * Math.pow(1.2, Math.max(0, (tier || 1) - 1)));
 }
-function spawnBoss(w, kindOverride) {
+function spawnBoss(w, kindOverride, opts = null) {
   const info = bossForWave(w) || { kind: 'boss_lava', tier: Math.floor((w - 1) / 30) + 1 };
   const kind = kindOverride && BOSS_DEFS[kindOverride] ? kindOverride : info.kind;
   const def = BOSS_DEFS[kind];
@@ -473,11 +476,14 @@ function spawnBoss(w, kindOverride) {
   const hp = Math.round(bossHpFor(w, tier) * (sdB ? sdB.bossHpMult : 1));
   const speed = (kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * (sdB && sdB.id === 'tundra' ? 1.1 : 1);
   const ids = connectedIslandIds();
-  const islandId = ids.length ? ids[Math.max(0, Math.floor(w / 10 - 1)) % ids.length] : 0;
+  const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
+  const islandId = ids.length ? ids[(Math.max(0, Math.floor(w / 10 - 1)) + islandOffset) % ids.length] : 0;
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
   const finalBoss = !!(sdB && isStageRun() && w >= sdB.waves);
   const bossName = finalBoss ? sdB.bossName : def.name;
-  const m = { id: nextMobId++, kind, islandId, boss: true, bossName, finalBoss, tier, progress: 0, lane: 0, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
+  const lane = opts && Number.isFinite(opts.laneOffset) ? opts.laneOffset : 0;
+  const progress = opts && Number.isFinite(opts.progressOffset) ? opts.progressOffset : 0;
+  const m = { id: nextMobId++, kind, islandId, boss: true, bossName, finalBoss, tier, progress, lane, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
     shield: 0, shieldMax: 0, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0 };
   placeMob(m);
   mobs.push(m);
@@ -572,14 +578,38 @@ function bossDeathRewards(m, by = null) {
   put(tryWaveDrop(w, makeLootItem('weapon', wlv, guns[Math.floor(Math.random() * guns.length)]), m.x, m.z + 1.1));
   const after = q.hammer + q.weapon;
   const extraGold = BOSS_REPLACED_ITEM_GOLD * Math.max(0, 2 - (after - before));
-  for (const p of players.values()) { p.gold += extraGold; scheduleSave(p); }
-  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: BOSS_GOLD_BONUS + extraGold, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
+  let bossDiamonds = 0, bossKillIndex = 0;
+  if (isEndless() && !isStageRun()) {
+    game.endlessBossKillCount = (game.endlessBossKillCount || 0) + 1;
+    bossKillIndex = game.endlessBossKillCount;
+    bossDiamonds = 50 + (bossKillIndex - 1) * 10;
+  }
+  for (const p of players.values()) {
+    p.gold += extraGold;
+    if (bossDiamonds > 0) p.diamonds = (p.diamonds || 0) + bossDiamonds;
+    scheduleSave(p);
+    if (bossDiamonds > 0) send(p.ws, metaPayload(p));
+  }
+  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: BOSS_GOLD_BONUS + extraGold, diamonds: bossDiamonds, bossKillIndex, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
 }
 
+function endlessExtraBossCount(w) {
+  return w > 30 ? Math.floor((w - 1) / 30) : 0;
+}
+function targetIslandsForWave(w) {
+  const stRun = stageDef();
+  return stRun && isStageRun()
+    ? (stRun.twoSidesAtWave && w >= stRun.twoSidesAtWave ? 2 : 1)
+    : Math.min(MONSTER_ISLANDS.length, 1 + Math.floor((w || 0) / 30));
+}
 // 單波怪物數硬上限 45（含 Boss 波的 Boss 本身）
 function capWaveList(list, w = 0) {
-  const boss = w > 0 && (w % 10 === 0 || (stageDef() && isStageRun() && w >= stageDef().waves)) ? 1 : 0;
-  const cap = MAX_WAVE_MOBS - boss;
+  let boss = 0;
+  if (w > 0) {
+    if (stageDef() && isStageRun() && w >= stageDef().waves) boss = 1;
+    else if (w % 10 === 0) boss = 1 + (!isStageRun() ? endlessExtraBossCount(w) : 0);
+  }
+  const cap = Math.max(1, MAX_WAVE_MOBS - boss);
   return list.length > cap ? list.slice(0, cap) : list;
 }
 function endlessQueue(w) {
@@ -603,7 +633,16 @@ function makeSpawner(w, queue, interval) { return { wave: w, queue, timer: 0.3, 
 function spawnWaveBoss(w) {
   const st = stageDef();
   if (st && isStageRun() && w >= st.waves) { spawnBoss(w, st.bossKind); return; }
-  if (bossForWave(w)) spawnBoss(w);
+  if (bossForWave(w)) {
+    spawnBoss(w);
+    if (isEndless() && !isStageRun()) {
+      const extra = endlessExtraBossCount(w);
+      for (let i = 0; i < extra; i++) {
+        const randKind = BOSS_KINDS[Math.floor(Math.random() * BOSS_KINDS.length)];
+        spawnBoss(w, randKind, { islandOffset: i + 1, laneOffset: (i % 2 === 0 ? 0.65 : -0.65) });
+      }
+    }
+  }
 }
 function startEndlessWave(w) {
   game.endlessWave = w;
@@ -620,6 +659,7 @@ function callNextWave(p) {
   const reject = (reason) => send(p.ws, { type: 'next_wave_rejected', reason });
   if (!(isEndless() && game.crystalState === 'active' && !game.gameover)) return reject('無盡模式開戰中才能呼叫下一波');
   if (game.awaitingIslandLink) return reject('新怪物島已出現！請先鋪地板連接並按下「繼續挑戰」');
+  if (targetIslandsForWave(game.endlessWave) > game.unlockedIslands) return reject('本波結束後將出現新怪物島！請先清除本波怪物等待新怪物島刷出');
   const stN = stageDef();
   if (stN && isStageRun() && game.endlessWave >= stN.waves) return reject('已經是本關最終波了');
   const now = Date.now();
@@ -660,9 +700,7 @@ function endlessWaveCleared() {
 
   // 每滿 30 波解鎖一座新方向的怪物島（最多 4 座），暫停自動倒數等待玩家連上並按「繼續挑戰」
   // 地獄關卡：第 10 波起開啟雙面怪物島夾擊
-  const targetIslands = stRun && isStageRun()
-    ? (stRun.twoSidesAtWave && w >= stRun.twoSidesAtWave ? 2 : 1)
-    : Math.min(MONSTER_ISLANDS.length, 1 + Math.floor(w / 30));
+  const targetIslands = targetIslandsForWave(w);
   if (targetIslands > game.unlockedIslands) {
     game.unlockedIslands = Math.min(MONSTER_ISLANDS.length, game.unlockedIslands + 1);
     const newIsl = MONSTER_ISLANDS[game.unlockedIslands - 1];
@@ -1145,6 +1183,10 @@ function mutateTowerGear(meta, body) {
     if (!LOADOUT_TOWERS.includes(tk)) return { ok: false, error: '未知的防禦塔類型' };
     const g = meta.towerGearBag.find((x) => x.id === gearId);
     if (!g) return { ok: false, error: '找不到這件防禦塔裝備' };
+    if (!isGearAllowedOnTower(g, tk)) {
+      const reqTk = GEAR_TEMPLATES[g.templateId]?.towerType;
+      return { ok: false, error: '此裝備為「' + (TOWER_DEFS[reqTk]?.name || reqTk) + '」專屬，無法裝在其他防禦塔上' };
+    }
     const prevTk = findGearEquippedTower(meta.towerGearEquipped, gearId);
     if (prevTk) meta.towerGearEquipped[prevTk] = meta.towerGearEquipped[prevTk].filter((id) => id !== gearId);
     const arr = meta.towerGearEquipped[tk] || [];
@@ -1264,13 +1306,18 @@ function guestMeta(p, msg) {
     const oc = playerColorOf(p);
     for (const t of towers) if (t.ownerId === p.id) t.ownerColor = oc;
     broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
-  } else if (msg.action === 'buy_mount') {
+  } else if (msg.action === 'buy_mount' || msg.action === 'equip_mount') {
     const mt = MOUNTS[String(msg.mountId || 'sky_bird')];
     p.ownedMounts = normalizeOwnedMounts(p.ownedMounts);
     if (!mt) return send(p.ws, { type: 'meta_rejected', reason: '未知的坐騎' });
-    if (p.ownedMounts.includes(mt.id)) return send(p.ws, { type: 'meta_rejected', reason: '已經擁有這個坐騎了' });
-    if ((p.diamonds || 0) < mt.cost) return send(p.ws, { type: 'meta_rejected', reason: '鑽石不足（需要 ' + mt.cost + '💎）' });
-    p.diamonds -= mt.cost; p.ownedMounts.push(mt.id); p.equippedMount = mt.id;
+    if (msg.action === 'equip_mount' || msg.equipOnly) {
+      if (!p.ownedMounts.includes(mt.id)) return send(p.ws, { type: 'meta_rejected', reason: '尚未擁有這個坐騎' });
+      p.equippedMount = mt.id;
+    } else {
+      if (p.ownedMounts.includes(mt.id)) return send(p.ws, { type: 'meta_rejected', reason: '已經擁有這個坐騎了' });
+      if ((p.diamonds || 0) < mt.cost) return send(p.ws, { type: 'meta_rejected', reason: '鑽石不足（需要 ' + mt.cost + '💎）' });
+      p.diamonds -= mt.cost; p.ownedMounts.push(mt.id); p.equippedMount = mt.id;
+    }
   } else if (msg.action === 'reset_tech') {
     const refund = techRefundTotal(p.techTree);
     if (!Object.keys(p.techTree).length) return send(p.ws, { type: 'meta_rejected', reason: '目前尚未點任何科技' });
@@ -1714,7 +1761,7 @@ function towerTick(dt, now) {
     if (t.type === 'spikes') {
       t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
       if (t.cd > 0) continue;
-      const inRange = mobs.filter((m) => Math.hypot(m.x - t.x, m.z - t.z) <= st.range);
+      const inRange = mobs.filter((m) => !(m.charmedLeft > 0) && Math.hypot(m.x - t.x, m.z - t.z) <= st.range);
       if (!inRange.length) continue;
       t.cd = st.cooldown;
       emitTowerShot({ towerId: t.id, towerType: 'spikes', from: { x: t.x, y: r2(t.y + 0.1), z: t.z }, to: { x: t.x, y: r2(t.y + 0.8), z: t.z } });
@@ -1729,10 +1776,17 @@ function towerTick(dt, now) {
 
     let target = null;
     const sniperPick = t.type === 'sniper';
+    const charmPick = t.type === 'charm';
     let sniperD = Infinity;
     for (const m of mobs) {
+      if (m.charmedLeft > 0) continue;
       const d = Math.hypot(m.x - t.x, m.z - t.z);
       if (d > st.range) continue;
+      // 💜 迷惑塔：優先選擇非 Boss 的普通怪魅惑，射程內只有 Boss 時才打 Boss
+      if (charmPick) {
+        if (!target || (target.boss && !m.boss) || (!!target.boss === !!m.boss && m.progress > target.progress)) target = m;
+        continue;
+      }
       // 🎯 狙擊雷射塔：優先瞄準射程內目前血量最高的單位；平手時取較接近核心者，再平手取較近者
       if (sniperPick) {
         if (!target || m.hp > target.hp || (m.hp === target.hp && (m.progress > target.progress || (m.progress === target.progress && d < sniperD)))) { target = m; sniperD = d; }
@@ -1744,13 +1798,47 @@ function towerTick(dt, now) {
     t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
     if (!target || t.cd > 0) continue;
     t.cd = st.cooldown;
-    const muzzleY = t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : t.type === 'sniper' ? 2.3 : t.type === 'tesla' ? 3.55 : 1.75;
+    const muzzleY = t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : t.type === 'sniper' ? 2.3 : t.type === 'tesla' ? 3.55 : t.type === 'sky_cannon' ? 3.1 : t.type === 'flamethrower' ? 1.85 : t.type === 'charm' ? 3.2 : 1.75;
     const from = { x: t.x, y: r2(t.y + muzzleY), z: t.z };
     const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     emitTowerShot({ towerId: t.id, towerType: t.type, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splash || 0 });
-    if (t.type === 'cannon') {
+    if (t.type === 'cannon' || t.type === 'sky_cannon') {
       for (const m of [...mobs]) {
+        if (m.charmedLeft > 0) continue;
         if (Math.hypot(m.x - target.x, m.z - target.z) <= st.splash) applyTowerHit(t, st, m, st.damage, by, false);
+      }
+    } else if (t.type === 'flamethrower') {
+      const cone = st.coneAngle || 0.52;
+      const aimX = Math.sin(t.yaw), aimZ = Math.cos(t.yaw);
+      for (const m of [...mobs]) {
+        if (m.charmedLeft > 0 || m._dead) continue;
+        const dx = m.x - t.x, dz = m.z - t.z, dist = Math.hypot(dx, dz);
+        if (dist > st.range) continue;
+        const dot = dist > 0.01 ? (dx * aimX + dz * aimZ) / dist : 1;
+        if (dist <= 1.8 || Math.acos(Math.max(-1, Math.min(1, dot))) <= cone) {
+          applyTowerHit(t, st, m, st.damage, by, false);
+          if (!m._dead) {
+            m.burnLeft = Math.max(m.burnLeft || 0, st.burnDur || 3.0);
+            m.burnDmg = Math.max(m.burnDmg || 0, st.burnDmg || 3);
+            m.burnBy = by;
+          }
+        }
+      }
+    } else if (t.type === 'charm') {
+      if (target.boss) {
+        target.slowLeft = Math.max(target.slowLeft || 0, 2.0);
+        applyTowerHit(t, st, target, st.damage * 3, by, false);
+      } else {
+        applyTowerHit(t, st, target, st.damage, by, false);
+        if (!target._dead) {
+          target.charmedLeft = st.charmDur || 4.5;
+          target.charmedBy = by;
+          target.charmedDmgMult = 1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0);
+          target.charmAtkCd = 0.25;
+          target.blockedBySoldier = false;
+          target.blockedByPlayer = 0;
+          target.attackingPlayer = false;
+        }
       }
     } else if (t.type === 'ice') {
       target.slowLeft = Math.max(target.slowLeft || 0, def.slowTime);
@@ -1863,9 +1951,9 @@ function soldierTick(sdt) {
       s.x = home.x; s.z = home.z;
     }
     if (!mine.length) { continue; }
-    const inTile = mobs.filter((m) => mobInsideTile(m, g, 0.06));
+    const inTile = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && mobInsideTile(m, g, 0.06));
     for (const m of inTile) m.blockedBySoldier = true;
-    const targets = mobs.filter((m) => mobInsideTile(m, g, 0.75));
+    const targets = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && mobInsideTile(m, g, 0.75));
     for (const s of mine) {
       if (s.atkCd > 0) s.atkCd -= sdt;
       let target = null, bd = Infinity;
@@ -1908,9 +1996,38 @@ function soldierTick(sdt) {
   }
 }
 function statusTick(sdt) {
+  const hasHostile = mobs.some((x) => !x._dead && !(x.charmedLeft > 0));
   for (const m of [...mobs]) {
+    if (m._dead) continue;
     if (m.slowLeft > 0) m.slowLeft = Math.max(0, m.slowLeft - sdt);
     if (m.freezeLeft > 0) m.freezeLeft = Math.max(0, m.freezeLeft - sdt);
+    if (m.burnLeft > 0) {
+      m.burnLeft = Math.max(0, m.burnLeft - sdt);
+      m._burnAcc = (m._burnAcc || 0) + sdt;
+      if (m._burnAcc >= 0.5) {
+        m._burnAcc -= 0.5;
+        const bdmg = Math.max(1, Math.round((m.burnDmg || 3) * 0.5));
+        damageMob(m.burnBy || 'tower', m, bdmg, false, 0, 'burn');
+        if (m._dead) continue;
+      }
+    }
+    if (m.charmedLeft > 0) {
+      if (!hasHostile && queuedCount() === 0) m.charmedLeft = 0;
+      else m.charmedLeft = Math.max(0, m.charmedLeft - sdt);
+      if (m.charmedLeft <= 0) {
+        const poly = game.islandPolys[m.islandId || 0] || game.poly;
+        if (poly) {
+          let bestS = 0, bestD = Infinity;
+          for (let s = 0; s <= poly.total; s += 1.0) {
+            const pt = pointAtProgress(s, m.islandId || 0);
+            const d = Math.hypot(pt.x - m.x, pt.z - m.z);
+            if (d < bestD) { bestD = d; bestS = s; }
+          }
+          m.progress = bestS;
+          placeMob(m);
+        }
+      }
+    }
   }
 }
 
@@ -2065,11 +2182,17 @@ async function handleMeta(req, res, kind) {
           outcome = { action: 'color', color: c };
           return { ok: true };
         }
-        if (kind === 'buy_mount') {
+        if (kind === 'buy_mount' || kind === 'equip_mount') {
           const mid = String(body.mountId || 'sky_bird');
           const mt = MOUNTS[mid];
           meta.ownedMounts = normalizeOwnedMounts(meta.ownedMounts);
           if (!mt) { outcome = '未知的坐騎'; return { ok: false, error: outcome }; }
+          if (kind === 'equip_mount' || body.action === 'equip') {
+            if (!meta.ownedMounts.includes(mid)) { outcome = '尚未擁有這個坐騎'; return { ok: false, error: outcome }; }
+            meta.equippedMount = mid;
+            outcome = { action: 'equip_mount', mountId: mid };
+            return { ok: true };
+          }
           if (meta.ownedMounts.includes(mid)) { outcome = '已經擁有這個坐騎了'; return { ok: false, error: outcome }; }
           if (meta.diamonds < mt.cost) { outcome = '鑽石不足（需要 ' + mt.cost + '💎）'; return { ok: false, error: outcome }; }
           meta.diamonds -= mt.cost;
@@ -2412,8 +2535,11 @@ function reforgeGear(meta, body) {
   if (!g) return { ok: false, error: '找不到這件防禦塔裝備' };
   const cost = smithCost(gearReforgeCost(g), meta.techTree);
   if ((meta.diamonds || 0) < cost) return { ok: false, error: '鑽石不足（需要 ' + cost + '💎）' };
-  const others = GEAR_TEMPLATE_IDS.filter((t) => t !== g.templateId);
-  const tpl = others[Math.floor(Math.random() * others.length)];
+  const curTpl = GEAR_TEMPLATES[g.templateId];
+  const pool = (curTpl && curTpl.towerType && TOWER_EXCLUSIVE_GEARS[curTpl.towerType])
+    ? TOWER_EXCLUSIVE_GEARS[curTpl.towerType].filter((t) => t !== g.templateId)
+    : EXCLUSIVE_GEAR_IDS.filter((t) => t !== g.templateId);
+  const tpl = pool[Math.floor(Math.random() * pool.length)];
   const from = g.templateId;
   const fresh = makeTowerGear(tpl, g.rarity, g.level || 0, g.id); // 保留品質、強化等級與 id（裝備中的參照不變）
   g.templateId = fresh.templateId; g.name = fresh.name;
@@ -2449,6 +2575,7 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/meta/shop') return handleMeta(req, res, 'shop');
   if (url === '/api/meta/color') return handleMeta(req, res, 'color');
   if (url === '/api/meta/buy_mount') return handleMeta(req, res, 'buy_mount');
+  if (url === '/api/meta/equip_mount') return handleMeta(req, res, 'equip_mount');
   if (url === '/api/meta/reset_tech') return handleMeta(req, res, 'reset_tech');
   if (url === '/api/health') {
     const h = await db.dbHealth();
@@ -2753,8 +2880,56 @@ setInterval(() => {
   if (!game.gameover) soldierTick(sdt);
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   for (const m of [...mobs]) {
+    if (m._dead) continue;
+    // 💜 被迷惑塔魅惑的敵人：變成友軍回頭追打最近的敵對怪物
+    if (m.charmedLeft > 0) {
+      m.blockedByPlayer = 0; m.attackingPlayer = false;
+      let opp = null, od = Infinity;
+      for (const other of mobs) {
+        if (other === m || other._dead || other.charmedLeft > 0) continue;
+        const d = Math.hypot(other.x - m.x, other.z - m.z);
+        if (d < od) { od = d; opp = other; }
+      }
+      if (opp) {
+        const dx = opp.x - m.x, dz = opp.z - m.z, dist = Math.hypot(dx, dz) || 0.001;
+        m.yaw = Math.atan2(dx, dz);
+        const reach = opp.boss ? 2.3 : 1.35;
+        if (dist > reach && !(m.freezeLeft > 0)) {
+          const step = Math.min(dist - reach * 0.8, m.speed * 1.15 * sdt);
+          m.x += (dx / dist) * step;
+          m.z += (dz / dist) * step;
+        } else {
+          m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
+          if (m.charmAtkCd <= 0) {
+            m.charmAtkCd = 0.75;
+            const cDmg = Math.max(4, Math.round((m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8) * (m.charmedDmgMult || 1)));
+            damageMob(m.charmedBy || 'tower', opp, cDmg, false, 0, 'charm');
+            emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
+          }
+        }
+      }
+      continue;
+    }
+
+    // 偵測玩家是否擋住怪物（需存活且在地面，騎乘升空不會擋路）
+    const blockRadius = m.boss ? 2.6 : 1.55;
+    let blocker = null, bd = Infinity;
+    for (const p of alivePlayers) {
+      if (p.mounted || Math.abs(p.y - m.y) >= 2.2) continue;
+      const d = Math.hypot(p.x - m.x, p.z - m.z);
+      if (d < blockRadius && d < bd) { bd = d; blocker = p; }
+    }
+    if (blocker) {
+      m.blockedByPlayer = blocker.id;
+      m.attackingPlayer = true;
+      m.yaw = Math.atan2(blocker.x - m.x, blocker.z - m.z);
+    } else {
+      m.blockedByPlayer = 0;
+      m.attackingPlayer = false;
+    }
+
     let slow = m.freezeLeft > 0 ? 0 : (m.slowLeft > 0 ? 0.45 : 1);
-    if (!m.blockedBySoldier && slow > 0) {
+    if (!m.blockedBySoldier && !m.blockedByPlayer && slow > 0) {
       m.progress += m.speed * slow * sdt;
       placeMob(m);
     }
@@ -2773,12 +2948,12 @@ setInterval(() => {
       }
       continue;
     }
-    for (const p of alivePlayers) {
-      if (Math.hypot(p.x - m.x, p.z - m.z) < (m.boss ? 2.6 : 1.35) && Math.abs(p.y - m.y) < 2.5 && now >= m.hitCd) {
-        m.hitCd = now + 1000 / (game.gameSpeed === 2 ? 2 : 1);
-        p.hp = Math.max(0, p.hp - (m.boss ? 25 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 8 : 6));
-        send(p.ws, { type: 'player_hit', hp: p.hp, by: m.id, dead: p.hp <= 0 });
-      }
+    if (blocker && now >= m.hitCd) {
+      m.hitCd = now + 1000 / (game.gameSpeed === 2 ? 2 : 1);
+      const dmg = m.boss ? 25 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 8 : 6;
+      blocker.hp = Math.max(0, blocker.hp - dmg);
+      send(blocker.ws, { type: 'player_hit', hp: blocker.hp, by: m.id, dmg, dead: blocker.hp <= 0 });
+      broadcast({ type: 'mob_attack_player', mobId: m.id, playerId: blocker.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), dmg, boss: !!m.boss });
     }
   }
 

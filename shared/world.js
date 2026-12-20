@@ -37,9 +37,12 @@ export const TOWER_DEFS = {
   sniper: { key: 'sniper', name: '狙擊雷射塔', icon: 'sniperTower', cost: 240, range: 15, cooldown: 2.2, damage: 70, critChance: 0.3, critDmg: 0.5, bossBonus: 0.25, desc: '超長射程高傷穿透雷射，優先瞄準最高血量的敵人，天生 30% 暴擊，對 Boss 額外 +25% 傷害（通關平原解鎖）' },
   aura: { key: 'aura', name: '光環輔助塔', icon: 'auraTower', cost: 220, range: 5.5, cooldown: 1.0, damage: 0, support: true, auraRate: 0.22, auraCrit: 0.10, auraCritDmg: 0.25, desc: '不直接攻擊，為半徑內友方防禦塔提升攻速、暴擊率與暴擊傷害（多座疊加遞減；通關冰原解鎖）' },
   tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 19.5, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
+  sky_cannon: { key: 'sky_cannon', name: '天空砲', icon: 'skyCannonTower', cost: 260, range: 14.5, cooldown: 2.4, damage: 42, splash: 3.4, desc: '超遠程高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸' },
+  flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
+  charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 230, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）' },
 };
-export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla'];
-export const LOADOUT_SIZE = 3; // 8 選 3：一次帶 3 座防禦塔上陣
+export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm'];
+export const LOADOUT_SIZE = 3; // 11 選 3：一次帶 3 座防禦塔上陣
 export const DEFAULT_LOADOUT = ['mg', 'ice', 'cannon'];
 // 通關解鎖的新防禦塔（未列出的原本 5 座預設解鎖）
 export const TOWER_UNLOCK_STAGE = { sniper: 'plains', aura: 'tundra', tesla: 'hell' };
@@ -293,48 +296,105 @@ export const GEAR_RARITIES = {
 export const GEAR_RARITY_IDS = ['uncommon', 'rare', 'epic', 'legendary', 'mythic'];
 
 export const GEAR_TEMPLATES = {
+  // === 11 座防禦塔專屬裝備（各 3 件，彼此不可通用）===
+  // 機槍塔
+  mg_rotary: { id: 'mg_rotary', towerType: 'mg', name: '旋轉槍管', icon: '🔫', desc: '【機槍塔專屬】高速連發槍管，大幅提升攻速與暴擊率', ratePct: 0.16, critChance: 0.08 },
+  mg_ap_rounds: { id: 'mg_ap_rounds', towerType: 'mg', name: '穿甲彈匣', icon: '🔩', desc: '【機槍塔專屬】特種穿甲彈，提升基礎傷害與殘血/Boss 處決傷害', dmgPct: 0.16, execBonus: 0.20 },
+  mg_twin_feed: { id: 'mg_twin_feed', towerType: 'mg', name: '雙聯供彈', icon: '💠', desc: '【機槍塔專屬】雙鏈供彈機構，攻擊有機率額外射出分裂彈並提升傷害', dmgPct: 0.10, splitChance: 0.20, splitDmgRatio: 0.68 },
+  // 寒冰塔
+  ice_cryo_lens: { id: 'ice_cryo_lens', towerType: 'ice', name: '極寒稜鏡', icon: '❄️', desc: '【寒冰塔專屬】強化冰束聚焦，提升射程並有機率凍結敵人', rangePct: 0.10, freezeChance: 0.18, freezeDur: 1.4 },
+  ice_blizzard: { id: 'ice_blizzard', towerType: 'ice', name: '暴雪核心', icon: '🌨️', desc: '【寒冰塔專屬】寒冰光束附帶大範圍濺射並提升傷害', dmgPct: 0.14, splashBonus: 0.90 },
+  ice_shatter: { id: 'ice_shatter', towerType: 'ice', name: '碎冰透鏡', icon: '🧊', desc: '【寒冰塔專屬】大幅提升暴擊率與暴擊傷害，擊碎冰凍目標', critChance: 0.12, critDmg: 0.35 },
+  // 加農砲
+  cannon_howitzer: { id: 'cannon_howitzer', towerType: 'cannon', name: '重型榴彈管', icon: '💥', desc: '【加農砲專屬】加長重砲砲管，大幅提升傷害與爆炸濺射半徑', dmgPct: 0.20, splashBonus: 0.70 },
+  cannon_thermite: { id: 'cannon_thermite', towerType: 'cannon', name: '鋁熱彈頭', icon: '🔥', desc: '【加農砲專屬】高溫破甲彈頭，提升傷害並對殘血與 Boss 造成額外傷害', dmgPct: 0.14, execBonus: 0.22 },
+  cannon_autoloader: { id: 'cannon_autoloader', towerType: 'cannon', name: '自動裝彈機', icon: '⚙️', desc: '【加農砲專屬】機械裝填系統，大幅提升攻速與射程', ratePct: 0.16, rangePct: 0.10 },
+  // 士兵塔
+  barracks_shield: { id: 'barracks_shield', towerType: 'barracks', name: '聖盾徽章', icon: '🛡️', desc: '【士兵塔專屬】士兵血量大幅提升並附帶強力近戰反傷', soldierHpPct: 0.40, thornsPct: 0.35 },
+  barracks_warhorn: { id: 'barracks_warhorn', towerType: 'barracks', name: '衝鋒號角', icon: '📯', desc: '【士兵塔專屬】激勵駐守士兵，大幅提升士兵攻擊速度與攻擊力', ratePct: 0.18, dmgPct: 0.14 },
+  barracks_banner: { id: 'barracks_banner', towerType: 'barracks', name: '皇家戰旗', icon: '🚩', desc: '【士兵塔專屬】提升士兵血量且擊殺敵人時額外獲得金幣', soldierHpPct: 0.28, thornsPct: 0.15, killGold: 4 },
+  // 地刺
+  spikes_barbs: { id: 'spikes_barbs', towerType: 'spikes', name: '倒鉤毒刺', icon: '🗡️', desc: '【地刺專屬】銳利倒鉤大幅提升穿刺傷害與暴擊率', dmgPct: 0.20, critChance: 0.10 },
+  spikes_spring: { id: 'spikes_spring', towerType: 'spikes', name: '彈簧機構', icon: '🌀', desc: '【地刺專屬】高速彈跳機關，大幅提升觸發頻率與作用範圍', ratePct: 0.18, rangePct: 0.10 },
+  spikes_greed: { id: 'spikes_greed', towerType: 'spikes', name: '掠奪陷阱', icon: '🪙', desc: '【地刺專屬】地刺擊殺敵人額外獲得金幣並提升傷害', dmgPct: 0.12, killGold: 5 },
+  // 狙擊雷射塔
+  sniper_scope: { id: 'sniper_scope', towerType: 'sniper', name: '高倍光學鏡', icon: '🎯', desc: '【狙擊雷射塔專屬】極致鎖定，大幅提升射程與暴擊率', rangePct: 0.14, critChance: 0.12 },
+  sniper_rail: { id: 'sniper_rail', towerType: 'sniper', name: '磁軌加速器', icon: '⚡', desc: '【狙擊雷射塔專屬】大幅提升暴擊傷害與對殘血/Boss 的處決傷害', critDmg: 0.40, execBonus: 0.25 },
+  sniper_prism: { id: 'sniper_prism', towerType: 'sniper', name: '折射焦晶', icon: '💎', desc: '【狙擊雷射塔專屬】雷射命中時有機率折射出分裂光束並提升傷害', dmgPct: 0.14, splitChance: 0.18, splitDmgRatio: 0.70 },
+  // 光環輔助塔
+  aura_amplifier: { id: 'aura_amplifier', towerType: 'aura', name: '共鳴增幅器', icon: '✨', desc: '【光環輔助塔專屬】強化光環攻速加成並擴大光環覆蓋半徑', ratePct: 0.16, rangePct: 0.12 },
+  aura_beacon: { id: 'aura_beacon', towerType: 'aura', name: '戰術信標', icon: '🌟', desc: '【光環輔助塔專屬】強化光環提供的暴擊率與暴擊傷害加成', critChance: 0.12, critDmg: 0.35 },
+  aura_capacitor: { id: 'aura_capacitor', towerType: 'aura', name: '能量聚能核', icon: '🔋', desc: '【光環輔助塔專屬】大幅擴大光環半徑並全面強化光環攻速增益', rangePct: 0.14, ratePct: 0.10 },
+  // 磁暴雷電塔
+  tesla_arc: { id: 'tesla_arc', towerType: 'tesla', name: '高壓電弧線圈', icon: '⚡', desc: '【磁暴雷電塔專屬】命中時有機率額外觸發連鎖閃電並提升攻速', ratePct: 0.10, chainChance: 0.24, chainTargets: 2, chainDmgRatio: 0.60 },
+  tesla_overvolt: { id: 'tesla_overvolt', towerType: 'tesla', name: '超壓變壓器', icon: '🌩️', desc: '【磁暴雷電塔專屬】超載高壓輸出，大幅提升基礎傷害與暴擊傷害', dmgPct: 0.18, critDmg: 0.35 },
+  tesla_static: { id: 'tesla_static', towerType: 'tesla', name: '靜電凝滯場', icon: '❄️', desc: '【磁暴雷電塔專屬】擴大放電射程並有機率將敵人靜電凍結', rangePct: 0.10, freezeChance: 0.15, freezeDur: 1.3 },
+  // 天空砲
+  sky_orbital: { id: 'sky_orbital', towerType: 'sky_cannon', name: '軌道校準儀', icon: '🛰️', desc: '【天空砲專屬】衛星級精準鎖定，大幅提升射程與暴擊率', rangePct: 0.14, critChance: 0.10 },
+  sky_cluster: { id: 'sky_cluster', towerType: 'sky_cannon', name: '集束天降彈', icon: '☄️', desc: '【天空砲專屬】擴大轟炸濺射半徑並有機率落下分裂子彈', splashBonus: 0.85, splitChance: 0.18, splitDmgRatio: 0.65 },
+  sky_payload: { id: 'sky_payload', towerType: 'sky_cannon', name: '高爆彈藥艙', icon: '💣', desc: '【天空砲專屬】重型天降彈頭，大幅提升傷害與對殘血/Boss 處決傷害', dmgPct: 0.20, execBonus: 0.22 },
+  // 噴火槍
+  flame_nozzle: { id: 'flame_nozzle', towerType: 'flamethrower', name: '廣角噴嘴', icon: '🔥', desc: '【噴火槍專屬】加長火焰噴射距離並提升火焰與灼燒傷害', rangePct: 0.14, dmgPct: 0.14 },
+  flame_napalm: { id: 'flame_napalm', towerType: 'flamethrower', name: '凝固汽油罐', icon: '🛢️', desc: '【噴火槍專屬】高黏性烈焰，大幅提升傷害並對殘血/Boss 額外增傷', dmgPct: 0.18, execBonus: 0.20 },
+  flame_turbo: { id: 'flame_turbo', towerType: 'flamethrower', name: '渦輪增壓泵', icon: '💨', desc: '【噴火槍專屬】高壓連續噴射，大幅提升噴火頻率與暴擊率', ratePct: 0.18, critChance: 0.10 },
+  // 迷惑塔
+  charm_crown: { id: 'charm_crown', towerType: 'charm', name: '支配王冠', icon: '👑', desc: '【迷惑塔專屬】強化精神支配，延長魅惑時間並提升傷害與射程', dmgPct: 0.16, rangePct: 0.12 },
+  charm_hypno: { id: 'charm_hypno', towerType: 'charm', name: '催眠水晶', icon: '🌀', desc: '【迷惑塔專屬】大幅提升施法速度並有機率短暫凍結目標', ratePct: 0.18, freezeChance: 0.14, freezeDur: 1.3 },
+  charm_siphon: { id: 'charm_siphon', towerType: 'charm', name: '心靈虹吸鏡', icon: '💜', desc: '【迷惑塔專屬】被迷惑單位與精神光束擊殺時額外獲得金幣並提升暴擊率', killGold: 5, critChance: 0.10 },
+
+  // === 舊版通用裝備（絕版保留，確保既有玩家已持有/已裝備資料 0 遺失）===
   split_prism: {
-    id: 'split_prism', name: '分裂稜鏡', icon: '💠',
-    desc: '攻擊有機率額外射出 1 發分裂彈，並提升基礎傷害',
+    id: 'split_prism', legacy: true, name: '分裂稜鏡(舊)', icon: '💠',
+    desc: '【舊版保留】攻擊有機率額外射出 1 發分裂彈，並提升基礎傷害',
     dmgPct: 0.10, splitChance: 0.18, splitDmgRatio: 0.65,
   },
   chain_coil: {
-    id: 'chain_coil', name: '連鎖線圈', icon: '⚡',
-    desc: '命中時有機率觸發連鎖閃電彈跳至附近 2 名敵人，並提升攻速',
+    id: 'chain_coil', legacy: true, name: '連鎖線圈(舊)', icon: '⚡',
+    desc: '【舊版保留】命中時有機率觸發連鎖閃電彈跳至附近 2 名敵人，並提升攻速',
     ratePct: 0.08, chainChance: 0.20, chainTargets: 2, chainDmgRatio: 0.55,
   },
   frost_core: {
-    id: 'frost_core', name: '極寒核心', icon: '❄️',
-    desc: '命中時有機率短暫凍結普通怪（Boss 強力減速），並提升射程',
+    id: 'frost_core', legacy: true, name: '極寒核心(舊)', icon: '❄️',
+    desc: '【舊版保留】命中時有機率短暫凍結普通怪（Boss 強力減速），並提升射程',
     rangePct: 0.08, freezeChance: 0.14, freezeDur: 1.3,
   },
   greed_gear: {
-    id: 'greed_gear', name: '貪婪齒輪', icon: '🪙',
-    desc: '此防禦塔擊殺敵人時額外獲得金幣，並提升傷害',
+    id: 'greed_gear', legacy: true, name: '貪婪齒輪(舊)', icon: '🪙',
+    desc: '【舊版保留】此防禦塔擊殺敵人時額外獲得金幣，並提升傷害',
     dmgPct: 0.08, killGold: 4,
   },
   exec_chip: {
-    id: 'exec_chip', name: '處決晶片', icon: '🎯',
-    desc: '對生命低於 35% 的敵人與 Boss 造成額外巨額傷害，並提升暴擊率',
+    id: 'exec_chip', legacy: true, name: '處決晶片(舊)', icon: '🎯',
+    desc: '【舊版保留】對生命低於 35% 的敵人與 Boss 造成額外巨額傷害，並提升暴擊率',
     critChance: 0.08, execBonus: 0.22,
   },
   legion_banner: {
-    id: 'legion_banner', name: '軍團戰旗', icon: '🚩',
-    desc: '士兵血量大幅提升並附帶近戰反傷（裝於其他塔則轉為高額傷害＋攻速）',
+    id: 'legion_banner', legacy: true, name: '軍團戰旗(舊)', icon: '🚩',
+    desc: '【舊版保留】士兵血量大幅提升並附帶近戰反傷（裝於其他塔則轉為高額傷害＋攻速）',
     soldierHpPct: 0.35, thornsPct: 0.30, otherDmgPct: 0.12, otherRatePct: 0.08,
   },
   overclock_cap: {
-    id: 'overclock_cap', name: '超頻電容', icon: '🔋',
-    desc: '大幅提升攻擊速度、暴擊率與暴擊傷害',
+    id: 'overclock_cap', legacy: true, name: '超頻電容(舊)', icon: '🔋',
+    desc: '【舊版保留】大幅提升攻擊速度、暴擊率與暴擊傷害',
     ratePct: 0.15, critChance: 0.10, critDmg: 0.30,
   },
   heavy_barrel: {
-    id: 'heavy_barrel', name: '重砲砲管', icon: '💥',
-    desc: '大幅提升傷害、射程與爆炸濺射半徑',
+    id: 'heavy_barrel', legacy: true, name: '重砲砲管(舊)', icon: '💥',
+    desc: '【舊版保留】大幅提升傷害、射程與爆炸濺射半徑',
     dmgPct: 0.18, rangePct: 0.12, splashBonus: 0.55,
   },
 };
 export const GEAR_TEMPLATE_IDS = Object.keys(GEAR_TEMPLATES);
+export const EXCLUSIVE_GEAR_IDS = GEAR_TEMPLATE_IDS.filter((id) => !GEAR_TEMPLATES[id].legacy);
+export const TOWER_EXCLUSIVE_GEARS = Object.fromEntries(
+  LOADOUT_TOWERS.map((tk) => [tk, EXCLUSIVE_GEAR_IDS.filter((id) => GEAR_TEMPLATES[id].towerType === tk)])
+);
+export function isGearAllowedOnTower(gearOrTplId, towerType) {
+  const tplId = typeof gearOrTplId === 'string' ? gearOrTplId : (gearOrTplId && gearOrTplId.templateId);
+  const tpl = GEAR_TEMPLATES[tplId];
+  if (!tpl) return false;
+  return !tpl.towerType || tpl.towerType === towerType;
+}
 
 export function gearLevelMult(level) {
   const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(level) || 0)));
@@ -351,7 +411,7 @@ export function gearDismantleValue(gear) {
   return Math.round(r.dismantleBase * (1 + lv * 0.35));
 }
 export function makeTowerGear(templateId, rarityId = 'uncommon', level = 0, id = null) {
-  const tpl = GEAR_TEMPLATES[templateId] || GEAR_TEMPLATES[GEAR_TEMPLATE_IDS[Math.floor(Math.random() * GEAR_TEMPLATE_IDS.length)]];
+  const tpl = GEAR_TEMPLATES[templateId] || GEAR_TEMPLATES[EXCLUSIVE_GEAR_IDS[Math.floor(Math.random() * EXCLUSIVE_GEAR_IDS.length)]];
   const r = GEAR_RARITIES[rarityId] || GEAR_RARITIES.uncommon;
   const lv = Math.max(0, Math.min(TOWER_GEAR_MAX_LEVEL, Math.floor(Number(level) || 0)));
   return {
@@ -364,7 +424,7 @@ export function makeTowerGear(templateId, rarityId = 'uncommon', level = 0, id =
   };
 }
 export function makeStarterTowerGear() {
-  return makeTowerGear('overclock_cap', 'uncommon', 0);
+  return makeTowerGear('mg_rotary', 'uncommon', 0);
 }
 export function rollTowerGear(wave = 1, isBoss = false) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
@@ -387,7 +447,7 @@ export function rollTowerGear(wave = 1, isBoss = false) {
     x -= weights[i];
     if (x < 0) { rarityId = GEAR_RARITY_IDS[i]; break; }
   }
-  const tplId = GEAR_TEMPLATE_IDS[Math.floor(Math.random() * GEAR_TEMPLATE_IDS.length)];
+  const tplId = EXCLUSIVE_GEAR_IDS[Math.floor(Math.random() * EXCLUSIVE_GEAR_IDS.length)];
   return makeTowerGear(tplId, rarityId, 0);
 }
 export function normalizeTowerGearItem(g) {
@@ -413,7 +473,7 @@ export function normalizeTowerGearBag(bag) {
   return out;
 }
 export function normalizeTowerGearEquipped(eq, bag) {
-  const validIds = new Set((bag || []).map((g) => g.id));
+  const bagMap = new Map((bag || []).map((g) => [g.id, g]));
   const used = new Set();
   const out = {};
   const src = eq && typeof eq === 'object' ? eq : {};
@@ -421,7 +481,8 @@ export function normalizeTowerGearEquipped(eq, bag) {
     const arr = [];
     if (Array.isArray(src[tk])) {
       for (const id of src[tk]) {
-        if (typeof id === 'string' && validIds.has(id) && !used.has(id)) {
+        const g = typeof id === 'string' ? bagMap.get(id) : null;
+        if (g && !used.has(id) && isGearAllowedOnTower(g, tk)) {
           used.add(id);
           arr.push(id);
           if (arr.length >= TOWER_GEAR_SLOTS) break;
@@ -549,6 +610,10 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     else if (towerType !== 'aura') dmgPct += 0.22;
   }
   if (synIds.includes('heavy_overclock')) ratePct += 0.20;
+  if (synIds.includes('exclusive_set')) {
+    if (towerType === 'barracks') { soldierHpPct += 0.35; ratePct += 0.20; }
+    else if (towerType !== 'aura') { dmgPct += 0.25; ratePct += 0.15; critChance += 0.10; }
+  }
   const innateCrit = def.critChance || 0;
   critChance = Math.min(0.85, +(critChance + innateCrit).toFixed(3));
   const critMult = +(1.5 + critDmg + (def.critDmg || 0)).toFixed(2);
@@ -569,7 +634,10 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     ? def.range * (1 + 0.03 * (lv - 1))
     : def.range * lm.range;
   const range = +((baseRange * (1 + rangePct) + (towerType === 'spikes' ? splashBonus * 0.45 : 0) + (synIds.includes('heavy_overclock') ? 1.5 : 0)) * (1 + techRange)).toFixed(2);
-  const splash = +((def.splash || 0) + (towerType === 'cannon' ? splashBonus : splashBonus > 0 ? splashBonus * 0.85 : 0)).toFixed(2);
+  const splash = +((def.splash || 0) + ((towerType === 'cannon' || towerType === 'sky_cannon') ? splashBonus : splashBonus > 0 ? splashBonus * 0.85 : 0)).toFixed(2);
+  const burnDmg = towerType === 'flamethrower' ? Math.max(1, Math.round((def.burnDmg || 3) * lm.dmg * (1 + dmgPct) * (1 + techDmg))) : 0;
+  const burnDur = towerType === 'flamethrower' ? +(def.burnDur || 3.0) : 0;
+  const charmDur = towerType === 'charm' ? +((def.charmDur || 4.5) * (1 + rangePct * 0.5 + (synIds.includes('exclusive_set') ? 0.25 : 0))).toFixed(2) : 0;
 
   const soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : 0;
   const soldierHp = towerType === 'barracks' ? Math.max(10, Math.round((def.soldierHp || 70) * lm.dmg * (1 + soldierHpPct))) : 0;
@@ -587,6 +655,9 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (def.bossBonus) effects.push('🎯 對 Boss 額外 +' + Math.round(def.bossBonus * 100) + '% 傷害');
   if (innateCrit) effects.push('💥 天生暴擊 ' + Math.round(innateCrit * 100) + '%');
   if (def.chainJumps) effects.push('⚡ 天生電弧連鎖 ' + def.chainJumps + ' 名敵人＋麻痺 ' + def.paralyze + ' 秒');
+  if (towerType === 'sky_cannon') effects.push('☄️ 高空天降轟炸（濺射半徑 ' + splash.toFixed(1) + '）');
+  if (towerType === 'flamethrower') effects.push('🔥 扇形烈焰＋持續灼燒 ' + burnDmg + '/秒（' + burnDur.toFixed(1) + '秒）');
+  if (towerType === 'charm') effects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）');
   if (synIds.includes('storm_chain')) { chainTargets += 2; if (chainChance <= 0) { chainChance = 1; chainDmgRatio = 0.5; } }
 
   return {
@@ -599,6 +670,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     killGold, execBonus,
     soldierCount, soldierHp, soldierDmg, soldierAtkCd, thornsPct,
     slow: def.slow || 0, slowTime: def.slowTime || 0,
+    burnDmg, burnDur, charmDur, coneAngle: def.coneAngle || 0,
     effects,
     synergies: synIds, synergyList: syn.active, synergyHints: syn.hints,
     bossBonus: def.bossBonus || 0,
@@ -933,7 +1005,7 @@ function pickRarityByWeights(weights) {
   }
   return 'uncommon';
 }
-const randomTemplate = () => GEAR_TEMPLATE_IDS[Math.floor(Math.random() * GEAR_TEMPLATE_IDS.length)];
+const randomTemplate = () => EXCLUSIVE_GEAR_IDS[Math.floor(Math.random() * EXCLUSIVE_GEAR_IDS.length)];
 export function rollChestGear(chestId) {
   const c = CHEST_DEFS[chestId] || CHEST_DEFS.fine;
   return makeTowerGear(randomTemplate(), pickRarityByWeights(c.weights), 0);
@@ -954,6 +1026,7 @@ export function makeStageClearGear(stageId) {
 
 // ---------- 防禦塔裝備共鳴系統（6 組）----------
 export const GEAR_SYNERGIES = {
+  exclusive_set: { id: 'exclusive_set', icon: '👑', name: '專屬三件套', need: [], desc: '集齊此防禦塔全部 3 件不同專屬裝備：傷害 +25%、攻速 +15%、暴擊率 +10%（士兵塔：血量 +35%、攻速 +20%；光環塔：效能 +25%）' },
   shatter_exec: { id: 'shatter_exec', icon: '❄️', name: '碎冰處決', need: ['frost_core', 'exec_chip'], desc: '對被凍結或減速的目標必定暴擊，且暴擊傷害額外 +35%' },
   storm_chain: { id: 'storm_chain', icon: '⚡', name: '風暴連鎖', need: ['split_prism', 'chain_coil'], desc: '連鎖閃電彈跳次數 +2，且分裂彈命中也能觸發連鎖閃電' },
   bounty_hunter: { id: 'bounty_hunter', icon: '💰', name: '賞金獵人', need: ['greed_gear', 'exec_chip'], desc: '擊殺 Boss 額外 +40G，且該塔總傷害 +18%' },
@@ -973,6 +1046,8 @@ export function computeGearSynergies(gearItems, towerType = null) {
   const has = (id) => !!counts[id];
   const active = [], hints = [];
   const add = (id, extra = {}) => { const d = GEAR_SYNERGIES[id]; active.push({ id, icon: d.icon, name: d.name, desc: d.desc, ...extra }); };
+  const exSet = towerType && TOWER_EXCLUSIVE_GEARS[towerType];
+  if (exSet && exSet.length === 3 && exSet.every((id) => has(id))) add('exclusive_set');
   if (has('frost_core') && has('exec_chip')) add('shatter_exec');
   if (has('split_prism') && has('chain_coil')) add('storm_chain');
   if (has('greed_gear') && has('exec_chip')) add('bounty_hunter');
@@ -1004,6 +1079,10 @@ export function computeGearSynergies(gearItems, towerType = null) {
     } else if (sameCount === 1) {
       // noop
     }
+    if (exSet && exSet.length === 3) {
+      const missing = exSet.filter((id) => !has(id));
+      if (missing.length === 1) hints.push({ id: 'exclusive_set', text: '👑 專屬三件套：再裝 ' + tplName(missing[0]) + ' 即可觸發' });
+    }
     if (sameCount === 2) hints.push({ id: 'same_origin', text: '🌟 同源共鳴：再裝 1 件「' + GEAR_TEMPLATES[sameTpl].name + '」可提升至 ×1.35' });
   }
   return { active, hints, ids: active.map((a) => a.id), sameCount, sameTpl, sameMult, towerType };
@@ -1016,7 +1095,7 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null) {
   const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
   const st = computeTowerCombatStats('aura', lv, gears, techBonus);
   const grow = 1 + 0.04 * (lv - 1);
-  const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
+  const legion = (st.synergies.includes('iron_legion') ? 1.10 : 1) * (st.synergies.includes('exclusive_set') ? 1.25 : 1);
   const def = TOWER_DEFS.aura;
   return {
     radius: st.range,
@@ -1101,12 +1180,26 @@ export function checkFusion(bag, equipped, gearIds) {
 }
 export function fuseGearItems(items, next, rnd = Math.random) {
   const counts = {};
-  for (const g of items) counts[g.templateId] = (counts[g.templateId] || 0) + 1;
+  const towerCounts = {};
+  for (const g of items) {
+    const tDef = GEAR_TEMPLATES[g.templateId];
+    if (tDef && !tDef.legacy) {
+      counts[g.templateId] = (counts[g.templateId] || 0) + 1;
+      if (tDef.towerType) towerCounts[tDef.towerType] = (towerCounts[tDef.towerType] || 0) + 1;
+    }
+  }
   let major = null;
   for (const [tpl, n] of Object.entries(counts)) if (n >= 2) major = tpl;
+  let majorTower = null;
+  for (const [tk, n] of Object.entries(towerCounts)) if (n >= 2) majorTower = tk;
   let tpl;
   if (major && rnd() < FUSION_KEEP_TEMPLATE_CHANCE) tpl = major;
-  else tpl = GEAR_TEMPLATE_IDS[Math.floor(rnd() * GEAR_TEMPLATE_IDS.length)];
+  else if (majorTower && TOWER_EXCLUSIVE_GEARS[majorTower]?.length && rnd() < FUSION_KEEP_TEMPLATE_CHANCE) {
+    const pool = TOWER_EXCLUSIVE_GEARS[majorTower];
+    tpl = pool[Math.floor(rnd() * pool.length)];
+  } else {
+    tpl = EXCLUSIVE_GEAR_IDS[Math.floor(rnd() * EXCLUSIVE_GEAR_IDS.length)];
+  }
   return makeTowerGear(tpl, next, 0);
 }
 
@@ -1146,7 +1239,10 @@ export const resolvePlayerColor = (c, key) => validPlayerColor(c) || defaultPlay
 
 // ---------- 坐騎 ----------
 export const MOUNTS = {
-  sky_bird: { id: 'sky_bird', name: '蒼穹飛鳥', icon: '🦅', cost: 300, desc: '購買後在場上按 Z 可騎乘升空拉高視野' },
+  sky_bird:     { id: 'sky_bird',     name: '蒼穹飛鳥',   icon: '🦅', cost: 300,  speedMult: 1.45, flyHeight: 4.0, desc: '基礎飛行坐騎，按 Z 騎乘升空拉高視野（飛速 ×1.45）' },
+  frost_dragon: { id: 'frost_dragon', name: '冰霜幼龍',   icon: '🐉', cost: 600,  speedMult: 1.65, flyHeight: 4.4, desc: '冰晶雙翼高速巡場，按 Z 召喚飛行（飛速 ×1.65）' },
+  mech_jet:     { id: 'mech_jet',     name: '噴射飛行器', icon: '🚀', cost: 900,  speedMult: 1.85, flyHeight: 4.8, desc: '雙引擎體素噴射背包，高速靈活機動（飛速 ×1.85）' },
+  phoenix:      { id: 'phoenix',      name: '烈焰鳳凰',   icon: '🔥', cost: 1500, speedMult: 2.05, flyHeight: 5.4, desc: '金紅神鳥高空俯瞰全島，頂級飛速（飛速 ×2.05）' },
 };
 export const normalizeOwnedMounts = (list) => (Array.isArray(list) ? [...new Set(list.filter((id) => typeof id === 'string' && MOUNTS[id]))] : []);
 export const validEquippedMount = (id, owned) => (typeof id === 'string' && MOUNTS[id] && (owned || []).includes(id) ? id : '');

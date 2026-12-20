@@ -26,6 +26,7 @@ import {
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
+  TOWER_BRANCH_LEVEL, TOWER_MOVE_COST, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -165,11 +166,13 @@ function publicTower(t) {
     id: t.id, type: t.type, x: t.x, y: t.y, z: t.z,
     ownerId: t.ownerId, ownerName: t.ownerName || '玩家', ownerColor: t.ownerColor || '', onHighland: !!t.onHighland,
     yaw: r2(t.yaw), level: t.level || 1,
+    branch: t.branch || null,
+    targetPriority: t.targetPriority || 'default',
     gears,
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted,
     damage: r2(towerDamage(t)), paidCost: t.paidCost,
     aura: auraBuffs.get(t.id) || undefined,
-    auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null) : undefined,
+    auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null) : undefined,
     techBonus: t.techBonus || undefined,
     warGod: (t.warGodUntil || 0) > Date.now() || undefined,
     guardTile: t.type === 'barracks' && t.guardTile ? { gx: t.guardTile.gx, gz: t.guardTile.gz, x: t.guardTile.x, z: t.guardTile.z } : undefined,
@@ -180,7 +183,7 @@ function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), 
 // 光環輔助：每次塔資料變動（建造／拆除／升級／換裝）時重算，戰鬥 tick 只讀快取
 function recomputeAuras() { auraBuffs = computeAuraBuffs(towers); auraVersion++; }
 function towerStatsOf(t) {
-  const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland);
+  const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland, t.branch || null);
   const b = auraBuffs.get(t.id);
   const out = b ? applyAuraToStats(st, b) : st;
   return (t.warGodUntil || 0) > Date.now() ? applyWarGodToStats(out) : out;
@@ -534,7 +537,7 @@ function bossTick(sdt) {
   const bosses = mobs.filter((m) => m.boss);
   // 極寒領主：寒霜光環（被麻痺的塔也一起標記）
   const frosts = bosses.filter((m) => m.kind === 'boss_frost');
-  for (const t of towers) t.frosted = frosts.some((b) => Math.hypot(b.x - t.x, b.z - t.z) <= FROST_AURA_RADIUS);
+  for (const t of towers) t.frosted = !(auraBuffs.get(t.id)?.ward) && frosts.some((b) => Math.hypot(b.x - t.x, b.z - t.z) <= FROST_AURA_RADIUS);
   // 極寒領主：寒霜光環也會凍傷附近玩家（移動速度 -25%）
   for (const p of players.values()) p.chilled = p.hp > 0 && frosts.some((b) => Math.hypot(b.x - p.x, b.z - p.z) <= FROST_AURA_RADIUS);
   if (!bosses.length) return;
@@ -560,7 +563,7 @@ function bossTick(sdt) {
             send(p.ws, { type: 'player_hit', hp: p.hp, by: b.id, dead: p.hp <= 0, knock: { x: r2(p.x - b.x), z: r2(p.z - b.z), dist: r2(d) }, boss: true });
           }
         }
-        for (const t of towers) if (Math.hypot(t.x - b.x, t.z - b.z) <= LAVA_STUN_RADIUS) { t.stunLeft = LAVA_STUN_TIME; stunned.push(t.id); }
+        for (const t of towers) if (Math.hypot(t.x - b.x, t.z - b.z) <= LAVA_STUN_RADIUS) { t.stunLeft = auraBuffs.get(t.id)?.ward ? LAVA_STUN_TIME * 0.5 : LAVA_STUN_TIME; stunned.push(t.id); }
         bossSkillEvent(b, 'lava_slam', { radius: LAVA_SLAM_RADIUS, stunRadius: LAVA_STUN_RADIUS, stunTime: LAVA_STUN_TIME, hitPlayers, stunnedTowers: stunned });
       }
     } else if (b.kind === 'boss_frost') {
@@ -1089,6 +1092,93 @@ function upgradeTower(p, msg) {
   broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), towers: towers.map(publicTower) });
 }
 
+// ---------- 防禦塔升級分支（Lv5 二選一） ----------
+function chooseTowerBranch(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'tower_branch_rejected', reason });
+  if (game.gameover) return reject('遊戲已結束');
+  const t = msg.towerId ? towerById.get(msg.towerId) : null;
+  if (!t) return reject('找不到這座防禦塔');
+  if (t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能為自己建造的防禦塔選擇升級分支');
+  if ((t.level || 1) < TOWER_BRANCH_LEVEL) return reject('防禦塔需達到 Lv' + TOWER_BRANCH_LEVEL + ' 才能選擇升級分支');
+  if (t.branch) return reject('這座防禦塔已經選好升級分支，無法更換');
+  const br = msg.branch === 'a' || msg.branch === 'b' ? msg.branch : null;
+  const bDef = getTowerBranchDef(t.type, br);
+  if (!bDef) return reject('無效的升級分支');
+  t.branch = br;
+  recomputeAuras();
+  if (t.type === 'barracks') syncBarracksSoldiers(t);
+  if (t.type === 'aura') syncAuraBarracks();
+  broadcast({ type: 'tower_branch_chosen', tower: publicTower(t), branch: br, branchName: bDef.name, by: p.id, name: p.name, towers: towers.map(publicTower) });
+}
+
+// ---------- 防禦塔攻擊目標優先設定 ----------
+function setTowerTarget(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'tower_target_rejected', reason });
+  if (game.gameover) return reject('遊戲已結束');
+  const t = msg.towerId ? towerById.get(msg.towerId) : null;
+  if (!t) return reject('找不到這座防禦塔');
+  if (t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能設定自己建造的防禦塔攻擊目標');
+  if (!isValidTargetPriority(msg.targetPriority)) return reject('無效的攻擊目標優先選項');
+  t.targetPriority = msg.targetPriority;
+  broadcast({ type: 'tower_target_updated', tower: publicTower(t), targetPriority: t.targetPriority, by: p.id, towers: towers.map(publicTower) });
+}
+
+// ---------- 局內搬移防禦塔（花費少量金幣，保留等級、分支、目標設定與裝備） ----------
+function moveTower(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'tower_move_rejected', reason, gold: Math.floor(p.gold || 0) });
+  if (game.phase !== 'combat') return reject('主城安全島不能搬移防禦塔');
+  if (game.gameover) return reject('遊戲已結束');
+  const t = msg.towerId ? towerById.get(msg.towerId) : null;
+  if (!t) return reject('找不到要搬移的防禦塔');
+  if (t.ownerId !== p.id) return reject('多人模式下只能搬移自己建造的防禦塔');
+  const def = TOWER_DEFS[t.type];
+  if (!def) return reject('未知的防禦塔');
+  if ((p.gold || 0) < TOWER_MOVE_COST) return reject('金幣不足，搬移防禦塔需要 ' + TOWER_MOVE_COST + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
+  const x = Number(msg.x), z = Number(msg.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return reject('無效的目標座標');
+  const { gx: tgx, gz: tgz } = worldToTile(x, z);
+  const { gx: ogx, gz: ogz } = worldToTile(t.x, t.z);
+  if (tgx === ogx && tgz === ogz) return reject('防禦塔已經在這個位置');
+  const tKey = tkey(tgx, tgz);
+  if (!game.playerTiles.has(tKey)) return reject('只能搬移到已擴建的玩家地板上');
+  if (tKey === '0,0' || isAnyMonsterCrystalTile(tgx, tgz, game.unlockedIslands)) return reject('不能搬移到基地核心或怪物水晶上');
+  const others = towers.filter((tw) => tw.id !== t.id);
+  if (!canBuildTower(tgx * TILE_SIZE, tgz * TILE_SIZE, game.playerTiles, others)) return reject('該位置已有其他防禦塔或無法放置');
+  if (!def.walkable) {
+    const curBlock = blockingTowerTilesOf(towers);
+    const nextBlock = blockingTowerTilesOf(others);
+    nextBlock.add(tKey);
+    const activeCount = Math.max(1, game.unlockedIslands || 1);
+    for (let i = 0; i < activeCount && i < MONSTER_ISLANDS.length; i++) {
+      if (findPathFrom(MONSTER_ISLANDS[i].tile, game.playerTiles, game.monsterTiles, curBlock)) {
+        if (!findPathFrom(MONSTER_ISLANDS[i].tile, game.playerTiles, game.monsterTiles, nextBlock)) {
+          return reject('不能把防禦塔搬到會完全封死怪物路線的位置');
+        }
+      }
+    }
+  }
+  const oldX = t.x, oldZ = t.z;
+  p.gold -= TOWER_MOVE_COST;
+  t.x = tgx * TILE_SIZE;
+  t.z = tgz * TILE_SIZE;
+  t.onHighland = game.highlandTiles.has(tKey);
+  t.y = t.onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y;
+  recomputeAuras();
+  if (t.type === 'barracks') { t.guardTile = null; refreshBarracksGuard(t); syncBarracksSoldiers(t); }
+  if (t.type === 'aura') syncAuraBarracks();
+  recomputePath();
+  broadcast({
+    type: 'tower_moved',
+    tower: publicTower(t),
+    from: { x: oldX, z: oldZ },
+    by: p.id, name: p.name,
+    cost: TOWER_MOVE_COST,
+    gold: Math.floor(p.gold || 0),
+    towers: towers.map(publicTower),
+  });
+  broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink, towers: towers.map(publicTower) });
+}
+
 // ---------- 賣出 ----------
 function sellItem(p, msg) {
   const idx = p.inventory.findIndex((it) => it.id === msg.itemId);
@@ -1511,7 +1601,7 @@ function guestMeta(p, msg) {
 // 士兵塔 Lv5 新增的第 3 名士兵：傷害由 40% 隨等級逐步提升到 Lv9 的 100%，避免 Lv5 傷害暴增
 function thirdSoldierFactor(t) { const lv = t.level || 1; return lv >= 9 ? 1 : Math.max(0.4, 0.4 + 0.15 * (lv - 5)); }
 function soldierSlotDmg(t, st, slotIdx) { return slotIdx === 2 ? Math.max(1, Math.round(st.soldierDmg * thirdSoldierFactor(t))) : st.soldierDmg; }
-function barracksMaxSoldiers(t) { return (t.level || 1) >= 5 ? 3 : (TOWER_DEFS.barracks.soldierCount || 2); }
+function barracksMaxSoldiers(t) { const base = (t.level || 1) >= 5 ? 3 : (TOWER_DEFS.barracks.soldierCount || 2); return (t.branch === 'b' && (t.level || 1) >= TOWER_BRANCH_LEVEL) ? base + 1 : base; }
 // 士兵塔：每座只挑「旁邊一格」陸地作為唯一駐守格，士兵固定站在那一格內不亂跑
 const GUARD_ORTHO = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const GUARD_DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -1755,7 +1845,7 @@ function placeTower(p, msg) {
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const onHighland = game.highlandTiles.has(tKey);
-  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree) };
+  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'default', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree) };
   towers.push(t); towerById.set(t.id, t);
   recomputeAuras();
   if (type === 'barracks') syncBarracksSoldiers(t);
@@ -1878,6 +1968,16 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
 
 
 const hasTr = (st, k) => !!(st && Array.isArray(st.traits) && st.traits.includes(k));
+function canTriggerCombo(m, comboId, cdMs, now) {
+  if (!m || m._dead) return false;
+  if (!m.comboCd) m.comboCd = {};
+  if ((m.comboCd[comboId] || 0) > now) return false;
+  m.comboCd[comboId] = now + cdMs;
+  return true;
+}
+function emitComboFx(comboId, label, color, x, y, z) {
+  emitGearFx({ kind: 'combo', comboId, label, color, x: r2(x), y: r2(y), z: r2(z) });
+}
 function markMob(m, pct, dur) { if (!m || m._dead) return; if (!(m.markLeft > 0) || pct >= (m.markPct || 0)) m.markPct = pct; m.markLeft = Math.max(m.markLeft || 0, dur); }
 function nearestOther(from, radius, exclude) {
   let best = null, bd = Infinity;
@@ -1893,15 +1993,46 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     if (Math.hypot(m.x - cx, m.z - cz) > splash) continue;
     let hitDmg = st.damage * mult;
     if (sky && m.flying) hitDmg *= st.exclusiveSet ? 1.8 : SKY_CANNON_ANTI_AIR_MULT; // 未湊套裝：對飛行怪 +35%；套裝（9.B）：+80%
+    if (sky && st.branch === 'b' && (m.flying || m.boss)) hitDmg *= 1.40;
+    // ❄️💣 組合效果【碎冰爆裂】：寒冰緩速或凍結的敵人被加農砲／天空砲擊中時碎裂
+    const nowMs = Date.now();
+    const frozenOrSlow = isSlowedOrFrozen(m);
+    const shatterTrigger = mult >= 1 && frozenOrSlow && canTriggerCombo(m, 'frost_shatter', 1500, nowMs);
+    const wasFrozenForShatter = (m.freezeLeft || 0) > 0;
     applyTowerHit(t, st, m, Math.max(1, Math.round(hitDmg)), by, mult < 1);
+    if (shatterTrigger) {
+      const bonusMult = wasFrozenForShatter ? 0.55 : 0.35;
+      const bonusDmg = Math.max(2, Math.round(hitDmg * bonusMult));
+      if (!m._dead) damageMob(by, m, bonusDmg, true, 0, 'split');
+      const fragDmg = Math.max(1, Math.round(hitDmg * 0.25));
+      for (const o of [...mobs]) {
+        if (o === m || o._dead || o.charmedLeft > 0) continue;
+        if (Math.hypot(o.x - m.x, o.z - m.z) <= 2.6) {
+          damageMob(by, o, fragDmg, false, 0, 'split');
+          if (!o._dead) o.slowLeft = Math.max(o.slowLeft || 0, 1.0);
+        }
+      }
+      emitComboFx('frost_shatter', '❄️碎冰爆裂!', '#38bdf8', m.x, m.y + 1.5, m.z);
+    }
     if (m._dead) continue;
-    if (!sky && hasTr(st, 'cannon_knock') && !m.boss && !m.flying) { m.progress = Math.max(0, (m.progress || 0) - 0.35); placeMob(m); }
+    if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) { m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m); }
     if (sky && hasTr(st, 'sky_heavy')) m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
+    if (sky && st.branch === 'b') markMob(m, 0.20, 3.0);
   }
   if (!sky && mult >= 1 && hasTr(st, 'cannon_burn')) burnZones.push({ x: cx, z: cz, r: st.splash, left: 2.5, tickCd: 0.2, dps: Math.max(1, st.damage * 0.12), by });
   if (!sky && mult >= 1 && hasTr(st, 'cannon_double') && t && t.shellCount % 3 === 0) {
     emitGearFx({ kind: 'cannon_bounce', from: { x: r2(cx), y: r2(FLOOR_Y + 4), z: r2(cz) }, to: { x: r2(cx), y: r2(FLOOR_Y + 0.4), z: r2(cz) } });
     shellImpact(t, st, cx, cz, by, false, 0.45);
+  }
+  if (sky && mult >= 1 && st.branch === 'a') {
+    for (let i = 0; i < 3; i++) {
+      const ang = (Math.PI * 2 * i) / 3 + Math.random() * 0.5, rr = 1.6 + Math.random() * 1.4;
+      const bx = cx + Math.cos(ang) * rr, bz = cz + Math.sin(ang) * rr;
+      emitGearFx({ kind: 'orbital', from: { x: r2(bx), y: r2(FLOOR_Y + 6.5), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
+      const keep = st.splash; st.splash = 2.0;
+      shellImpact(t, st, bx, bz, by, true, 0.45);
+      st.splash = keep;
+    }
   }
   if (sky && mult >= 1 && hasTr(st, 'sky_bomblet')) {
     for (let i = 0; i < 2; i++) {
@@ -2002,12 +2133,18 @@ function towerTick(dt, now) {
   for (const t of towers) {
     if (t.type === 'aura') {
       const ast = towerStatsOf(t);
-      if (hasTr(ast, 'aura_pulse')) {
-        t.pulseCd = (t.pulseCd ?? 6) - dt;
+      if (hasTr(ast, 'aura_pulse') || ast.branch === 'b') {
+        t.pulseCd = (t.pulseCd ?? (ast.branch === 'b' ? 4.5 : 6)) - dt;
         if (t.pulseCd <= 0) {
-          t.pulseCd = 6;
+          t.pulseCd = ast.branch === 'b' ? 4.5 : 6;
           const pr = ast.range || 7;
-          for (const m of mobs) { if (m._dead || m.charmedLeft > 0) continue; if (Math.hypot(m.x - t.x, m.z - t.z) <= pr) m.slowLeft = Math.max(m.slowLeft || 0, 1.5); }
+          for (const m of mobs) {
+            if (m._dead || m.charmedLeft > 0) continue;
+            if (Math.hypot(m.x - t.x, m.z - t.z) <= pr) {
+              m.slowLeft = Math.max(m.slowLeft || 0, ast.branch === 'b' ? 2.0 : 1.5);
+              if (ast.branch === 'b' && !m.boss && !m.flying) { m.progress = Math.max(0, (m.progress || 0) - 0.35); placeMob(m); }
+            }
+          }
           emitGearFx({ kind: 'shock', x: r2(t.x), y: r2(t.y + 1.2), z: r2(t.z) });
         }
       }
@@ -2028,10 +2165,29 @@ function towerTick(dt, now) {
       emitTowerShot({ towerId: t.id, towerType: 'spikes', from: { x: t.x, y: r2(t.y + 0.1), z: t.z }, to: { x: t.x, y: r2(t.y + 0.8), z: t.z } });
       for (const m of [...inRange]) {
         const wasHit = !m._dead;
-        applyTowerHit(t, st, m, st.damage, by, false);
+        let spDmg = st.damage;
+        // 🔥⚙️ 組合效果【熱浪穿刺】：被噴火槍擊退（2.5s內）或燃燒中撞上地刺
+        if ((m.flameKnockedUntil || 0) > now && canTriggerCombo(m, 'scorch_impale', 1500, now)) {
+          spDmg = Math.round(st.damage * 2.2);
+          if (!m.boss) m.rootLeft = Math.max(m.rootLeft || 0, 0.8);
+          emitComboFx('scorch_impale', '🔥熱浪穿刺!', '#f87171', m.x, m.y + 1.3, m.z);
+        } else if ((m.burnLeft || 0) > 0 && canTriggerCombo(m, 'scorch_impale', 1500, now)) {
+          spDmg = Math.round(st.damage * 1.45);
+          emitComboFx('scorch_impale', '🔥灼熱穿刺!', '#fb923c', m.x, m.y + 1.3, m.z);
+        }
+        // 💜🛡️ 組合效果【混亂夾擊】：心靈脆弱或與叛徒交戰時被地刺命中
+        if (((m.psychicLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - m.x, cm.z - m.z) <= 3.2)) && canTriggerCombo(m, 'chaos_ambush', 2000, now)) {
+          spDmg = Math.round(spDmg * 1.35);
+          emitComboFx('chaos_ambush', '💜混亂夾擊!', '#f472b6', m.x, m.y + 1.5, m.z);
+        }
+        applyTowerHit(t, st, m, spDmg, by, false);
         if (wasHit && !m._dead) {
-          if (hasTr(st, 'spike_bleed')) { m.bleedLeft = Math.max(m.bleedLeft || 0, 3); m.bleedDmg = Math.max(m.bleedDmg || 0, st.damage * 0.2); m.bleedBy = by; }
-          if (hasTr(st, 'spike_snare')) m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
+          if (hasTr(st, 'spike_bleed') || st.branch === 'a') {
+            const dur = st.branch === 'a' ? 3.5 : 3;
+            const bDps = st.branch === 'a' ? st.damage * 0.35 : st.damage * 0.2;
+            m.bleedLeft = Math.max(m.bleedLeft || 0, dur); m.bleedDmg = Math.max(m.bleedDmg || 0, bDps); m.bleedBy = by;
+          }
+          if (hasTr(st, 'spike_snare') || st.branch === 'a') m.slowLeft = Math.max(m.slowLeft || 0, st.branch === 'a' ? 1.5 : 1.2);
           if (hasTr(st, 'spike_bounce')) {
             const o = nearestOther(m, 3.0);
             if (o) { emitGearFx({ kind: 'split', from: { x: r2(m.x), y: r2(m.y + 0.4), z: r2(m.z) }, to: { x: r2(o.x), y: r2(o.y + 0.4), z: r2(o.z) } }); applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * 0.5)), by, true); }
@@ -2044,28 +2200,45 @@ function towerTick(dt, now) {
           applyTowerHit(t, st, m, Math.max(1, Math.round(st.damage * st.splitDmgRatio)), by, true);
         }
       }
+      // 🌵 地刺分支 B【彈射毒刺】：向 3.2 格內額外彈射 2 根飛刺（可打飛行怪）
+      if (st.branch === 'b') {
+        const dartPool = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - t.x, m.z - t.z) <= 3.2);
+        dartPool.sort((a, b) => (b.flying ? 1 : 0) - (a.flying ? 1 : 0) || b.progress - a.progress);
+        for (const dm of dartPool.slice(0, 2)) {
+          emitGearFx({ kind: 'split', from: { x: r2(t.x), y: r2(t.y + 0.4), z: r2(t.z) }, to: { x: r2(dm.x), y: r2(dm.y + 0.7), z: r2(dm.z) } });
+          applyTowerHit(t, st, dm, Math.max(1, Math.round(st.damage * 0.65)), by, true);
+        }
+      }
       continue;
     }
 
     let target = null;
-    const sniperPick = t.type === 'sniper';
-    const charmPick = t.type === 'charm';
-    let sniperD = Infinity;
+    const prio = t.targetPriority || 'default';
+    const sniperPick = prio === 'strongest' || (prio === 'default' && t.type === 'sniper');
+    const charmPick = prio === 'default' && t.type === 'charm';
+    const flyingPick = prio === 'flying' && !TOWER_NO_ANTI_AIR.has(t.type);
+    let bestD = Infinity;
     for (const m of mobs) {
       if (m.charmedLeft > 0) continue;
       const d = Math.hypot(m.x - t.x, m.z - t.z);
       if (!st.globalRange && d > st.range) continue;
-      // 💜 迷惑塔：優先選擇非 Boss 的普通怪魅惑，射程內只有 Boss 時才打 Boss
+      if (flyingPick) {
+        // 🪽 優先攻擊飛行中敵人；若射程內沒有飛行怪則自動退回最前面，不會停火
+        if (!target || (!!m.flying && !target.flying) || (!!m.flying === !!target.flying && m.progress > target.progress)) { target = m; bestD = d; }
+        continue;
+      }
+      // 💜 迷惑塔預設：優先選擇非 Boss 的普通怪魅惑，射程內只有 Boss 時才打 Boss
       if (charmPick) {
-        if (!target || (target.boss && !m.boss) || (!!target.boss === !!m.boss && m.progress > target.progress)) target = m;
+        if (!target || (target.boss && !m.boss) || (!!target.boss === !!m.boss && m.progress > target.progress)) { target = m; bestD = d; }
         continue;
       }
-      // 🎯 狙擊雷射塔：優先瞄準射程內目前血量最高的單位；平手時取較接近核心者，再平手取較近者
+      // 💪 血量最高（或狙擊塔預設）：優先瞄準射程內目前血量最高的單位；平手取最前再取較近
       if (sniperPick) {
-        if (!target || m.hp > target.hp || (m.hp === target.hp && (m.progress > target.progress || (m.progress === target.progress && d < sniperD)))) { target = m; sniperD = d; }
+        if (!target || m.hp > target.hp || (m.hp === target.hp && (m.progress > target.progress || (m.progress === target.progress && d < bestD)))) { target = m; bestD = d; }
         continue;
       }
-      if (!target || m.progress > target.progress) target = m;
+      // 🏃 最前面（預設）
+      if (!target || m.progress > target.progress) { target = m; bestD = d; }
     }
     if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
     t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
@@ -2095,6 +2268,7 @@ function towerTick(dt, now) {
         const dist = Math.hypot(target.x - t.x, target.z - t.z);
         let fly = Math.min(2.0, 0.35 + dist / 45);
         if (hasTr(st, 'sky_fast')) fly *= 0.65;
+        if (st.branch === 'b') fly *= 0.55;
         if (skyShells.length < 80) skyShells.push({ left: fly, x: target.x, z: target.z, tid: t.id, by, st });
         else resolveSkyImpact(t.id, t, st, target.x, target.z, by);
       } else {
@@ -2111,13 +2285,14 @@ function towerTick(dt, now) {
         if (dist <= 1.8 || Math.acos(Math.max(-1, Math.min(1, dot))) <= cone) {
           const flameDmg = (hasTr(st, 'flame_ignite') && m.burnLeft > 0) ? Math.round(st.damage * 1.2) : st.damage;
           applyTowerHit(t, st, m, flameDmg, by, false);
-          // 🔥 套裝擊退加冷卻：同一敵人每 1.2 秒最多被推一次，且推力減半
-          if (!m._dead && st.exclusiveSet && !((m.flameKbCd || 0) > now)) {
-            m.flameKbCd = now + 1200;
-            const push = m.boss ? 0.1 : 0.4;
+          // 🔥 熱浪擊退：基礎噴火槍每 2.2 秒輕微推開普通地面怪（便於觸發地刺「熱浪穿刺」組合）；分支 A 爆燃推力與套裝更強更頻繁
+          const kbCdMs = st.exclusiveSet ? 1200 : (st.branch === 'a' ? 1500 : 2200);
+          if (!m._dead && !((m.flameKbCd || 0) > now) && (!m.boss || st.exclusiveSet)) {
+            m.flameKbCd = now + kbCdMs;
+            const push = m.boss ? 0.1 : (st.branch === 'a' ? 0.55 : (st.exclusiveSet ? 0.4 : 0.22));
             m.progress = Math.max(0, (m.progress || 0) - push);
-            if (!m.flying) placeMob(m);
-            m.slowLeft = Math.max(m.slowLeft || 0, 1.4);
+            if (!m.flying) { placeMob(m); m.flameKnockedUntil = now + 2500; }
+            if (st.exclusiveSet || st.branch === 'a') m.slowLeft = Math.max(m.slowLeft || 0, 1.4);
           }
           if (!m._dead) {
             m.burnLeft = Math.max(m.burnLeft || 0, st.burnDur || 3.0);
@@ -2126,31 +2301,50 @@ function towerTick(dt, now) {
           }
         }
       }
+      if (st.branch === 'b') {
+        t.flameShotCount = (t.flameShotCount || 0) + 1;
+        if (t.flameShotCount % 4 === 0 && target && burnZones.length < 24) {
+          burnZones.push({ x: target.x, z: target.z, r: 2.3, left: 3.0, tickCd: 0.25, dps: Math.max(2, st.burnDmg * 1.4), by });
+          emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.4), z: r2(target.z) });
+        }
+      }
     } else if (t.type === 'charm') {
       if (target.boss) {
         target.slowLeft = Math.max(target.slowLeft || 0, 2.0);
-        applyTowerHit(t, st, target, st.damage * 3, by, false);
+        applyTowerHit(t, st, target, st.damage * (st.branch === 'a' ? 4 : 3), by, false);
       } else {
         applyTowerHit(t, st, target, st.damage, by, false);
         if (!target._dead) {
           target.charmedLeft = (st.charmDur || 4.5) + (hasTr(st, 'charm_long') ? 1.2 : 0);
-          target.charmRage = hasTr(st, 'charm_rage');
+          target.charmRage = hasTr(st, 'charm_rage') || st.branch === 'a';
           target.charmDrain = hasTr(st, 'charm_drain');
           target.charmedBy = by;
-          target.charmedDmgMult = 1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0);
-          target.charmAtkCd = 0.25;
+          target.charmedDmgMult = (1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0)) * (st.branch === 'a' ? 1.40 : 1);
+          target.charmAtkCd = st.branch === 'a' ? 0.16 : 0.25;
           target.blockedBySoldier = false;
           target.blockedByPlayer = 0;
           target.charmedTaunt = !!st.exclusiveSet;
           target.attackingPlayer = false;
         }
       }
+      if (st.branch === 'b') {
+        emitGearFx({ kind: 'charm_hit', to: { x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) } });
+        for (const o of mobs) {
+          if (o._dead || o.charmedLeft > 0) continue;
+          if (Math.hypot(o.x - target.x, o.z - target.z) <= 3.5) {
+            o.slowLeft = Math.max(o.slowLeft || 0, 2.0);
+            o.psychicLeft = Math.max(o.psychicLeft || 0, 3.5);
+            markMob(o, 0.20, 3.5);
+          }
+        }
+      }
     } else if (t.type === 'ice') {
       if (st.exclusiveSet) { target.iceShatterDmg = Math.max(target.iceShatterDmg || 0, Math.round(st.damage * 1.4)); target.iceShatterBy = by; }
       const wasFrozen = target.freezeLeft > 0;
       applyTowerHit(t, st, target, st.damage, by, false);
-      target.slowLeft = Math.max(target.slowLeft || 0, def.slowTime);
-      target.chillLeft = Math.max(target.chillLeft || 0, def.slowTime);
+      const iceSlowT = st.slowTime || def.slowTime;
+      target.slowLeft = Math.max(target.slowLeft || 0, iceSlowT);
+      target.chillLeft = Math.max(target.chillLeft || 0, iceSlowT);
       if (hasTr(st, 'ice_deep') && target.freezeLeft > 0) target.deepFreeze = true;
       if (hasTr(st, 'ice_spread') && (target.slowLeft > 0)) {
         for (const o of mobs) { if (o === target || o._dead || o.charmedLeft > 0) continue; if (Math.hypot(o.x - target.x, o.z - target.z) <= 3) { o.slowLeft = Math.max(o.slowLeft || 0, 1.5); o.chillLeft = Math.max(o.chillLeft || 0, 1.5); } }
@@ -2160,21 +2354,40 @@ function towerTick(dt, now) {
         if (o) { emitGearFx({ kind: 'split', from: { x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) }, to: { x: r2(o.x), y: r2(o.y + 0.8), z: r2(o.z) } }); applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * 0.6)), by, true); if (!o._dead) { o.slowLeft = Math.max(o.slowLeft || 0, 1.5); o.chillLeft = Math.max(o.chillLeft || 0, 1.5); } }
       }
       if (st.splash > 0) {
-        const spDmg = Math.max(1, Math.round(st.damage * 0.55));
+        const spDmg = Math.max(1, Math.round(st.damage * (st.branch === 'b' ? 0.65 : 0.55)));
         for (const m of [...mobs]) {
           if (m !== target && !m._dead && Math.hypot(m.x - target.x, m.z - target.z) <= st.splash) {
-            m.slowLeft = Math.max(m.slowLeft || 0, def.slowTime * 0.7);
-            m.chillLeft = Math.max(m.chillLeft || 0, def.slowTime * 0.7);
+            m.slowLeft = Math.max(m.slowLeft || 0, iceSlowT * 0.8);
+            m.chillLeft = Math.max(m.chillLeft || 0, iceSlowT * 0.8);
             applyTowerHit(t, st, m, spDmg, by, true);
           }
         }
       }
     } else if (t.type === 'tesla') {
       // ⚡ 磁暴雷電塔：命中主目標並麻痺，天生電弧彈跳連鎖 3 名敵人
+      const triggerOverload = (m) => {
+        if (!m || m._dead || !(m.burnLeft > 0) || !canTriggerCombo(m, 'overload', 2000, now)) return;
+        const ovBase = Math.max(4, Math.round(st.damage * 0.9));
+        emitComboFx('overload', '⚡超載引爆!', '#fb923c', m.x, m.y + 1.6, m.z);
+        emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
+        for (const o of [...mobs]) {
+          if (o._dead || o.charmedLeft > 0) continue;
+          if (Math.hypot(o.x - m.x, o.z - m.z) <= 3.0) {
+            const ovDmg = o.boss ? Math.min(ovBase, Math.max(5, Math.round(o.maxHp * 0.15))) : ovBase;
+            damageMob(by, o, ovDmg, true, 0, 'chain');
+            if (!o._dead) o.slowLeft = Math.max(o.slowLeft || 0, 0.9);
+          }
+        }
+      };
       applyTowerHit(t, st, target, st.damage, by, false);
-      if (!target._dead) target.slowLeft = Math.max(target.slowLeft || 0, def.paralyze || 0.6);
-      if (hasTr(st, 'tesla_static') && !target._dead) target.staticLeft = 3;
-      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0);
+      if (!target._dead) {
+        target.slowLeft = Math.max(target.slowLeft || 0, def.paralyze || 0.6);
+        target.electroLeft = Math.max(target.electroLeft || 0, 2.5);
+        if (hasTr(st, 'tesla_static') || st.branch === 'a') target.staticLeft = 3;
+        triggerOverload(target);
+      }
+      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0) + (st.branch === 'a' ? 3 : 0);
+      const jumpRange = st.branch === 'a' ? 7.5 : 6.0;
       const hitSet = new Set([target]);
       let fromM = target;
       let ratio = def.chainRatio || 0.72;
@@ -2183,26 +2396,76 @@ function towerTick(dt, now) {
         for (const m of mobs) {
           if (hitSet.has(m) || m._dead) continue;
           const d = Math.hypot(m.x - fromM.x, m.z - fromM.z);
-          if (d <= 6.0 && d < bd) { bd = d; best = m; }
+          if (d <= jumpRange && d < bd) { bd = d; best = m; }
         }
         if (!best) break;
         hitSet.add(best);
         emitGearFx({ kind: 'tesla', from: { x: r2(fromM.x), y: r2(fromM.y + 1.0), z: r2(fromM.z) }, to: { x: r2(best.x), y: r2(best.y + 1.0), z: r2(best.z) } });
         applyTowerHit(t, st, best, Math.max(1, Math.round(st.damage * ratio)), by, true);
-        if (!best._dead && hasTr(st, 'tesla_static')) best.staticLeft = 3;
-        if (!best._dead) best.slowLeft = Math.max(best.slowLeft || 0, def.paralyze || 0.6);
+        if (!best._dead) {
+          if (hasTr(st, 'tesla_static') || st.branch === 'a') best.staticLeft = 3;
+          best.slowLeft = Math.max(best.slowLeft || 0, def.paralyze || 0.6);
+          best.electroLeft = Math.max(best.electroLeft || 0, 2.5);
+          triggerOverload(best);
+        }
         fromM = best;
         ratio *= 0.9;
       }
-      // ⚡ 磁暴雷電塔專屬三件套（8.A）：連鎖閃電最後擊中的敵人腳下生成靜電場
+      // ⚡ 磁暴雷電塔專屬三件套（8.A）或分支 B【磁暴電場】：生成持續靜電場
       if (hasTr(st, 'tesla_overload') && fromM && !fromM._dead) fromM.slowLeft = Math.max(fromM.slowLeft || 0, 1.5);
+      if (st.branch === 'b' && target) {
+        if (electricFields.length >= 16) electricFields.shift();
+        electricFields.push({ x: target.x, y: FLOOR_Y + 0.2, z: target.z, radius: 2.8, left: 2.5, tickCd: 0.4, dps: Math.max(3, Math.round(st.damage * 0.35)), by });
+      }
       if (st.exclusiveSet && fromM) {
-        if (electricFields.length >= 12) electricFields.shift();
+        if (electricFields.length >= 16) electricFields.shift();
         electricFields.push({ x: fromM.x, y: FLOOR_Y + 0.2, z: fromM.z, radius: 3.4, left: 3.5, tickCd: 0.35, dps: Math.max(4, Math.round(st.damage * 0.45)), by });
       }
     } else {
-      const baseHitDmg = t.type === 'sniper' ? Math.round(st.damage * sniperDmgMult) : st.damage;
+      let baseHitDmg = t.type === 'sniper' ? Math.round(st.damage * sniperDmgMult) : st.damage;
+      if (t.type === 'mg' && st.branch === 'a' && isEliteOrBoss(target)) baseHitDmg = Math.round(baseHitDmg * 1.18);
+      if (t.type === 'sniper' && st.branch === 'b' && (target.boss || (target.maxHp > 0 && target.hp / target.maxHp <= 0.40))) baseHitDmg = Math.round(baseHitDmg * 1.45);
+      // ⚡🎯 組合效果【導電狙殺】：感電中的敵人被狙擊雷射塔命中
+      const snipeConduct = t.type === 'sniper' && (target.electroLeft || 0) > 0 && canTriggerCombo(target, 'conductive_snipe', 2000, now);
+      if (snipeConduct) baseHitDmg = Math.round(baseHitDmg * 1.25);
       applyTowerHit(t, st, target, baseHitDmg, by, false);
+      if (snipeConduct) {
+        emitComboFx('conductive_snipe', '⚡導電狙殺!', '#22d3ee', target.x, target.y + 1.6, target.z);
+        chainLightning(t, st, target, baseHitDmg, by, 2, 0.30);
+      }
+      // ❄️🔫 組合效果【脆冰連射】：機槍塔連擊寒冰減速／凍結敵人第 5 發擊碎冰層
+      if (t.type === 'mg' && !target._dead && isSlowedOrFrozen(target)) {
+        target.mgIceHits = (target.mgIceHits || 0) + 1;
+        if (target.mgIceHits >= 5 && canTriggerCombo(target, 'brittle_barrage', 1800, now)) {
+          target.mgIceHits = 0;
+          damageMob(by, target, Math.max(2, Math.round(st.damage * 1.8)), true, 0, 'split');
+          emitComboFx('brittle_barrage', '❄️脆冰連射!', '#7dd3fc', target.x, target.y + 1.4, target.z);
+        }
+      }
+      // 🔩 機槍分支 A【穿甲連射】：每 3 發貫穿後方 4.5 格另一敵人
+      if (t.type === 'mg' && st.branch === 'a') {
+        t.mgShotCount = (t.mgShotCount || 0) + 1;
+        if (t.mgShotCount % 3 === 0) {
+          const fx2 = target.x - t.x, fz2 = target.z - t.z, fl = Math.hypot(fx2, fz2) || 1;
+          let pt = null, pd = Infinity;
+          for (const o of mobs) {
+            if (o === target || o._dead || o.charmedLeft > 0) continue;
+            const ox = o.x - target.x, oz = o.z - target.z, along = (ox * fx2 + oz * fz2) / fl;
+            if (along <= 0 || along > 4.5) continue;
+            if (Math.abs(ox * fz2 - oz * fx2) / fl <= 1.25 && along < pd) { pd = along; pt = o; }
+          }
+          if (pt) { emitGearFx({ kind: 'split', from: to, to: { x: r2(pt.x), y: r2(pt.y + 0.7), z: r2(pt.z) } }); applyTowerHit(t, st, pt, Math.max(1, Math.round(st.damage * 0.85)), by, true); }
+        }
+      }
+      // 🌪️ 機槍分支 B【彈幕掃射】：35% 機率同時朝附近另一敵人多射 1 發
+      if (t.type === 'mg' && st.branch === 'b' && Math.random() < 0.35) {
+        let extra = null;
+        for (const o of mobs) {
+          if (o === target || o._dead || o.charmedLeft > 0) continue;
+          if (Math.hypot(o.x - t.x, o.z - t.z) <= st.range && (!extra || o.progress > extra.progress)) extra = o;
+        }
+        if (extra) { emitGearFx({ kind: 'split', from, to: { x: r2(extra.x), y: r2(extra.y + 0.7), z: r2(extra.z) } }); applyTowerHit(t, st, extra, st.damage, by, true); }
+      }
       if (t.type === 'mg' && hasTr(st, 'mg_burst')) {
         if (t.burstTargetId === target.id) t.burstCount = (t.burstCount || 0) + 1; else { t.burstTargetId = target.id; t.burstCount = 1; }
         if (t.burstCount % 4 === 0 && !target._dead) { emitGearFx({ kind: 'split', from, to }); applyTowerHit(t, st, target, Math.max(1, Math.round(st.damage * 0.5)), by, true); }
@@ -2227,15 +2490,21 @@ function towerTick(dt, now) {
       if (t.type === 'sniper') {
         if (hasTr(st, 'sniper_mark')) markMob(target, 0.12, 4);
         if (hasTr(st, 'sniper_disrupt') && !target._dead) target.slowLeft = Math.max(target.slowLeft || 0, 0.8);
-        if (hasTr(st, 'sniper_pierce')) {
+        if (hasTr(st, 'sniper_pierce') || st.branch === 'a') {
           const fx2 = target.x - t.x, fz2 = target.z - t.z, fl = Math.hypot(fx2, fz2) || 1;
+          const pDist = st.branch === 'a' ? 7.0 : 6.0;
+          const pMult = st.branch === 'a' ? 0.75 : 0.40;
           for (const o of [...mobs]) {
             if (o === target || o._dead || o.charmedLeft > 0) continue;
             const ox = o.x - target.x, oz = o.z - target.z, along = (ox * fx2 + oz * fz2) / fl;
-            if (along <= 0 || along > 6) continue;
-            if (Math.abs(ox * fz2 - oz * fx2) / fl <= 1.0) applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * 0.4)), by, true);
+            if (along <= 0 || along > pDist) continue;
+            if (Math.abs(ox * fz2 - oz * fx2) / fl <= 1.1) {
+              emitGearFx({ kind: 'split', from: to, to: { x: r2(o.x), y: r2(o.y + 0.7), z: r2(o.z) } });
+              applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * pMult)), by, true);
+            }
           }
         }
+        if (st.branch === 'b' && target._dead) t.cd = +(t.cd * 0.6).toFixed(3);
       }
       if (st.splash > 0) {
         const spDmg = Math.max(1, Math.round(st.damage * 0.55));
@@ -2349,8 +2618,23 @@ function soldierTick(sdt) {
         s.yaw = Math.atan2(target.x - s.x, target.z - s.z);
         if (s.atkCd <= 0 && !(t.stunLeft > 0)) {
           s.atkCd = st.soldierAtkCd;
-          const solDmg = (st.exclusiveSet && inTile.includes(target)) ? Math.round(s.dmg * 1.2) : s.dmg;
-          applyTowerHit(t, st, target, solDmg, by, false);
+          let solDmg = (st.exclusiveSet && inTile.includes(target)) ? Math.round(s.dmg * 1.2) : s.dmg;
+          const nowSol = Date.now();
+          if (((target.psychicLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - target.x, cm.z - target.z) <= 3.2)) && canTriggerCombo(target, 'chaos_ambush', 2000, nowSol)) {
+            solDmg = Math.round(solDmg * 1.35);
+            for (const allyS of mine) allyS.hp = Math.min(allyS.maxHp, allyS.hp + Math.round(allyS.maxHp * 0.10));
+            emitComboFx('chaos_ambush', '💜混亂夾擊!', '#f472b6', target.x, target.y + 1.5, target.z);
+          }
+          s.hitCount = (s.hitCount || 0) + 1;
+          const isAssaultCleave = st.branch === 'b' && s.hitCount % 3 === 0;
+          applyTowerHit(t, st, target, isAssaultCleave ? Math.round(solDmg * 1.6) : solDmg, by, false);
+          if (isAssaultCleave) {
+            emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.6), z: r2(target.z) });
+            for (const o of [...targets]) {
+              if (o === target || o._dead) continue;
+              if (Math.hypot(o.x - target.x, o.z - target.z) <= 2.2) applyTowerHit(t, st, o, Math.round(solDmg * 1.0), by, true);
+            }
+          }
           if (hasTr(st, 'bar_cleave')) {
             const o = targets.find((x) => x !== target && !x._dead && Math.hypot(x.x - target.x, x.z - target.z) <= 2.2);
             if (o) applyTowerHit(t, st, o, Math.max(1, Math.round(solDmg * 0.5)), by, true);
@@ -2378,6 +2662,7 @@ function soldierTick(sdt) {
       if (st.thornsPct > 0 && !m._dead) {
         const reflect = Math.max(1, Math.round(mDmg * st.thornsPct));
         damageMob(by, m, reflect, false, 0, 'thorns');
+        if (st.branch === 'a' && !m._dead) m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
         emitGearFx({ kind: 'thorns', x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) });
       }
       if (victim.hp <= 0) soldiers = soldiers.filter((x) => x.id !== victim.id);
@@ -2397,7 +2682,7 @@ function statusTick(sdt) {
   for (const m of [...mobs]) {
     if (m._dead) continue;
     if (m.slowLeft > 0) m.slowLeft = Math.max(0, m.slowLeft - sdt);
-    for (const k of ['chillLeft', 'markLeft', 'staticLeft', 'bleedLeft']) if (m[k] > 0) m[k] = Math.max(0, m[k] - sdt);
+    for (const k of ['chillLeft', 'markLeft', 'staticLeft', 'bleedLeft', 'electroLeft', 'psychicLeft']) if (m[k] > 0) m[k] = Math.max(0, m[k] - sdt);
     if (m.bleedLeft > 0 && !m._dead) {
       m.bleedTick = (m.bleedTick || 0) - sdt;
       if (m.bleedTick <= 0) { m.bleedTick = 0.5; damageMob(m.bleedBy || 'tower', m, Math.max(1, Math.round((m.bleedDmg || 1) * 0.5)), false, 0, 'bleed'); }
@@ -3350,6 +3635,9 @@ wss.on('connection', (ws) => {
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }
     if (msg.type === 'upgrade_tower') { upgradeTower(me, msg); return; }
+    if (msg.type === 'choose_tower_branch') { chooseTowerBranch(me, msg); return; }
+    if (msg.type === 'set_tower_target') { setTowerTarget(me, msg); return; }
+    if (msg.type === 'move_tower') { moveTower(me, msg); return; }
     if (msg.type === 'sell_item') { sellItem(me, msg); return; }
     if (msg.type === 'sell_all_unused') { sellAllUnused(me); return; }
     if (msg.type === 'toggle_speed') {

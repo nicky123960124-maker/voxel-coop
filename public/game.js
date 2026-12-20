@@ -13,6 +13,7 @@ import {
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  TOWER_BRANCH_LEVEL, TOWER_MOVE_COST, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -1286,14 +1287,20 @@ function topGearRarityOf(gears) {
 }
 function towerBadgeText(tv) {
   const n = (tv.gears || []).length;
-  return 'Lv' + tv.level + (n > 0 ? ' ⚙' + n : '');
+  const bDef = getTowerBranchDef(tv.type, tv.branch);
+  const brTxt = bDef ? '·' + bDef.shortName : (tv.level >= TOWER_BRANCH_LEVEL ? ' ★分支' : '');
+  return 'Lv' + tv.level + brTxt + (n > 0 ? ' ⚙' + n : '');
 }
 function setTowerBadge(tv) {
   const topR = topGearRarityOf(tv.gears);
+  const bDef = getTowerBranchDef(tv.type, tv.branch);
   tv.group.remove(tv.badge);
   disposeSprite(tv.badge);
-  tv.badge = makeCapsuleLabel(towerBadgeText(tv), topR ? topR.color : (tv.level >= 2 ? '#ffe082' : '#f8fafc'));
-  tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1; tv.badge.scale.set((tv.gears || []).length ? 1.85 : 1.5, 0.47, 1);
+  const col = bDef ? bDef.color : (tv.level >= TOWER_BRANCH_LEVEL && !tv.branch ? '#fde047' : (topR ? topR.color : (tv.level >= 2 ? '#ffe082' : '#f8fafc')));
+  const txt = towerBadgeText(tv);
+  tv.badge = makeCapsuleLabel(txt, col);
+  tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1;
+  tv.badge.scale.set(txt.length > 7 ? 2.25 : ((tv.gears || []).length || bDef || tv.level >= TOWER_BRANCH_LEVEL ? 1.95 : 1.5), 0.47, 1);
   tv.group.add(tv.badge);
 }
 function applyTowerOwnerColor(tv, c) {
@@ -1311,16 +1318,25 @@ function applyTowerLook(tv, t) {
   if (t.ownerName) tv.ownerName = t.ownerName;
   if (t.paidCost !== undefined) tv.paidCost = t.paidCost;
   const gears = Array.isArray(t.gears) ? t.gears : (tv.gears || []);
+  const branch = t.branch || null;
+  const targetPriority = t.targetPriority || 'default';
+  tv.targetPriority = targetPriority;
+  tv.onHighland = !!t.onHighland;
   const topR = topGearRarityOf(gears);
-  const sig = level + '|' + gears.map((x) => x.id + ':' + (x.level || 0)).join(',');
+  const bDef = getTowerBranchDef(tv.type, branch);
+  const sig = level + '|' + (branch || '') + '|' + gears.map((x) => x.id + ':' + (x.level || 0)).join(',');
   if (tv.lookSig === sig) return;
   const prevLevel = tv.level;
+  const prevBranch = tv.branch;
   tv.lookSig = sig;
   tv.level = level;
+  tv.branch = branch;
   tv.gears = gears;
   setTowerBadge(tv);
-  tv.ring.visible = level >= 2 || !!topR;
-  tv.ring.material.color.setHex(topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082));
+  const bHex = bDef ? parseInt(bDef.color.slice(1), 16) : null;
+  tv.ring.visible = level >= 2 || !!topR || !!bDef;
+  tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082)));
+  if (!prevBranch && branch) burst(tv.group.position.x, tv.group.position.y + 1.8, tv.group.position.z, bHex || 0x38bdf8, 26, 5.5);
   tv.coreGem.material.color.setHex(topR ? topR.hex : (level >= 2 ? 0xffe082 : 0xffffff));
   tv.coreGem.material.emissive.setHex(topR ? topR.hex : (level >= 2 ? 0xffc107 : 0x333333));
   tv.coreGem.material.emissiveIntensity = topR ? 0.9 : (level >= 2 ? 0.6 : 0.1);
@@ -1886,6 +1902,36 @@ function updateEnvironment(dt, t) {
 
 // ---------------- build mode ----------------
 let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove | removeTower
+let movingTowerId = null;
+const moveBannerEl = document.createElement('div');
+moveBannerEl.id = 'moveBanner';
+moveBannerEl.className = 'moveBanner hidden';
+document.body.appendChild(moveBannerEl);
+function startMoveTower(towerId) {
+  const tv = towerViews.get(towerId);
+  if (!tv) return;
+  if (tv.ownerId !== me.id) { showMsg('只能搬移自己建造的防禦塔'); return; }
+  if ((me.gold || 0) < TOWER_MOVE_COST) { showMsg('金幣不足，搬移需要 ' + TOWER_MOVE_COST + 'G'); return; }
+  closeTowerInspector();
+  movingTowerId = towerId;
+  buildMode = false;
+  $('buildBar').classList.remove('on');
+  document.body.classList.remove('buildOn');
+  $('crosshair').classList.add('build');
+  const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
+  const bDef = getTowerBranchDef(tv.type, tv.branch);
+  moveBannerEl.innerHTML = '<span>📦 搬移中：<b>' + esc(def.name) + ' Lv.' + tv.level + (bDef ? '（' + esc(bDef.name) + '）' : '') + '</b>（費用 ' + TOWER_MOVE_COST + 'G）— 左鍵點目標地板放下 · 右鍵或 Esc 取消</span><button type="button" id="cancelMoveBtn">取消</button>';
+  moveBannerEl.classList.remove('hidden');
+  const cb = $('cancelMoveBtn');
+  if (cb) cb.onclick = (e) => { e.stopPropagation(); cancelMoveTower(); };
+  ghost.visible = true;
+}
+function cancelMoveTower() {
+  if (!movingTowerId) return;
+  movingTowerId = null;
+  moveBannerEl.classList.add('hidden');
+  if (!buildMode) { ghost.visible = false; hideRangeRing(); $('crosshair').classList.remove('build'); }
+}
 const ghost = new THREE.Group();
 const ghostMat = new THREE.MeshLambertMaterial({ color: 0x00ff00, transparent: true, opacity: 0.45, depthWrite: false });
 const ghostTower = new THREE.Group();
@@ -1937,6 +1983,7 @@ const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoado
 
 function setBuildMode(on) {
   if (on && hub.phase !== 'combat') { showMsg('主城安全島不能建造，請先面向中央 💎 核心按 [E] 選擇關卡出征'); on = false; }
+  if (on && movingTowerId) cancelMoveTower();
   buildMode = on;
   clearHeldButtons();
   if (on && !['floor', 'remove', 'removeTower', ...activeSlots()].includes(buildType)) {
@@ -2003,6 +2050,48 @@ function findDismantleTarget() {
 }
 
 function updateGhost() {
+  if (movingTowerId) {
+    const mtv = towerViews.get(movingTowerId);
+    if (!mtv) { cancelMoveTower(); return; }
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    let hit = null;
+    if (d.y < -0.01) {
+      const t = (FLOOR_Y - o.y) / d.y;
+      if (t > 0 && t < 80) hit = o.clone().addScaledVector(d, t);
+    }
+    if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 6);
+    const { gx, gz } = worldToTile(hit.x, hit.z);
+    const x = gx * TILE_SIZE, z = gz * TILE_SIZE;
+    ghostCell = { x, z, gx, gz };
+    const ck = tkey(gx, gz);
+    const oldT = worldToTile(mtv.group.position.x, mtv.group.position.z);
+    const sameTile = oldT.gx === gx && oldT.gz === gz;
+    const tList = towerList();
+    const others = tList.filter((tw) => tw.id !== movingTowerId);
+    const def = TOWER_DEFS[mtv.type] || TOWER_DEFS.mg;
+    ghostTower.visible = true;
+    ghostFloor.visible = false;
+    ghostValid = !sameTile && playerTiles.has(ck) && ck !== '0,0' && !isAnyMonsterCrystalTile(gx, gz, gs.unlockedIslands || 1) && canBuildTower(x, z, playerTiles, others) && (me.gold || 0) >= TOWER_MOVE_COST;
+    if (ghostValid && !def.walkable) {
+      const curBlock = blockingTowerTilesOf(tList);
+      const nextBlock = blockingTowerTilesOf(others);
+      nextBlock.add(ck);
+      const n = Math.max(1, gs.unlockedIslands || 1);
+      for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
+        if (findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, curBlock)) {
+          if (!findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, nextBlock)) { ghostValid = false; break; }
+        }
+      }
+    }
+    ghostMat.color.setHex(ghostValid ? 0x38bdf8 : 0xff1744);
+    ghostMat.opacity = 0.55;
+    ghost.position.set(x, FLOOR_Y, z);
+    ghost.visible = true;
+    const st = computeTowerCombatStats(mtv.type, mtv.level || 1, mtv.gears || [], mtv.techBonus || null, false, mtv.branch || null);
+    showRangeRing(x, z, st.globalRange ? 16 : st.range, 0x38bdf8, !ghostValid);
+    return;
+  }
   if (!buildMode) { ghost.visible = false; hideRangeRing(); return; }
   hideRangeRing();
   // 瞄準已蓋好的砲台（任何建造工具，包括 [6] 拆砲台）：顯示該塔目前實際射程
@@ -2281,6 +2370,14 @@ function buildHoldTick() {
 function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; }
 canvas.addEventListener('mousedown', (e) => {
   if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId) return;
+  if (movingTowerId) {
+    if (e.button === 2) { cancelMoveTower(); return; }
+    if (e.button === 0) {
+      if (!ghostCell || !ghostValid) { showMsg((me.gold || 0) < TOWER_MOVE_COST ? '金幣不足（需要 ' + TOWER_MOVE_COST + 'G）' : '這裡不能搬移（請選其他已擴建的合法地板，且不能封死怪物路線）'); return; }
+      send({ type: 'move_tower', towerId: movingTowerId, x: ghostCell.x, z: ghostCell.z });
+    }
+    return;
+  }
   if (buildMode) {
     if (e.button === 0) {
       tryPlace();
@@ -2921,8 +3018,45 @@ function handle(m) {
       else if (tv) { tv.aura = m.tower.aura || null; tv.auraStats = m.tower.auraStats || null; }
       if (inspectTowerId) renderTowerInspector();
       floatText('升級 Lv' + m.tower.level, m.tower.x, m.tower.y + 3.6, m.tower.z, '#ffe082');
-      if (m.by === me.id) showMsg((m.paidGold ? '💰 花費 ' + m.paidGold + 'G ' : '🔨 ') + '防禦塔升級到 Lv' + m.tower.level + '！');
-      else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
+      if (m.by === me.id) {
+        const brHint = (m.tower.level === TOWER_BRANCH_LEVEL && !m.tower.branch) ? ' ⭐ 已解鎖 Lv5 升級分支！' : '';
+        showMsg((m.paidGold ? '💰 花費 ' + m.paidGold + 'G ' : '🔨 ') + '防禦塔升級到 Lv' + m.tower.level + '！' + brHint);
+      } else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
+      break;
+    }
+    case 'tower_branch_chosen': {
+      audio.playSfx('socketCore');
+      if (m.towers) syncTowers(m.towers);
+      if (m.tower) floatText('⭐ ' + (m.branchName || '升級分支'), m.tower.x, m.tower.y + 3.8, m.tower.z, '#fde047', true);
+      if (inspectTowerId) renderTowerInspector();
+      showMsg((m.by === me.id ? '⭐ 已選擇升級分支：' : (m.name || '隊友') + ' 選擇了分支：') + (m.branchName || ''));
+      break;
+    }
+    case 'tower_branch_rejected': showMsg(m.reason); break;
+    case 'tower_target_updated': {
+      if (m.towers) syncTowers(m.towers);
+      if (inspectTowerId) renderTowerInspector();
+      break;
+    }
+    case 'tower_target_rejected': showMsg(m.reason); break;
+    case 'tower_moved': {
+      audio.playSfx('placeTower');
+      if (m.by === me.id) {
+        if (m.gold !== undefined) me.gold = m.gold;
+        cancelMoveTower();
+      }
+      if (m.towers) syncTowers(m.towers);
+      if (m.tower) {
+        burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0x38bdf8, 16, 4);
+        floatText('📦 已搬移 (-' + (m.cost || TOWER_MOVE_COST) + 'G)', m.tower.x, m.tower.y + 3.4, m.tower.z, '#7dd3fc');
+      }
+      updateHud();
+      if (m.by === me.id) showMsg('📦 防禦塔已搬移（花費 ' + (m.cost || TOWER_MOVE_COST) + 'G）');
+      break;
+    }
+    case 'tower_move_rejected': {
+      if (m.gold !== undefined) { me.gold = m.gold; updateHud(); }
+      showMsg(m.reason);
       break;
     }
     case 'gear_fx': handleGearFx(m); break;
@@ -3188,6 +3322,10 @@ function handleGearFx(m) {
     burst(m.x, m.y, m.z, 0xf87171, 5, 2.5);
   } else if (m.kind === 'charm_hit' && m.to) {
     burst(m.to.x, m.to.y, m.to.z, 0xf472b6, 5, 2.8);
+  } else if (m.kind === 'combo') {
+    const cHex = m.color ? parseInt(String(m.color).replace('#', ''), 16) : 0x38bdf8;
+    burst(m.x, m.y - 0.5, m.z, Number.isFinite(cHex) ? cHex : 0x38bdf8, 14, 4.8);
+    floatText(m.label || '⚡組合技!', m.x, m.y + 0.5, m.z, m.color || '#fde047', true);
   } else if (m.kind === 'gold') {
     floatText('+' + m.amount + 'G', m.x, m.y, m.z, '#fde047');
   }
@@ -4608,6 +4746,7 @@ function closeTowerInspector() {
 }
 
 function toggleTowerInspector() {
+  if (movingTowerId) { cancelMoveTower(); return; }
   if (inspectTowerId) { closeTowerInspector(); return; }
   const tv = inspectTarget || findInspectTarget();
   if (tv) openTowerInspector(tv);
@@ -4623,9 +4762,9 @@ function renderTowerInspector() {
   const tvTech = tv.techBonus || null;
   const warGodOn = !!tv.warGod;
   const withWg = (x) => (warGodOn && x ? applyWarGodToStats(x) : x);
-  const st = withWg(auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears, tvTech), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears, tvTech));
+  const st = withWg(auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears, tvTech, !!tv.onHighland, tv.branch || null), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears, tvTech, !!tv.onHighland, tv.branch || null));
   const maxed = tv.level >= TOWER_MAX_LEVEL;
-  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech);
+  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech, !!tv.onHighland, tv.branch || null);
   const nextSt = withWg(nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0);
   const hc = hammerCount();
   const refundRate = computeTechBonuses(meta.techTree).refundRate;
@@ -4641,7 +4780,7 @@ function renderTowerInspector() {
         ['近戰反傷', Math.round(st.thornsPct * 100) + '%'],
       ]
     : tv.type === 'aura'
-    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech); return [
+    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech, tv.branch || null); return [
         ['光環範圍', au.radius],
         ['友方攻速', '+' + Math.round(au.rate * 100) + '%'],
         ['友方暴擊率', '+' + Math.round(au.crit * 100) + '%'],
@@ -4697,10 +4836,63 @@ function renderTowerInspector() {
     + (warGodOn ? '<div class="warGodLine">🔥 戰神鼓舞中（攻速 +15%）</div>' : '')
     + '<div class="tiRefundNote small">♻️ 拆塔退費比例 ' + Math.round(refundRate * 100) + '%' + (refundRate > 0.7 ? '（含精準拆解科技）' : '') + '</div>'
     + (auraBuff ? '<div class="auraBuffLine">✨ 受到光環輔助（攻速 +' + Math.round(auraBuff.rate * 100) + '%／暴擊 +' + Math.round(auraBuff.crit * 100) + '%／暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%）' + (auraBuff.count > 1 ? ' · ' + auraBuff.count + ' 座光環塔覆蓋' : '') + '</div>' : '')
+    + (() => {
+      const isMine = tv.ownerId === me.id;
+      const brPair = TOWER_BRANCHES[tv.type];
+      const chosenDef = getTowerBranchDef(tv.type, tv.branch);
+      let brHtml = '';
+      if (brPair) {
+        if (chosenDef) {
+          brHtml = '<div class="tiSec tiBranchChosen" style="border-color:' + chosenDef.color + '">'
+            + '<h3>' + chosenDef.icon + ' 已選升級分支：' + esc(chosenDef.name) + ' <span class="tiBrTag" style="color:' + chosenDef.color + '">' + esc(chosenDef.tag) + '</span></h3>'
+            + '<p class="tiBrDesc">' + esc(chosenDef.desc) + '</p></div>';
+        } else if (tv.level >= TOWER_BRANCH_LEVEL) {
+          brHtml = '<div class="tiSec tiBranchPick">'
+            + '<h3>⭐ Lv5 升級分支（二選一 · 選定後永久保留）</h3>'
+            + '<div class="tiBranchGrid">'
+            + ['a', 'b'].map((k) => {
+                const bd = brPair[k];
+                return '<button type="button" class="tiBranchCard" data-ti="branch" data-branch="' + k + '"' + (isMine ? '' : ' disabled title="只能為自己的塔選擇分支"') + ' style="--bc:' + bd.color + '">'
+                  + '<div class="tiBrHead"><span>' + bd.icon + ' ' + esc(bd.name) + '</span><span class="tiBrTag">' + esc(bd.tag) + '</span></div>'
+                  + '<div class="tiBrBody">' + esc(bd.desc) + '</div>'
+                  + '<div class="tiBrPick">' + (isMine ? '點擊進化為此分支' : '限建塔者選擇') + '</div>'
+                  + '</button>';
+              }).join('')
+            + '</div></div>';
+        } else {
+          brHtml = '<div class="tiSec tiBranchPreview"><span>⭐ 升至 <b>Lv' + TOWER_BRANCH_LEVEL + '</b> 解鎖升級分支：' + brPair.a.icon + ' ' + esc(brPair.a.name) + ' ／ ' + brPair.b.icon + ' ' + esc(brPair.b.name) + '</span></div>';
+        }
+      }
+      let tgtHtml = '';
+      if (tv.type !== 'aura') {
+        const curP = tv.targetPriority || 'default';
+        const noAir = TOWER_NO_ANTI_AIR.has(tv.type);
+        tgtHtml = '<div class="tiSec tiTargetSec"><h3>🎯 攻擊目標優先</h3><div class="tiTargetBtns">'
+          + TARGET_PRIORITIES.map((tp) => '<button type="button" class="tiTargetBtn' + (curP === tp.id ? ' on' : '') + '" data-ti="target" data-tp="' + tp.id + '"' + (isMine ? '' : ' disabled') + ' title="' + esc(tp.desc) + '">' + tp.icon + ' ' + esc(tp.label) + '</button>').join('')
+          + '</div>'
+          + (curP === 'flying' && noAir ? '<div class="tiTargetNote">⚠️ 此塔無法攻擊空中飛行怪，將自動攻擊地面敵人，不會停火</div>' : '')
+          + '</div>';
+      }
+      const combos = getCombosForTower(tv.type);
+      const builtTypes = new Set([...towerViews.values()].map((o) => o.type));
+      const comboHtml = combos.length
+        ? '<div class="tiSec tiComboSec"><h3>🔗 相關防禦塔組合效果</h3><div class="tiComboList">'
+          + combos.map((c) => {
+              const partnerBuilt = c.towers.some((tk) => tk !== tv.type && builtTypes.has(tk));
+              const partnerNames = c.towers.map((tk) => TOWER_DEFS[tk]?.name || tk).join(' ＋ ');
+              return '<div class="tiComboItem' + (partnerBuilt ? ' active' : '') + '">'
+                + '<div class="tiComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span class="tiComboPair">' + esc(partnerNames) + '</span>' + (partnerBuilt ? '<span class="tiComboOn">✓ 場上已就緒</span>' : '') + '</div>'
+                + '<div class="tiComboDesc">' + esc(c.desc) + '</div></div>';
+            }).join('')
+          + '</div></div>'
+        : '';
+      return brHtml + tgtHtml + comboHtml;
+    })()
     + synergyHtml(gears, tv.type)
     + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
     + '<div class="tiActions">'
     + '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>'
+    + '<button type="button" class="tiMoveBtn" data-ti="move"' + (tv.ownerId !== me.id || (me.gold || 0) < TOWER_MOVE_COST ? ' disabled' : '') + '>📦 搬移防禦塔<br><small>' + (tv.ownerId !== me.id ? '限搬自己的塔' : '花費 ' + TOWER_MOVE_COST + 'G') + '</small></button>'
     + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
     + '</div>'
     + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p>'
@@ -4715,6 +4907,9 @@ if (inspectorEl) {
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
+    else if (b.dataset.ti === 'branch' && b.dataset.branch) send({ type: 'choose_tower_branch', towerId: inspectTowerId, branch: b.dataset.branch });
+    else if (b.dataset.ti === 'target' && b.dataset.tp) send({ type: 'set_tower_target', towerId: inspectTowerId, targetPriority: b.dataset.tp });
+    else if (b.dataset.ti === 'move') startMoveTower(inspectTowerId);
     else if (b.dataset.ti === 'remove') { send({ type: 'remove_tower', towerId: inspectTowerId }); closeTowerInspector(); }
   });
 }
@@ -4894,6 +5089,7 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
+  if (movingTowerId) { cancelMoveTower(); escJustClosedInv = performance.now(); return; }
   if (lobbyOpen) { closeLobbyToGame(); return; }
   if (inspectTowerId) { closeTowerInspector(); escJustClosedInv = performance.now(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }

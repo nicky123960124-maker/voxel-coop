@@ -1118,3 +1118,47 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   .lobbyPane[data-pane="gear"] .gearSlotMeta .gIco { font-size: 19px; }
   .lobbyPane[data-pane="gear"] .gearSlotLv { padding: 1px 6px; }
 }
+
+/* ================= Lv5 升級分支 / 目標優先 / 組合效果 / 搬移防禦塔 ================= */
+.tiCard { width: min(640px, 94vw); }
+.tiBranchPick { border: 1.5px solid rgba(250, 204, 21, .65); background: rgba(250, 204, 21, .08); border-radius: 12px; padding: 10px 12px; margin-top: 10px; }
+.tiBranchPick h3 { color: #fde047; margin: 0 0 8px; font-size: 13.5px; }
+.tiBranchGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tiBranchCard { text-align: left; padding: 10px 12px; border-radius: 10px; cursor: pointer; color: #f8fafc;
+  background: rgba(15, 23, 42, .88); border: 1.5px solid var(--bc, #38bdf8); transition: transform .12s, background .12s; }
+.tiBranchCard:hover:not(:disabled) { transform: translateY(-2px); background: rgba(30, 41, 59, .95); box-shadow: 0 4px 14px rgba(56, 189, 248, .25); }
+.tiBranchCard:disabled { opacity: .5; cursor: not-allowed; }
+.tiBrHead { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 800; font-size: 13.5px; color: var(--bc, #7dd3fc); margin-bottom: 5px; }
+.tiBrTag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(148, 163, 184, .18); color: #e2e8f0; white-space: nowrap; }
+.tiBrBody { font-size: 11.5px; line-height: 1.4; color: #cbd5e1; margin-bottom: 7px; }
+.tiBrPick { font-size: 11px; font-weight: 800; color: #fde047; }
+.tiBranchChosen { border: 1.5px solid #38bdf8; background: rgba(56, 189, 248, .1); border-radius: 10px; padding: 8px 11px; margin-top: 10px; }
+.tiBranchChosen h3 { margin: 0 0 4px; font-size: 13px; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tiBrDesc { margin: 0; font-size: 11.5px; color: #cbd5e1; line-height: 1.4; }
+.tiBranchPreview { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(30, 41, 59, .6); border: 1px dashed rgba(250, 204, 21, .35); font-size: 11.5px; color: #cbd5e1; }
+.tiTargetSec { margin-top: 10px; }
+.tiTargetBtns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.tiTargetBtn { padding: 7px 6px; border-radius: 8px; border: 1.5px solid rgba(148, 163, 184, .35); background: rgba(30, 41, 59, .8);
+  color: #cbd5e1; font: 700 12px inherit; cursor: pointer; white-space: nowrap; }
+.tiTargetBtn:hover:not(:disabled) { border-color: #7dd3fc; color: #fff; }
+.tiTargetBtn.on { background: rgba(14, 165, 233, .28); border-color: #38bdf8; color: #fff; box-shadow: 0 0 10px rgba(56, 189, 248, .3); }
+.tiTargetBtn:disabled { opacity: .45; cursor: not-allowed; }
+.tiTargetNote { margin-top: 5px; font-size: 11px; color: #fbbf24; }
+.tiComboSec { margin-top: 10px; }
+.tiComboList { display: flex; flex-direction: column; gap: 6px; margin-top: 5px; }
+.tiComboItem { padding: 7px 10px; border-radius: 8px; background: rgba(30, 41, 59, .55); border: 1px solid rgba(148, 163, 184, .22); }
+.tiComboItem.active { border-color: rgba(74, 222, 128, .55); background: rgba(20, 83, 45, .22); }
+.tiComboHead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; margin-bottom: 3px; }
+.tiComboPair { font-size: 11px; color: #94a3b8; }
+.tiComboOn { margin-left: auto; font-size: 10.5px; font-weight: 800; color: #4ade80; padding: 1px 6px; border-radius: 999px; background: rgba(34, 197, 94, .18); }
+.tiComboDesc { font-size: 11px; color: #cbd5e1; line-height: 1.38; }
+.tiMoveBtn { flex: 0.95; padding: 11px 10px; border-radius: 11px; font: 800 13.5px inherit; cursor: pointer; color: #e0f2fe;
+  background: rgba(14, 116, 144, .42); border: 2px solid rgba(56, 189, 248, .65); }
+.tiMoveBtn:hover:not(:disabled) { background: rgba(2, 132, 199, .78); color: #fff; }
+.tiMoveBtn:disabled { opacity: .45; cursor: not-allowed; }
+.moveBanner { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 32; display: flex; align-items: center; gap: 12px;
+  padding: 9px 16px; border-radius: 999px; background: rgba(15, 23, 42, .92); border: 2px solid #38bdf8; color: #f8fafc;
+  font-size: 13.5px; font-weight: 700; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); white-space: nowrap; }
+.moveBanner.hidden { display: none !important; }
+.moveBanner button { padding: 4px 12px; border-radius: 999px; border: 1px solid #f87171; background: rgba(185, 28, 28, .45); color: #fecaca; font: 700 12px inherit; cursor: pointer; }
+.moveBanner button:hover { background: #dc2626; color: #fff; }

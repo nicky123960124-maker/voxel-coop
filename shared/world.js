@@ -467,8 +467,7 @@ export function rollTowerGear(wave = 1, isBoss = false, preferredTowers = null) 
     x -= weights[i];
     if (x < 0) { rarityId = GEAR_RARITY_IDS[i]; break; }
   }
-  const tplId = EXCLUSIVE_GEAR_IDS[Math.floor(Math.random() * EXCLUSIVE_GEAR_IDS.length)];
-  return makeTowerGear(tplId, rarityId, 0);
+  return makeTowerGear(randomTemplate(preferredTowers), rarityId, 0);
 }
 export function normalizeTowerGearItem(g) {
   if (!g || typeof g !== 'object') return null;
@@ -1125,7 +1124,7 @@ export function rollStageGear(stageId, wave = 1, isBoss = false, preferredTowers
   if (!st || !st.normalWeights) return rollTowerGear(wave, isBoss, preferredTowers);
   return makeTowerGear(randomTemplate(preferredTowers), pickRarityByWeights(isBoss ? st.bossWeights : st.normalWeights), 0);
 }
-export function makeStageClearGear(stageId) {
+export function makeStageClearGear(stageId, preferredTowers = null) {
   const st = STAGES[stageId];
   if (!st || !st.clearGearMin) return null;
   const w = st.bossWeights;

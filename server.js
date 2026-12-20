@@ -1163,7 +1163,7 @@ function killMob(m, by) {
   const luckOwner = killer || null;
   const luck = luckOwner ? (luckOwner.luckMult || 1) : 1;
   if (m.boss) bossDeathRewards(m, by);
-  if (m.boss && m.finalBoss && game.phase === 'combat' && isStageRun()) stageVictory();
+  if (m.boss && m.finalBoss && game.phase === 'combat' && isStageRun() && !mobs.some((x) => !x._dead && x.boss && x.finalBoss)) stageVictory();
   else if (!m.summoned) {
     // 普通怪掉落（每殺期望）：武器 5.5%、強化鎚 2.75%、防禦塔裝備 3.2%；幸運尋寶按比例加成
     const r = Math.random();

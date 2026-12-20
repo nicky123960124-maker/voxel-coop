@@ -52,7 +52,9 @@
     <div class="statPills sub">
       <span class="pill pingPill"><span class="pingDot"></span><span id="pingBadge">Ping --</span></span>
       <button id="settingsBtn" class="settingsBtn" type="button" title="設定 (Esc)"><span class="hudIco" data-ico="gear"></span><kbd>Esc</kbd></button>
+      <button id="hudMailBtn" type="button" class="hudMailBtn hidden" title="開啟郵件箱">📬 郵件<span id="hudMailBadge" class="mailBadge hidden">0</span></button>
     </div>
+    <!-- 📬 郵件：放在右上狀態面板第二列（Ping／設定右側），不遮擋 Ping、狀態與玩家紀錄 -->
     <div id="recordHud" class="recordHud hidden"></div>
   </div>
 
@@ -254,7 +256,6 @@
   </div>
 </div>
 
-<button id="hudMailBtn" type="button" class="hudMailBtn hidden" title="開啟郵件箱">📬 郵件<span id="hudMailBadge" class="mailBadge hidden">0</span></button>
 <div id="chatBox" class="chatBox hidden">
   <div id="chatLog" class="chatLog"></div>
   <div id="chatInputWrap" class="chatInputWrap hidden">

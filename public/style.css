@@ -797,7 +797,7 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .chatInputWrap input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1.5px solid #38bdf8; background: rgba(15, 23, 42, 0.92); color: #fff; font-size: 13px; outline: none; }
 
 /* ---- 郵件系統 ---- */
-.hudMailBtn { position: fixed; right: 14px; top: 56px; z-index: 32; padding: 6px 11px; border-radius: 8px; border: 1px solid rgba(250, 204, 21, 0.45); background: rgba(15, 23, 42, 0.82); color: #fde68a; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.hudMailBtn { position: relative; margin: 0; pointer-events: auto; z-index: 32; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(250, 204, 21, 0.45); background: rgba(15, 23, 42, 0.82); color: #fde68a; font-weight: 700; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
 .hudMailBtn:hover { background: rgba(30, 41, 59, 0.95); }
 .mailBadge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800; margin-left: 4px; }
 .mailHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }

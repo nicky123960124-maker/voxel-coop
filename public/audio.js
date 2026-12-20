@@ -7,13 +7,13 @@ let bgmEl = null, wantBgm = false;
 // ---------- Boss 戰鬥音樂：與平時 BGM 平滑交叉淡入淡出 ----------
 const BOSS_BGM_SRC = { boss_lava: '/bgm_boss_lava.mp3?v=1', boss_frost: '/bgm_boss_frost.mp3?v=1', boss_void: '/bgm_boss_void.mp3?v=1' };
 const BIOME_BGM_SRC = {
-  hub: '/bgm_lobby.mp3?v=1',
-  plains: '/bgm_plains.mp3?v=1',
-  tundra: '/bgm_tundra.mp3?v=1',
-  hell: '/bgm_hell.mp3?v=1',
-  sky: '/bgm_plains.mp3?v=1',
-  canyon: '/bgm_plains.mp3?v=1',
-  boss_rush: '/bgm_hell.mp3?v=1',
+  hub: '/bgm_custom.mp3?v=2',
+  plains: '/bgm_custom.mp3?v=2',
+  tundra: '/bgm_custom.mp3?v=2',
+  hell: '/bgm_custom.mp3?v=2',
+  sky: '/bgm_custom.mp3?v=2',
+  canyon: '/bgm_custom.mp3?v=2',
+  boss_rush: '/bgm_custom.mp3?v=2',
   endless: '/bgm_custom.mp3?v=2',
 };
 const biomeEls = {};

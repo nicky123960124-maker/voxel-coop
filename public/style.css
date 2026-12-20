@@ -787,3 +787,29 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .towerDmgRow i { font-style: normal; font-size: 11.5px; color: #ffcc80; min-width: 58px; text-align: right; }
 /* ⏩ 下一波按鈕：固定在頂部波數面板右側外部，不遮文字與血條 */
 .top-center #nextWaveBtn { position: absolute; left: calc(100% + 10px); right: auto; top: 50%; transform: translateY(-50%); white-space: nowrap; }
+
+/* ---- 聊天系統（Enter 開啟輸入） ---- */
+.chatBox { position: fixed; left: 14px; bottom: 112px; width: 330px; max-width: calc(100vw - 28px); z-index: 35; pointer-events: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.chatLog { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; padding: 4px 0; }
+.chatLine { background: rgba(15, 23, 42, 0.72); color: #f8fafc; padding: 4px 8px; border-radius: 6px; border-left: 3px solid #38bdf8; word-break: break-word; line-height: 1.35; backdrop-filter: blur(4px); }
+.chatLine b { margin-right: 6px; }
+.chatInputWrap { pointer-events: auto; }
+.chatInputWrap input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1.5px solid #38bdf8; background: rgba(15, 23, 42, 0.92); color: #fff; font-size: 13px; outline: none; }
+
+/* ---- 郵件系統 ---- */
+.hudMailBtn { position: fixed; right: 14px; top: 56px; z-index: 32; padding: 6px 11px; border-radius: 8px; border: 1px solid rgba(250, 204, 21, 0.45); background: rgba(15, 23, 42, 0.82); color: #fde68a; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.hudMailBtn:hover { background: rgba(30, 41, 59, 0.95); }
+.mailBadge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800; margin-left: 4px; }
+.mailHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
+.mailList { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+.mailCard { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.mailCard.unclaimed { border-color: rgba(250, 204, 21, 0.65); }
+.mailCardTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mailCardTop b { color: #f8fafc; font-size: 15px; }
+.mailCardTop small { color: #94a3b8; font-size: 12px; }
+.mailCardBody { color: #cbd5e1; font-size: 13px; white-space: pre-wrap; line-height: 1.45; }
+.mailRewards { display: flex; flex-wrap: wrap; gap: 6px; }
+.mailRwPill { background: rgba(56, 189, 248, 0.18); border: 1px solid rgba(56, 189, 248, 0.45); color: #e0f2fe; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.mailFoot { display: flex; justify-content: flex-end; }
+.mailClaimBtn { padding: 6px 14px; border-radius: 7px; border: none; background: linear-gradient(135deg, #f59e0b, #eab308); color: #111827; font-weight: 800; cursor: pointer; font-size: 13px; }
+.mailClaimBtn:disabled { background: #334155; color: #94a3b8; cursor: default; }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS,
+  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
@@ -8,7 +8,7 @@ import {
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText, computeGearSynergies, computeAuraStats, applyAuraToStats, nextGearRarity, checkFusion,
-  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, isGearAllowedOnTower,
+  TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, TOWER_EXCLUSIVE_TEMPLATES, isGearAllowedOnTower,
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
@@ -103,9 +103,40 @@ function allTiles() {
   if (_allTilesDirty) { _allTilesCache = unionTiles(playerTiles, monsterTiles); _allTilesDirty = false; }
   return _allTilesCache;
 }
+let highlandTiles = new Set();
+let canyonWalls = new Set();
+let canyonGroup = null;
+function rebuildCanyonMeshes() {
+  if (canyonGroup) { scene.remove(canyonGroup); canyonGroup = null; }
+  if (!highlandTiles.size && !canyonWalls.size) return;
+  canyonGroup = new THREE.Group();
+  const hlGeo = new THREE.BoxGeometry(TILE_SIZE - 0.04, HIGHLAND_BONUS_Y, TILE_SIZE - 0.04);
+  const hlMat = lambert(0xd97706);
+  const hlTopGeo = new THREE.BoxGeometry(TILE_SIZE + 0.02, 0.14, TILE_SIZE + 0.02);
+  const hlTopMat = new THREE.MeshLambertMaterial({ color: 0xfde68a, emissive: 0x92400e, emissiveIntensity: 0.25 });
+  for (const k of highlandTiles) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const b = new THREE.Mesh(hlGeo, hlMat); b.position.set(p.x, FLOOR_Y + HIGHLAND_BONUS_Y / 2, p.z); b.castShadow = true; b.receiveShadow = true; canyonGroup.add(b);
+    const top = new THREE.Mesh(hlTopGeo, hlTopMat); top.position.set(p.x, FLOOR_Y + HIGHLAND_BONUS_Y + 0.02, p.z); top.receiveShadow = true; canyonGroup.add(top);
+  }
+  const wGeo = new THREE.BoxGeometry(TILE_SIZE - 0.04, 4.4, TILE_SIZE - 0.04);
+  const wMat = lambert(0x78716c);
+  const wCapGeo = new THREE.BoxGeometry(TILE_SIZE * 0.85, 0.8, TILE_SIZE * 0.85);
+  const wCapMat = lambert(0xa8a29e);
+  for (const k of canyonWalls) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const b = new THREE.Mesh(wGeo, wMat); b.position.set(p.x, FLOOR_Y + 2.2, p.z); b.castShadow = true; b.receiveShadow = true; canyonGroup.add(b);
+    const cap = new THREE.Mesh(wCapGeo, wCapMat); cap.position.set(p.x, FLOOR_Y + 4.7, p.z); cap.castShadow = true; canyonGroup.add(cap);
+  }
+  scene.add(canyonGroup);
+}
 function heightAt(x, z) {
   const { gx, gz } = worldToTile(x, z);
   const k = tkey(gx, gz);
+  if (canyonWalls.has(k)) return FLOOR_Y + 4.6;
+  if (highlandTiles.has(k)) return FLOOR_Y + HIGHLAND_BONUS_Y;
   return (playerTiles.has(k) || monsterTiles.has(k)) ? FLOOR_Y : 0;
 }
 
@@ -1024,6 +1055,27 @@ function makeMob(m) {
     g.add(voxel(0.42, 0.6, 0.5, 0x5f6167, -0.32, 0.3, 0));
     g.add(voxel(0.42, 0.6, 0.5, 0x5f6167, 0.32, 0.3, 0));
     g.add(voxel(0.3, 0.3, 0.1, 0x4fc3f7, 0, 1.2, 0.46));
+  } else if (m.kind === 'sky_drone') {
+    g.add(voxel(0.75, 0.45, 0.85, 0x0ea5e9, 0, 0.55, 0));
+    g.add(voxel(0.32, 0.25, 0.12, 0xfef08a, 0, 0.58, 0.44));
+    const wingL = new THREE.Group(); wingL.position.set(-0.38, 0.6, 0);
+    wingL.add(voxel(0.95, 0.08, 0.5, 0xbae6fd, -0.48, 0, 0));
+    const wingR = new THREE.Group(); wingR.position.set(0.38, 0.6, 0);
+    wingR.add(voxel(0.95, 0.08, 0.5, 0xbae6fd, 0.48, 0, 0));
+    g.add(wingL, wingR);
+    g.userData.wingL = wingL; g.userData.wingR = wingR;
+  } else if (m.kind === 'wyvern') {
+    g.add(voxel(0.95, 0.65, 1.35, 0x9333ea, 0, 0.65, 0));
+    g.add(voxel(0.62, 0.52, 0.65, 0xc026d3, 0, 0.92, 0.78));
+    g.add(voxel(0.14, 0.14, 0.08, 0xfacc15, -0.18, 1.0, 1.12));
+    g.add(voxel(0.14, 0.14, 0.08, 0xfacc15, 0.18, 1.0, 1.12));
+    g.add(voxel(0.3, 0.24, 0.9, 0x6b21a8, 0, 0.55, -0.95));
+    const wingL = new THREE.Group(); wingL.position.set(-0.48, 0.8, 0.05);
+    wingL.add(voxel(1.45, 0.1, 0.8, 0xe879f9, -0.72, 0, 0));
+    const wingR = new THREE.Group(); wingR.position.set(0.48, 0.8, 0.05);
+    wingR.add(voxel(1.45, 0.1, 0.8, 0xe879f9, 0.72, 0, 0));
+    g.add(wingL, wingR);
+    g.userData.wingL = wingL; g.userData.wingR = wingR;
   } else {
     g.add(voxel(0.6, 0.6, 0.4, 0x8b5a2b, 0, 0.75, 0));
     g.add(voxel(0.5, 0.45, 0.5, 0x6aa84f, 0, 1.28, 0));
@@ -1041,7 +1093,7 @@ function makeMob(m) {
   const emissiveMats = [];
   g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
   scene.add(g);
-  return { group: g, bar, kind: m.kind, emissiveMats, lastTint: 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
+  return { group: g, bar, kind: m.kind, flying: !!m.flying, wingL: g.userData.wingL || null, wingR: g.userData.wingR || null, emissiveMats, lastTint: 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
 }
 
 // ---------------- towers ----------------
@@ -1873,6 +1925,7 @@ function showRangeRing(x, z, radius, color, invalid = false) {
 function hideRangeRing() { rangeRing.visible = false; }
 const towerRangeOf = (type, level) => {
   if (type === 'spikes') return TOWER_DEFS.spikes.range * (1 + 0.03 * ((level || 1) - 1));
+  if (TOWER_DEFS[type] && TOWER_DEFS[type].globalRange) return 0;
   return TOWER_DEFS[type] ? TOWER_DEFS[type].range * towerLevelMult(level || 1).range : 0;
 };
 const towerList = () => [...towerViews.values()].map((tv) => ({ id: tv.id, x: tv.group.position.x, z: tv.group.position.z, type: tv.type, ownerId: tv.ownerId, level: tv.level }));
@@ -2169,20 +2222,26 @@ document.addEventListener('keydown', (e) => {
   }
   if (inspectTowerId) return;
   keys[e.code] = true;
+  if (isTypingTarget(e.target)) return; // 打字輸入時不觸發任何遊戲按鍵操作
+  // 按 Enter 開啟聊天輸入框
+  if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter') && hasJoined && !lobbyOpen && !invOpen && !settingsOpen) {
+    e.preventDefault();
+    openChatInput();
+    return;
+  }
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'KeyB' && !e.repeat) setBuildMode(!buildMode);
-  if (e.code === 'KeyZ' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) { e.preventDefault(); toggleMount(); }
+  if (e.code === 'KeyZ' && !e.repeat && !lobbyOpen && !invOpen) { e.preventDefault(); toggleMount(); }
   if (e.code === 'KeyI' && !e.repeat) toggleInventory();
-  if (e.code === 'KeyT' && !e.repeat && !isTypingTarget(e.target)) toggleSpeed();
-  if (e.code === 'Tab' && !isTypingTarget(e.target)) { e.preventDefault(); if (!e.repeat) toggleDmgMode(); }
-  // 無盡模式：G / Enter / 0 都能開始（建造模式中也可以，蓋完地板不用先按 B 離開）
-  if (!e.repeat && !isTypingTarget(e.target) && (e.code === 'KeyG' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Digit0' || e.code === 'Numpad0')) {
-    if (e.code === 'Enter' && gs.over) { /* 交給下面的 restart */ }
-    else if (!gs.over && canContinueIsland()) { e.preventDefault(); continueAfterIsland(); }
+  if (e.code === 'KeyT' && !e.repeat) toggleSpeed();
+  if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleDmgMode(); }
+  // 開始波次 / 繼續挑戰：按 G 或 0（Enter 保留給聊天打字）
+  if (!e.repeat && (e.code === 'KeyG' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+    if (!gs.over && canContinueIsland()) { e.preventDefault(); continueAfterIsland(); }
     else if (!gs.over && canPickDifficulty()) { e.preventDefault(); startChallenge('endless'); }
   }
   // 無盡開戰中按 N：把下一波疊加進來一起打（建造模式中也有效）
-  if (e.code === 'KeyN' && !e.repeat && !isTypingTarget(e.target)) { e.preventDefault(); callNextWave(); }
+  if (e.code === 'KeyN' && !e.repeat) { e.preventDefault(); callNextWave(); }
   if (buildMode) {
     const sl = activeSlots();
     if (e.code === 'Digit1') { buildHold = false; buildType = sl[0]; updateBuildBar(); }
@@ -2196,7 +2255,6 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Digit2') setLocalWeapon('blade');
   }
   if (e.code === 'KeyR') reload();
-  if (e.code === 'Enter' && gs.over) send({ type: 'restart' });
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -2399,6 +2457,11 @@ function syncTiles(m, animate) {
     monsterTiles = nm;
     markTilesDirty();
   }
+  if (Array.isArray(m.highlandTiles) || Array.isArray(m.canyonWalls)) {
+    highlandTiles = new Set(m.highlandTiles || []);
+    canyonWalls = new Set(m.canyonWalls || []);
+    rebuildCanyonMeshes();
+  }
   if (m.playerTiles) {
     const next = new Set(m.playerTiles);
     for (const k of next) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, animate); }
@@ -2416,7 +2479,7 @@ function applyGame(m) {
   if (m.nextWaveBlockedByIsland !== undefined) gs.nextWaveBlockedByIsland = !!m.nextWaveBlockedByIsland;
   if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
   if (Array.isArray(m.islands)) gs.islands = m.islands;
-  if (m.monsterTiles || m.playerTiles) syncTiles(m, false);
+  if (m.monsterTiles || m.playerTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
   if (m.paths && typeof m.paths === 'object') setMobPaths(Object.values(m.paths).filter(Boolean));
   else if (m.path !== undefined) setMobPath(m.path);
@@ -2447,7 +2510,7 @@ function updateTopHud() {
   const stHud = hub.stage && STAGES[hub.stage];
   if (hubActive()) { badge.textContent = hub.phase === 'launching' ? '🚀 出征倒數中' : '🏝️ 主城安全島'; info = '面向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心按 [E] 互動'; }
   else if (gs.crystalState === 'dormant') { badge.textContent = (stHud ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
-  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '按 [G] 或 [Enter] 開始' + (stHud ? stHud.short : '無盡模式'); }
+  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '按 [G] 開始' + (stHud ? stHud.short : '無盡模式'); }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
     const sideTag = gs.unlockedIslands > 1 ? ' · ' + gs.unlockedIslands + '邊出怪' : '';
     badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short : '無盡模式') + ' · 第 ' + gs.endlessWave + ' 波' + (stHud && stHud.waves ? ' / ' + stHud.waves : '') + sideTag;
@@ -2470,8 +2533,8 @@ function updateTopHud() {
   const banner = $('diffBanner');
   if (canPickDifficulty()) {
     banner.classList.remove('hidden');
-    $('diffTitle').textContent = '已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始' + (hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].short : '無盡模式');
-    $('diffSub').textContent = '若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可';
+    $('diffTitle').textContent = '已連通怪物水晶！按 [G]（或點此按鈕）開始' + (hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].short : '無盡模式');
+    $('diffSub').textContent = '若滑鼠鎖定中點不到按鈕，直接按 [G] 即可';
   } else banner.classList.add('hidden');
   const ib = $('islandBanner');
   if (ib) {
@@ -2483,7 +2546,7 @@ function updateTopHud() {
       if (gs.allIslandsConnected) {
         ib.classList.add('ready');
         $('islandBannerTitle').textContent = '✅ ' + newest.label + '怪物島已連通！準備迎接 ' + gs.unlockedIslands + ' 邊同時進攻';
-        $('islandBannerSub').textContent = '點下方按鈕或按 [G] / [Enter] 開始第 ' + nextW + ' 波';
+        $('islandBannerSub').textContent = '點下方按鈕或按 [G] 開始第 ' + nextW + ' 波';
         btn.disabled = false;
         btn.textContent = '▶ 繼續挑戰（第 ' + nextW + ' 波）';
       } else {
@@ -2505,7 +2568,7 @@ function handle(m) {
     case 'pong': updatePingBadge(Math.max(0, performance.now() - Number(m.t || 0))); break;
     case 'tower_stats': myTowerStats = m.stats || {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); break;
     case 'welcome': {
-      hasJoined = true;
+      hasJoined = true; updateMailBadges();
       if (reconnecting) {
         reconnecting = false; setConnToast(null); showMsg('已重新連線！');
         if (avatar) { scene.remove(avatar.group); avatar = null; }
@@ -2653,7 +2716,7 @@ function handle(m) {
       for (const v of monsterCrystalViews.values()) burst(v.pos.x, v.pos.y + 3, v.pos.z, 0xff1744, 24, 6);
       break;
     }
-    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 或 [Enter] 開始無盡模式'); break;
+    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 開始無盡模式'); break;
     case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + m.label + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
     case 'next_wave_called':
       applyGame(m);
@@ -2971,6 +3034,14 @@ function handle(m) {
       updateBuildBar();
       break;
     }
+    case 'chat': {
+      appendChatLine(m);
+      break;
+    }
+    case 'mail_received': {
+      showToast('📬 收到新郵件：「' + (m.title || '系統郵件') + '」，點右上角郵件領取！', 5);
+      break;
+    }
     case 'mob_attack_player': {
       const mv = mobViews.get(m.mobId);
       if (mv) { mv.atkAnim = 0.35; mv.yaw = m.yaw; }
@@ -3245,8 +3316,11 @@ helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
 // ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
-const meta = { playerColor: '', ownedMounts: [], equippedMount: '', diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
+const meta = { playerColor: '', ownedMounts: [], equippedMount: '', mailbox: [], diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
 let selectedGearTower = 'mg';
+let convertingLegacyGearId = null;
+let convertTargetTower = 'mg';
+let convertTargetTpl = '';
 let newestBossId = 0;
 function updateDiamondUI() {
   const d = meta.diamonds || 0;
@@ -3256,6 +3330,7 @@ function updateDiamondUI() {
 function applyMeta(m) {
   if (!m) return;
   if (m.playerColor !== undefined) meta.playerColor = resolvePlayerColor(m.playerColor, meta.username || '');
+  if (Array.isArray(m.mailbox)) { meta.mailbox = m.mailbox; updateMailBadges(); if (lobbyOpen) renderMailPane(); }
   if (m.ownedMounts !== undefined) meta.ownedMounts = normalizeOwnedMounts(m.ownedMounts);
   if (m.equippedMount !== undefined) meta.equippedMount = m.equippedMount || '';
   if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
@@ -3596,7 +3671,7 @@ function renderLobbyGearPane() {
     : [
         ['傷害', st.damage],
         ['攻速', st.aps + '/秒'],
-        ['射程', st.range],
+        ['射程', st.globalRange ? '全圖' : st.range],
         ['暴擊', Math.round(st.critChance * 100) + '% (×' + st.critMult + ')'],
       ];
   statsEl.innerHTML = '<div class="gsRow">' + rows.map(([k, v]) => '<div class="gsItem"><span>' + k + '</span><b>' + v + '</b></div>').join('') + '</div>'
@@ -3674,8 +3749,31 @@ function renderLobbyGearPane() {
           ? '<button type="button" class="gearBtnEq" data-gact="equip" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>' + (eqTk ? '轉裝到此塔' : '裝備') + '</button>'
           : '<button type="button" class="gearBtnEq" disabled title="此裝備為' + esc(reqName) + '專屬">限 ' + esc(reqName) + '</button>')
       + '<button type="button" class="gearBtnUp" data-gact="upgrade" data-gid="' + esc(g.id) + '"' + (canUp ? '' : ' disabled') + '>' + (maxed ? '已滿級' : '強化 💎' + upCost + (smithDisc > 0 ? ' <small class="smithDisc">-' + Math.round(smithDisc * 100) + '%</small>' : '')) + '</button>'
+      + (tpl.legacy ? '<button type="button" class="gearBtnEq" style="background:#7c3aed" data-gact="convert_open" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>🔄 免費轉專屬</button>' : '')
       + '<button type="button" class="gearBtnDis" data-gact="dismantle" data-gid="' + esc(g.id) + '"' + (eqTk || lobbyBusy ? ' disabled title="請先卸下再分解"' : '') + '>分解 +' + disVal + '💎</button>'
-      + '</div></div>';
+      + '</div>'
+      + (tpl.legacy && convertingLegacyGearId === g.id ? (() => {
+        const tks = LOADOUT_TOWERS;
+        const curTk = tks.includes(convertTargetTower) ? convertTargetTower : (tks.includes(selectedGearTower) ? selectedGearTower : 'mg');
+        const tpls = TOWER_EXCLUSIVE_TEMPLATES[curTk] || [];
+        const curTpl = tpls.includes(convertTargetTpl) ? convertTargetTpl : (tpls[0] || '');
+        return '<div class="legacyConvBox" style="margin-top:8px;padding:8px;border-radius:8px;background:rgba(124,58,237,.16);border:1px solid rgba(167,139,250,.45);display:flex;flex-direction:column;gap:6px">'
+          + '<div style="font-size:12px;color:#e9d5ff"><b>免費轉換為指定塔專屬裝備</b>（保留 ' + r.name + ' 品質與 Lv+' + (g.level || 0) + '，0 費用）</div>'
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+          + '<select data-conv="tower" style="flex:1;min-width:110px;padding:4px 6px;border-radius:6px;background:#1e1b4b;color:#fff;border:1px solid #6366f1">'
+          + tks.map((tk) => '<option value="' + tk + '"' + (tk === curTk ? ' selected' : '') + '>' + esc(TOWER_DEFS[tk].name) + '</option>').join('')
+          + '</select>'
+          + '<select data-conv="tpl" style="flex:1;min-width:130px;padding:4px 6px;border-radius:6px;background:#1e1b4b;color:#fff;border:1px solid #6366f1">'
+          + tpls.map((tid) => '<option value="' + tid + '"' + (tid === curTpl ? ' selected' : '') + '>' + esc((GEAR_TEMPLATES[tid]?.icon || '') + ' ' + (GEAR_TEMPLATES[tid]?.name || tid)) + '</option>').join('')
+          + '</select>'
+          + '</div>'
+          + '<div style="font-size:11px;color:#c4b5fd">' + esc(GEAR_TEMPLATES[curTpl]?.desc || '') + '</div>'
+          + '<div style="display:flex;gap:6px">'
+          + '<button type="button" class="gearBtnEq" style="background:#16a34a" data-gact="convert_confirm" data-gid="' + esc(g.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>確認免費轉換</button>'
+          + '<button type="button" class="gearBtnDis" data-gact="convert_cancel" data-gid="' + esc(g.id) + '">取消</button>'
+          + '</div></div>';
+      })() : '')
+      + '</div>';
   }).join('');
 }
 
@@ -3827,6 +3925,9 @@ lobbyEl.addEventListener('click', (e) => {
     else if (act === 'unequip') lobbyAction('gear', { action: 'unequip', gearId: gid });
     else if (act === 'upgrade') lobbyAction('gear', { action: 'upgrade', gearId: gid });
     else if (act === 'dismantle') lobbyAction('gear', { action: 'dismantle', gearId: gid });
+    else if (act === 'convert_open') { convertingLegacyGearId = gid; convertTargetTower = selectedGearTower || 'mg'; convertTargetTpl = (TOWER_EXCLUSIVE_TEMPLATES[convertTargetTower] || [])[0] || ''; renderLobbyGearPane(); }
+    else if (act === 'convert_cancel') { convertingLegacyGearId = null; renderLobbyGearPane(); }
+    else if (act === 'convert_confirm') { const targetTowerType = convertTargetTower || selectedGearTower || 'mg'; const targetTemplateId = convertTargetTpl || (TOWER_EXCLUSIVE_TEMPLATES[targetTowerType] || [])[0] || ''; convertingLegacyGearId = null; lobbyAction('convert_legacy_gear', { gearId: gid, targetTowerType, targetTemplateId }); }
     return;
   }
   const sk = e.target.closest('button[data-skin]');
@@ -3841,6 +3942,7 @@ function loadoutIncomplete() {
   return false;
 }
 if ($('lobbyNextMatchBtn')) $('lobbyNextMatchBtn').addEventListener('click', () => { if (loadoutIncomplete()) return; audio.unlock(); audio.start(); closeLobbyToGame(); });
+lobbyEl.addEventListener('change', (e) => { const sel = e.target.closest('select[data-conv]'); if (!sel) return; if (sel.dataset.conv === 'tower') { convertTargetTower = sel.value; convertTargetTpl = (TOWER_EXCLUSIVE_TEMPLATES[convertTargetTower] || [])[0] || ''; renderLobbyGearPane(); } else if (sel.dataset.conv === 'tpl') { convertTargetTpl = sel.value; renderLobbyGearPane(); } });
 $('lobbyEnterBtn').addEventListener('click', () => {
   if (loadoutIncomplete()) return;
   audio.unlock(); audio.start();
@@ -4192,6 +4294,7 @@ function tick() {
       g.rotation.y += dy * Math.min(1, dt * 8);
       mv.bob += dt * 5;
       if (mv.kind === 'slime') g.scale.set(1 + Math.sin(mv.bob) * 0.05, 1 - Math.sin(mv.bob) * 0.06, 1 + Math.sin(mv.bob) * 0.05);
+      if (mv.wingL && mv.wingR) { const wa = Math.sin(mv.bob * 2.4) * 0.55; mv.wingL.rotation.z = -wa; mv.wingR.rotation.z = wa; }
       if (mv.boss && mv.extra) {
         const ex = mv.extra;
         if (ex.orbit) { ex.orbit.rotation.y += dt * (mv.kind === 'boss_void' ? 1.6 : 0.9); if (mv.kind === 'boss_frost') ex.orbit.position.y = 4.75 + Math.sin(mv.bob) * 0.12; }
@@ -4512,7 +4615,7 @@ function renderTowerInspector() {
     : [
         ['攻擊傷害', st.damage],
         ['攻擊速度', st.aps + '/秒'],
-        ['攻擊射程', st.range],
+        ['攻擊射程', st.globalRange ? '全圖' : st.range],
         ['暴擊率', Math.round(st.critChance * 100) + '%'],
         ['暴擊傷害', '×' + st.critMult],
         tv.type === 'cannon' || st.splash > 0 ? ['濺射半徑', st.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(st.slow * 100) + '%'] : tv.type === 'tesla' ? ['電弧連鎖', (3 + (st.synergies.includes('storm_chain') ? 2 : 0)) + ' 名'] : ['攻擊間隔', st.cooldown + 's']),
@@ -4539,7 +4642,7 @@ function renderTowerInspector() {
   else {
     const previews = tv.type === 'barracks'
       ? ['士兵血 ' + st.soldierHp + '→' + nextSt.soldierHp, '士兵傷 ' + st.soldierDmg + '→' + nextSt.soldierDmg]
-      : ['傷害 ' + st.damage + '→' + nextSt.damage, '攻速 ' + st.aps + '→' + nextSt.aps + '/秒', '射程 ' + st.range + '→' + nextSt.range];
+      : ['傷害 ' + st.damage + '→' + nextSt.damage, '攻速 ' + st.aps + '→' + nextSt.aps + '/秒', '射程 ' + (st.globalRange ? '全圖' : st.range + '→' + nextSt.range)];
     upSub = '持有強化鎚 ×' + hc + ' · ' + previews.join(' · ');
   }
 
@@ -4786,7 +4889,10 @@ const BIOMES = {
   plains:  { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd6eef8, hemiSky: 0xd6ecff, hemiGround: 0x7a9a55, hemiInt: 0.82, sun: 0xfff1d0, sunInt: 2.45, sea: 0xffffff, seaEmissive: 0x000000, seaEmissiveInt: 0, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
   tundra:  { top: 0x0b1f4d, mid: 0x2f6fa8, horizon: 0xa8e6d8, fog: 0xbcd8ea, hemiSky: 0xcfe8ff, hemiGround: 0x9fb6c9, hemiInt: 0.9, sun: 0xdcebff, sunInt: 1.9, sea: 0xbfe6f5, seaEmissive: 0x1d4e6b, seaEmissiveInt: 0.12, floor: 0x2b5d80, islandTop: [0xeef6fb, 0xdceaf4], islandSide: 0x9fb6c9, expTop: [0xd3ecf7, 0xbcdcea], expSide: 0x8fb0c4, trim: 0x8fd3f4, weather: 'snow', clouds: 0xe8f1f8 },
   hell:    { top: 0x1a0505, mid: 0x5a1208, horizon: 0xc2410c, fog: 0x5a1a0e, hemiSky: 0xffb38a, hemiGround: 0x3b0d0d, hemiInt: 0.8, sun: 0xff9a5c, sunInt: 1.8, sea: 0xff7a1a, seaEmissive: 0xff3d00, seaEmissiveInt: 0.75, floor: 0x7a1d05, islandTop: [0x3a2a33, 0x4a1f22], islandSide: 0x221419, expTop: [0x4a2a2e, 0x3a1f24], expSide: 0x2a1518, trim: 0xff5722, weather: 'ember', clouds: 0x6b2a22 },
-  endless: { top: 0x120a2e, mid: 0x3b2470, horizon: 0x6d4bb0, fog: 0x2a1d4d, hemiSky: 0xd8ccff, hemiGround: 0x3a3060, hemiInt: 0.85, sun: 0xe6dcff, sunInt: 1.9, sea: 0x6d4bc4, seaEmissive: 0x2a1060, seaEmissiveInt: 0.25, floor: 0x241548, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xcfc4f0 },
+  sky:       { top: 0x0284c7, mid: 0x38bdf8, horizon: 0xf0f9ff, fog: 0xe0f2fe, hemiSky: 0xf0f9ff, hemiGround: 0x7dd3fc, hemiInt: 0.95, sun: 0xfffbeb, sunInt: 2.5, sea: 0xe0f2fe, seaEmissive: 0x38bdf8, seaEmissiveInt: 0.15, floor: 0x0369a1, islandTop: [0x86efac, 0x4ade80], islandSide: 0x94a3b8, expTop: [0xe0f2fe, 0xbae6fd], expSide: 0x64748b, trim: 0x38bdf8, weather: null, clouds: 0xffffff },
+  boss_rush: { top: 0x1f0714, mid: 0x581c38, horizon: 0x9f1239, fog: 0x3b0d1f, hemiSky: 0xfda4af, hemiGround: 0x450a0a, hemiInt: 0.82, sun: 0xfecdd3, sunInt: 1.95, sea: 0x881337, seaEmissive: 0xbe123c, seaEmissiveInt: 0.45, floor: 0x4c0519, islandTop: [0x3f3f46, 0x27272a], islandSide: 0x18181b, expTop: [0x52525b, 0x3f3f46], expSide: 0x27272a, trim: 0xf43f5e, weather: 'ember', clouds: 0x881337 },
+  canyon:    { top: 0x1e3a5f, mid: 0xd97706, horizon: 0xfde68a, fog: 0xfef3c7, hemiSky: 0xfef3c7, hemiGround: 0x92400e, hemiInt: 0.88, sun: 0xfff7ed, sunInt: 2.35, sea: 0x0ea5e9, seaEmissive: 0x0369a1, seaEmissiveInt: 0.1, floor: 0x0c4a6e, islandTop: [0xd97706, 0xb45309], islandSide: 0x78350f, expTop: [0xf59e0b, 0xd97706], expSide: 0x92400e, trim: 0xfbbf24, weather: null, clouds: 0xfef3c7 },
+  endless:   { top: 0x120a2e, mid: 0x3b2470, horizon: 0x6d4bb0, fog: 0x2a1d4d, hemiSky: 0xd8ccff, hemiGround: 0x3a3060, hemiInt: 0.85, sun: 0xe6dcff, sunInt: 1.9, sea: 0x6d4bc4, seaEmissive: 0x2a1060, seaEmissiveInt: 0.25, floor: 0x241548, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xcfc4f0 },
 };
 let currentBiome = 'hub';
 const biomeDef = () => BIOMES[currentBiome] || BIOMES.hub;
@@ -5180,7 +5286,7 @@ function renderShopPane() {
 }
 
 // ---------- 關卡選擇 ----------
-const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', endless: '#c084fc' };
+const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', sky_islands: '#38bdf8', boss_rush: '#f43f5e', canyon: '#f59e0b', endless: '#c084fc' };
 function renderStagePane() {
   const grid = $('stageGrid');
   if (!grid) return;
@@ -5202,7 +5308,7 @@ function renderStagePane() {
   }).join('');
 }
 
-function renderHubPanes() { addReforgeButtons(); renderShopPane(); renderStagePane(); }
+function renderHubPanes() { addReforgeButtons(); renderShopPane(); renderStagePane(); renderMailPane(); }
 
 async function hubShopAction(payload) {
   if (lobbyBusy) return;
@@ -5341,3 +5447,136 @@ async function doFusion() {
   renderLobby();
 }
 let lastFuseResult = null;
+
+// ---------- 聊天系統（Enter 開啟打字輸入） ----------
+const chatHistory = [];
+function openChatInput() {
+  const box = $('chatBox'), wrap = $('chatInputWrap'), inp = $('chatInput');
+  if (!box || !wrap || !inp) return;
+  box.classList.remove('hidden');
+  wrap.classList.remove('hidden');
+  for (const k in keys) keys[k] = false;
+  if (document.pointerLockElement) { try { document.exitPointerLock(); } catch {} }
+  setTimeout(() => inp.focus(), 0);
+}
+function closeChatInput() {
+  const wrap = $('chatInputWrap'), inp = $('chatInput');
+  if (inp) { inp.value = ''; inp.blur(); }
+  if (wrap) wrap.classList.add('hidden');
+}
+function appendChatLine(m) {
+  const box = $('chatBox'), log = $('chatLog');
+  if (!box || !log) return;
+  box.classList.remove('hidden');
+  chatHistory.push(m);
+  if (chatHistory.length > 30) chatHistory.shift();
+  const col = validPlayerColor(m.color) || '#38bdf8';
+  const row = document.createElement('div');
+  row.className = 'chatLine';
+  row.style.borderLeftColor = col;
+  row.innerHTML = '<b style="color:' + col + '">' + esc(m.name || '玩家') + ':</b>' + esc(m.text || '');
+  log.appendChild(row);
+  while (log.children.length > 30) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+}
+if ($('chatInput')) {
+  $('chatInput').addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const text = $('chatInput').value.trim();
+      if (text && ws && ws.readyState === 1) send({ type: 'chat', text });
+      closeChatInput();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeChatInput();
+    }
+  });
+}
+
+// ---------- 系統郵件箱（領取管理員發放的獎品） ----------
+function updateMailBadges() {
+  const list = Array.isArray(meta.mailbox) ? meta.mailbox : [];
+  const unclaimed = list.filter((m) => !m.claimed).length;
+  for (const id of ['mailTabBadge', 'hudMailBadge']) {
+    const el = $(id);
+    if (!el) continue;
+    el.textContent = String(unclaimed);
+    el.classList.toggle('hidden', unclaimed <= 0);
+  }
+  const hudBtn = $('hudMailBtn');
+  if (hudBtn) hudBtn.classList.toggle('hidden', !hasJoined);
+}
+function formatMailRewards(rw) {
+  if (!rw || typeof rw !== 'object') return [];
+  const out = [];
+  if (rw.diamonds > 0) out.push('💎 ' + rw.diamonds + ' 鑽石');
+  if (Array.isArray(rw.skins)) for (const s of rw.skins) out.push('🎨 造型：' + (SKINS[s]?.name || s));
+  if (Array.isArray(rw.mounts)) for (const mt of rw.mounts) out.push((MOUNTS[mt]?.icon || '🦅') + ' 坐騎：' + (MOUNTS[mt]?.name || mt));
+  if (Array.isArray(rw.gears)) for (const g of rw.gears) {
+    const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.rare;
+    const t = GEAR_TEMPLATES[g.templateId];
+    out.push((t?.icon || '⚙') + ' ' + r.name + '·' + (t?.name || g.templateId) + (g.level ? ' +' + g.level : ''));
+  }
+  return out;
+}
+function renderMailPane() {
+  updateMailBadges();
+  const listEl = $('mailList'), allBtn = $('mailClaimAllBtn');
+  if (!listEl) return;
+  if (!authToken) {
+    listEl.innerHTML = '<div class="gearEmpty">請先登入帳號才能查看與領取系統郵件。</div>';
+    if (allBtn) allBtn.disabled = true;
+    return;
+  }
+  const box = Array.isArray(meta.mailbox) ? meta.mailbox : [];
+  const unclaimed = box.filter((m) => !m.claimed).length;
+  if (allBtn) allBtn.disabled = unclaimed === 0 || lobbyBusy;
+  if (!box.length) {
+    listEl.innerHTML = '<div class="gearEmpty">目前沒有任何系統郵件。</div>';
+    return;
+  }
+  listEl.innerHTML = box.map((m) => {
+    const pills = formatMailRewards(m.rewards).map((t) => '<span class="mailRwPill">' + esc(t) + '</span>').join('');
+    const dtStr = m.createdAt ? new Date(m.createdAt).toLocaleString('zh-TW', { hour12: false }) : '';
+    return '<div class="mailCard' + (m.claimed ? '' : ' unclaimed') + '">'
+      + '<div class="mailCardTop"><b>' + esc(m.title || '系統郵件') + '</b><small>' + esc(m.from || '系統') + (dtStr ? ' · ' + esc(dtStr) : '') + '</small></div>'
+      + (m.body ? '<div class="mailCardBody">' + esc(m.body) + '</div>' : '')
+      + (pills ? '<div class="mailRewards">' + pills + '</div>' : '')
+      + '<div class="mailFoot">'
+      + (m.claimed
+        ? '<button type="button" class="mailClaimBtn" disabled>✅ 已領取</button>'
+        : '<button type="button" class="mailClaimBtn" data-claimmail="' + esc(m.id) + '"' + (lobbyBusy ? ' disabled' : '') + '>🎁 領取獎品</button>')
+      + '</div></div>';
+  }).join('');
+}
+async function claimMail(mailId, claimAll = false) {
+  if (!authToken || lobbyBusy) return;
+  lobbyBusy = true; $('lobbyErr').textContent = ''; renderMailPane();
+  try {
+    const r = await fetch('/api/mail/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken },
+      body: JSON.stringify({ token: authToken, mailId, claimAll }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
+    if (!d.ok) $('lobbyErr').textContent = d.error || '領取失敗';
+    else { audio.playSfx('victory'); showToast('🎁 已領取 ' + (d.claimedCount || 1) + ' 封郵件獎品！', 4); }
+  } catch { $('lobbyErr').textContent = '無法連線到伺服器'; }
+  finally { lobbyBusy = false; renderLobby(); }
+}
+if ($('hudMailBtn')) {
+  $('hudMailBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openLobby({ fromGame: true });
+    setLobbyTab('mail');
+  });
+}
+if ($('mailClaimAllBtn')) {
+  $('mailClaimAllBtn').addEventListener('click', () => claimMail(null, true));
+}
+lobbyEl.addEventListener('click', (e) => {
+  const cm = e.target.closest('button[data-claimmail]');
+  if (cm) { claimMail(cm.dataset.claimmail, false); return; }
+});

@@ -157,6 +157,7 @@
       <button type="button" class="lobbyTab" data-tab="skins">🎨 造型商店</button>
       <button type="button" class="lobbyTab" data-tab="shop">🛒 商店</button>
       <button type="button" class="lobbyTab" data-tab="stages">🗺️ 關卡出征</button>
+      <button type="button" class="lobbyTab" data-tab="mail">📬 郵件<span id="mailTabBadge" class="mailBadge hidden">0</span></button>
     </div>
     <div class="lobbyBody">
       <div class="lobbyPane" data-pane="home">
@@ -212,6 +213,14 @@
         <div id="supplyGrid" class="supplyGrid"></div>
         <p class="small">補給道具會在下一場出征開始時自動生效並消耗。</p>
       </div>
+      <div class="lobbyPane hidden" data-pane="mail">
+        <div class="mailHead">
+          <span class="gearSecTitle">📬 系統郵件箱</span>
+          <button type="button" id="mailClaimAllBtn" class="gearBulkBtn" disabled>🎁 一鍵領取全部</button>
+        </div>
+        <div id="mailList" class="mailList"></div>
+        <p class="small" id="mailHint">管理員發放的獎品會寄到這裡，登入帳號後可永久領取保存。</p>
+      </div>
       <div class="lobbyPane hidden" data-pane="stages">
         <p class="small">選擇要出征的關卡。任一玩家選擇後，全房會進入 5 秒出征倒數。</p>
         <div id="stageGrid" class="stageGrid"></div>
@@ -245,6 +254,13 @@
   </div>
 </div>
 
+<button id="hudMailBtn" type="button" class="hudMailBtn hidden" title="開啟郵件箱">📬 郵件<span id="hudMailBadge" class="mailBadge hidden">0</span></button>
+<div id="chatBox" class="chatBox hidden">
+  <div id="chatLog" class="chatLog"></div>
+  <div id="chatInputWrap" class="chatInputWrap hidden">
+    <input id="chatInput" type="text" maxlength="120" autocomplete="off" placeholder="輸入聊天內容，按 Enter 送出 / Esc 取消" />
+  </div>
+</div>
 <script type="module" src="/game.js"></script>
 </body>
 </html>

@@ -1208,18 +1208,21 @@ export const STAGES = {
   plains: {
     id: 'plains', icon: '🌿', name: '平原・翡翠浮島', short: '平原', waves: 10, requires: null, biome: 'plains',
     hpMult: 1.0, speedMult: 1.0, bossHpMult: 0.8, clearDiamonds: 40, clearGearMin: 2, twoSidesAtWave: 0,
+    featuredTowers: ['mg', 'barracks', 'spikes'],
     dropText: '精良～稀有（Boss 有機率史詩）', bossName: '草原石魔領主', bossKind: 'boss_void',
     normalWeights: [62, 32, 6, 0, 0], bossWeights: [8, 52, 34, 6, 0],
   },
   tundra: {
     id: 'tundra', icon: '❄️', name: '冰原・極寒冰島', short: '冰原', waves: 15, requires: 'plains', biome: 'tundra',
     hpMult: 1.25, speedMult: 1.15, bossHpMult: 1.0, clearDiamonds: 80, clearGearMin: 3, twoSidesAtWave: 0,
+    featuredTowers: ['ice', 'aura'],
     dropText: '稀有～史詩（Boss 有機率傳說）', bossName: '極寒巨像', bossKind: 'boss_frost',
     normalWeights: [22, 46, 28, 4, 0], bossWeights: [0, 30, 48, 20, 2],
   },
   hell: {
     id: 'hell', icon: '🔥', name: '地獄・熔岩煉獄', short: '地獄', waves: 20, requires: 'tundra', biome: 'hell',
     hpMult: 1.7, speedMult: 1.0, bossHpMult: 1.15, clearDiamonds: 150, clearGearMin: 4, twoSidesAtWave: 10,
+    featuredTowers: ['cannon', 'flamethrower'],
     dropText: '史詩～傳說（Boss 高機率神話）', bossName: '煉獄魔王', bossKind: 'boss_lava',
     normalWeights: [0, 22, 48, 26, 4], bossWeights: [0, 0, 34, 40, 26],
   },
@@ -1227,6 +1230,7 @@ export const STAGES = {
     id: 'sky_islands', icon: '☁️', name: '浮空群島・空戰', short: '空戰', waves: 12, requires: null, biome: 'sky',
     hpMult: 1.15, speedMult: 1.05, bossHpMult: 0.95, clearDiamonds: 90, clearGearMin: 3, twoSidesAtWave: 0,
     hasFlyingMobs: true,
+    featuredTowers: ['sky_cannon', 'charm'],
     dropText: '稀有～史詩（飛行怪無視迷宮・坐騎空戰 +30%・天空砲 +35%）', bossName: '蒼穹暴風領主', bossKind: 'boss_void',
     normalWeights: [15, 45, 32, 8, 0], bossWeights: [0, 20, 46, 28, 6],
   },
@@ -1234,6 +1238,7 @@ export const STAGES = {
     id: 'boss_rush', icon: '👹', name: 'Boss 連戰模式', short: 'Boss連戰', waves: 6, requires: null, biome: 'boss_rush',
     hpMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, startGoldBonus: 450, bossRush: true, bossRushDiamonds: 25,
     clearDiamonds: 120, clearGearMin: 3, twoSidesAtWave: 0,
+    featuredTowers: [...LOADOUT_TOWERS], featuredAll: true,
     dropText: '史詩～神話（6 波詞條 Boss 連戰・開局 +450G・每隻王 +25💎）', bossName: '雙重煉獄領主', bossKind: 'boss_lava',
     normalWeights: [0, 10, 45, 35, 10], bossWeights: [0, 0, 30, 46, 24],
   },
@@ -1241,18 +1246,41 @@ export const STAGES = {
     id: 'canyon', icon: '🏔️', name: '高地峽谷・迷宮', short: '峽谷', waves: 15, requires: null, biome: 'canyon',
     hpMult: 1.25, speedMult: 1.05, bossHpMult: 1.0, clearDiamonds: 100, clearGearMin: 3, twoSidesAtWave: 0,
     canyonMap: true,
+    featuredTowers: ['cannon', 'sniper', 'barracks'],
     dropText: '稀有～史詩（S 形峽谷迷宮・高地架塔射程 +20%）', bossName: '峽谷巨岩領主', bossKind: 'boss_lava',
     normalWeights: [18, 44, 30, 8, 0], bossWeights: [0, 22, 46, 26, 6],
+  },
+  ruins: {
+    id: 'ruins', icon: '🗿', name: '雙路古代遺跡', short: '遺跡', waves: 14, requires: null, biome: 'ruins',
+    hpMult: 1.3, speedMult: 1.05, bossHpMult: 1.0, clearDiamonds: 100, clearGearMin: 3, twoSidesAtWave: 0,
+    ruinsMap: true, featuredTowers: ['sniper', 'tesla'],
+    dropText: '稀有～史詩（左右雙路線・花 60G 切換引流閘門把怪導進火力網）', bossName: '遺跡石衛統領', bossKind: 'boss_void',
+    normalWeights: [16, 44, 32, 8, 0], bossWeights: [0, 20, 46, 28, 6],
+  },
+  storm: {
+    id: 'storm', icon: '⚡', name: '雷暴磁能城', short: '雷暴', waves: 15, requires: null, biome: 'storm',
+    hpMult: 1.3, speedMult: 1.05, bossHpMult: 1.05, clearDiamonds: 110, clearGearMin: 3, twoSidesAtWave: 0,
+    stormMap: true, featuredTowers: ['tesla', 'aura', 'mg'],
+    dropText: '稀有～史詩（偶數波雷暴超頻：避雷柱 4 格內塔攻速 +35%・高速突襲怪）', bossName: '雷暴磁能巨靈', bossKind: 'boss_frost',
+    normalWeights: [14, 44, 32, 10, 0], bossWeights: [0, 18, 46, 30, 6],
+  },
+  graveyard: {
+    id: 'graveyard', icon: '🌙', name: '暗影墓園', short: '墓園', waves: 14, requires: null, biome: 'graveyard',
+    hpMult: 1.35, speedMult: 1.0, bossHpMult: 1.05, clearDiamonds: 110, clearGearMin: 3, twoSidesAtWave: 0,
+    graveyardMap: true, featuredTowers: ['charm', 'sniper', 'spikes'],
+    dropText: '稀有～史詩（夜晚濃霧・提燈光圈內怪物受到傷害 +25%）', bossName: '墓園亡靈主教', bossKind: 'boss_void',
+    normalWeights: [14, 44, 32, 10, 0], bossWeights: [0, 18, 46, 30, 6],
   },
   endless: {
     id: 'endless', icon: '🌌', name: '無盡模式', short: '無盡', waves: 0, requires: null, biome: 'endless',
     hpMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, clearDiamonds: 0, clearGearMin: 0, twoSidesAtWave: 0,
+    featuredTowers: [...LOADOUT_TOWERS], featuredAll: true,
     dropText: '隨波數提升品質', bossName: '元素領主輪替', bossKind: '',
     normalWeights: null, bossWeights: null,
   },
 };
-export const STAGE_IDS = ['plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon', 'endless'];
-export const CLEARABLE_STAGES = ['plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon'];
+export const STAGE_IDS = ['plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon', 'ruins', 'storm', 'graveyard', 'endless'];
+export const CLEARABLE_STAGES = ['plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon', 'ruins', 'storm', 'graveyard'];
 
 export const BOSS_AFFIXES = {
   swift:   { id: 'swift',   icon: '⚡', name: '疾風', desc: '移速 +25%', speedMult: 1.25 },
@@ -1345,7 +1373,29 @@ export function pickRarityByWeights(weights) {
   }
   return 'uncommon';
 }
-export const randomTemplate = (preferredTowers = null) => {
+// 🎯 關卡定向掉落：約 67% 機率從該關卡主打防禦塔的專屬裝備中抽取，其餘維持原本（配裝偏好／全池）隨機
+export const FEATURED_DROP_CHANCE = 0.67;
+export function featuredTowersOf(stageId) {
+  const st = STAGES[stageId];
+  return st && Array.isArray(st.featuredTowers) ? st.featuredTowers : null;
+}
+export function featuredDropText(stageId) {
+  const st = STAGES[stageId];
+  if (!st || !Array.isArray(st.featuredTowers) || !st.featuredTowers.length) return '';
+  if (st.featuredAll) return stageId === 'endless' ? '全塔均衡＋爬豆莖高階' : '全塔均衡（高階隨機）';
+  return st.featuredTowers.map((tk) => (TOWER_DEFS[tk] ? TOWER_DEFS[tk].name : tk)).join('／') + '專屬裝';
+}
+const pickFromTowerPool = (towers) => {
+  const pool = [];
+  for (const tk of towers || []) { const list = TOWER_EXCLUSIVE_TEMPLATES[tk]; if (list) pool.push(...list); }
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+};
+export const randomTemplate = (preferredTowers = null, stageId = null) => {
+  const feat = stageId ? featuredTowersOf(stageId) : null;
+  if (feat && feat.length && Math.random() < FEATURED_DROP_CHANCE) {
+    const t = pickFromTowerPool(feat);
+    if (t) return t;
+  }
   if (Array.isArray(preferredTowers) && preferredTowers.length && Math.random() < 0.70) {
     const pool = [];
     for (const tk of preferredTowers) {
@@ -1363,7 +1413,7 @@ export function rollChestGear(chestId, preferredTowers = null) {
 export function rollStageGear(stageId, wave = 1, isBoss = false, preferredTowers = null) {
   const st = STAGES[stageId];
   if (!st || !st.normalWeights) return rollTowerGear(wave, isBoss, preferredTowers);
-  return makeTowerGear(randomTemplate(preferredTowers), pickRarityByWeights(isBoss ? st.bossWeights : st.normalWeights), 0);
+  return makeTowerGear(randomTemplate(preferredTowers, stageId), pickRarityByWeights(isBoss ? st.bossWeights : st.normalWeights), 0);
 }
 function makeStageClearGear(stageId, preferredTowers = null) {
   const st = STAGES[stageId];
@@ -1371,7 +1421,7 @@ function makeStageClearGear(stageId, preferredTowers = null) {
   const w = st.bossWeights;
   let rarityId = pickRarityByWeights(w);
   if (GEAR_RARITY_IDS.indexOf(rarityId) < st.clearGearMin - 1) rarityId = GEAR_RARITY_IDS[st.clearGearMin - 1];
-  return makeTowerGear(randomTemplate(preferredTowers), rarityId, 0);
+  return makeTowerGear(randomTemplate(preferredTowers, stageId), rarityId, 0);
 }
 
 // ---------- 防禦塔裝備共鳴系統（6 組）----------
@@ -2109,7 +2159,7 @@ export function rollHarvestGear(stageId, seedId, preferredTowers = null, wave = 
   let idx = GEAR_RARITY_IDS.indexOf(pickRarityByWeights(weights));
   idx = Math.min(GEAR_RARITY_IDS.length - 1, idx + (s.rarityShift || 0));
   if (s.minRarity) idx = Math.max(idx, s.minRarity - 1);
-  return makeTowerGear(randomTemplate(preferredTowers), GEAR_RARITY_IDS[idx], 0);
+  return makeTowerGear(randomTemplate(preferredTowers, stageId), GEAR_RARITY_IDS[idx], 0);
 }
 export function harvestDiamondsFor(stageId, seedId) {
   const st = STAGES[stageId];
@@ -2119,3 +2169,86 @@ export function harvestDiamondsFor(stageId, seedId) {
 export function beanMilestoneDiamonds(milestone) {
   return Math.min(120, 20 + Math.floor(Math.max(BEAN_MILESTONE, milestone) / BEAN_MILESTONE) * 5);
 }
+
+// ==================== 🗺️ 新機制地圖：佈局資料（伺服器與客戶端共用）====================
+const lineTiles = (x1, z1, x2, z2, out) => {
+  let x = x1, z = z1;
+  out.push([x, z]);
+  while (x !== x2 || z !== z2) {
+    if (x !== x2) x += Math.sign(x2 - x); else z += Math.sign(z2 - z);
+    out.push([x, z]);
+  }
+};
+// 🗿 雙路古代遺跡：左路（北, gz<0）與右路（南, gz>0）兩條對稱路線；兩路之間與外圍是不可建造的遺跡岩壁，
+// 玩家無法自行鋪路繞過引流閘門。閘門石位於各路靠近怪物島的入口。
+export const RUINS_GATE_COST = 60;
+export const RUINS_GATE_COOLDOWN_MS = 8000;
+export function createRuinsLayout() {
+  const left = [], right = [];
+  lineTiles(12, 0, 12, -5, left); lineTiles(12, -5, 4, -5, left); lineTiles(4, -5, 4, 0, left);
+  lineTiles(12, 0, 12, 5, right); lineTiles(12, 5, 4, 5, right); lineTiles(4, 5, 4, 0, right);
+  const pathTiles = new Set([...left, ...right].map(([x, z]) => tkey(x, z)));
+  // 路線兩側的可建塔平台
+  const pads = [];
+  for (let gx = 5; gx <= 11; gx++) pads.push([gx, -6], [gx, -4], [gx, 6], [gx, 4]);
+  for (const gz of [-3, -2, -1, 1, 2, 3]) pads.push([3 + 1, gz]); // (4, gz) 玩家島東側
+  const padTiles = new Set(pads.map(([x, z]) => tkey(x, z)));
+  for (const k of pathTiles) padTiles.delete(k);
+  const walls = new Set();
+  for (let gx = 4; gx <= 12; gx++) for (let gz = -7; gz <= 7; gz++) {
+    const k = tkey(gx, gz);
+    if (!pathTiles.has(k) && !padTiles.has(k)) walls.add(k);
+  }
+  // 外圍再封一圈，避免從玩家島北側／南側繞出去鋪路
+  for (let gx = 3; gx <= 13; gx++) { walls.add(tkey(gx, -8)); walls.add(tkey(gx, 8)); }
+  for (let gz = -8; gz <= 8; gz++) { if (Math.abs(gz) >= 2) { walls.add(tkey(3, gz)); } }
+  for (const k of pathTiles) walls.delete(k);
+  for (const k of padTiles) walls.delete(k);
+  for (let gx = -3; gx <= 3; gx++) for (let gz = -3; gz <= 3; gz++) walls.delete(tkey(gx, gz));
+  for (const k of monsterTilesForCount(1)) walls.delete(k);
+  return {
+    pathTiles, padTiles, wallTiles: walls,
+    leftGate: [tkey(12, -2)], rightGate: [tkey(12, 2)],
+    leftGatePos: { gx: 12, gz: -2 }, rightGatePos: { gx: 12, gz: 2 },
+    pillars: [[8, -4], [8, 4]],
+  };
+}
+// ⚡ 雷暴磁能城：預鋪直線通道，兩側平台上矗立 3 座磁能避雷柱
+export const STORM_ROD_RADIUS = 4;      // 避雷柱影響半徑（格）
+export const STORM_ROD_HASTE = 0.35;    // 雷暴期間範圍內塔攻速 +35%
+export function createStormLayout() {
+  const path = [];
+  lineTiles(4, 0, 12, 0, path);
+  const rods = [[6, -2], [10, 2], [8, 3]];
+  return { pathTiles: new Set(path.map(([x, z]) => tkey(x, z))), rods: rods.map(([gx, gz]) => ({ gx, gz })) };
+}
+export const isStormWave = (w) => w >= 2 && w % 2 === 0;
+// 🌙 暗影墓園：預鋪直線通道，沿路設置 3 座驅魔提燈
+export const LANTERN_RADIUS = 3.2;     // 提燈光圈半徑（格）
+export const LANTERN_VULN = 0.25;      // 光圈內怪物受到傷害 +25%
+export function createGraveyardLayout() {
+  const path = [];
+  lineTiles(4, 0, 12, 0, path);
+  const lanterns = [[6, -2], [9, 2], [11, -2]];
+  return { pathTiles: new Set(path.map(([x, z]) => tkey(x, z))), lanterns: lanterns.map(([gx, gz]) => ({ gx, gz })) };
+}
+
+// ==================== 🎲 開局 3 選 1 環境詞綴 ====================
+export const MUTATOR_VOTE_SEC = 15;
+export const MUTATORS = {
+  overclock_tiles: { id: 'overclock_tiles', icon: '🟨', name: '能量湧泉', desc: '地圖隨機生成 3 格金色超頻地板，蓋在上面的防禦塔攻速 +25%', ratePct: 0.25 },
+  bounty_rush:     { id: 'bounty_rush', icon: '💰', name: '賞金狂潮', desc: '怪物移速 +15%，但擊殺賞金 +35%', speedMult: 1.15, bountyMult: 1.35 },
+  discount_build:  { id: 'discount_build', icon: '🔨', name: '精打細算', desc: '建造防禦塔與金幣升級費用 -12%', discount: 0.12 },
+  highland_surge:  { id: 'highland_surge', icon: '🏔️', name: '高地群島', desc: '額外生成 4 塊高地地板，在高地上架塔射程 +20%' },
+  titan_waves:     { id: 'titan_waves', icon: '🗿', name: '巨像試煉', desc: '怪物血量 +18%，但過關豐收額外多給 1 件裝備', hpMult: 1.18, extraGear: 1 },
+  skill_frenzy:    { id: 'skill_frenzy', icon: '🌀', name: '技能狂潮', desc: '玩家職業技能冷卻 -25%', cdMult: 0.75 },
+  fast_start:      { id: 'fast_start', icon: '🎒', name: '富豪開局', desc: '本場開局額外獲得 +150G', gold: 150 },
+  crit_storm:      { id: 'crit_storm', icon: '💥', name: '暴擊風暴', desc: '所有防禦塔額外獲得 15% 暴擊率', critBonus: 0.15 },
+};
+export const MUTATOR_IDS = Object.keys(MUTATORS);
+export function rollMutatorChoices(rnd = Math.random) {
+  const pool = [...MUTATOR_IDS];
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  return pool.slice(0, 3);
+}
+export const publicMutator = (id) => (MUTATORS[id] ? { id, icon: MUTATORS[id].icon, name: MUTATORS[id].name, desc: MUTATORS[id].desc } : null);

@@ -12,7 +12,7 @@ import {
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
-  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, MUTATORS, RUINS_GATE_COST, STORM_ROD_RADIUS, LANTERN_RADIUS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
   TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
@@ -149,15 +149,17 @@ function rebuildCanyonMeshes() {
     const b = new THREE.Mesh(hlGeo, hlMat); b.position.set(p.x, FLOOR_Y + HIGHLAND_BONUS_Y / 2, p.z); b.castShadow = true; b.receiveShadow = true; canyonGroup.add(b);
     const top = new THREE.Mesh(hlTopGeo, hlTopMat); top.position.set(p.x, FLOOR_Y + HIGHLAND_BONUS_Y + 0.02, p.z); top.receiveShadow = true; canyonGroup.add(top);
   }
-  const wGeo = new THREE.BoxGeometry(TILE_SIZE - 0.04, 4.4, TILE_SIZE - 0.04);
-  const wMat = lambert(0x78716c);
-  const wCapGeo = new THREE.BoxGeometry(TILE_SIZE * 0.85, 0.8, TILE_SIZE * 0.85);
-  const wCapMat = lambert(0xa8a29e);
+  const isRuins = currentBiome === 'ruins';
+  const wallH = isRuins ? 1.5 : 4.4;
+  const wGeo = new THREE.BoxGeometry(TILE_SIZE - 0.04, wallH, TILE_SIZE - 0.04);
+  const wMat = lambert(isRuins ? 0x6b7280 : 0x78716c);
+  const wCapGeo = new THREE.BoxGeometry(TILE_SIZE * 0.85, isRuins ? 0.22 : 0.8, TILE_SIZE * 0.85);
+  const wCapMat = lambert(isRuins ? 0x4d7c0f : 0xa8a29e);
   for (const k of canyonWalls) {
     const [gx, gz] = k.split(',').map(Number);
     const p = tileToWorld(gx, gz);
-    const b = new THREE.Mesh(wGeo, wMat); b.position.set(p.x, FLOOR_Y + 2.2, p.z); b.castShadow = true; b.receiveShadow = true; canyonGroup.add(b);
-    const cap = new THREE.Mesh(wCapGeo, wCapMat); cap.position.set(p.x, FLOOR_Y + 4.7, p.z); cap.castShadow = true; canyonGroup.add(cap);
+    const b = new THREE.Mesh(wGeo, wMat); b.position.set(p.x, FLOOR_Y + wallH / 2, p.z); b.castShadow = true; b.receiveShadow = true; canyonGroup.add(b);
+    const cap = new THREE.Mesh(wCapGeo, wCapMat); cap.position.set(p.x, FLOOR_Y + wallH + (isRuins ? 0.11 : 0.3), p.z); cap.castShadow = true; canyonGroup.add(cap);
   }
   scene.add(canyonGroup);
 }
@@ -2896,6 +2898,7 @@ document.addEventListener('keydown', (e) => {
     if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
     if (seedPanelOpen) { closeSeedPanel(); return; }
     if (cropInStage() && hub.phase !== 'gameover' && nearCropClient()) { send({ type: 'crop_interact' }); return; }
+    if (nearRuinsGateClient() && hub.phase === 'combat') { send({ type: 'ruins_gate' }); return; }
     toggleTowerInspector();
     return;
   }
@@ -3743,6 +3746,7 @@ function applyGame(m) {
   if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
   if (m.phase !== undefined) applyPhase(m);
+  if (m.map) applyMapState(m);
   if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
   if (m.crop) applyCropInfo(m.crop);
   if (m.remainingMobs !== undefined) gs.remainingMobs = m.remainingMobs;
@@ -4202,6 +4206,12 @@ function handle(m) {
     case 'stage_cards': if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages); if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
     case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
     case 'launch_cancelled': applyGame(m); showMsg('✖ ' + (m.byName || '玩家') + ' 取消了出征'); break;
+    case 'map_state': { applyGame(m); break; }
+    case 'ruins_gate_changed': { applyGame(m); showMapBanner('🗿 引流閘門：' + esc(m.label || '') + '<small>' + esc(m.byName || '') + ' 切換</small>', 'ruins'); audio.playSfx && audio.playSfx('click'); break; }
+    case 'ruins_gate_rejected': { showMsg('⚠️ ' + (m.reason || '無法切換引流閘門')); break; }
+    case 'storm_event': { applyMapState(m); if (m.active) showMapBanner('⚡ 雷暴超頻！<small>避雷柱周圍 4 格內防禦塔攻速 +35%・小心高速電能突襲怪</small>', 'storm', 4500); else showMapBanner('⚡ 雷暴平息', 'storm', 2200); break; }
+    case 'mutator_selected': { if (Array.isArray(m.highlandTiles)) { highlandTiles = new Set(m.highlandTiles); rebuildCanyonMeshes(); } applyMapState(m); rebuildMapMechanics(); const mu = m.mutator || {}; showMapBanner('🎲 本場環境詞綴：' + (mu.icon || '') + ' ' + esc(mu.name || '') + '<small>' + esc(mu.desc || '') + '</small>', 'mut', 4500); break; }
+    case 'mutator_rejected': { showMsg('⚠️ ' + (m.reason || '無法選擇詞綴')); break; }
     case 'stage_started': {
       applyGame(m);
       syncMonsterIslands(gs.unlockedIslands, gs.islands);
@@ -4562,8 +4572,6 @@ function spawnSkyTargetLock(x, y, z, splash, flyDur, branch) {
 function spawnSkyOrbitalImpact(x, y, z, splash, branch, sub = false) {
   const rad = Math.max(2.2, splash || 3.4);
   const gy = Math.max(FLOOR_Y, y - 0.15) + 0.08;
-  // 距離衰減的輕微畫面震感（不頭暈）
-  addCameraShake(sub ? 0.06 : (branch === 'b' ? 0.16 : 0.13), x, z);
 
   if (branch === 'a') {
     // 🔥 分支 A（集束轟炸）：天際斜落多枚橙紅／金黃高爆彈頭＋連鎖火球與橘紅衝擊波
@@ -6979,9 +6987,13 @@ const BIOMES = {
   sky:       { top: 0x0284c7, mid: 0x38bdf8, horizon: 0xf0f9ff, fog: 0xe0f2fe, hemiSky: 0xf0f9ff, hemiGround: 0x7dd3fc, hemiInt: 0.95, sun: 0xfffbeb, sunInt: 2.5, sea: 0xe0f2fe, seaEmissive: 0x38bdf8, seaEmissiveInt: 0.15, floor: 0x0369a1, islandTop: [0x86efac, 0x4ade80], islandSide: 0x94a3b8, expTop: [0xe0f2fe, 0xbae6fd], expSide: 0x64748b, trim: 0x38bdf8, weather: null, clouds: 0xffffff },
   boss_rush: { top: 0x1f0714, mid: 0x581c38, horizon: 0x9f1239, fog: 0x3b0d1f, hemiSky: 0xfda4af, hemiGround: 0x450a0a, hemiInt: 0.82, sun: 0xfecdd3, sunInt: 1.95, sea: 0x881337, seaEmissive: 0xbe123c, seaEmissiveInt: 0.45, floor: 0x4c0519, islandTop: [0x3f3f46, 0x27272a], islandSide: 0x18181b, expTop: [0x52525b, 0x3f3f46], expSide: 0x27272a, trim: 0xf43f5e, weather: 'ember', clouds: 0x881337 },
   canyon:    { top: 0x1e3a5f, mid: 0xd97706, horizon: 0xfde68a, fog: 0xfef3c7, hemiSky: 0xfef3c7, hemiGround: 0x92400e, hemiInt: 0.88, sun: 0xfff7ed, sunInt: 2.35, sea: 0x0ea5e9, seaEmissive: 0x0369a1, seaEmissiveInt: 0.1, floor: 0x0c4a6e, islandTop: [0xd97706, 0xb45309], islandSide: 0x78350f, expTop: [0xf59e0b, 0xd97706], expSide: 0x92400e, trim: 0xfbbf24, weather: null, clouds: 0xfef3c7 },
+  ruins:     { top: 0x1f3b2d, mid: 0x4d7c5a, horizon: 0xb7d7a8, fog: 0xa8c3a0, hemiSky: 0xd9f2d0, hemiGround: 0x4b5563, hemiInt: 0.85, sun: 0xfff4d6, sunInt: 2.1, sea: 0x2f6f5e, seaEmissive: 0x134e3a, seaEmissiveInt: 0.12, floor: 0x1d3b34, islandTop: [0x9ca3af, 0x8b939e], islandSide: 0x4b5563, expTop: [0xa8b0a0, 0x949c8c], expSide: 0x57534e, trim: 0x65a30d, weather: null, clouds: 0xe5efe0 },
+  storm:     { top: 0x050a1f, mid: 0x14224d, horizon: 0x334a8a, fog: 0x1b2550, hemiSky: 0xa5b4fc, hemiGround: 0x1e1b4b, hemiInt: 0.8, sun: 0xc7d2fe, sunInt: 1.7, sea: 0x1e2a5a, seaEmissive: 0x312e81, seaEmissiveInt: 0.3, floor: 0x0b1026, islandTop: [0x334155, 0x2b3648], islandSide: 0x1e293b, expTop: [0x3b4a6b, 0x334155], expSide: 0x1e293b, trim: 0x38bdf8, weather: null, clouds: 0x475569 },
+  graveyard: { top: 0x090414, mid: 0x24123d, horizon: 0x4c3575, fog: 0x1d1233, hemiSky: 0xb9a7e6, hemiGround: 0x1f1633, hemiInt: 0.62, sun: 0xc4b5fd, sunInt: 1.25, sea: 0x1a1030, seaEmissive: 0x2e1065, seaEmissiveInt: 0.25, floor: 0x120a22, islandTop: [0x3f3f46, 0x37373d], islandSide: 0x27272a, expTop: [0x4b4458, 0x423c4e], expSide: 0x27272a, trim: 0xa78bfa, weather: null, clouds: 0x3b2d5c },
   endless:   { top: 0x120a2e, mid: 0x3b2470, horizon: 0x6d4bb0, fog: 0x2a1d4d, hemiSky: 0xd8ccff, hemiGround: 0x3a3060, hemiInt: 0.85, sun: 0xe6dcff, sunInt: 1.9, sea: 0x6d4bc4, seaEmissive: 0x2a1060, seaEmissiveInt: 0.25, floor: 0x241548, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xcfc4f0 },
 };
 let currentBiome = 'hub';
+let biomeChangedForWalls = null;
 const biomeDef = () => BIOMES[currentBiome] || BIOMES.hub;
 let seaFloorMesh = null;
 
@@ -7037,10 +7049,10 @@ function applyBiome(name, lSeed = hub.landmarkSeed) {
   const d = BIOMES[b];
   const u = skyDome.material.uniforms;
   u.topColor.value.setHex(d.top); u.midColor.value.setHex(d.mid); u.horizonColor.value.setHex(d.horizon);
-  if (u.starAmt) u.starAmt.value = (b === 'endless' || b === 'tundra' || b === 'boss_rush') ? 0.9 : (b === 'hell' ? 0.45 : 0.0);
+  if (u.starAmt) u.starAmt.value = (b === 'endless' || b === 'tundra' || b === 'boss_rush' || b === 'graveyard' || b === 'storm') ? 0.9 : (b === 'hell' ? 0.45 : 0.0);
   if (u.auroraAmt) u.auroraAmt.value = (b === 'tundra' ? 1.0 : b === 'endless' ? 0.65 : 0.0);
   if (audio && audio.setBiomeBgm) audio.setBiomeBgm(b);
-  if (scene.fog) scene.fog.color.setHex(d.fog);
+  if (scene.fog) { scene.fog.color.setHex(d.fog); scene.fog.near = b === 'graveyard' ? 26 : 110; scene.fog.far = b === 'graveyard' ? 78 : 260; }
   scene.background = new THREE.Color(d.fog);
   hemiLight.color.setHex(d.hemiSky); hemiLight.groundColor.setHex(d.hemiGround); hemiLight.intensity = d.hemiInt;
   sun.color.setHex(d.sun); sun.intensity = d.sunInt;
@@ -7248,6 +7260,8 @@ function applyPhase(m) {
   if (biome === undefined) biome = hub.phase === 'hub' ? 'hub' : (hub.launchStage && STAGES[hub.launchStage] ? STAGES[hub.launchStage].biome : (hub.stage || 'hub'));
   hub.biome = biome || 'hub';
   applyBiome(hub.biome, hub.landmarkSeed);
+  // 遺跡岩壁高度依 biome 決定：若牆壁資料比 biome 先套用，這裡補重建一次
+  if (biomeChangedForWalls !== currentBiome) { biomeChangedForWalls = currentBiome; rebuildCanyonMeshes(); }
   if (prevPhase !== hub.phase) onPhaseChanged(prevPhase, hub.phase);
   updateTopHud();
   updateHubBanner();
@@ -7428,8 +7442,8 @@ function renderShopPane() {
 }
 
 // ---------- 關卡選擇：方塊浮島世界地圖 ----------
-const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', sky_islands: '#38bdf8', boss_rush: '#f43f5e', canyon: '#f59e0b', endless: '#c084fc' };
-const STAGE_MAP_POS = { sky_islands: [16, 25], hell: [47, 21], tundra: [27, 49], boss_rush: [80, 40], plains: [15, 76], canyon: [47, 77], endless: [80, 76] };
+const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', sky_islands: '#38bdf8', boss_rush: '#f43f5e', canyon: '#f59e0b', ruins: '#a3b18a', storm: '#818cf8', graveyard: '#a78bfa', endless: '#c084fc' };
+const STAGE_MAP_POS = { sky_islands: [11, 22], hell: [36, 21], ruins: [61, 22], boss_rush: [86, 21], tundra: [11, 57], storm: [36, 57], graveyard: [61, 57], plains: [11, 84], canyon: [36, 84], endless: [86, 57] };
 // 等角方塊：cx, cy 為頂面中心
 function isoCube(cx, cy, w, h, colTop, colL, colR) {
   const hw = w / 2, qh = w / 4;
@@ -7507,6 +7521,22 @@ const STAGE_ISLAND_SVG = {
     + '<polygon points="66,30 56,12 72,24" fill="#e7e5e4"/><polygon points="130,27 140,9 124,21" fill="#e7e5e4"/>'
     + '<polygon points="86,36 110,34 110,56 98,62 86,57" fill="#1c0a12" opacity=".9"/>'
     + isoCrystal(50, 76, 8, '#fb7185', '#be123c', '#fecdd3') + isoCrystal(150, 74, 8, '#fb7185', '#be123c', '#fecdd3'),
+  ruins: () => isoIslandBody('#9ca3af', '#6b7280', '#4b5563', '#4b5563', '#374151', '#bef264')
+    + '<path d="M150,62 L150,40 L60,40 L60,62" fill="none" stroke="#e7e5e4" stroke-width="7" stroke-linejoin="round"/>'
+    + '<path d="M150,62 L150,86 L60,86 L60,62" fill="none" stroke="#e7e5e4" stroke-width="7" stroke-linejoin="round"/>'
+    + isoCube(100, 62, 26, 8, '#6b7280', '#4b5563', '#374151')
+    + isoCube(84, 36, 9, 22, '#a8a29e', '#78716c', '#57534e') + isoCube(116, 84, 9, 22, '#a8a29e', '#78716c', '#57534e')
+    + '<polygon points="150,36 156,44 150,52 144,44" fill="#22d3ee" opacity=".95"/><polygon points="150,74 156,82 150,90 144,82" fill="#f472b6" opacity=".95"/>',
+  storm: () => isoIslandBody('#334155', '#1e293b', '#0f172a', '#1e293b', '#0b1120', '#818cf8')
+    + '<path d="M30,60 L170,60" stroke="#38bdf8" stroke-width="6" opacity=".8"/>'
+    + isoCube(72, 50, 10, 30, '#64748b', '#475569', '#334155') + isoCube(126, 54, 10, 30, '#64748b', '#475569', '#334155')
+    + '<polygon points="72,8 80,22 74,22 80,34 64,18 71,18 66,8" fill="#fde047"/><polygon points="126,12 134,26 128,26 134,38 118,22 125,22 120,12" fill="#fde047"/>'
+    + isoCrystal(100, 66, 10, '#67e8f9', '#0891b2', '#ecfeff'),
+  graveyard: () => isoIslandBody('#3f3f46', '#27272a', '#18181b', '#1f1f23', '#141417', '#6d5a8f')
+    + isoCube(64, 62, 14, 16, '#71717a', '#52525b', '#3f3f46') + isoCube(136, 66, 14, 16, '#71717a', '#52525b', '#3f3f46')
+    + isoCube(100, 50, 12, 22, '#6b7280', '#4b5563', '#374151')
+    + isoCube(118, 44, 6, 22, '#44403c', '#292524', '#1c1917') + '<polygon points="118,20 126,28 118,36 110,28" fill="#fde68a" opacity=".95"/>'
+    + '<ellipse cx="100" cy="70" rx="60" ry="16" fill="#c4b5fd" opacity=".18"/>',
   endless: () => isoIslandBody('#312e81', '#1e1b4b', '#15123a', '#17143f', '#0f0d2e', '#4338ca')
     + '<ellipse cx="100" cy="62" rx="40" ry="19" fill="#0b0726"/>'
     + '<path d="M100,62 m-36,0 a36,17 0 1,0 72,0 a36,17 0 1,0 -72,0 M100,62 m-24,0 a24,11 0 1,1 48,0 a24,11 0 1,1 -48,0 M100,62 m-12,0 a12,6 0 1,0 24,0 a12,6 0 1,0 -24,0" fill="#7c3aed" opacity=".75" fill-rule="evenodd"/>'
@@ -7527,6 +7557,9 @@ const STAGE_GUIDE = {
   sky_islands: { quick: '稀有～史詩', tips: ['飛行怪會無視迷宮直接飛向水晶，地面迷宮擋不住牠們。', '騎乘坐騎進行空戰傷害 +30%；天空砲對飛行怪 +35%，並擁有全圖射程。', '共 12 波，關底 Boss「蒼穹暴風領主」。'], towers: ['天空砲', '狙擊雷射塔', '磁暴雷電塔', '機槍塔'] },
   canyon: { quick: '稀有～史詩', tips: ['固定的 S 形峽谷迷宮，怪物會沿著天然彎道前進。', '在高地平台架塔可獲得射程 +20%，俯瞰轉折點最有效率。', '共 15 波，怪物血量 ×1.25，關底 Boss「峽谷巨岩領主」。'], towers: ['加農砲', '狙擊雷射塔', '地刺', '噴火槍'] },
   boss_rush: { quick: '史詩～神話', tips: ['6 波帶詞條的 Boss 連戰（疾風、鋼鐵、再生、狂暴）。', '開局額外 +450G，每擊敗一隻 Boss 再 +25💎。', '需要高單體傷害與控制，建議保留金幣集中升級主力塔。'], towers: ['狙擊雷射塔', '加農砲', '磁暴雷電塔', '光環輔助塔'] },
+  ruins: { quick: '稀有～史詩', tips: ['左右兩條對稱的古代路線，怪物會分流前進。', '花 60G 切換引流閘門（冷卻 8 秒）：封鎖左路 → 怪強制走右路，反之亦然，把怪導進你的主力火力網。', '共 14 波，怪物血量 ×1.3，關底 Boss「遺跡石衛統領」。'], towers: ['狙擊雷射塔', '磁暴雷電塔', '加農砲'] },
+  storm: { quick: '稀有～史詩', tips: ['場上有 3 座磁能避雷柱。', '偶數波觸發「雷暴超頻」：避雷柱周圍 4 格內的防禦塔攻速 +35%，同時混入高速電能突襲怪。', '共 15 波，關底 Boss「雷暴磁能巨靈」。'], towers: ['磁暴雷電塔', '光環輔助塔', '機槍塔'] },
+  graveyard: { quick: '稀有～史詩', tips: ['夜晚濃霧讓視野變小，路上有 3 座驅魔提燈。', '走進提燈光圈的怪物受到的所有傷害 +25%，把防線佈在光圈要衝最有效。', '共 14 波，怪物血量 ×1.35，關底 Boss「墓園亡靈主教」。'], towers: ['迷惑塔', '狙擊雷射塔', '地刺'] },
   endless: { quick: '品質隨波數提升', tips: ['無限波數，怪物會隨波數越來越強，挑戰最高波數紀錄。', '第 30 / 60 / 90 波會依序出現北、西、南方向的怪物島，需要多面防守。', '元素領主輪替登場，擊敗 Boss 可獲得鑽石。'], towers: ['光環輔助塔', '加農砲', '寒冰塔', '磁暴雷電塔'] },
 };
 let stageMapSelected = null;
@@ -7573,7 +7606,8 @@ function buildStageMap(map) {
       + '<span class="islQuick"></span>'
       + '<span class="islArt"><span class="islBeacon"></span><span class="islRing"></span>' + stageIslandSvg(id) + '</span>'
       + '<span class="islTitle">' + esc(STAGES[id].name) + '</span>'
-      + '<span class="islState"></span></button>';
+      + '<span class="islState"></span>'
+      + '<span class="islDrop">🎯 主打掉落：' + esc(featuredDropText(id)) + '</span></button>';
   }).join('');
   h += '<aside class="stageDrawer" id="stageDrawer" aria-hidden="true"></aside>';
   map.innerHTML = h;
@@ -7600,6 +7634,7 @@ function renderStageDrawer(cleared) {
     + '<div><small>🌊 波數</small><b>' + (st.waves ? st.waves + ' 波通關' : '無限波數') + '</b></div>'
     + '<div><small>👹 關底 Boss</small><b>' + esc(st.bossName) + '</b></div>'
     + '<div class="wide"><small>🎁 掉落品質</small><b>' + esc(st.dropText) + '</b></div>'
+    + '<div class="wide sdFeat"><small>🎯 主打掉落（約 67% 機率優先掉落）</small><b>' + esc(featuredDropText(id)) + '</b></div>'
     + '<div class="wide"><small>🏆 通關獎勵</small><b>' + (st.clearDiamonds ? '+' + st.clearDiamonds + ' 💎 與保底高階裝備' : '依抵達波數獲得鑽石與掉落') + (st.bossRush ? '（另每隻 Boss +' + st.bossRushDiamonds + '💎）' : '') + '</b></div>'
     + '</div></div>'
     + '<div class="sdSec sdTowersSec"><h4>🏰 推薦防禦塔</h4><div class="sdTowers">' + g.towers.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>'
@@ -8700,3 +8735,231 @@ function handleCropMessages(m) {
   return false;
 }
 window.__cropReady = true;
+
+// ==================== 🗺️ 新機制地圖 3D 機關 ＋ 🎲 開局 3 選 1 環境詞綴 ====================
+let mapState = { ruinsGate: 'none', ruinsGateCd: 0, stormRods: [], stormActive: false, lanterns: [], mutator: null, mutatorOffer: null, mutatorTiles: [], mutatorHighlands: [] };
+let mapMechGroup = null;
+let ruinsGateMeshes = [];
+let stormRodGlows = [];
+let mutatorOfferDismissed = false;
+const mapBox = (parent, w, h, d, color, x, y, z, emissive = 0, opacity = 1) => {
+  const mat = new THREE.MeshLambertMaterial({ color, emissive: emissive || 0x000000, emissiveIntensity: emissive ? 0.85 : 0, transparent: opacity < 1, opacity });
+  const m = new THREE.Mesh(boxGeo, mat);
+  m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  parent.add(m);
+  return m;
+};
+function clearMechGroup() {
+  if (!mapMechGroup) return;
+  scene.remove(mapMechGroup);
+  mapMechGroup.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm) => mm.dispose()); });
+  mapMechGroup = null; ruinsGateMeshes = []; stormRodGlows = [];
+}
+function rebuildMapMechanics() {
+  clearMechGroup();
+  const st = hub.stage;
+  const inStage = hub.phase !== 'hub' && hub.phase !== 'launching';
+  mapMechGroup = new THREE.Group();
+  scene.add(mapMechGroup);
+  if (!inStage) { updateMapHud(); return; }
+  if (st === 'ruins') {
+    // 遺跡柱（裝飾）：放在路線旁平台外側
+    for (const [gx, gz] of [[6, -6], [10, -6], [6, 6], [10, 6], [8, -6], [8, 6]]) {
+      if (!playerTiles.has(tkey(gx, gz))) continue;
+      const p = tileToWorld(gx, gz);
+      mapBox(mapMechGroup, 0.9, 3.4, 0.9, 0x9ca3af, p.x + 0.55, FLOOR_Y + 1.7, p.z + 0.55);
+      mapBox(mapMechGroup, 1.2, 0.3, 1.2, 0x6b7280, p.x + 0.55, FLOOR_Y + 3.5, p.z + 0.55);
+      mapBox(mapMechGroup, 0.94, 0.25, 0.94, 0x4d7c0f, p.x + 0.55, FLOOR_Y + 2.6, p.z + 0.55);
+    }
+    // 引流閘門：兩根石柱＋發光能量石閘板
+    for (const side of ['left', 'right']) {
+      const gz = side === 'left' ? -2 : 2;
+      const p = tileToWorld(12, gz);
+      const g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      mapMechGroup.add(g);
+      mapBox(g, 0.6, 3.6, 0.6, 0x78716c, 0, FLOOR_Y + 1.8, -1.05);
+      mapBox(g, 0.6, 3.6, 0.6, 0x78716c, 0, FLOOR_Y + 1.8, 1.05);
+      mapBox(g, 0.8, 0.35, 2.8, 0x57534e, 0, FLOOR_Y + 3.7, 0);
+      const col = side === 'left' ? 0x22d3ee : 0xf472b6;
+      const barrier = mapBox(g, 0.22, 2.9, 1.7, col, 0, FLOOR_Y + 1.55, 0, col, 0.72);
+      const orb = mapBox(g, 0.5, 0.5, 0.5, col, 0, FLOOR_Y + 4.2, 0, col);
+      orb.rotation.y = Math.PI / 4;
+      ruinsGateMeshes.push({ side, barrier, orb });
+    }
+    updateRuinsGateVisual();
+  }
+  if (st === 'storm') {
+    for (const r of mapState.stormRods || []) {
+      const p = tileToWorld(r.gx, r.gz);
+      mapBox(mapMechGroup, 1.7, 0.4, 1.7, 0x1e293b, p.x, FLOOR_Y + 0.2, p.z);
+      mapBox(mapMechGroup, 0.55, 5.2, 0.55, 0x475569, p.x, FLOOR_Y + 2.9, p.z);
+      mapBox(mapMechGroup, 1.1, 0.25, 1.1, 0x64748b, p.x, FLOOR_Y + 3.6, p.z);
+      const tip = mapBox(mapMechGroup, 0.8, 0.9, 0.8, 0x67e8f9, p.x, FLOOR_Y + 5.9, p.z, 0x22d3ee);
+      tip.rotation.y = Math.PI / 4;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(STORM_ROD_RADIUS * TILE_SIZE - 0.25, STORM_ROD_RADIUS * TILE_SIZE, 64), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, FLOOR_Y + 0.08, p.z);
+      mapMechGroup.add(ring);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(STORM_ROD_RADIUS * TILE_SIZE, 64), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false }));
+      disc.rotation.x = -Math.PI / 2; disc.position.set(p.x, FLOOR_Y + 0.06, p.z);
+      mapMechGroup.add(disc);
+      stormRodGlows.push({ tip, ring, disc });
+    }
+    updateStormVisual();
+  }
+  if (st === 'graveyard') {
+    for (const l of mapState.lanterns || []) {
+      const p = tileToWorld(l.gx, l.gz);
+      mapBox(mapMechGroup, 1.2, 0.35, 1.2, 0x3f3f46, p.x, FLOOR_Y + 0.18, p.z);
+      mapBox(mapMechGroup, 0.32, 3.6, 0.32, 0x292524, p.x, FLOOR_Y + 2.0, p.z);
+      mapBox(mapMechGroup, 0.9, 0.18, 0.9, 0x1c1917, p.x, FLOOR_Y + 4.35, p.z);
+      mapBox(mapMechGroup, 0.7, 0.8, 0.7, 0xfde68a, p.x, FLOOR_Y + 3.85, p.z, 0xfbbf24);
+      const light = new THREE.PointLight(0xfcd34d, 2.2, 16, 1.6);
+      light.position.set(p.x, FLOOR_Y + 3.9, p.z);
+      mapMechGroup.add(light);
+      const R = LANTERN_RADIUS * TILE_SIZE;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 64), new THREE.MeshBasicMaterial({ color: 0xfcd34d, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+      disc.rotation.x = -Math.PI / 2; disc.position.set(p.x, FLOOR_Y + 0.07, p.z);
+      mapMechGroup.add(disc);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(R - 0.22, R, 64), new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, FLOOR_Y + 0.09, p.z);
+      mapMechGroup.add(ring);
+    }
+    // 墓碑裝飾
+    for (const [gx, gz] of [[5, 3], [7, -3], [10, 3], [3, -5], [-4, 4], [-5, -3]]) {
+      if (!playerTiles.has(tkey(gx, gz))) continue;
+      const p = tileToWorld(gx, gz);
+      mapBox(mapMechGroup, 0.8, 1.1, 0.25, 0x6b7280, p.x + 0.5, FLOOR_Y + 0.55, p.z + 0.6);
+      mapBox(mapMechGroup, 0.5, 0.3, 0.26, 0x6b7280, p.x + 0.5, FLOOR_Y + 1.2, p.z + 0.6);
+    }
+  }
+  // 詞綴地板
+  for (const k of mapState.mutatorTiles || []) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const tile = mapBox(mapMechGroup, TILE_SIZE - 0.15, 0.1, TILE_SIZE - 0.15, 0xfacc15, p.x, FLOOR_Y + 0.08, p.z, 0xeab308);
+    tile.castShadow = false;
+  }
+  updateMapHud();
+}
+function updateRuinsGateVisual() {
+  const mode = mapState.ruinsGate || 'none';
+  for (const g of ruinsGateMeshes) {
+    const closed = mode === g.side;
+    g.barrier.visible = closed;
+    g.orb.material.color.setHex(closed ? 0xef4444 : 0x4ade80);
+    g.orb.material.emissive.setHex(closed ? 0xdc2626 : 0x16a34a);
+  }
+}
+function updateStormVisual() {
+  for (const s of stormRodGlows) {
+    s.ring.material.opacity = mapState.stormActive ? 0.9 : 0.3;
+    s.ring.material.color.setHex(mapState.stormActive ? 0xfde047 : 0x38bdf8);
+    s.disc.material.opacity = mapState.stormActive ? 0.16 : 0.05;
+    s.tip.material.emissiveIntensity = mapState.stormActive ? 1.8 : 0.7;
+  }
+}
+function applyMapState(m) {
+  if (!m || !m.map) return;
+  const prev = JSON.stringify([mapState.stormRods, mapState.lanterns, mapState.mutatorTiles, hub.stage, hub.phase]);
+  const offerPrev = mapState.mutatorOffer;
+  mapState = { ...mapState, ...m.map };
+  if (!m.map.mutatorOffer) mapState.mutatorOffer = null;
+  if (m.map.stormRods === undefined) mapState.stormRods = hub.stage === 'storm' ? mapState.stormRods : [];
+  if (m.map.lanterns === undefined) mapState.lanterns = hub.stage === 'graveyard' ? mapState.lanterns : [];
+  if (mapState.mutatorOffer && (!offerPrev || JSON.stringify(offerPrev.choices) !== JSON.stringify(mapState.mutatorOffer.choices))) mutatorOfferDismissed = false;
+  const now = JSON.stringify([mapState.stormRods, mapState.lanterns, mapState.mutatorTiles, hub.stage, hub.phase]);
+  if (now !== prev || !mapMechGroup) rebuildMapMechanics();
+  else { updateRuinsGateVisual(); updateStormVisual(); updateMapHud(); }
+  renderMutatorOffer();
+}
+function ensureMapHudEls() {
+  if ($('mapHud')) return;
+  const hud = $('hud') || document.body;
+  const d = document.createElement('div');
+  d.id = 'mapHud';
+  d.className = 'hidden';
+  hud.appendChild(d);
+  const b = document.createElement('div');
+  b.id = 'mapBanner';
+  b.className = 'hidden';
+  hud.appendChild(b);
+  const o = document.createElement('div');
+  o.id = 'mutatorOffer';
+  o.className = 'hidden';
+  document.body.appendChild(o);
+  o.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-mutator]');
+    if (c) { send({ type: 'mutator_vote', id: c.dataset.mutator }); return; }
+    if (e.target.closest('[data-mutator-hide]')) { mutatorOfferDismissed = true; renderMutatorOffer(); }
+  });
+  d.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-gate]');
+    if (g) send({ type: 'ruins_gate', mode: g.dataset.gate });
+    if (e.target.closest('[data-mutator-show]')) { mutatorOfferDismissed = false; renderMutatorOffer(); }
+  });
+}
+let mapBannerTimer = 0;
+function showMapBanner(html, cls = '', ms = 3800) {
+  ensureMapHudEls();
+  const b = $('mapBanner');
+  b.className = cls;
+  b.innerHTML = html;
+  clearTimeout(mapBannerTimer);
+  mapBannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
+}
+function updateMapHud() {
+  ensureMapHudEls();
+  const el = $('mapHud');
+  const inStage = hub.phase === 'combat' || hub.phase === 'harvest';
+  if (!inStage) { el.classList.add('hidden'); return; }
+  let h = '';
+  if (mapState.mutator) {
+    const mu = mapState.mutator;
+    h += '<div class="mapPill mutPill" title="' + esc(mu.desc) + '">' + mu.icon + ' ' + esc(mu.name) + '<small>' + esc(mu.desc) + '</small></div>';
+  } else if (mapState.mutatorOffer) {
+    h += '<button type="button" class="mapPill votePill" data-mutator-show>🎲 環境詞綴投票中…</button>';
+  }
+  const st = hub.stage && STAGES[hub.stage];
+  if (st) h += '<div class="mapPill dropPill">🎯 主打掉落：' + esc(featuredDropText(hub.stage)) + '</div>';
+  if (hub.stage === 'ruins' && hub.phase === 'combat') {
+    const mode = mapState.ruinsGate || 'none';
+    const txt = mode === 'left' ? '左路封鎖中（怪走右路）' : mode === 'right' ? '右路封鎖中（怪走左路）' : '兩路全開';
+    h += '<div class="gatePanel"><div class="gateTitle">🗿 引流閘門：<b>' + txt + '</b></div><div class="gateBtns">'
+      + '<button type="button" data-gate="none" class="' + (mode === 'none' ? 'on' : '') + '">兩路全開</button>'
+      + '<button type="button" data-gate="left" class="' + (mode === 'left' ? 'on' : '') + '">封鎖左路</button>'
+      + '<button type="button" data-gate="right" class="' + (mode === 'right' ? 'on' : '') + '">封鎖右路</button>'
+      + '</div><div class="gateHint">每次 ' + RUINS_GATE_COST + 'G・冷卻 8 秒・靠近閘門按 [E] 循環切換' + (mapState.ruinsGateCd > 0 ? '・冷卻中' : '') + '</div></div>';
+  }
+  if (hub.stage === 'storm') h += '<div class="mapPill stormPill' + (mapState.stormActive ? ' on' : '') + '">⚡ ' + (mapState.stormActive ? '雷暴超頻中！避雷柱 4 格內塔攻速 +35%' : '偶數波會觸發雷暴超頻（避雷柱周圍）') + '</div>';
+  if (hub.stage === 'graveyard') h += '<div class="mapPill lanternPill">🌙 提燈光圈內的怪物受到傷害 +25%</div>';
+  el.innerHTML = h;
+  el.classList.toggle('hidden', !h);
+}
+let mutatorTickTimer = 0;
+function renderMutatorOffer() {
+  ensureMapHudEls();
+  const o = $('mutatorOffer');
+  const off = mapState.mutatorOffer;
+  const inStage = hub.phase === 'combat';
+  if (!off || !inStage || mutatorOfferDismissed) { o.classList.add('hidden'); clearInterval(mutatorTickTimer); mutatorTickTimer = 0; return; }
+  const votes = off.votes || {};
+  const mine = votes[me.id];
+  const counts = {};
+  for (const v of Object.values(votes)) counts[v] = (counts[v] || 0) + 1;
+  const left = Math.max(0, Math.ceil((off.endsAt - Date.now()) / 1000));
+  o.innerHTML = '<div class="moCard"><div class="moHead"><h2>🎲 開局環境詞綴：3 選 1</h2><div class="moSub">' + ((off.voters || 1) > 1 ? '多人投票：全員投完或倒數結束後，套用最高票的詞綴' : '點選一張，立即套用到本場關卡') + '・倒數 <b id="moLeft">' + left + '</b> 秒</div></div>'
+    + '<div class="moList">' + off.choices.map((c) => '<button type="button" class="moChoice' + (mine === c.id ? ' mine' : '') + '" data-mutator="' + c.id + '"><span class="moIco">' + c.icon + '</span><span class="moName">' + esc(c.name) + '</span><span class="moDesc">' + esc(c.desc) + '</span><span class="moVotes">' + (counts[c.id] || 0) + ' 票' + (mine === c.id ? '・你的選擇' : '') + '</span></button>').join('') + '</div>'
+    + '<button type="button" class="moHide" data-mutator-hide>先收起來（可從上方「環境詞綴投票中」重新打開）</button></div>';
+  o.classList.remove('hidden');
+  if (!mutatorTickTimer) mutatorTickTimer = setInterval(() => {
+    const el = $('moLeft');
+    if (!el || !mapState.mutatorOffer) { clearInterval(mutatorTickTimer); mutatorTickTimer = 0; return; }
+    el.textContent = Math.max(0, Math.ceil((mapState.mutatorOffer.endsAt - Date.now()) / 1000));
+  }, 250);
+}
+function nearRuinsGateClient() {
+  if (hub.stage !== 'ruins' || !me.id) return false;
+  for (const gz of [-2, 2]) { const p = tileToWorld(12, gz); if (Math.hypot(me.pos.x - p.x, me.pos.z - p.z) < 5.5) return true; }
+  return false;
+}

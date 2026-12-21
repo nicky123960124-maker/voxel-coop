@@ -2626,7 +2626,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     for (let i = 0; i < 3; i++) {
       const ang = (Math.PI * 2 * i) / 3 + Math.random() * 0.5, rr = 1.6 + Math.random() * 1.4;
       const bx = cx + Math.cos(ang) * rr, bz = cz + Math.sin(ang) * rr;
-      emitGearFx({ kind: 'orbital', from: { x: r2(bx), y: r2(FLOOR_Y + 6.5), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
+      emitGearFx({ kind: 'orbital', branch: st.branch || null, splash: r2((st.splash || 3.4) * 0.65), sub: true, from: { x: r2(bx), y: r2(FLOOR_Y + 6.5), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
       const keep = st.splash; st.splash = 2.0;
       shellImpact(t, st, bx, bz, by, true, 0.45);
       st.splash = keep;
@@ -2636,7 +2636,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     for (let i = 0; i < 2; i++) {
       const ang = Math.random() * Math.PI * 2, rr = st.splash * (0.9 + Math.random() * 0.6);
       const bx = cx + Math.cos(ang) * rr, bz = cz + Math.sin(ang) * rr;
-      emitGearFx({ kind: 'orbital', from: { x: r2(bx), y: r2(FLOOR_Y + 6), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
+      emitGearFx({ kind: 'orbital', branch: st.branch || null, splash: r2((st.splash || 3.4) * 0.55), sub: true, from: { x: r2(bx), y: r2(FLOOR_Y + 6), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
       const keep = st.splash; st.splash = keep * 0.55;
       shellImpact(t, st, bx, bz, by, true, 0.35);
       st.splash = keep;
@@ -2644,7 +2644,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
   }
 }
 function resolveSkyImpact(tid, t, st, cx, cz, by) {
-  emitGearFx({ kind: 'orbital', from: { x: r2(cx), y: r2(FLOOR_Y + 14), z: r2(cz) }, to: { x: r2(cx), y: r2(FLOOR_Y + 0.3), z: r2(cz) } });
+  emitGearFx({ kind: 'orbital', branch: st.branch || null, splash: r2(st.splash || 3.4), sub: false, from: { x: r2(cx), y: r2(FLOOR_Y + 14), z: r2(cz) }, to: { x: r2(cx), y: r2(FLOOR_Y + 0.3), z: r2(cz) } });
   shellImpact(t, st, cx, cz, by, true, 1);
   // 🛰️ 軌道校準儀（sky_orbital）
   if (st.orbitalStrikeChance > 0 && Math.random() < st.orbitalStrikeChance) {
@@ -2652,7 +2652,7 @@ function resolveSkyImpact(tid, t, st, cx, cz, by) {
     for (const m of mobs) { if (m._dead || m.charmedLeft > 0) continue; if (!orbT || m.hp > orbT.hp) orbT = m; }
     if (orbT) {
       const oTo = { x: r2(orbT.x), y: r2(orbT.y + 0.7), z: r2(orbT.z) };
-      emitGearFx({ kind: 'orbital', from: { x: oTo.x, y: r2(oTo.y + 14), z: oTo.z }, to: oTo });
+      emitGearFx({ kind: 'orbital', branch: st.branch || 'b', splash: r2((st.splash || 3.4) * 0.85), sub: true, from: { x: oTo.x, y: r2(oTo.y + 14), z: oTo.z }, to: oTo });
       const oDmgBase = Math.max(1, Math.round(st.damage * 0.75));
       for (const m of [...mobs]) {
         if (m._dead || m.charmedLeft > 0) continue;
@@ -2666,7 +2666,7 @@ function resolveSkyImpact(tid, t, st, cx, cz, by) {
         for (let i = 0; i < 2; i++) {
           const ang = Math.random() * Math.PI * 2, rr = st.splash * 0.9;
           const bx = orbT.x + Math.cos(ang) * rr, bz = orbT.z + Math.sin(ang) * rr;
-          emitGearFx({ kind: 'orbital', from: { x: r2(bx), y: r2(FLOOR_Y + 6), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
+          emitGearFx({ kind: 'orbital', branch: st.branch || null, splash: r2((st.splash || 3.4) * 0.55), sub: true, from: { x: r2(bx), y: r2(FLOOR_Y + 6), z: r2(bz) }, to: { x: r2(bx), y: r2(FLOOR_Y + 0.3), z: r2(bz) } });
           const keep = st.splash; st.splash = keep * 0.5;
           shellImpact(t, st, bx, bz, by, true, 0.35);
           st.splash = keep;
@@ -2941,14 +2941,18 @@ function towerTick(dt, now) {
     const muzzleY = t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : t.type === 'sniper' ? 2.3 : t.type === 'tesla' ? 3.55 : t.type === 'sky_cannon' ? 3.1 : t.type === 'flamethrower' ? 1.85 : t.type === 'charm' ? 3.2 : 1.75;
     const from = { x: t.x, y: r2(t.y + muzzleY), z: t.z };
     const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
-    emitTowerShot({ towerId: t.id, towerType: t.type, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splash || 0 });
+    let skyFly = 0;
+    if (t.type === 'sky_cannon') {
+      // 🛰️ 保留全圖射程，但砲彈有飛行時間：距離越遠落彈越晚（約 0.35～2.0 秒）；sky_fast 縮短 35%
+      const dist = Math.hypot(target.x - t.x, target.z - t.z);
+      skyFly = Math.min(2.0, 0.35 + dist / 45);
+      if (hasTr(st, 'sky_fast')) skyFly *= 0.65;
+      if (st.branch === 'b') skyFly *= 0.55;
+    }
+    emitTowerShot({ towerId: t.id, towerType: t.type, branch: st.branch || null, fly: skyFly ? r2(skyFly) : undefined, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splash || 0 });
     if (t.type === 'cannon' || t.type === 'sky_cannon') {
       if (t.type === 'sky_cannon') {
-        // 🛰️ 保留全圖射程，但砲彈有飛行時間：距離越遠落彈越晚（約 0.35～2.0 秒）；sky_fast 縮短 35%
-        const dist = Math.hypot(target.x - t.x, target.z - t.z);
-        let fly = Math.min(2.0, 0.35 + dist / 45);
-        if (hasTr(st, 'sky_fast')) fly *= 0.65;
-        if (st.branch === 'b') fly *= 0.55;
+        const fly = skyFly;
         if (skyShells.length < 80) skyShells.push({ left: fly, x: target.x, z: target.z, tid: t.id, by, st });
         else resolveSkyImpact(t.id, t, st, target.x, target.z, by);
       } else {

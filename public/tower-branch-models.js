@@ -32,7 +32,9 @@ function glow(color, opacity = 0.8) {
 }
 function bx(parent, w, h, d, color, x, y, z, emissive = 0, ei = 0, opts = null) {
   const m = new THREE.Mesh(GEO.box, mat(color, emissive, ei, opts));
-  m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  m.scale.set(w, h, d); m.position.set(x, y, z);
+  const big = (w * h * d) >= 0.14;
+  m.castShadow = big; m.receiveShadow = big;
   parent.add(m); return m;
 }
 function gb(parent, w, h, d, color, x, y, z, opacity = 1) {
@@ -42,12 +44,21 @@ function gb(parent, w, h, d, color, x, y, z, opacity = 1) {
 function geoMesh(parent, geo, material, x, y, z, sx = 1, sy = 1, sz = 1) {
   const m = new THREE.Mesh(geo, material); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m;
 }
+const torusGeoCache = new Map();
+function sharedTorusGeo(r, tube, seg) {
+  const k = r + '|' + tube + '|' + seg;
+  let g = torusGeoCache.get(k);
+  if (!g) { g = new THREE.TorusGeometry(r, tube, 6, seg); torusGeoCache.set(k, g); }
+  return g;
+}
 function ring(parent, r, tube, color, x, y, z, opacity = 0.9, seg = 24) {
-  const m = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 6, seg), glow(color, opacity));
+  const m = new THREE.Mesh(sharedTorusGeo(r, tube, seg), glow(color, opacity));
   m.rotation.x = Math.PI / 2; m.position.set(x, y, z); parent.add(m); return m;
 }
+const _upY = new THREE.Vector3(0, 1, 0);
+const _aimTmp = new THREE.Vector3();
 // 讓錐體尖端朝向水平方向 (dx, dz)
-function aimCone(mesh, dx, dz) { mesh.rotation.set(0, 0, 0); mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, 0, dz).normalize()); }
+function aimCone(mesh, dx, dz) { mesh.rotation.set(0, 0, 0); _aimTmp.set(dx, 0, dz).normalize(); mesh.quaternion.setFromUnitVectors(_upY, _aimTmp); }
 
 function ctx(type, branch) {
   const root = new THREE.Group();

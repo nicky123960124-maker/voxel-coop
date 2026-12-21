@@ -261,7 +261,104 @@ const SFX = {
   towerShot(t, o) {
     if (o.towerType === 'ice') { tone({ type: 'sine', freq: 1800, t, dur: 0.18, vol: 0.1, slideTo: 2600 }); tone({ type: 'triangle', freq: 3200, t: t + 0.03, dur: 0.12, vol: 0.04 }); }
     else if (o.towerType === 'cannon') { tone({ type: 'sine', freq: 130, t, dur: 0.3, vol: 0.4, slideTo: 35 }); noise({ t, dur: 0.28, vol: 0.3, freq: 1200, slideTo: 100 }); }
+    else if (o.towerType === 'sky_cannon') { SFX.skyLock(t, o); }
     else { noise({ t, dur: 0.05, vol: 0.16, freq: 3000, slideTo: 600 }); tone({ type: 'square', freq: 1100, t, dur: 0.04, vol: 0.06, slideTo: 400 }); }
+  },
+  // ⚔️ 劍士：低頻破空揮斬＋金屬高頻劍鳴＋命中斬切爆音（帶微妙音高隨機與等級強化）
+  classSword(t, o) {
+    const lv = Math.max(1, Math.min(5, o.level || 1));
+    const j = 0.94 + Math.random() * 0.12;
+    const pwr = 1 + (lv - 1) * 0.07;
+    noise({ t, dur: 0.2, vol: Math.min(0.45, 0.28 * pwr), filter: 'bandpass', freq: 520 * j, slideTo: 2200 * j, q: 1.4 });
+    tone({ type: 'sawtooth', freq: 165 * j, t, dur: 0.19, vol: Math.min(0.32, 0.2 * pwr), slideTo: 52 * j });
+    tone({ type: 'triangle', freq: 1480 * j, t: t + 0.02, dur: 0.22, vol: Math.min(0.22, 0.13 * pwr), slideTo: 2420 * j });
+    tone({ type: 'sine', freq: 2960 * j, t: t + 0.03, dur: 0.18 + lv * 0.02, vol: 0.07 * pwr, slideTo: 1850 * j });
+    if (o.hits > 0) {
+      noise({ t: t + 0.045, dur: 0.13, vol: 0.34, filter: 'highpass', freq: 1500 * j, slideTo: 420 });
+      tone({ type: 'square', freq: 240 * j, t: t + 0.045, dur: 0.12, vol: 0.2, slideTo: 64 });
+    }
+  },
+  // 🛡️ 盾兵：厚重低音盾砸地轟鳴＋清脆結晶力場展開共鳴音
+  classShield(t, o) {
+    const lv = Math.max(1, Math.min(5, o.level || 1));
+    const j = 0.96 + Math.random() * 0.08;
+    tone({ type: 'sine', freq: 122 * j, t, dur: 0.36, vol: 0.44, slideTo: 32 });
+    noise({ t, dur: 0.26, vol: 0.36, filter: 'lowpass', freq: 950, slideTo: 110 });
+    const chord = [660, 990, 1320, 1760];
+    for (let i = 0; i < chord.length; i++) {
+      tone({ type: i % 2 ? 'triangle' : 'sine', freq: chord[i] * j, t: t + 0.035 + i * 0.028, dur: 0.28 + lv * 0.03, vol: 0.11 - i * 0.015, slideTo: chord[i] * j * 1.04 });
+    }
+  },
+  // 🔧 工程師：科技感電弧充能上升音＋清脆機械超頻啟動脈衝聲
+  classEngineer(t, o) {
+    const lv = Math.max(1, Math.min(5, o.level || 1));
+    const j = 0.96 + Math.random() * 0.08;
+    tone({ type: 'sawtooth', freq: 260 * j, t, dur: 0.24, vol: 0.15, slideTo: 1240 * j });
+    tone({ type: 'sine', freq: 520 * j, t: t + 0.02, dur: 0.22, vol: 0.14, slideTo: 1860 * j });
+    noise({ t, dur: 0.2, vol: 0.18, filter: 'bandpass', freq: 2400, slideTo: 5200, q: 2.5 });
+    [880, 1320, 1760].forEach((f, i) => {
+      tone({ type: 'square', freq: f * j, t: t + 0.14 + i * 0.045, dur: 0.11 + lv * 0.015, vol: 0.1 });
+    });
+  },
+  // 🔨 敲擊升級錘：金屬鐵砧敲擊／升級成功和弦／Lv.5 分支提示音／失敗提示音
+  hammerSwing(t) {
+    const j = 0.95 + Math.random() * 0.1;
+    tone({ type: 'triangle', freq: 1680 * j, t, dur: 0.13, vol: 0.2, slideTo: 1120 * j });
+    tone({ type: 'sine', freq: 2680 * j, t, dur: 0.16, vol: 0.1, slideTo: 2100 * j });
+    noise({ t, dur: 0.07, vol: 0.22, filter: 'bandpass', freq: 3400 * j, q: 2.8 });
+  },
+  hammerUpgrade(t, o) {
+    const lv = Math.max(1, Math.min(10, o.level || 2));
+    const base = 523.25 * Math.pow(2, Math.min(7, lv - 1) / 12);
+    tone({ type: 'triangle', freq: 1920, t, dur: 0.12, vol: 0.18, slideTo: 1350 });
+    noise({ t, dur: 0.06, vol: 0.18, filter: 'bandpass', freq: 3800, q: 3 });
+    [1, 1.25, 1.5, 2].forEach((r, i) => {
+      tone({ type: i === 3 ? 'triangle' : 'sine', freq: base * r, t: t + 0.03 + i * 0.055, dur: 0.26, vol: 0.15 });
+    });
+  },
+  hammerBranch(t) {
+    [659.25, 987.77, 1318.5].forEach((f, i) => {
+      tone({ type: 'triangle', freq: f, t: t + i * 0.07, dur: 0.3, vol: 0.15 });
+      tone({ type: 'sine', freq: f * 2, t: t + i * 0.07, dur: 0.22, vol: 0.06 });
+    });
+  },
+  hammerFail(t) {
+    tone({ type: 'triangle', freq: 195, t, dur: 0.12, vol: 0.2, slideTo: 135 });
+    tone({ type: 'triangle', freq: 155, t: t + 0.11, dur: 0.14, vol: 0.18, slideTo: 105 });
+  },
+  // 🛰️ 天空砲：充能鎖定 → 軌道貫穿轟炸（支援原版／分支 A 集束／分支 B 精準死光）
+  skyLock(t, o) {
+    const br = o && o.branch;
+    if (br === 'b') {
+      tone({ type: 'sine', freq: 1180, t, dur: 0.14, vol: 0.11, slideTo: 2360 });
+      tone({ type: 'triangle', freq: 1760, t: t + 0.07, dur: 0.14, vol: 0.1, slideTo: 2640 });
+    } else if (br === 'a') {
+      [780, 980, 1220].forEach((f, i) => tone({ type: 'square', freq: f, t: t + i * 0.045, dur: 0.07, vol: 0.07 }));
+    } else {
+      tone({ type: 'sine', freq: 340, t, dur: 0.22, vol: 0.14, slideTo: 920 });
+      tone({ type: 'triangle', freq: 1320, t: t + 0.06, dur: 0.14, vol: 0.08, slideTo: 1760 });
+    }
+  },
+  skyImpact(t, o) {
+    const br = o && o.branch;
+    const sub = !!(o && o.sub);
+    const vScale = sub ? 0.6 : 1.0;
+    if (br === 'b') {
+      tone({ type: 'sawtooth', freq: 1920, t, dur: 0.34, vol: 0.18 * vScale, slideTo: 240 });
+      tone({ type: 'sine', freq: 102, t, dur: 0.44, vol: 0.46 * vScale, slideTo: 24 });
+      noise({ t, dur: 0.32, vol: 0.32 * vScale, filter: 'bandpass', freq: 2600, slideTo: 220, q: 1.2 });
+    } else if (br === 'a') {
+      const n = sub ? 2 : 3;
+      for (let i = 0; i < n; i++) {
+        const dt = i * 0.075;
+        tone({ type: 'sine', freq: 125 - i * 12, t: t + dt, dur: 0.3, vol: 0.36 * vScale, slideTo: 30 });
+        noise({ t: t + dt, dur: 0.24, vol: 0.28 * vScale, filter: 'lowpass', freq: 1650, slideTo: 110 });
+      }
+    } else {
+      tone({ type: 'sine', freq: 108, t, dur: 0.42, vol: 0.45 * vScale, slideTo: 26 });
+      tone({ type: 'sawtooth', freq: 420, t, dur: 0.22, vol: 0.14 * vScale, slideTo: 65 });
+      noise({ t, dur: 0.35, vol: 0.34 * vScale, filter: 'lowpass', freq: 1850, slideTo: 90 });
+    }
   },
   lootDrop(t) { [1319, 1760, 2093].forEach((f, i) => tone({ type: 'sine', freq: f, t: t + i * 0.07, dur: 0.25, vol: 0.1 })); },
   lootPickup(t, o) {
@@ -277,7 +374,7 @@ const SFX = {
   coreHit(t) { tone({ type: 'sine', freq: 90, t, dur: 0.4, vol: 0.5, slideTo: 40 }); tone({ type: 'triangle', freq: 1400, t, dur: 0.5, vol: 0.1, slideTo: 900 }); noise({ t, dur: 0.2, vol: 0.2, freq: 1500, slideTo: 200 }); },
   preview(t) { [0, 4, 7, 12].forEach((s, i) => tone({ type: 'triangle', freq: midi(72 + s), t: t + i * 0.09, dur: 0.35, vol: 0.22 })); },
 };
-const THROTTLE = { towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80 };
+const THROTTLE = { towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

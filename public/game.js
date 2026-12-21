@@ -2827,9 +2827,24 @@ for (const ev of ['pointerdown', 'keydown', 'click']) {
 }
 canvas.addEventListener('click', () => {
   if (me.id || hasJoined) ensureGameAudio(true);
-  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && !playerProfileOpen && !tradeOpen && $('stageResult').classList.contains('hidden')) canvas.requestPointerLock();
+  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && !playerProfileOpen && !tradeOpen && !seedPanelOpen && !classPanelOpen() && $('stageResult').classList.contains('hidden') && $('harvestModal').classList.contains('hidden')) canvas.requestPointerLock();
 });
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
+document.addEventListener('pointerlockchange', () => {
+  const wasLocked = locked;
+  const nowLocked = document.pointerLockElement === canvas;
+  locked = nowLocked;
+  if (!nowLocked) {
+    clearHeldButtons();
+    if (wasLocked) {
+      setTimeout(() => {
+        if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
+        if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen || seedPanelOpen || classPanelOpen() || !$('harvestModal').classList.contains('hidden') || !me.id || gs.over) return;
+        if (performance.now() - escJustClosedInv < 400) return;
+        openSettings();
+      }, 0);
+    }
+  }
+});
 document.addEventListener('mousemove', (e) => {
   if (!locked) return;
   camYaw -= e.movementX * 0.0025 * settings.sensitivity;
@@ -2837,7 +2852,12 @@ document.addEventListener('mousemove', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (!me.id) return;
-  if (e.code === 'Escape' && seedPanelOpen) { closeSeedPanel(); return; }
+  if (e.code === 'Escape' && !e.repeat) {
+    if (isTypingTarget(e.target)) return;
+    e.preventDefault();
+    handleEscapeKey();
+    return;
+  }
   if (settingsOpen) return;
   if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !tradeOpen) {
     e.preventDefault();
@@ -3047,14 +3067,21 @@ function spawnSlashArc(x, y, z, dir, range, color, opts = {}) {
   }
   const geo = opts.inner ? VFX_GEO.slashInner : VFX_GEO.slashArc;
   const mesh = new THREE.Mesh(geo, glowMat(color, opts.opacity || 0.92));
+  // VFX_GEO.slashArc 在 XY 平面上、弧心在 theta=0 (+X)；先繞 X 轉 -PI/2 放平到 XZ 平面，
+  // 再繞世界 Y 軸轉 atan2(-dz, dx)，讓弧心 (+1,0,0) 精準指向水平前方向量 (dx, 0, dz)
+  const dx = (dir && Number.isFinite(dir.x)) ? dir.x : 0;
+  const dz = (dir && Number.isFinite(dir.z)) ? dir.z : -1;
+  const baseYaw = Math.atan2(-dz, dx);
+  const dur = opts.dur || 0.34;
+  const sweep = opts.sweep !== undefined ? opts.sweep : 0.72;
   mesh.rotation.order = 'YXZ';
-  const yaw = Math.atan2(-dir.x, -dir.z) + Math.PI;
+  mesh.rotation.y = baseYaw + (opts.yawOffset || 0);
   mesh.rotation.x = -Math.PI / 2 + (opts.tilt || 0);
-  mesh.rotation.z = yaw + (opts.yawOffset || 0);
+  mesh.rotation.z = -sweep * 0.5;
   mesh.position.set(x, y + 1.05 + (opts.yOff || 0), z);
   mesh.scale.setScalar(range);
   scene.add(mesh);
-  fxArcs.push({ mesh, t: 0, dur: opts.dur || 0.34, spin: opts.spin || 3.2, baseOp: opts.opacity || 0.92, baseScale: range });
+  fxArcs.push({ mesh, t: 0, dur, spin: sweep / dur, baseOp: opts.opacity || 0.92, baseScale: range });
 }
 // 命中十字斬痕閃光
 function spawnCrossSlash(x, y, z, color, size = 1.45) {
@@ -3182,7 +3209,10 @@ function useClassSkill() {
   if (now < (me.classCdEnd[cls] || 0)) return;
   me.classCdEnd[cls] = now + st.cd * 1000;
   me.classCdTotal = me.classCdTotal || {}; me.classCdTotal[cls] = st.cd * 1000;
-  const { origin, dir } = aimRay();
+  const origin = me.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
+  const dir = forwardFlat();
+  me.yaw = camYaw + Math.PI;
+  if (avatar) avatar.group.rotation.y = me.yaw;
   send({ type: 'class_skill', origin, dir });
   if (avatar) avatar.swing = 1;
 }
@@ -3207,7 +3237,7 @@ function hammerStrike() {
   audio.playSfx('hammerSwing');
   if (hub.phase !== 'combat') { if (hubActive()) showMsg('🏝️ 升級錘要在關卡中對著防禦塔敲擊'); return; }
   const tv = hammerTargetTower();
-  const { dir } = aimRay();
+  const dir = forwardFlat();
   const hx = tv ? tv.group.position.x : me.pos.x + dir.x * 1.6;
   const hy = (tv ? tv.group.position.y : me.pos.y) + 1.5;
   const hz = tv ? tv.group.position.z : me.pos.z + dir.z * 1.6;
@@ -3250,13 +3280,14 @@ function handleClassFx(m) {
   const lv = m.level || 1;
   if (m.cls === 'swordsman') {
     const dir = m.dir || { x: 0, z: -1 };
+    if (r) { r.yaw = Math.atan2(dir.x, dir.z); r.avatar.group.rotation.y = r.yaw; }
     const rng = m.range || 4.8;
     audio.playSfx('classSword', { level: lv, hits: (m.hits || []).length });
-    // 雙層交錯發光能量劍氣弧（寬幅熾紅主弧＋內層熾白刃光）
-    spawnSlashArc(m.x, m.y, m.z, dir, rng, 0xff4d3d, { tilt: 0.14, spin: 3.6, dur: 0.34, opacity: 0.92 });
-    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, 0xfff7ed, { inner: true, yOff: 0.14, tilt: -0.1, spin: 4.1, dur: 0.28, opacity: 0.98 });
+    // 雙層交錯發光能量劍氣弧（寬幅熾紅主弧＋內層熾白刃光，以正前方為中心由右往左揮掃）
+    spawnSlashArc(m.x, m.y, m.z, dir, rng, 0xff4d3d, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.92 });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, 0xfff7ed, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.98 });
     if (lv >= 3) {
-      spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, 0xfbbf24, { yOff: 0.28, tilt: 0.22, yawOffset: -0.25, spin: 4.5, dur: 0.38, opacity: 0.78 });
+      spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, 0xfbbf24, { yOff: 0.28, tilt: 0.22, yawOffset: -0.08, sweep: 0.96, dur: 0.38, opacity: 0.78 });
     }
     // 沿揮砍扇形軌跡飛濺能量火星
     const baseYaw = Math.atan2(dir.x, dir.z);
@@ -6546,6 +6577,8 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
+  if (seedPanelOpen) { closeSeedPanel(); escJustClosedInv = performance.now(); return; }
+  if (!$('harvestModal').classList.contains('hidden')) { hideHarvestModal(); escJustClosedInv = performance.now(); return; }
   if (classPanelOpen()) { closeClassPanel(); escJustClosedInv = performance.now(); return; }
   if (tradeOpen) { cancelActiveTrade(); escJustClosedInv = performance.now(); return; }
   if (playerProfileOpen) { closePlayerProfile(); escJustClosedInv = performance.now(); return; }
@@ -6556,17 +6589,6 @@ function handleEscapeKey() {
   // 滑鼠鎖定中按 Esc：瀏覽器會解除鎖定，交給 pointerlockchange 開啟設定
   if (!locked && !gs.over) openSettings();
 }
-document.addEventListener('pointerlockchange', () => {
-  const nowLocked = document.pointerLockElement === canvas;
-  if (!nowLocked && locked) {
-    setTimeout(() => {
-      if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
-      if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen || !me.id || gs.over) return;
-      if (performance.now() - escJustClosedInv < 400) return;
-      openSettings();
-    }, 0);
-  }
-});
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
 window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });
@@ -7682,7 +7704,7 @@ $('tradeBagSearch')?.addEventListener('input', (e) => {
 });
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
-if (params.get('debug') === '1') window.__voxelTest = { getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me };
+if (params.get('debug') === '1') window.__voxelTest = { getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

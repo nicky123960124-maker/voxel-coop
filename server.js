@@ -1507,7 +1507,8 @@ function useClassSkill(p, dir) {
   const until = p.classCdUntil[cls] || 0;
   if (now < until - 60) { send(p.ws, { type: 'class_cd', cls, left: until - now }); return; }
   p.classCdUntil[cls] = now + Math.round(st.cd * 1000);
-  const flat = dir ? norm({ x: dir.x, y: 0, z: dir.z }) : { x: -Math.sin(p.yaw || 0), z: -Math.cos(p.yaw || 0) };
+  const flatLen = dir ? Math.hypot(dir.x || 0, dir.z || 0) : 0;
+  const flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
   if (cls === 'swordsman') {
     const hits = [];
     for (const m of [...mobs]) {

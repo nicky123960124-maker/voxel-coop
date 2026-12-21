@@ -426,11 +426,11 @@ function recomputePath() {
     broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink });
   }
 }
-function placeMob(m) {
+function placeMob(m, facingDir = 1) {
   const pt = pointAtProgress(m.progress, m.islandId || 0);
   m.x = pt.x + -pt.dz * m.lane;
   m.z = pt.z + pt.dx * m.lane;
-  m.yaw = Math.atan2(pt.dx, pt.dz);
+  m.yaw = facingDir < 0 ? Math.atan2(-pt.dx, -pt.dz) : Math.atan2(pt.dx, pt.dz);
   m.y = FLOOR_Y;
 }
 
@@ -3155,15 +3155,9 @@ function statusTick(sdt) {
         m._charmDrainAcc = 0;
         m.charmImmuneLeft = CHARM_IMMUNE_SEC; // ⚖️ 魅惑結束後 6 秒內不能再被魅惑
         const poly = game.islandPolys[m.islandId || 0] || game.poly;
-        if (poly) {
-          let bestS = 0, bestD = Infinity;
-          for (let s = 0; s <= poly.total; s += 1.0) {
-            const pt = pointAtProgress(s, m.islandId || 0);
-            const d = Math.hypot(pt.x - m.x, pt.z - m.z);
-            if (d < bestD) { bestD = d; bestS = s; }
-          }
-          m.progress = bestS;
-          placeMob(m);
+        if (!m.flying && poly) {
+          m.progress = Math.max(0, Math.min(poly.total, m.progress || 0));
+          placeMob(m, 1);
         }
       }
     }
@@ -4232,24 +4226,70 @@ setInterval(() => {
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   for (const m of [...mobs]) {
     if (m._dead) continue;
-    // 💜 被迷惑塔魅惑的敵人：變成友軍回頭追打最近的敵對怪物
+    // 💜 被迷惑塔魅惑的敵人：地面怪嚴格沿關卡道路 waypoints 移動迎戰，不偏離路面或飄到海上
     if (m.charmedLeft > 0) {
       m.blockedByPlayer = 0; m.attackingPlayer = false;
-      let opp = null, od = Infinity;
+      if (m.flying) {
+        let opp = null, od = Infinity;
+        for (const other of mobs) {
+          if (other === m || other._dead || other.charmedLeft > 0) continue;
+          const d = Math.hypot(other.x - m.x, other.z - m.z);
+          if (d < od) { od = d; opp = other; }
+        }
+        if (opp) {
+          const dx = opp.x - m.x, dz = opp.z - m.z, dist = Math.hypot(dx, dz) || 0.001;
+          m.yaw = Math.atan2(dx, dz);
+          const reach = opp.boss ? 2.3 : 1.35;
+          if (dist > reach && !(m.freezeLeft > 0) && !(m.rootLeft > 0)) {
+            const step = Math.min(dist - reach * 0.8, m.speed * 1.15 * sdt);
+            m.x += (dx / dist) * step;
+            m.z += (dz / dist) * step;
+            m.y = FLYING_MOB_Y;
+          } else if (dist <= reach) {
+            m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
+            if (m.charmAtkCd <= 0) {
+              m.charmAtkCd = m.charmRage ? 0.75 / 1.35 : 0.75;
+              const cDmg = Math.max(4, Math.round((m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8) * (m.charmedDmgMult || 1)));
+              damageMob(m.charmedBy || 'tower', opp, cDmg, false, 0, 'charm');
+              if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.02)));
+              emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
+            }
+          }
+        }
+        continue;
+      }
+      const mIsland = m.islandId || 0;
+      const mPoly = game.islandPolys[mIsland] || game.poly;
+      let opp = null, oppSamePath = false, bestRoadDist = Infinity, bestEucDist = Infinity;
       for (const other of mobs) {
-        if (other === m || other._dead || other.charmedLeft > 0) continue;
-        const d = Math.hypot(other.x - m.x, other.z - m.z);
-        if (d < od) { od = d; opp = other; }
+        if (other === m || other._dead || other.charmedLeft > 0 || other.flying) continue;
+        const samePath = (other.islandId || 0) === mIsland;
+        const euc = Math.hypot(other.x - m.x, other.z - m.z);
+        if (samePath) {
+          const rd = Math.abs((other.progress || 0) - (m.progress || 0));
+          if (!oppSamePath || rd < bestRoadDist - 0.01 || (Math.abs(rd - bestRoadDist) <= 0.01 && euc < bestEucDist)) {
+            opp = other; oppSamePath = true; bestRoadDist = rd; bestEucDist = euc;
+          }
+        } else if (!oppSamePath) {
+          const reachOther = other.boss ? 2.3 : 1.35;
+          if (euc <= reachOther && euc < bestEucDist) {
+            opp = other; bestEucDist = euc;
+          }
+        }
       }
       if (opp) {
         const dx = opp.x - m.x, dz = opp.z - m.z, dist = Math.hypot(dx, dz) || 0.001;
-        m.yaw = Math.atan2(dx, dz);
         const reach = opp.boss ? 2.3 : 1.35;
-        if (dist > reach && !(m.freezeLeft > 0)) {
-          const step = Math.min(dist - reach * 0.8, m.speed * 1.15 * sdt);
-          m.x += (dx / dist) * step;
-          m.z += (dz / dist) * step;
-        } else {
+        const deltaP = oppSamePath ? ((opp.progress || 0) - (m.progress || 0)) : 0;
+        const inReach = dist <= reach || (oppSamePath && Math.abs(deltaP) <= 0.15 && dist <= reach + 0.6);
+        if (!inReach && oppSamePath && mPoly && !(m.freezeLeft > 0) && !(m.rootLeft > 0)) {
+          const dir = deltaP > 0 ? 1 : -1;
+          const step = Math.min(Math.abs(deltaP), m.speed * 1.15 * sdt);
+          m.progress = Math.max(0, Math.min(mPoly.total, (m.progress || 0) + dir * step));
+          placeMob(m, dir);
+        } else if (inReach) {
+          if (mPoly) placeMob(m, deltaP > 0 ? 1 : -1);
+          m.yaw = Math.atan2(dx, dz);
           m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
           if (m.charmAtkCd <= 0) {
             m.charmAtkCd = m.charmRage ? 0.75 / 1.35 : 0.75;
@@ -4258,7 +4298,14 @@ setInterval(() => {
             if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.02)));
             emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
           }
+        } else if (mPoly) {
+          placeMob(m, deltaP > 0 ? 1 : -1);
         }
+      } else if (mPoly) {
+        if (!(m.freezeLeft > 0) && !(m.rootLeft > 0) && (m.progress || 0) > 0) {
+          m.progress = Math.max(0, (m.progress || 0) - m.speed * 1.15 * sdt);
+        }
+        placeMob(m, -1);
       }
       continue;
     }

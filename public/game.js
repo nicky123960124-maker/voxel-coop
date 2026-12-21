@@ -583,22 +583,24 @@ function buildSolidPillars(pillars = solidPillars, biome = currentBiome) {
     addPart(grp, w - 0.12, 0.55, w - 0.12, trimMat, 0, FLOOR_Y + 0.28, 0);
     // 3. 高大主柱體（高於飛行怪高度 FLYING_MOB_Y，視覺上明顯遮擋塔視線與飛行路線）
     const shaftW = p.size === 2 ? w * 0.84 : w * 0.78;
-    addPart(grp, shaftW, h - 0.9, shaftW, shaftMat, 0, FLOOR_Y + 0.55 + (h - 0.9) * 0.5, 0);
-    // 4. 2×2 巨柱加裝四角強化扶壁，讓 2×2 與 1×1 結構差異一目了然
+    const shaftH = Math.max(1.2, h - 0.85);
+    addPart(grp, shaftW, shaftH, shaftW, shaftMat, 0, FLOOR_Y + 0.55 + shaftH * 0.5, 0);
+    // 4. 2×2 石柱加裝四角強化扶壁，讓 2×2 與 1×1 結構差異一目了然
     if (p.size === 2) {
       const off = w * 0.42;
+      const buttressH = Math.max(0.9, shaftH * 0.78);
       for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-        addPart(grp, 0.55, h * 0.72, 0.55, baseMat, sx * off, FLOOR_Y + 0.55 + h * 0.36, sz * off);
+        addPart(grp, 0.52, buttressH, 0.52, baseMat, sx * off, FLOOR_Y + 0.55 + buttressH * 0.5, sz * off);
       }
     }
-    // 5. 飛行高度能量光環帶（位於 FLYING_MOB_Y 附近）
-    const bandY = Math.min(FLOOR_Y + h - 1.4, FLYING_MOB_Y + 0.3);
-    addPart(grp, shaftW + 0.14, 0.42, shaftW + 0.14, glowMat, 0, bandY, 0);
-    // 6. 柱頂石冠與懸浮發光水晶
+    // 5. 柱身中段能量光環帶
+    const bandY = FLOOR_Y + 0.55 + shaftH * 0.55;
+    addPart(grp, shaftW + 0.14, 0.34, shaftW + 0.14, glowMat, 0, bandY, 0);
+    // 6. 柱頂石冠與低矮發光晶石
     const capY = FLOOR_Y + h;
-    addPart(grp, w * 0.92, 0.52, w * 0.92, trimMat, 0, capY - 0.2, 0);
-    const crySize = p.size === 2 ? 1.15 : 0.72;
-    addPart(grp, crySize, crySize * 1.35, crySize, glowMat, 0, capY + crySize * 0.85, 0, Math.PI / 4);
+    addPart(grp, w * 0.92, 0.42, w * 0.92, trimMat, 0, capY - 0.16, 0);
+    const crySize = p.size === 2 ? 0.65 : 0.45;
+    addPart(grp, crySize, crySize * 1.15, crySize, glowMat, 0, capY + crySize * 0.65, 0, Math.PI / 4);
 
     solidPillarGroup.add(grp);
   }

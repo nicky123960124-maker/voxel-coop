@@ -241,7 +241,7 @@ function generatePillars(seedVal) {
       for (let dx = -2; dx < size + 2; dx++) {
         for (let dz = -2; dz < size + 2; dz++) nearPillar.add(tkey(gx + dx, gz + dz));
       }
-      const height = r2(size === 2 ? (9.5 + rng() * 3.0) : (8.0 + rng() * 2.5));
+      const height = r2(size === 2 ? (3.2 + rng() * 0.9) : (2.5 + rng() * 0.7));
       pillars.push({ id: pillars.length + 1, gx, gz, size, height, style: Math.floor(rng() * 3) });
       return true;
     }

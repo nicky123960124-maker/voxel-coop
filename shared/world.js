@@ -1858,7 +1858,7 @@ export function pillarBounds(p) {
   const maxX = (p.gx + size - 1) * TILE_SIZE + half;
   const minZ = p.gz * TILE_SIZE - half;
   const maxZ = (p.gz + size - 1) * TILE_SIZE + half;
-  const height = (p && typeof p.height === 'number' && p.height > 0) ? p.height : (size === 2 ? 10.5 : 8.8);
+  const height = (p && typeof p.height === 'number' && p.height > 0) ? p.height : (size === 2 ? 3.6 : 2.8);
   return {
     minX, maxX, minZ, maxZ,
     cx: (minX + maxX) * 0.5,

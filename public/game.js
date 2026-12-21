@@ -341,6 +341,7 @@ function rebuildTileInstanced() {
   trimInst.instanceMatrix.needsUpdate = true; if (trimInst.instanceColor) trimInst.instanceColor.needsUpdate = true;
   topInst.frustumCulled = false; sideInst.frustumCulled = false; trimInst.frustumCulled = false;
   tileInstGroup.add(topInst, sideInst, trimInst);
+  if (typeof updateBiomeLandmarkVisibility === 'function') updateBiomeLandmarkVisibility();
 }
 
 function makeTileMesh(gx, gz, kind) {
@@ -497,12 +498,88 @@ function buildFlowers(biome = currentBiome) {
 }
 
 // ---------- 地區專屬場景布置與水晶底座風格（純視覺，不擋路也不佔玩家建造地塊）----------
-function buildBiomeLandmarks(biome = currentBiome) {
+let dynamicBiomeLandmarks = []; // { group, x, z, halfW }
+let currentLandmarkSeed = 0;
+const LANDMARK_CLEARANCE = 1.6; // 裝飾柱/浮島外緣與地板外緣至少保留 1.6 單位淨空水面
+
+function mulberry32(seedVal) {
+  let t = (seedVal >>> 0) || 0x6d2b79f5;
+  return () => {
+    t = (t + 0x6d2b79f5) | 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function isLandmarkBlockedByTiles(x, z, halfW, extraMargin = LANDMARK_CLEARANCE) {
+  const reach = halfW + TILE_SIZE * 0.5 + extraMargin;
+  const minGx = Math.floor((x - reach) / TILE_SIZE);
+  const maxGx = Math.ceil((x + reach) / TILE_SIZE);
+  const minGz = Math.floor((z - reach) / TILE_SIZE);
+  const maxGz = Math.ceil((z + reach) / TILE_SIZE);
+  for (let gx = minGx; gx <= maxGx; gx++) {
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      const k = tkey(gx, gz);
+      if (playerTiles.has(k) || monsterTiles.has(k) || highlandTiles.has(k) || canyonWalls.has(k) || pendingTiles.has(k)) {
+        const tx = gx * TILE_SIZE, tz = gz * TILE_SIZE;
+        if (Math.abs(x - tx) < reach && Math.abs(z - tz) < reach) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function updateBiomeLandmarkVisibility() {
+  if (!dynamicBiomeLandmarks.length) return;
+  for (const lm of dynamicBiomeLandmarks) {
+    lm.group.visible = !isLandmarkBlockedByTiles(lm.x, lm.z, lm.halfW, LANDMARK_CLEARANCE);
+  }
+}
+
+function pickRandomLandmarkSpots(count, makeSpec, rng) {
+  const placed = [];
+  for (let i = 0; i < count; i++) {
+    const spec = makeSpec(i, rng);
+    const halfW = spec.halfW;
+    let chosen = null;
+    for (let attempt = 0; attempt < 90; attempt++) {
+      // 在玩家島與外圍海面之間隨機分布（確保視野可見且避開核心、四方向怪物島與初始橋道）
+      const angle = rng() * Math.PI * 2;
+      const radius = 14 + rng() * 24;
+      const x = Math.round(Math.max(-36, Math.min(38, Math.cos(angle) * radius + 4)) * 10) / 10;
+      const z = Math.round(Math.max(-34, Math.min(34, Math.sin(angle) * radius)) * 10) / 10;
+      if (Math.max(Math.abs(x - CORE_POS.x), Math.abs(z - CORE_POS.z)) < 7.5 + halfW) continue;
+      let nearIsland = false;
+      for (const isl of MONSTER_ISLANDS) {
+        if (Math.max(Math.abs(x - isl.pos.x), Math.abs(z - isl.pos.z)) < 6.0 + halfW) { nearIsland = true; break; }
+      }
+      if (nearIsland) continue;
+      if (x >= -2 && x <= 30 && Math.abs(z) < 6.2 + halfW) continue;
+      if (isLandmarkBlockedByTiles(x, z, halfW, LANDMARK_CLEARANCE + 0.6)) continue;
+      let tooClose = false;
+      for (const p of placed) {
+        if (Math.hypot(x - p.x, z - p.z) < halfW + p.halfW + 6.5) { tooClose = true; break; }
+      }
+      if (tooClose) continue;
+      chosen = { ...spec, x, z };
+      break;
+    }
+    if (chosen) placed.push(chosen);
+  }
+  return placed;
+}
+
+function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'undefined' && hub.landmarkSeed) || 0) {
   clearGroupMeshes(biomeLandmarkGroup);
+  dynamicBiomeLandmarks = [];
+  const effectiveSeed = (lSeed >>> 0) || ((Math.random() * 0xffffffff) >>> 0) || 1;
+  currentLandmarkSeed = (lSeed >>> 0);
   // 同步調整核心水晶底座配色（不同地區底座材質不同）
+  const isSky = biome === 'sky' || biome === 'sky_islands';
   if (corePedestalBlocks.length) {
-    const stoneCol = biome === 'hell' ? 0x2d1f24 : biome === 'tundra' ? 0x8bb6d4 : biome === 'sky_islands' ? 0xdbeafe : biome === 'endless' ? 0x312e59 : 0x8d8f96;
-    const centerCol = biome === 'hell' ? 0xb91c1c : biome === 'tundra' ? 0x38bdf8 : biome === 'sky_islands' ? 0xf59e0b : biome === 'endless' ? 0x7c3aed : 0x5c6bc0;
+    const stoneCol = biome === 'hell' ? 0x2d1f24 : biome === 'tundra' ? 0x8bb6d4 : isSky ? 0xdbeafe : biome === 'endless' ? 0x312e59 : 0x8d8f96;
+    const centerCol = biome === 'hell' ? 0xb91c1c : biome === 'tundra' ? 0x38bdf8 : isSky ? 0xf59e0b : biome === 'endless' ? 0x7c3aed : 0x5c6bc0;
     for (const blk of corePedestalBlocks) {
       blk.mesh.material.color.setHex(blk.center ? centerCol : stoneCol);
     }
@@ -510,7 +587,7 @@ function buildBiomeLandmarks(biome = currentBiome) {
   if (biome === 'hub') { biomeLandmarkGroup.visible = false; return; }
   biomeLandmarkGroup.visible = true;
 
-  const addBox = (w, h, d, color, x, y, z, emissive = 0, ry = 0) => {
+  const addBoxTo = (parent, w, h, d, color, x, y, z, emissive = 0, ry = 0) => {
     const mat = emissive
       ? new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: 0.65 })
       : new THREE.MeshLambertMaterial({ color });
@@ -519,77 +596,91 @@ function buildBiomeLandmarks(biome = currentBiome) {
     mesh.position.set(x, y, z);
     if (ry) mesh.rotation.y = ry;
     mesh.castShadow = true; mesh.receiveShadow = true;
-    biomeLandmarkGroup.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
+  const addBox = (w, h, d, color, x, y, z, emissive = 0, ry = 0) => addBoxTo(biomeLandmarkGroup, w, h, d, color, x, y, z, emissive, ry);
+  const addDynamic = (x, z, halfW, buildFn) => {
+    const grp = new THREE.Group();
+    buildFn(grp);
+    biomeLandmarkGroup.add(grp);
+    dynamicBiomeLandmarks.push({ group: grp, x, z, halfW });
+  };
+  const rng = mulberry32(effectiveSeed);
 
   if (biome === 'tundra') {
-    // ❄️ 冰原：核心周圍冰錐拱柱 + 外圍冰山浮島與巨型冰晶拱門
+    // ❄️ 冰原：核心周圍冰錐拱柱 + 外圍隨機漂浮冰山與冰柱
     for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
       addBox(0.38, 2.3, 0.38, 0x7dd3fc, CORE_POS.x + ox, CORE_POS.y + 1.15, CORE_POS.z + oz, 0x0284c7, Math.PI / 4);
     }
-    // 怪物水晶旁冰牆尖柱
     for (const [ox, oz] of [[-2.1, -1.8], [-2.1, 1.8], [2.1, -1.8], [2.1, 1.8]]) {
       addBox(0.65, 3.2, 0.65, 0x93c5fd, CRYSTAL_POS.x + ox, CRYSTAL_POS.y + 1.6, CRYSTAL_POS.z + oz, 0x0369a1);
       addBox(0.4, 1.4, 0.4, 0xe0f2fe, CRYSTAL_POS.x + ox, CRYSTAL_POS.y + 3.8, CRYSTAL_POS.z + oz, 0x38bdf8);
     }
-    // 場地南北兩側外圍漂浮冰山與冰柱（位於建造/路徑區外側）
-    const icebergs = [
-      [10, -14, 4.2, 3.4], [20, -13, 3.6, 4.6], [10, 14, 4.0, 3.2], [20, 13, 3.8, 4.2],
-      [-11, -10, 3.5, 3.8], [-11, 10, 3.5, 3.4], [34, -9, 4.5, 5.2], [34, 9, 4.5, 4.8],
-    ];
-    for (const [x, z, w, h] of icebergs) {
-      addBox(w, 1.4, w * 0.9, 0xdbeafe, x, FLOOR_Y - 1.2, z);
-      addBox(w * 0.55, h, w * 0.55, 0xbae6fd, x, FLOOR_Y - 0.5 + h / 2, z, 0x0284c7, 0.35);
-      addBox(w * 0.28, h * 0.65, w * 0.28, 0xe0f2fe, x + w * 0.22, FLOOR_Y - 0.5 + h * 0.32, z - w * 0.15, 0x38bdf8);
+    const icebergs = pickRandomLandmarkSpots(8, (_, r) => {
+      const w = 3.4 + r() * 1.2, h = 3.2 + r() * 2.2;
+      return { w, h, halfW: w * 0.5 };
+    }, rng);
+    for (const { x, z, w, h, halfW } of icebergs) {
+      addDynamic(x, z, halfW, (g) => {
+        addBoxTo(g, w, 1.4, w * 0.9, 0xdbeafe, x, FLOOR_Y - 1.2, z);
+        addBoxTo(g, w * 0.55, h, w * 0.55, 0xbae6fd, x, FLOOR_Y - 0.5 + h / 2, z, 0x0284c7, 0.35);
+        addBoxTo(g, w * 0.28, h * 0.65, w * 0.28, 0xe0f2fe, x + w * 0.22, FLOOR_Y - 0.5 + h * 0.32, z - w * 0.15, 0x38bdf8);
+      });
     }
   } else if (biome === 'hell') {
-    // 🔥 地獄：核心旁黑曜石熔岩火盆 + 怪物島黑曜石角門 + 外圍熔岩火山岩柱
+    // 🔥 地獄：核心旁黑曜石熔岩火盆 + 怪物島黑曜石角門 + 外圍隨機火山岩柱
     for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
       addBox(0.5, 1.9, 0.5, 0x1c1417, CORE_POS.x + ox, CORE_POS.y + 0.95, CORE_POS.z + oz);
       addBox(0.36, 0.45, 0.36, 0xff5722, CORE_POS.x + ox, CORE_POS.y + 2.1, CORE_POS.z + oz, 0xd84315);
     }
-    // 怪物水晶後方地獄黑曜石拱門
     addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z - 2.3);
     addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z + 2.3);
     addBox(0.9, 0.9, 5.8, 0x2a181e, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z);
     addBox(0.5, 0.5, 4.6, 0xff6d00, CRYSTAL_POS.x + 2.5, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z, 0xe65100);
-    // 外圍火山黑曜石尖塔與熔岩火柱
-    const crags = [
-      [11, -13, 3.8, 5.2], [21, -12, 3.2, 6.4], [11, 13, 3.8, 5.0], [21, 12, 3.2, 6.0],
-      [-10, -10, 3.4, 4.8], [-10, 10, 3.4, 4.5], [34, -8, 4.2, 7.0], [34, 8, 4.2, 6.5],
-    ];
-    for (const [x, z, w, h] of crags) {
-      addBox(w, 1.5, w, 0x1c1417, x, FLOOR_Y - 1.2, z);
-      addBox(w * 0.52, h, w * 0.52, 0x291c20, x, FLOOR_Y - 0.5 + h / 2, z);
-      addBox(w * 0.24, h * 0.35, w * 0.24, 0xff5722, x, FLOOR_Y - 0.5 + h + h * 0.12, z, 0xff3d00);
+    const crags = pickRandomLandmarkSpots(8, (_, r) => {
+      const w = 3.2 + r() * 1.1, h = 4.5 + r() * 2.5;
+      return { w, h, halfW: w * 0.5 };
+    }, rng);
+    for (const { x, z, w, h, halfW } of crags) {
+      addDynamic(x, z, halfW, (g) => {
+        addBoxTo(g, w, 1.5, w, 0x1c1417, x, FLOOR_Y - 1.2, z);
+        addBoxTo(g, w * 0.52, h, w * 0.52, 0x291c20, x, FLOOR_Y - 0.5 + h / 2, z);
+        addBoxTo(g, w * 0.24, h * 0.35, w * 0.24, 0xff5722, x, FLOOR_Y - 0.5 + h + h * 0.12, z, 0xff3d00);
+      });
     }
   } else if (biome === 'plains') {
-    // 🌿 平原：核心四角溫馨木石燈柱 + 外圍浮空綠樹小島
+    // 🌿 平原：核心四角溫馨木石燈柱 + 外圍隨機浮空綠樹小島
     for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
       addBox(0.28, 1.7, 0.28, 0x7c5434, CORE_POS.x + ox, CORE_POS.y + 0.85, CORE_POS.z + oz);
       addBox(0.42, 0.42, 0.42, 0xfef08a, CORE_POS.x + ox, CORE_POS.y + 1.85, CORE_POS.z + oz, 0xf59e0b);
     }
-    const islets = [
-      [11, -13], [21, -12], [11, 13], [21, 12], [-10, -10], [-10, 10],
-    ];
-    for (const [x, z] of islets) {
-      addBox(3.4, 0.8, 3.4, 0x5cb85c, x, FLOOR_Y - 0.8, z);
-      addBox(3.2, 1.0, 3.2, 0x8b6b4a, x, FLOOR_Y - 1.7, z);
-      addBox(0.55, 2.4, 0.55, 0x6d4c33, x, FLOOR_Y + 0.8, z);
-      addBox(2.2, 1.6, 2.2, 0x3f9a3a, x, FLOOR_Y + 2.4, z);
-      addBox(1.4, 1.0, 1.4, 0x5cc24a, x, FLOOR_Y + 3.5, z);
+    const islets = pickRandomLandmarkSpots(6, () => ({ halfW: 1.7 }), rng);
+    for (const { x, z, halfW } of islets) {
+      addDynamic(x, z, halfW, (g) => {
+        addBoxTo(g, 3.4, 0.8, 3.4, 0x5cb85c, x, FLOOR_Y - 0.8, z);
+        addBoxTo(g, 3.2, 1.0, 3.2, 0x8b6b4a, x, FLOOR_Y - 1.7, z);
+        addBoxTo(g, 0.55, 2.4, 0.55, 0x6d4c33, x, FLOOR_Y + 0.8, z);
+        addBoxTo(g, 2.2, 1.6, 2.2, 0x3f9a3a, x, FLOOR_Y + 2.4, z);
+        addBoxTo(g, 1.4, 1.0, 1.4, 0x5cc24a, x, FLOOR_Y + 3.5, z);
+      });
     }
   } else {
-    // ☁️ 天空島 / 👹 Boss 連戰 / 🌌 無盡：浮空方尖碑柱
-    const obCol = biome === 'sky_islands' ? 0xf8fafc : biome === 'boss_rush' ? 0x2a1420 : 0x1e1b4b;
-    const glowCol = biome === 'sky_islands' ? 0x38bdf8 : biome === 'boss_rush' ? 0xf43f5e : 0xa855f7;
-    const pts = [[12, -13], [22, -12], [12, 13], [22, 12], [-10, -10], [-10, 10]];
-    for (const [x, z] of pts) {
-      addBox(1.4, 5.5, 1.4, obCol, x, FLOOR_Y + 1.8, z);
-      addBox(0.7, 0.7, 0.7, glowCol, x, FLOOR_Y + 5.1, z, glowCol, Math.PI / 4);
+    // ☁️ 天空島 / 👹 Boss 連戰 / 🏔️ 峽谷 / 🌌 無盡：每場隨機位置浮空方尖碑柱（避開地板且擴建靠近時自動隱藏防穿模）
+    const obCol = isSky ? 0xf8fafc : biome === 'boss_rush' ? 0x2a1420 : biome === 'canyon' ? 0x78350f : 0x1e1b4b;
+    const glowCol = isSky ? 0x38bdf8 : biome === 'boss_rush' ? 0xf43f5e : biome === 'canyon' ? 0xfbbf24 : 0xa855f7;
+    const pts = pickRandomLandmarkSpots(7, (_, r) => ({
+      halfW: 0.75,
+      h: 4.8 + r() * 2.0,
+    }), rng);
+    for (const { x, z, halfW, h } of pts) {
+      addDynamic(x, z, halfW, (g) => {
+        addBoxTo(g, 1.4, h, 1.4, obCol, x, FLOOR_Y - 0.8 + h / 2, z);
+        addBoxTo(g, 0.7, 0.7, 0.7, glowCol, x, FLOOR_Y - 0.8 + h + 0.55, z, glowCol, Math.PI / 4);
+      });
     }
   }
+  updateBiomeLandmarkVisibility();
 }
 
 // ---------- 核心水晶 & 多方向怪物水晶（最多 4 座）----------
@@ -5636,7 +5727,7 @@ window.__voxelAudio = audio;
 window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });
 
 // ==================== 主城安全島 / 主題關卡（前端）====================
-const hub = { phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchSeen: 0, result: null, resultLeft: 0, resultSeen: 0, cleared: [], supply: { hammer: 0, gold: 0 }, retreatVotes: [] };
+const hub = { phase: 'hub', stage: null, biome: 'hub', landmarkSeed: 0, launchStage: null, launchLeft: 0, launchSeen: 0, result: null, resultLeft: 0, resultSeen: 0, cleared: [], supply: { hammer: 0, gold: 0 }, retreatVotes: [] };
 const hubActive = () => hub.phase === 'hub' || hub.phase === 'launching';
 
 // ---------- 生物群系視覺 ----------
@@ -5693,10 +5784,16 @@ function updateWeather(dt, t) {
   }
   weather.geo.attributes.position.needsUpdate = true;
 }
-function applyBiome(name) {
+function applyBiome(name, lSeed = hub.landmarkSeed) {
   const b = BIOMES[name] ? name : 'hub';
-  if (b === currentBiome && applyBiome.done) return;
+  const seedNorm = (lSeed >>> 0);
+  if (b === currentBiome && applyBiome.done && seedNorm === currentLandmarkSeed) return;
+  const biomeChanged = b !== currentBiome || !applyBiome.done;
   currentBiome = b; applyBiome.done = true;
+  if (!biomeChanged && seedNorm !== currentLandmarkSeed) {
+    buildBiomeLandmarks(b, seedNorm);
+    return;
+  }
   const d = BIOMES[b];
   const u = skyDome.material.uniforms;
   u.topColor.value.setHex(d.top); u.midColor.value.setHex(d.mid); u.horizonColor.value.setHex(d.horizon);
@@ -5716,7 +5813,7 @@ function applyBiome(name) {
   if (seaFloorMesh) seaFloorMesh.material.color.setHex(d.floor);
   setWeather(d.weather);
   buildFlowers(b);
-  buildBiomeLandmarks(b);
+  buildBiomeLandmarks(b, seedNorm);
   markTilesDirty();
   if (!hubActive() && typeof updateTopHud === 'function') updateTopHud();
 }
@@ -5904,10 +6001,11 @@ function applyPhase(m) {
   if (m.resultLeft !== undefined) { hub.resultLeft = m.resultLeft || 0; hub.resultSeen = performance.now(); }
   if (m.result !== undefined) hub.result = m.result;
   if (Array.isArray(m.retreatVotes)) hub.retreatVotes = m.retreatVotes;
+  if (m.landmarkSeed !== undefined) hub.landmarkSeed = Number(m.landmarkSeed) || 0;
   let biome = m.biome;
   if (biome === undefined) biome = hub.phase === 'hub' ? 'hub' : (hub.launchStage && STAGES[hub.launchStage] ? STAGES[hub.launchStage].biome : (hub.stage || 'hub'));
   hub.biome = biome || 'hub';
-  applyBiome(hub.biome);
+  applyBiome(hub.biome, hub.landmarkSeed);
   if (prevPhase !== hub.phase) onPhaseChanged(prevPhase, hub.phase);
   updateTopHud();
   updateHubBanner();
@@ -6736,7 +6834,7 @@ $('tradeBagSearch')?.addEventListener('input', (e) => {
 });
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
-if (params.get('debug') === '1') window.__voxelTest = { applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me };
+if (params.get('debug') === '1') window.__voxelTest = { getBiomeLandmarks: () => dynamicBiomeLandmarks.map((l) => ({ x: l.x, z: l.z, halfW: l.halfW, visible: l.group.visible })), getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

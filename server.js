@@ -89,6 +89,7 @@ const game = {
   gameSpeed: 1,
   // 主城安全島流程：hub → launching（5 秒出征倒數）→ combat → victory / gameover → hub
   phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '',
+  landmarkSeed: 0,
   result: null, resultLeft: 0, retreatVotes: new Set(),
 };
 function initWorld() {
@@ -106,6 +107,7 @@ function initWorld() {
   killCounter = 0; // reset
   // 開機 / 重開一律回到主城安全島：怪物島尚未升起
   game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = '';
+  game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
   game.monsterTiles = new Set();
   game.difficulty = null;
@@ -281,7 +283,7 @@ function lightGameInfo() {
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
-    phase: game.phase, stage: game.stage, biome: game.biome,
+    phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
   };
   if (game.phase === 'launching') { out.launchLeft = launchLeftSec(); out.launchStage = game.launchStage; }
   if (game.phase === 'victory' || game.phase === 'gameover') out.resultLeft = resultLeftSec();
@@ -3956,11 +3958,18 @@ function handleTradeCancel(me, msg) {
 }
 
 // ==================== 主城安全島 / 主題關卡流程 ====================
+let lastLandmarkSeed = 0;
+function nextLandmarkSeed() {
+  let s = ((Math.random() * 0xffffffff) >>> 0) || 1;
+  if (s === lastLandmarkSeed) s = ((s + 0x9e3779b9) >>> 0) || 1;
+  lastLandmarkSeed = s;
+  return s;
+}
 function launchLeftSec() { return game.phase === 'launching' ? Math.max(0, Math.ceil(game.launchLeft)) : 0; }
 function resultLeftSec() { return (game.phase === 'victory' || game.phase === 'gameover') ? Math.max(0, Math.ceil(game.resultLeft)) : 0; }
 function phaseInfo() {
   return {
-    phase: game.phase, stage: game.stage, biome: game.biome,
+    phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
     launchStage: game.launchStage, launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
     result: game.result, resultLeft: resultLeftSec(),
     retreatVotes: [...game.retreatVotes],
@@ -4024,13 +4033,14 @@ function selectStage(p, msg) {
   game.launchLeft = LAUNCH_COUNTDOWN;
   game.launchBy = p.name;
   game.biome = st.biome; // 選關後先預覽主題氛圍
+  game.landmarkSeed = nextLandmarkSeed();
   broadcast({ type: 'launch_countdown', ...phaseInfo(), stage: id, launchStage: id, launchLeft: LAUNCH_COUNTDOWN, by: p.id, byName: p.name });
 }
 
 function cancelLaunch(p) {
   if (game.phase !== 'launching') return send(p.ws, { type: 'stage_rejected', reason: '目前沒有出征倒數可以取消' });
   const st = STAGES[game.launchStage];
-  game.phase = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.biome = 'hub';
+  game.phase = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.biome = 'hub'; game.landmarkSeed = 0;
   broadcast({ type: 'launch_cancelled', by: p.id, byName: p.name, stageName: st ? st.name : '', ...phaseInfo() });
 }
 
@@ -4038,11 +4048,13 @@ function cancelLaunch(p) {
 function beginStageCombat() {
   const id = game.launchStage;
   const st = STAGES[id] || STAGES.endless;
+  const carryLandmarkSeed = game.landmarkSeed;
   initWorld();
   cancelAllTrades('已開始關卡出征，交易已自動取消');
   game.phase = 'combat';
   game.stage = st.id;
   game.biome = st.biome;
+  game.landmarkSeed = carryLandmarkSeed || nextLandmarkSeed();
   game.launchStage = null; game.launchLeft = 0;
   game.monsterTiles = monsterTilesForCount(1);
   game.unlockedIslands = 1;

@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222a" />
-<link rel="stylesheet" href="/codex.css?v=20261222a" />
+<link rel="stylesheet" href="/style.css?v=20261222b" />
+<link rel="stylesheet" href="/codex.css?v=20261222b" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222a", "/audio.js": "/audio.js?v=20261222a", "/icons.js": "/icons.js?v=20261222a" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222b", "/audio.js": "/audio.js?v=20261222b", "/icons.js": "/icons.js?v=20261222b" } }
 </script>
 </head>
 <body>
@@ -213,9 +213,10 @@
         <div id="gearBagGrid" class="gearBagGrid"></div>
       </div>
       <div class="lobbyPane hidden" data-pane="tech">
-        <div class="techResetBar"><button type="button" id="techResetBtn" class="techResetBtn" disabled>🔄 重置科技樹（退還 💎0）</button></div>
-        <div id="techBonusSummary" class="techBonusSummary"></div>
-        <div id="techBranches" class="techBranches"></div>
+        <div class="radialLayout">
+          <div id="techBranches" class="radialStage"></div>
+          <aside id="techDetail" class="radialDetail"></aside>
+        </div>
         <p class="small">科技樹為永久升級，角色加成在遊戲中自動生效。已點過的舊「玩家塔」科技鑽石會自動全額退還。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="skins"><div class="colorPickWrap"><div class="techGroupTitle">🎨 專屬玩家顏色</div><div id="playerColorRow" class="playerColorRow"></div><p class="small">你蓋的防禦塔底座會顯示這個顏色，其他玩家也看得到。</p></div><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
@@ -384,10 +385,10 @@
     <input id="chatInput" type="text" maxlength="120" autocomplete="off" placeholder="輸入聊天內容，按 Enter 送出 / Esc 取消" />
   </div>
 </div>
-<script type="module" src="/tower-branch-models.js?v=20261222a"></script>
-<script type="module" src="/mount-models.js?v=20261222a"></script>
-<script type="module" src="/crop-models.js?v=20261222a"></script>
-<script type="module" src="/game.js?v=20261222a"></script>
-<script type="module" src="/codex.js?v=20261222a"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222b"></script>
+<script type="module" src="/mount-models.js?v=20261222b"></script>
+<script type="module" src="/crop-models.js?v=20261222b"></script>
+<script type="module" src="/game.js?v=20261222b"></script>
+<script type="module" src="/codex.js?v=20261222b"></script>
 </body>
 </html>

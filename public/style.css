@@ -1756,3 +1756,168 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .techPip.on { background: var(--cc, #38bdf8); box-shadow: 0 0 6px var(--cc, #38bdf8); }
 .clsCard.techBranch h3 { font-size: 20px; }
 .techCurCls { font-size: 16px; }
+
+/* ================= 🌌 大廳永久科技樹：方案 A 放射星盤 ================= */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tech"]:not(.hidden)) { width: min(1240px, 97vw); height: min(97vh, 900px); max-height: 97vh; padding-top: 10px; padding-bottom: 8px; }
+.lobbyBody:has(> .lobbyPane[data-pane="tech"]:not(.hidden)) { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.lobbyPane[data-pane="tech"]:not(.hidden) { flex: 1 1 auto; min-height: 0; }
+.lobbyPane[data-pane="tech"] > p.small { flex: 0 0 auto; margin: 6px 0 0; font-size: 11.5px; }
+.lobbyPane[data-pane="tech"] { height: 100%; display: flex; flex-direction: column; }
+.lobbyPane[data-pane="tech"].hidden { display: none; }
+.radialLayout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 67fr) minmax(0, 33fr); gap: 14px; }
+.radialStage { position: relative; min-height: 300px; border-radius: 18px; overflow: hidden; container-type: size;
+  background: radial-gradient(ellipse at 50% 48%, rgba(30, 58, 110, .38), rgba(6, 12, 28, .92) 72%), #070d1c;
+  background-image: radial-gradient(rgba(148, 163, 184, .13) 1px, transparent 1.4px), radial-gradient(ellipse at 50% 48%, rgba(30, 58, 110, .40), rgba(6, 12, 28, .92) 72%);
+  background-size: 26px 26px, 100% 100%;
+  border: 1px solid rgba(125, 211, 252, .22); box-shadow: inset 0 0 60px rgba(2, 6, 23, .7); }
+.radialLinks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.radialOrbit { fill: none; stroke: rgba(148, 163, 184, .22); stroke-width: 1.2; stroke-dasharray: 3 7; vector-effect: non-scaling-stroke; }
+.radialLinkDim { fill: none; stroke: rgba(148, 163, 184, .38); stroke-width: 1.6; stroke-dasharray: 5 6; vector-effect: non-scaling-stroke; }
+.radialLinkLit { fill: none; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.radialCore { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; z-index: 2; }
+.radialCoreDiamond { width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; transform: rotate(45deg); border-radius: 16px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, .55), rgba(14, 165, 233, .18) 55%, rgba(15, 23, 42, .95));
+  border: 2px solid #7dd3fc; box-shadow: 0 0 28px rgba(56, 189, 248, .75), inset 0 0 18px rgba(186, 230, 253, .45); }
+.radialCoreDiamond span { transform: rotate(-45deg); font-size: 34px; filter: drop-shadow(0 0 8px #bae6fd); }
+.radialCoreName { margin-top: 8px; font-size: 13px; font-weight: 800; color: #e0f2fe; padding: 2px 10px; border-radius: 999px; background: rgba(8, 47, 73, .85); border: 1px solid rgba(125, 211, 252, .55); white-space: nowrap; }
+.radialLabel { position: absolute; transform: translate(-50%, -50%); z-index: 3; white-space: nowrap; font-size: 13px; font-weight: 800; color: #f8fafc; padding: 4px 12px; border-radius: 999px;
+  background: color-mix(in srgb, var(--bc) 22%, rgba(8, 15, 30, .92)); border: 1.5px solid var(--bc); box-shadow: 0 0 14px color-mix(in srgb, var(--bc) 45%, transparent); }
+.radialLabel b { color: var(--bc); margin-left: 4px; }
+.radialLabel small { color: #cbd5e1; font-weight: 600; }
+.rnNode { position: absolute; transform: translate(-50%, -50%); z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0; margin: 0;
+  background: none; border: 0; color: #e2e8f0; cursor: pointer; font: inherit; width: 112px; transform: translate(-50%, -36px); }
+.rnNode.rnKey { transform: translate(-50%, -48px); }
+.rnNode { transform: translate(-50%, -33px); }
+.rnNode:focus-visible { outline: none; }
+.rnBadge { position: relative; display: flex; align-items: center; justify-content: center; transition: transform .16s ease, filter .16s ease; }
+.rnNode:hover .rnBadge { transform: scale(1.1); filter: brightness(1.25) drop-shadow(0 0 10px var(--bc)); }
+.rnRing { position: absolute; inset: 0; pointer-events: none; }
+.rnRingBg { fill: none; stroke: rgba(100, 116, 139, .45); stroke-width: 4; }
+.rnRingFg { fill: none; stroke-width: 4.5; stroke-linecap: round; filter: drop-shadow(0 0 4px currentColor); }
+.rnDisc { position: absolute; inset: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(51, 65, 85, .95), rgba(8, 15, 30, .98)); border: 1.5px solid rgba(148, 163, 184, .45); }
+.rnNode.lit .rnDisc { border-color: var(--bc); background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--bc) 38%, #0f172a), rgba(8, 15, 30, .98)); box-shadow: 0 0 16px color-mix(in srgb, var(--bc) 55%, transparent), inset 0 0 10px color-mix(in srgb, var(--bc) 30%, transparent); }
+.rnHex { position: absolute; inset: 9px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: color-mix(in srgb, var(--bc) 70%, #64748b); }
+.rnHexIn { position: absolute; inset: 3px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: radial-gradient(circle at 40% 30%, color-mix(in srgb, var(--bc) 30%, #0f172a), #070d1c); }
+.rnKey.lit .rnHex { background: var(--bc); filter: drop-shadow(0 0 12px var(--bc)); }
+.rnKey.locked { opacity: .82; }
+.rnIco { position: relative; z-index: 2; font-size: 24px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+.rnKey .rnIco { font-size: 31px; }
+.rnSelRing { position: absolute; inset: -7px; border-radius: 50%; border: 2.5px dashed #fff; box-shadow: 0 0 14px rgba(255,255,255,.55); animation: rnPulse 1.4s ease-in-out infinite; pointer-events: none; z-index: 3; }
+@keyframes rnPulse { 0%, 100% { transform: scale(1); opacity: .95; } 50% { transform: scale(1.07); opacity: .6; } }
+.rnName { margin-top: 3px; font-size: 12.5px; font-weight: 700; color: #e2e8f0; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.rnName small { font-size: 10px; color: var(--bc); border: 1px solid var(--bc); border-radius: 4px; padding: 0 3px; margin-right: 2px; }
+.rnKey .rnName { color: var(--bc); font-size: 13.5px; }
+.rnLv { font-size: 11px; font-weight: 800; padding: 0 8px; border-radius: 999px; background: rgba(15, 23, 42, .9); border: 1px solid rgba(148, 163, 184, .4); color: #94a3b8; white-space: nowrap; }
+.rnLv.on { color: #fff; border-color: var(--bc); background: color-mix(in srgb, var(--bc) 30%, rgba(15, 23, 42, .9)); }
+.radialDetail { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px;
+  background: linear-gradient(165deg, rgba(17, 27, 50, .96), rgba(8, 14, 30, .97)); border: 1px solid rgba(125, 211, 252, .25); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.rdHead { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #cbd5e1; }
+.rdDia { color: #bae6fd; }
+.rdHero { display: flex; align-items: center; gap: 14px; }
+.rdBig .rnIco { font-size: 36px; }
+.rdTitle { display: flex; flex-direction: column; gap: 4px; }
+.rdTitle b { font-size: 24px; color: #f8fafc; }
+.rdTitle span { font-size: 13px; color: var(--bc); font-weight: 700; }
+.rdSegs { display: flex; gap: 4px; }
+.rdSegs i { flex: 1; height: 8px; border-radius: 4px; background: rgba(100, 116, 139, .35); }
+.rdSegs i.on { background: var(--bc); box-shadow: 0 0 8px var(--bc); }
+.rdBox { padding: 9px 12px; border-radius: 12px; background: rgba(15, 23, 42, .8); border: 1px solid rgba(148, 163, 184, .22); }
+.rdNext { border-color: rgba(125, 211, 252, .3); background: linear-gradient(135deg, rgba(30, 41, 59, .85), rgba(15, 23, 42, .85)); }
+.rdBoxHead { font-size: 12px; color: #94a3b8; font-weight: 700; margin-bottom: 3px; }
+.rdBoxVal { font-size: 14px; color: #f1f5f9; font-weight: 600; line-height: 1.45; }
+.rdBoxVal small { color: #94a3b8; font-weight: 500; }
+.rdNeed { color: #fbbf24; }
+.rdUpBtn { width: 100%; padding: 12px; border: 0; border-radius: 14px; font-size: 19px; font-weight: 900; color: #fff; cursor: pointer;
+  background: linear-gradient(90deg, #fb7185, #f43f5e); box-shadow: 0 6px 18px rgba(244, 63, 94, .4); display: flex; align-items: center; justify-content: center; gap: 8px; }
+.rdUpBtn:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+.rdUpBtn:disabled { cursor: not-allowed; background: linear-gradient(90deg, #475569, #334155); color: #e2e8f0; box-shadow: none; }
+.rdUpBtn small { font-size: 12px; font-weight: 700; opacity: .9; }
+.rdActive { flex: 1; }
+.rdChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rdChip { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; color: #f8fafc; background: color-mix(in srgb, var(--bc) 20%, rgba(15, 23, 42, .9)); border: 1px solid color-mix(in srgb, var(--bc) 60%, transparent); }
+.rdChip.none { color: #94a3b8; border-color: rgba(148, 163, 184, .3); background: rgba(15, 23, 42, .8); }
+.techResetBtn.rdReset { width: 100%; margin: 0; }
+.rdTip { margin: 0; font-size: 11.5px; color: #64748b; text-align: center; }
+@container (max-height: 560px) { .rnBadge { zoom: .84; } .radialCoreDiamond { zoom: .84; } .rnName { font-size: 11.5px; } }
+@container (max-width: 640px) { .rnBadge { zoom: .78; } .radialCoreDiamond { zoom: .78; } .rnNode { width: 92px; } .rnName { font-size: 11px; } .radialLabel { font-size: 11px; padding: 3px 8px; } }
+@media (max-width: 900px) { .radialLayout { grid-template-columns: 1fr; } .radialStage { min-height: 460px; aspect-ratio: 1000 / 560; } }
+
+/* ================= 🌿 當局武器科技樹：方案 B 由下往上分支技能樹 ================= */
+#classPanel .techTreeCard { width: min(860px, 95vw); max-height: 95vh; overflow-y: auto; }
+.runTree { --cc: #ff6b6b; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.rtCanvas { position: relative; height: clamp(300px, 46vh, 380px); border-radius: 16px; overflow: hidden; container-type: size;
+  background-image: radial-gradient(rgba(148, 163, 184, .12) 1px, transparent 1.4px), radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--cc) 16%, transparent), rgba(6, 12, 28, .9) 70%);
+  background-size: 24px 24px, 100% 100%; background-color: #070d1c; border: 1px solid color-mix(in srgb, var(--cc) 30%, transparent); }
+.rtLinks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rtLinkDim { fill: none; stroke: rgba(148, 163, 184, .45); stroke-width: 2; stroke-dasharray: 6 7; vector-effect: non-scaling-stroke; }
+.rtLinkGlow { fill: none; stroke: var(--cc); stroke-width: 10; opacity: .28; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.rtLinkLit { fill: none; stroke: var(--cc); stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 6px var(--cc)); }
+.rtClsBadge { position: absolute; top: 10px; left: 12px; z-index: 3; font-size: 13px; font-weight: 800; color: #f8fafc; padding: 3px 12px; border-radius: 999px; background: color-mix(in srgb, var(--cc) 22%, rgba(8, 15, 30, .9)); border: 1.5px solid var(--cc); }
+.rtNode { position: absolute; transform: translate(-50%, -50%); z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 170px; padding: 0; margin: 0; border: 0; background: none; color: #e2e8f0; cursor: pointer; font: inherit; }
+.rtBadge { position: relative; display: flex; align-items: center; justify-content: center; transition: transform .16s ease, filter .16s ease; }
+.rtNode:hover .rtBadge { transform: scale(1.08); filter: brightness(1.25) drop-shadow(0 0 10px var(--cc)); }
+.rtRing { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rtRingBg { fill: none; stroke: rgba(100, 116, 139, .45); stroke-width: 5; }
+.rtRingFg { fill: none; stroke: var(--cc); stroke-width: 5.5; stroke-linecap: round; filter: drop-shadow(0 0 5px var(--cc)); }
+.rtShape { position: absolute; }
+.rtCircle { inset: 11px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--cc) 45%, #0f172a), #070d1c); border: 2px solid var(--cc); box-shadow: 0 0 22px color-mix(in srgb, var(--cc) 60%, transparent), inset 0 0 14px color-mix(in srgb, var(--cc) 35%, transparent); }
+.rtDiamond { inset: 17px; transform: rotate(45deg); border-radius: 8px; background: radial-gradient(circle at 35% 30%, rgba(51, 65, 85, .95), #070d1c); border: 2px solid rgba(148, 163, 184, .55); }
+.rtBranch.lit .rtDiamond { border-color: var(--cc); background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--cc) 45%, #0f172a), #070d1c); box-shadow: 0 0 18px color-mix(in srgb, var(--cc) 60%, transparent); }
+.rtIco { position: relative; z-index: 2; font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+.rtBranch .rtIco { font-size: 26px; }
+.rtSelRing { position: absolute; inset: -8px; border-radius: 50%; border: 2.5px dashed #fff; box-shadow: 0 0 14px rgba(255,255,255,.55); animation: rnPulse 1.4s ease-in-out infinite; pointer-events: none; z-index: 3; }
+.rtTag { margin-top: 2px; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #f8fafc; padding: 0 9px; border-radius: 999px; background: color-mix(in srgb, var(--cc) 28%, rgba(15, 23, 42, .9)); border: 1px solid color-mix(in srgb, var(--cc) 65%, transparent); }
+.rtName { font-size: 15px; font-weight: 800; color: #f8fafc; text-shadow: 0 1px 3px #000; }
+.rtLv { font-size: 11.5px; font-weight: 800; padding: 0 8px; border-radius: 999px; background: rgba(15, 23, 42, .9); border: 1px solid rgba(148, 163, 184, .4); color: #94a3b8; }
+.rtLv.on { color: #fff; border-color: var(--cc); }
+.rtBar { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 16px; background: linear-gradient(135deg, rgba(17, 27, 50, .96), rgba(8, 14, 30, .97)); border: 1px solid color-mix(in srgb, var(--cc) 35%, transparent); }
+.rtSelInfo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.rtSelBadge { flex: none; width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; border: 2px solid var(--cc); background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--cc) 40%, #0f172a), #070d1c); box-shadow: 0 0 14px color-mix(in srgb, var(--cc) 50%, transparent); }
+.rtSelTxt { min-width: 0; font-size: 13px; color: #e2e8f0; }
+.rtSelTxt b { font-size: 19px; color: var(--cc); }
+.rtSelTxt small { color: #cbd5e1; }
+.rtCur, .rtNxt { line-height: 1.4; }
+.rtNxt { color: #bae6fd; }
+.rtLbl { display: inline-block; font-size: 11px; font-weight: 800; color: #94a3b8; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: rgba(51, 65, 85, .6); }
+.rtBarRight { flex: none; display: flex; align-items: center; gap: 10px; }
+.rtGold { font-size: 16px; font-weight: 800; color: #fde68a; white-space: nowrap; }
+.rtUpBtn { padding: 11px 20px; border: 0; border-radius: 12px; font-size: 17px; font-weight: 900; color: #fff; cursor: pointer; white-space: nowrap; background: linear-gradient(90deg, #fb7185, #f43f5e); box-shadow: 0 6px 18px rgba(244, 63, 94, .4); }
+.rtUpBtn small { display: block; font-size: 11px; }
+.rtUpBtn:disabled { cursor: not-allowed; background: linear-gradient(90deg, #475569, #334155); color: #e2e8f0; box-shadow: none; }
+.rtTip { font-size: 11.5px; color: #64748b; text-align: center; }
+.invRunTreeWrap .rtCanvas { height: 300px; }
+@container (max-height: 330px) { .rtBadge { zoom: .82; } }
+@media (max-width: 760px) { .rtBar { flex-direction: column; align-items: stretch; } .rtBarRight { justify-content: space-between; } }
+
+
+
+/* 星盤節點：名稱與等級排同一行，節省垂直空間 */
+.rnNode { width: 132px; }
+.rnNode .rnMeta { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 3px; white-space: nowrap; }
+.rnName { margin-top: 0; }
+.rnNode.rnAbove .rnMeta { position: absolute; left: calc(50% + 46px); top: 50%; transform: translateY(-50%); margin-top: 0; flex-direction: column; align-items: flex-start; gap: 2px; }
+.rnNode.rnAbove .rnBadge { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
+.rnNode.rnAbove:hover .rnBadge { transform: translateX(-50%); }
+.rnNode.rnAbove:hover .rnBadge .rnRing { }
+.rnNode.rnAbove { height: 84px; }
+.rnNode.rnAbove { transform: translate(-50%, -48px); }
+.radialLabel { z-index: 1; }
+.rtStat { display: inline-block; white-space: nowrap; margin-right: 10px; }
+.rtCur, .rtNxt { display: flex; flex-wrap: wrap; align-items: baseline; }
+/* 右側詳情面板：壓縮間距，1280×720 下重置鈕不需捲動即可看到 */
+.radialDetail { gap: 7px; padding: 10px 12px; }
+.rdBig { zoom: .8; }
+.rdTitle b { font-size: 21px; }
+.rdBox { padding: 6px 10px; }
+.rdUpBtn { padding: 9px; font-size: 18px; }
+.rdActive { flex: 0 1 auto; }
+/* 背包開啟時蓋過「種下難度種子」提示，避免擋住當局武器科技樹底部操作列 */
+#inventory { z-index: 40; }
+
+@container (max-width: 700px) { .rnBadge { zoom: .8; } .radialCoreDiamond { zoom: .8; } .rnName, .rnKey .rnName { font-size: 10.5px; } .rnLv { font-size: 10px; padding: 0 5px; } .rnNode .rnMeta { gap: 2px; } }
+
+/* 節點外框透明區域不攔截點擊，避免窄視窗時擋住相鄰節點 */
+.rnNode { pointer-events: none; }
+.rnNode .rnBadge, .rnNode .rnMeta { pointer-events: auto; }
+
+@media (max-height: 680px) { .radialDetail { gap: 5px; padding: 8px 10px; } .rdBig { zoom: .68; } .rdTitle b { font-size: 19px; } .rdBox { padding: 4px 9px; } .rdUpBtn { padding: 7px; font-size: 17px; } .rdChip { padding: 1px 7px; } .rdReset { padding: 6px; } }

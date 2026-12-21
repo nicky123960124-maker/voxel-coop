@@ -3417,35 +3417,114 @@ function techBranchLines(cls, branch, lv) {
   return ['每座超頻塔回收 +' + b.goldPerTower + 'G（最多 ' + b.maxTowers + ' 座）', '移動速度 +' + pctI(b.speedBonus) + '（' + b.speedDur + ' 秒）'];
 }
 function techPips(lv, max) { let o = '<div class="techPips">'; for (let i = 1; i <= max; i++) o += '<span class="techPip' + (i <= lv ? ' on' : '') + '"></span>'; return o + '</div>'; }
-function techTreeCardsHtml() {
+// ---------- 🌿 當局武器科技樹：方案 B 由下往上分支技能樹 ----------
+const RUN_TECH_COLOR = { swordsman: '#ff6b6b', shieldbearer: '#38bdf8', engineer: '#fbbf24' };
+let runTechSel = 'main';
+let runTechSelCls = null;
+function runTechNodeInfo(key) {
   const c = validClass(me.playerClass);
-  const d = CLASS_DEFS[c];
   const defs = CLASS_TECH_DEFS[c];
-  const lv = myClassLevel(c);
   const tech = myClassTech();
-  // 第 1 張：主技能強化
-  const cost = classUpgradeCost(lv);
-  const mainBtn = lv >= CLASS_MAX_LEVEL ? '<button type="button" class="clsBtn" disabled>✅ 已滿級 Lv.' + CLASS_MAX_LEVEL + '</button>'
-    : '<button type="button" class="clsBtn up" data-clsup="' + c + '"' + (me.gold < cost ? ' disabled' : '') + '>⬆ 升級到 Lv.' + (lv + 1) + '（' + cost + 'G）</button>';
-  let html = '<div class="clsCard sel techMain" style="--cc:' + d.color + '" data-tech="main"><div class="techTag">主技能</div><div class="clsIco">' + defs.main.icon + '</div><h3>' + defs.main.name + '</h3>'
-    + '<div class="clsWpn">' + d.icon + ' ' + d.name + ' · ' + d.skill + ' · <b>Lv.' + lv + ' / ' + CLASS_MAX_LEVEL + '</b></div>' + techPips(lv, CLASS_MAX_LEVEL)
-    + '<ul>' + classStatLines(c, lv).map((x) => '<li>' + x + '</li>').join('') + '</ul>'
-    + (lv < CLASS_MAX_LEVEL ? '<div class="clsNext">下一級：' + classStatLines(c, lv + 1).join('｜') + '</div>' : '') + mainBtn + '</div>';
-  for (const br of ['a', 'b']) {
-    const bd = defs[br];
-    const bl = tech[br];
-    const bc = classTechCost(br, bl);
-    const btn = bl >= CLASS_TECH_MAX ? '<button type="button" class="clsBtn" disabled>✅ 已滿級 Lv.' + CLASS_TECH_MAX + '</button>'
-      : '<button type="button" class="clsBtn up" data-clstech="' + br + '"' + (me.gold < bc ? ' disabled' : '') + '>⬆ ' + (bl === 0 ? '學習' : '升級到') + ' Lv.' + (bl + 1) + '（' + bc + 'G）</button>';
-    html += '<div class="clsCard techBranch' + (bl > 0 ? ' sel' : '') + '" style="--cc:' + d.color + '" data-tech="' + br + '"><div class="techTag">分支 ' + br.toUpperCase() + '</div><div class="clsIco">' + bd.icon + '</div><h3>' + bd.name + '</h3>'
-      + '<div class="clsWpn">科技等級 · <b>Lv.' + bl + ' / ' + CLASS_TECH_MAX + '</b></div>' + techPips(bl, CLASS_TECH_MAX)
-      + '<p>' + bd.desc + '</p>'
-      + '<ul>' + techBranchLines(c, br, bl).map((x) => '<li>' + x + '</li>').join('') + '</ul>'
-      + (bl < CLASS_TECH_MAX ? '<div class="clsNext">' + (bl === 0 ? 'Lv.1 效果' : '下一級') + '：' + techBranchLines(c, br, bl + 1).join('｜') + '</div>' : '') + btn + '</div>';
+  const inCombat = hub.phase === 'combat';
+  if (key === 'main') {
+    const lv = myClassLevel(c);
+    const cost = classUpgradeCost(lv);
+    return { key, tag: '主技能', icon: defs.main.icon, name: defs.main.name, lv, max: CLASS_MAX_LEVEL, cost,
+      cur: classStatLines(c, lv).map((x) => x.replace('：', ' ')), next: lv < CLASS_MAX_LEVEL ? classStatLines(c, lv + 1).map((x) => x.replace('：', ' ')) : null,
+      attr: 'data-clsup="' + c + '"', canBuy: inCombat && lv < CLASS_MAX_LEVEL && me.gold >= cost };
   }
-  return html;
+  const bl = tech[key];
+  const cost = classTechCost(key, bl);
+  return { key, tag: '分支 ' + key.toUpperCase(), icon: defs[key].icon, name: defs[key].name, lv: bl, max: CLASS_TECH_MAX, cost,
+    cur: techBranchLines(c, key, bl), next: bl < CLASS_TECH_MAX ? techBranchLines(c, key, bl + 1) : null, desc: defs[key].desc,
+    attr: 'data-clstech="' + key + '"', canBuy: inCombat && bl < CLASS_TECH_MAX && me.gold >= cost };
 }
-
+function runRingSvg(frac, size, r, shape) {
+  const c = 2 * Math.PI * r, cx = size / 2;
+  return '<svg class="rtRing" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" class="rtRingBg"/>'
+    + (frac > 0 ? '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" class="rtRingFg" stroke-dasharray="' + (c * Math.min(1, frac)).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>' : '')
+    + '</svg>';
+}
+function runNodeHtml(key, x, y) {
+  const n = runTechNodeInfo(key);
+  const branch = key !== 'main';
+  const size = branch ? 92 : 112;
+  return '<button type="button" class="rtNode' + (branch ? ' rtBranch rt' + key.toUpperCase() : ' rtMain') + (n.lv > 0 ? ' lit' : '') + (runTechSel === key ? ' sel' : '') + '" data-runnode="' + key + '" style="left:' + x + '%;top:' + y + '%" title="' + esc(n.name) + '（雙擊直接' + (n.lv === 0 && branch ? '學習' : '升級') + '）">'
+    + '<span class="rtBadge" style="width:' + size + 'px;height:' + size + 'px">' + runRingSvg(n.lv / n.max, size, size / 2 - 5)
+    + (branch ? '<span class="rtShape rtDiamond"></span>' : '<span class="rtShape rtCircle"></span>')
+    + '<span class="rtIco">' + n.icon + '</span>' + (runTechSel === key ? '<span class="rtSelRing"></span>' : '') + '</span>'
+    + '<span class="rtTag">' + n.tag + '</span><span class="rtName">' + esc(n.name) + '</span><span class="rtLv' + (n.lv > 0 ? ' on' : '') + '">Lv.' + n.lv + ' / ' + n.max + '</span></button>';
+}
+function runTechTreeHtml() {
+  const c = validClass(me.playerClass);
+  if (runTechSelCls !== c) { runTechSelCls = c; runTechSel = 'main'; }
+  if (!['main', 'a', 'b'].includes(runTechSel)) runTechSel = 'main';
+  const d = CLASS_DEFS[c];
+  const color = RUN_TECH_COLOR[c] || d.color;
+  const tech = myClassTech();
+  const inCombat = hub.phase === 'combat';
+  const link = (key, path) => tech[key] > 0
+    ? '<path d="' + path + '" class="rtLinkGlow"/><path d="' + path + '" class="rtLinkLit"/>'
+    : '<path d="' + path + '" class="rtLinkDim"/>';
+  const sel = runTechNodeInfo(runTechSel);
+  const verb = sel.key !== 'main' && sel.lv === 0 ? '學習' : '升級';
+  let btn;
+  if (sel.lv >= sel.max) btn = '<button type="button" class="rtUpBtn" disabled>★ 已滿級</button>';
+  else if (!inCombat) btn = '<button type="button" class="rtUpBtn" disabled>🔒 只能在戰鬥中升級</button>';
+  else btn = '<button type="button" class="rtUpBtn" ' + sel.attr + (sel.canBuy ? '' : ' disabled') + '>⬆ ' + verb + '（' + sel.cost + 'G）' + (me.gold < sel.cost ? '<small>金幣不足</small>' : '') + '</button>';
+  const curTxt = sel.lv > 0 || sel.key === 'main' ? sel.cur.map((x) => '<span class="rtStat">' + esc(x) + '</span>').join('') : '尚未學習' + (sel.desc ? '：' + sel.desc : '');
+  return '<div class="runTree" style="--cc:' + color + '">'
+    + '<div class="rtCanvas">'
+    + '<div class="rtClsBadge">' + d.icon + ' ' + d.name + ' · ' + d.skill + '</div>'
+    + '<svg class="rtLinks" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true">'
+    + link('a', 'M300 206 C300 150 150 168 150 82') + link('b', 'M300 206 C300 150 450 168 450 82')
+    + '</svg>'
+    + runNodeHtml('a', 25, 25) + runNodeHtml('b', 75, 25) + runNodeHtml('main', 50, 71)
+    + '</div>'
+    + '<div class="rtBar">'
+    + '<div class="rtSelInfo"><span class="rtSelBadge">' + sel.icon + '</span><div class="rtSelTxt"><b>' + esc(sel.name) + '</b> <small>' + sel.tag + ' · Lv.' + sel.lv + ' / ' + sel.max + '</small>'
+    + '<div class="rtCur"><span class="rtLbl">目前效果</span>' + curTxt + '</div>'
+    + '<div class="rtNxt"><span class="rtLbl">' + (sel.next ? (sel.lv === 0 && sel.key !== 'main' ? 'Lv.1 效果' : '下一級') : '狀態') + '</span>' + (sel.next ? sel.next.map((x) => '<span class="rtStat">' + esc(x) + '</span>').join('') : '★ 已達最高等級') + '</div></div></div>'
+    + '<div class="rtBarRight"><span class="rtGold">💰 ' + Math.floor(me.gold || 0) + 'G</span>' + btn + '</div>'
+    + '</div><div class="rtTip">點選節點查看 · 雙擊節點直接升級</div></div>';
+}
+function selectRunTechNode(key) {
+  if (!['main', 'a', 'b'].includes(key)) return;
+  runTechSel = key;
+  // 只更新選中光圈與底部操作列，不重建節點 DOM（否則雙擊的第二下會點到已被換掉的節點）
+  for (const tree of document.querySelectorAll('.runTree')) {
+    for (const nd of tree.querySelectorAll('[data-runnode]')) {
+      const on = nd.dataset.runnode === key;
+      nd.classList.toggle('sel', on);
+      const badge = nd.querySelector('.rtBadge');
+      const ring = badge && badge.querySelector('.rtSelRing');
+      if (on && badge && !ring) badge.insertAdjacentHTML('beforeend', '<span class="rtSelRing"></span>');
+      if (!on && ring) ring.remove();
+    }
+    const tmp = document.createElement('div');
+    tmp.innerHTML = runTechTreeHtml();
+    const nb = tmp.querySelector('.rtBar'), ob = tree.querySelector('.rtBar');
+    if (nb && ob) ob.replaceWith(nb);
+  }
+}
+function tryUpgradeRunTechNode(key) {
+  const n = runTechNodeInfo(key);
+  if (hub.phase !== 'combat') { showMsg('⚙️ 當局武器科技樹只能在關卡戰鬥中使用金幣升級'); return; }
+  if (n.lv >= n.max) { showMsg('⚙️ 「' + n.name + '」已達最高等級'); return; }
+  if (me.gold < n.cost) { showMsg('⚙️ 金幣不足，升級需要 ' + n.cost + 'G'); return; }
+  if (key === 'main') send({ type: 'upgrade_class_skill', cls: validClass(me.playerClass) });
+  else send({ type: 'upgrade_class_tech', branch: key });
+}
+function bindRunTechEvents(root) {
+  root.addEventListener('click', (e) => {
+    const nd = e.target.closest('[data-runnode]');
+    if (nd) { e.stopPropagation(); selectRunTechNode(nd.dataset.runnode); }
+  });
+  root.addEventListener('dblclick', (e) => {
+    const nd = e.target.closest('[data-runnode]');
+    if (nd) { e.stopPropagation(); e.preventDefault(); runTechSel = nd.dataset.runnode; tryUpgradeRunTechNode(nd.dataset.runnode); }
+  });
+}
 // ---------- 大廳／主城：職業選擇面板 ----------
 function classStatLines(cls, lv) {
   const st = classSkillStats(cls, lv);
@@ -3477,6 +3556,7 @@ function ensureClassPanel() {
   classPanelEl.className = 'classPanel hidden';
   document.body.appendChild(classPanelEl);
   classPanelEl.addEventListener('mousedown', (e) => e.stopPropagation());
+  bindRunTechEvents(classPanelEl);
   classPanelEl.addEventListener('click', (e) => {
     e.stopPropagation();
     const pick = e.target.closest('[data-clspick]');
@@ -3508,7 +3588,7 @@ function renderClassPanel() {
     const ci = classInfo(me.playerClass);
     classPanelEl.innerHTML = '<div class="classCard techTreeCard"><div class="classHead"><h2>⚙️ 當局武器科技樹</h2><span class="clsGold">💰 ' + me.gold + 'G</span><button type="button" class="clsClose" data-clsclose>✕</button></div>'
       + '<p class="clsHint">目前職業：<b class="techCurCls" style="color:' + ci.color + '">' + ci.icon + ' ' + ci.name + '</b>（' + ci.weapon + '）· 只能強化本場選定職業的武器科技，每場從頭開始，回主城後歸零。</p>'
-      + '<div class="clsGrid techGrid">' + techTreeCardsHtml() + '</div><p class="clsHint small">按 <kbd>R</kbd> 或點快捷列 [1] 的技能等級可再次開啟 · 按 <kbd>Esc</kbd> 關閉</p></div>';
+      + '<div class="runTreeWrap">' + runTechTreeHtml() + '</div><p class="clsHint small">按 <kbd>R</kbd> 或點快捷列 [1] 的技能等級可再次開啟 · 按 <kbd>Esc</kbd> 關閉</p></div>';
   } else {
     classPanelEl.innerHTML = '<div class="classCard"><div class="classHead"><h2>🎭 職業選擇</h2><button type="button" class="clsClose" data-clsclose>✕</button></div>'
       + '<p class="clsHint">' + (locked ? '🔒 已進入關卡，本場職業分工已鎖定。' : '在主城（大廳）自由選擇職業，出征進入關卡後本場鎖定。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘</p>'
@@ -5099,6 +5179,7 @@ function techBonusSummaryHtml() {
 function renderTechResetBtn() {
   const b = $('techResetBtn');
   if (!b) return;
+  renderTechDetail();
   const refund = techRefundTotal(meta.techTree);
   const any = Object.keys(meta.techTree || {}).some((id) => techLevel(meta.techTree, id) > 0);
   b.textContent = '🔄 重置科技樹（退還 💎' + refund + '）';
@@ -5133,48 +5214,218 @@ function renderMountShop() {
     return '<div class="supplyCard mountCard' + (eq ? ' on' : '') + '" data-mountcard="' + mt.id + '"><div class="cIco">' + mt.icon + '</div><b>' + esc(mt.name) + ' · ' + mt.cost + '💎</b><small>' + esc(mt.desc) + '</small>' + btn + '</div>';
   }).join('');
 }
-function renderTechTree() {
-  renderTechResetBtn();
-  const sumEl = $('techBonusSummary'), brEl = $('techBranches');
-  if (sumEl) sumEl.innerHTML = techBonusSummaryHtml();
-  if (!brEl) return;
+// ---------- 🌌 大廳永久科技樹：方案 A 放射星盤（星座連線） ----------
+const RADIAL_BRANCH_STYLE = {
+  combat: { color: '#ff6b6b', icon: '⚔️', name: '角色戰鬥', label: [273, 26] },
+  tower: { color: '#38bdf8', icon: '🏰', name: '防禦塔工學', label: [727, 26] },
+  econ: { color: '#fbbf24', icon: '💰', name: '經濟與刷寶', label: [880, 530] },
+};
+// 星盤座標（viewBox 1000 × 560）
+const RADIAL_POS = {
+  core: [500, 255],
+  atk: [373, 312], p_leech: [261, 300], spd: [149, 392], hp: [149, 212], p_crit: [270, 172], k_wargod: [142, 92],
+  t_spd: [627, 312], t_core: [739, 300], t_dmg: [851, 392], t_rng: [851, 212], k_artisan: [858, 92],
+  gold: [432, 366], luck: [568, 366], e_bounty: [280, 432], e_refund: [745, 425],
+  e_appraise: [325, 492], e_smith: [705, 490], k_hunter: [500, 462],
+};
+const RADIAL_LINKS = {
+  combat: [['core', 'atk'], ['atk', 'p_leech'], ['p_leech', 'hp'], ['p_leech', 'spd'], ['hp', 'p_crit'], ['p_crit', 'k_wargod'], ['atk', 'spd']],
+  tower: [['core', 't_spd'], ['t_spd', 't_core'], ['t_spd', 't_dmg'], ['t_core', 't_rng'], ['t_rng', 'k_artisan'], ['t_dmg', 't_rng']],
+  econ: [['core', 'gold'], ['core', 'luck'], ['gold', 'e_bounty'], ['luck', 'e_refund'], ['e_bounty', 'e_appraise'], ['e_refund', 'e_smith'], ['e_appraise', 'k_hunter'], ['e_smith', 'k_hunter']],
+};
+let selectedTechNode = 'atk';
+function techEffectText(id, lv) {
+  const n = TECH_NODES[id];
+  if (n.keystone) return lv > 0 ? '已啟用：' + n.desc : n.desc;
+  const v = n.per * lv;
+  const pc = (x) => Math.round(x * 100) + '%';
+  switch (id) {
+    case 'atk': return '職業技能傷害 +' + pc(v);
+    case 'hp': return '最大生命 +' + Math.round(v);
+    case 'spd': return '移動速度 +' + pc(v);
+    case 'p_crit': return '職業技能暴擊率 +' + pc(v) + '（暴擊傷害 ×1.6）';
+    case 'p_leech': return '親自擊殺怪物回復 +' + Math.round(v) + ' HP';
+    case 't_dmg': return '所有防禦塔基礎傷害 +' + pc(v);
+    case 't_spd': return '所有防禦塔攻擊速度 +' + pc(v);
+    case 't_rng': return '所有防禦塔射程 +' + pc(v);
+    case 't_core': return '基地水晶最大血量 +' + Math.round(v);
+    case 'gold': return '開局金幣 +' + Math.round(v) + 'G';
+    case 'luck': return '掉落與強化鎚機率 +' + pc(v);
+    case 'e_bounty': return '擊殺怪物金幣 +' + pc(v);
+    case 'e_refund': return '拆塔退費比例 ' + Math.round((0.70 + v) * 100) + '%';
+    case 'e_appraise': return '裝備品質升一階機率 +' + pc(v);
+    case 'e_smith': return '鐵匠鋪花費 -' + pc(v);
+  }
+  return n.desc;
+}
+function radialRingSvg(frac, color, size, r, locked) {
+  const c = 2 * Math.PI * r;
+  const cx = size / 2;
+  return '<svg class="rnRing" viewBox="0 0 ' + size + ' ' + size + '" width="' + size + '" height="' + size + '" aria-hidden="true">'
+    + '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" class="rnRingBg"/>'
+    + (frac > 0 ? '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" class="rnRingFg" stroke="' + color + '" stroke-dasharray="' + (c * Math.min(1, frac)).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>' : '')
+    + '</svg>';
+}
+function radialNodeHtml(id) {
+  const n = TECH_NODES[id];
   const tree = meta.techTree;
-  const dia = meta.diamonds || 0;
-  const card = (id) => {
-    const n = TECH_NODES[id];
-    const lv = techLevel(tree, id);
-    const maxed = lv >= n.max;
-    const cost = techCost(id, lv);
-    const afford = dia >= cost;
-    let pips = '';
-    for (let i = 0; i < n.max; i++) pips += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
-    return '<div class="techNode" data-node="' + id + '"><div class="techIco">' + n.icon + '</div><div class="techInfo"><b>' + n.name + '</b> <small>Lv' + lv + '/' + n.max + '</small>'
-      + '<div class="techDesc">' + n.desc + '</div><div class="techPips">' + pips + '</div>'
-      + '<button type="button" class="techBuy' + (maxed ? ' maxed' : '') + '" data-upgrade="' + id + '"' + (maxed || !afford || lobbyBusy ? ' disabled' : '') + '>' + (maxed ? '★ 已滿級' : '升級 💎 ' + cost) + '</button></div></div>';
-  };
-  brEl.innerHTML = TECH_BRANCH_IDS.map((bid) => {
-    const br = TECH_BRANCHES[bid];
-    const ids = TECH_IDS.filter((id) => TECH_NODES[id].branch === bid && !TECH_NODES[id].keystone);
-    const ks = TECH_IDS.find((id) => TECH_NODES[id].branch === bid && TECH_NODES[id].keystone);
+  const lv = techLevel(tree, id);
+  const [x, y] = RADIAL_POS[id];
+  const bs = RADIAL_BRANCH_STYLE[n.branch];
+  const ks = !!n.keystone;
+  const pts = getBranchPoints(tree, n.branch);
+  const locked = ks && lv <= 0 && pts < n.reqBranchPts;
+  const frac = ks ? (lv > 0 ? 1 : Math.min(1, pts / n.reqBranchPts)) : lv / n.max;
+  const size = ks ? 96 : 66, r = ks ? 42 : 28;
+  const short = ks ? n.name.replace('終極天賦・', '') : n.name;
+  const lvTxt = ks ? (lv > 0 ? '已啟用' : locked ? '🔒 ' + pts + '/' + n.reqBranchPts : '✨ 可解鎖') : lv + '/' + n.max;
+  return '<button type="button" class="rnNode' + (ks ? ' rnKey' : '') + (id === 'k_hunter' ? ' rnAbove' : '') + (lv > 0 ? ' lit' : '') + (locked ? ' locked' : '') + (selectedTechNode === id ? ' sel' : '') + '" data-technode="' + id + '" style="left:' + (x / 10) + '%;top:' + (y / 5.6) + '%;--bc:' + bs.color + '" title="' + esc(n.name) + '（雙擊直接升級）">'
+    + '<span class="rnBadge" style="width:' + size + 'px;height:' + size + 'px">'
+    + radialRingSvg(frac, bs.color, size, r)
+    + (ks ? '<span class="rnHex"><span class="rnHexIn"></span></span>' : '<span class="rnDisc"></span>')
+    + '<span class="rnIco">' + n.icon + '</span>'
+    + (selectedTechNode === id ? '<span class="rnSelRing"></span>' : '')
+    + '</span>'
+    + '<span class="rnMeta"><span class="rnName">' + (ks ? '<small>終極</small> ' : '') + esc(short) + '</span>'
+    + '<span class="rnLv' + (lv > 0 ? ' on' : '') + '">' + lvTxt + '</span></span>'
+    + '</button>';
+}
+function radialLinksSvg() {
+  const tree = meta.techTree;
+  let out = '<svg class="radialLinks" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true"><defs>';
+  for (const bid of TECH_BRANCH_IDS) {
+    const c = RADIAL_BRANCH_STYLE[bid].color;
+    out += '<filter id="rnGlow_' + bid + '" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+  }
+  out += '</defs>';
+  const [cx, cy] = RADIAL_POS.core;
+  for (const rr of [120, 215]) out += '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + rr * 1.55 + '" ry="' + rr + '" class="radialOrbit"/>';
+  for (const bid of TECH_BRANCH_IDS) {
+    const c = RADIAL_BRANCH_STYLE[bid].color;
+    for (const [a, b] of RADIAL_LINKS[bid]) {
+      const [x1, y1] = RADIAL_POS[a], [x2, y2] = RADIAL_POS[b];
+      const lit = (a !== 'core' && techLevel(tree, a) > 0) || techLevel(tree, b) > 0;
+      // 輕微彎曲的星座連線
+      const mx = (x1 + x2) / 2 + (y2 - y1) * 0.08, my = (y1 + y2) / 2 - (x2 - x1) * 0.08;
+      const d = 'M' + x1 + ' ' + y1 + ' Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + x2 + ' ' + y2;
+      if (lit) out += '<path d="' + d + '" class="radialLinkLit" stroke="' + c + '" filter="url(#rnGlow_' + bid + ')"/>';
+      else out += '<path d="' + d + '" class="radialLinkDim"/>';
+    }
+  }
+  return out + '</svg>';
+}
+function radialLabelsHtml() {
+  const tree = meta.techTree;
+  return TECH_BRANCH_IDS.map((bid) => {
+    const bs = RADIAL_BRANCH_STYLE[bid];
+    const k = TECH_IDS.map((i) => TECH_NODES[i]).find((n) => n.branch === bid && n.keystone);
     const pts = getBranchPoints(tree, bid);
-    const k = TECH_NODES[ks];
-    const klv = techLevel(tree, ks);
-    const locked = pts < k.reqBranchPts;
-    const cost = techCost(ks, 0);
-    let kbtn, kstate;
-    if (klv > 0) { kbtn = '<button type="button" class="techBuy maxed ksBtn" disabled>✅ 已啟用</button>'; kstate = 'active'; }
-    else if (locked) { kbtn = '<button type="button" class="techBuy ksBtn" data-upgrade="' + ks + '" disabled>🔒 還差 ' + (k.reqBranchPts - pts) + ' 級解鎖</button>'; kstate = 'locked'; }
-    else { kbtn = '<button type="button" class="techBuy ksBtn" data-upgrade="' + ks + '"' + (dia < cost || lobbyBusy ? ' disabled' : '') + '>✨ 解鎖 💎 ' + cost + '</button>'; kstate = 'ready'; }
-    return '<div class="techBranch" data-branch="' + bid + '">'
-      + '<div class="techBranchHead"><span class="techGroupTitle">' + br.icon + ' ' + br.name + '（目前 ' + pts + ' 級）</span>'
-      + '<span class="techBranchProg' + (locked ? '' : ' done') + '">終極天賦解鎖進度 ' + Math.min(pts, k.reqBranchPts) + ' / ' + k.reqBranchPts + ' 級</span></div>'
-      + '<div class="techGrid">' + ids.map(card).join('') + '</div>'
-      + '<div class="keystoneCard ' + kstate + '" data-node="' + ks + '"><div class="techIco">' + k.icon + '</div><div class="techInfo"><b>' + esc(k.name) + '</b> <small>' + (klv > 0 ? '已啟用' : locked ? '🔒 未解鎖' : '✨ 可解鎖') + '</small>'
-      + '<div class="techDesc">' + esc(k.desc) + '</div><div class="ksReq">前置：本分支普通節點總計 ' + k.reqBranchPts + ' 級（目前 ' + pts + '/' + k.reqBranchPts + '）</div>' + kbtn + '</div></div>'
-      + '</div>';
+    const [x, y] = bs.label;
+    return '<div class="radialLabel" style="left:' + (x / 10) + '%;top:' + (y / 5.6) + '%;--bc:' + bs.color + '">' + bs.icon + ' ' + bs.name + ' <b>' + pts + '</b><small>/ ' + k.reqBranchPts + '</small></div>';
   }).join('');
 }
-
+function techActiveChipsHtml() {
+  const tree = meta.techTree;
+  const chips = [];
+  for (const id of TECH_IDS) {
+    const lv = techLevel(tree, id);
+    if (lv <= 0) continue;
+    const n = TECH_NODES[id];
+    const bs = RADIAL_BRANCH_STYLE[n.branch];
+    chips.push('<span class="rdChip" style="--bc:' + bs.color + '">' + n.icon + ' ' + esc(n.name.replace('終極天賦・', '')) + ' ' + (n.keystone ? '已啟用' : techEffectText(id, lv).replace(/^.*?([+-]?\d)/, '$1')) + '</span>');
+  }
+  return chips.length ? chips.join('') : '<span class="rdChip none">尚未升級任何科技</span>';
+}
+function renderTechDetail() {
+  const el = $('techDetail');
+  if (!el) return;
+  const tree = meta.techTree;
+  const dia = meta.diamonds || 0;
+  if (!TECH_NODES[selectedTechNode]) selectedTechNode = 'atk';
+  const id = selectedTechNode;
+  const n = TECH_NODES[id];
+  const bs = RADIAL_BRANCH_STYLE[n.branch];
+  const lv = techLevel(tree, id);
+  const ks = !!n.keystone;
+  const maxed = lv >= n.max;
+  const cost = techCost(id, lv);
+  const pts = getBranchPoints(tree, n.branch);
+  const locked = ks && lv <= 0 && pts < n.reqBranchPts;
+  let segs = '';
+  for (let i = 0; i < n.max; i++) segs += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
+  let curTxt, nextTxt, nextHead;
+  if (ks) {
+    curTxt = lv > 0 ? '✅ 已啟用：' + esc(n.desc) : locked ? '🔒 尚未解鎖（本分支 ' + pts + ' / ' + n.reqBranchPts + ' 級）' : '✨ 前置已達成，可解鎖';
+    nextHead = lv > 0 ? '終極天賦' : '解鎖後效果';
+    nextTxt = lv > 0 ? '此終極天賦已永久啟用' : esc(n.desc) + (locked ? '<br><b class="rdNeed">還差 ' + (n.reqBranchPts - pts) + ' 級解鎖</b>（需本分支普通節點總計 ' + n.reqBranchPts + ' 級）' : '');
+  } else {
+    curTxt = lv > 0 ? esc(techEffectText(id, lv)) : '尚未升級（' + esc(n.desc) + '）';
+    nextHead = maxed ? '已滿級' : '下一級 Lv.' + (lv + 1);
+    nextTxt = maxed ? '★ 已達最高等級' : esc(techEffectText(id, lv + 1)) + ' <small>（' + esc(n.desc) + '）</small>';
+  }
+  let btn;
+  if (maxed) btn = '<button type="button" class="rdUpBtn" disabled>' + (ks ? '✅ 已啟用' : '★ 已滿級') + '</button>';
+  else if (locked) btn = '<button type="button" class="rdUpBtn" data-upgrade="' + id + '" disabled>🔒 還差 ' + (n.reqBranchPts - pts) + ' 級解鎖</button>';
+  else btn = '<button type="button" class="rdUpBtn" data-upgrade="' + id + '"' + (dia < cost || lobbyBusy ? ' disabled' : '') + '>' + (ks ? '✨ 解鎖' : '⬆ 升級') + ' 💎 ' + cost + (dia < cost ? '<small>鑽石不足</small>' : '') + '</button>';
+  const refund = techRefundTotal(tree);
+  const any = TECH_IDS.some((k) => techLevel(tree, k) > 0);
+  el.innerHTML = '<div class="rdHead" style="--bc:' + bs.color + '"><span>目前選取的科技</span><span class="rdDia">💎 ' + dia + '</span></div>'
+    + '<div class="rdHero" style="--bc:' + bs.color + '"><span class="rnBadge rdBig" style="width:' + (ks ? 104 : 92) + 'px;height:' + (ks ? 104 : 92) + 'px">'
+    + radialRingSvg(ks ? (lv > 0 ? 1 : Math.min(1, pts / n.reqBranchPts)) : lv / n.max, bs.color, ks ? 104 : 92, ks ? 46 : 40)
+    + (ks ? '<span class="rnHex"><span class="rnHexIn"></span></span>' : '<span class="rnDisc"></span>')
+    + '<span class="rnIco">' + n.icon + '</span></span>'
+    + '<div class="rdTitle"><b>' + esc(ks ? n.name.replace('終極天賦・', '') : n.name) + '</b><span>' + bs.icon + ' ' + bs.name + '分支 · ' + (ks ? (lv > 0 ? '已啟用' : '終極天賦') : 'Lv.' + lv + ' / ' + n.max) + '</span></div></div>'
+    + '<div class="rdSegs" style="--bc:' + bs.color + '">' + segs + '</div>'
+    + '<div class="rdBox"><div class="rdBoxHead">目前效果</div><div class="rdBoxVal">' + curTxt + '</div></div>'
+    + '<div class="rdBox rdNext"><div class="rdBoxHead">▼ ' + nextHead + '</div><div class="rdBoxVal">' + nextTxt + '</div></div>'
+    + btn
+    + '<div class="rdActive"><div class="rdBoxHead">目前已生效加成</div><div class="rdChips">' + techActiveChipsHtml() + '</div></div>'
+    + '<button type="button" id="techResetBtn" class="techResetBtn rdReset"' + (!any || lobbyBusy ? ' disabled' : '') + '>🔄 重置科技樹（退還 💎' + refund + '）</button>'
+    + '<p class="rdTip">點選節點查看詳情 · 雙擊節點直接升級</p>';
+}
+function renderTechTree() {
+  const brEl = $('techBranches');
+  if (brEl) {
+    const [cx, cy] = RADIAL_POS.core;
+    brEl.innerHTML = radialLinksSvg()
+      + '<div class="radialCore" style="left:' + (cx / 10) + '%;top:' + (cy / 5.6) + '%"><span class="radialCoreDiamond"><span>💎</span></span><span class="radialCoreName">小島核心</span></div>'
+      + radialLabelsHtml()
+      + TECH_IDS.filter((id) => RADIAL_POS[id]).map(radialNodeHtml).join('');
+  }
+  renderTechDetail();
+}
+function selectTechNode(id) {
+  if (!TECH_NODES[id]) return;
+  selectedTechNode = id;
+  const brEl = $('techBranches');
+  if (brEl) for (const b of brEl.querySelectorAll('[data-technode]')) {
+    const on = b.dataset.technode === id;
+    b.classList.toggle('sel', on);
+    const badge = b.querySelector('.rnBadge');
+    const ring = badge && badge.querySelector('.rnSelRing');
+    if (on && badge && !ring) badge.insertAdjacentHTML('beforeend', '<span class="rnSelRing"></span>');
+    if (!on && ring) ring.remove();
+  }
+  renderTechDetail();
+}
+function tryUpgradeTechNode(id) {
+  const n = TECH_NODES[id];
+  if (!n || lobbyBusy) return;
+  const lv = techLevel(meta.techTree, id);
+  if (lv >= n.max) { showToast('★ 「' + n.name.replace('終極天賦・', '') + '」已滿級', 1.6); return; }
+  if (n.keystone && getBranchPoints(meta.techTree, n.branch) < n.reqBranchPts) { showToast('🔒 還差 ' + (n.reqBranchPts - getBranchPoints(meta.techTree, n.branch)) + ' 級解鎖', 1.6); return; }
+  const cost = techCost(id, lv);
+  if ((meta.diamonds || 0) < cost) { showToast('💎 鑽石不足，需要 💎' + cost, 1.6); return; }
+  lobbyAction('upgrade', { nodeId: id });
+}
+lobbyEl.addEventListener('click', (e) => {
+  const nd = e.target.closest('[data-technode]');
+  if (nd) selectTechNode(nd.dataset.technode);
+});
+lobbyEl.addEventListener('dblclick', (e) => {
+  const nd = e.target.closest('[data-technode]');
+  if (nd) { e.preventDefault(); selectTechNode(nd.dataset.technode); tryUpgradeTechNode(nd.dataset.technode); }
+});
 function techBonusLineHtml(tb) {
   if (!tb || !(tb.dmgPct || tb.ratePct || tb.rangePct)) return '<div class="techBonusLine none">🧬 科技加成：尚未點防禦塔工學科技</div>';
   const pc = (v) => '+' + Math.round((v || 0) * 100) + '%';
@@ -6610,7 +6861,7 @@ function renderInventory() {
     const cur = classInfo(me.playerClass);
     bodyHtml = '<h3>' + (runLocked ? '⚙️ 當局武器科技樹' : '🎭 職業選擇') + ' <span class="n">' + cur.icon + ' 目前職業：' + cur.name + '</span></h3>'
       + '<p class="clsHint">' + (inCombat ? '用金幣強化本場選定職業的武器科技（主技能＋兩條分支），升級後立刻套用（每場從頭開始）。' : runLocked ? '🔒 本場職業分工已鎖定；當局武器科技樹只能在關卡戰鬥中使用金幣升級。' : '在主城選擇你的職業，出征進入關卡後本場鎖定；當局武器科技樹在關卡戰鬥中用金幣升級。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘（對著防禦塔左鍵敲擊直接升級） · <kbd>R</kbd> 開啟科技樹</p>'
-      + '<div class="clsGrid invClsGrid">' + (runLocked ? techTreeCardsHtml() : classCardsHtml('pick')) + '</div>'
+      + '<div class="' + (runLocked ? 'invRunTreeWrap' : 'clsGrid invClsGrid') + '">' + (runLocked ? runTechTreeHtml() : classCardsHtml('pick')) + '</div>'
       + '<h3>💎 舊武器收藏 <span class="n">' + weapons.length + '</span></h3><div class="invList">'
       + (weapons.length ? weapons.map((it) => itemRow(it, null, '')).join('') : '<div class="invEmpty">沒有舊武器收藏（舊武器已停用，賣掉可獲得 💎 鑽石）</div>') + '</div>'
       + '<div class="invFoot"><span>💎 賣掉舊武器收藏可獲得鑽石，回大廳升級角色科技樹與買造型</span></div>';
@@ -6629,6 +6880,7 @@ function renderInventory() {
     + '<span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span><button type="button" class="invCloseBtn" data-act="close" title="關閉背包">✕</button></div></div>'
     + tabBar + bodyHtml + '</div>';
 }
+bindRunTechEvents(invEl);
 invEl.addEventListener('click', (e) => {
   const cu = e.target.closest('[data-clsup]');
   if (cu) { send({ type: 'upgrade_class_skill', cls: cu.dataset.clsup }); return; }

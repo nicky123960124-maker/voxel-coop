@@ -55,7 +55,8 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS owned_mounts JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS equipped_mount TEXT NOT NULL DEFAULT '',
         ADD COLUMN IF NOT EXISTS mailbox JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ADD COLUMN IF NOT EXISTS mail_grants JSONB NOT NULL DEFAULT '[]'::jsonb`);
+        ADD COLUMN IF NOT EXISTS mail_grants JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ADD COLUMN IF NOT EXISTS player_class TEXT NOT NULL DEFAULT 'swordsman'`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -129,6 +130,7 @@ function rowToProfile(r) {
     equippedMount: typeof r.equipped_mount === 'string' ? r.equipped_mount : '',
     mailbox: Array.isArray(parseJsonField(r.mailbox, [])) ? parseJsonField(r.mailbox, []) : [],
     mailGrants: Array.isArray(parseJsonField(r.mail_grants, [])) ? parseJsonField(r.mail_grants, []) : [],
+    playerClass: typeof r.player_class === 'string' && r.player_class ? r.player_class : 'swordsman',
   };
 }
 
@@ -177,7 +179,7 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined }) {
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
@@ -194,6 +196,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         tower_gear_equipped = CASE WHEN $10::boolean THEN $12::jsonb ELSE tower_gear_equipped END,
         cleared_stages = CASE WHEN $13::boolean THEN $14::jsonb ELSE cleared_stages END,
         supply_buffs = CASE WHEN $15::boolean THEN $16::jsonb ELSE supply_buffs END,
+        player_class = CASE WHEN $17::boolean THEN $18::text ELSE player_class END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -204,6 +207,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasDia, hasDia ? Math.max(0, Math.round(diamonds)) : 0,
         hasGear, hasGear ? JSON.stringify(normBag) : '[]', hasGear ? JSON.stringify(normEq) : '{}',
         hasCleared, JSON.stringify(hasCleared ? normalizeClearedStages(clearedStages) : []), hasSupply, JSON.stringify(hasSupply ? normalizeSupplyBuffs(supplyBuffs) : {}),
+        typeof playerClass === 'string' && !!playerClass, typeof playerClass === 'string' ? playerClass : 'swordsman',
       ]);
     return;
   }
@@ -218,6 +222,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasGear) { r.tower_gear_bag = normBag; r.tower_gear_equipped = normEq; }
   if (hasCleared) r.cleared_stages = normalizeClearedStages(clearedStages);
   if (hasSupply) r.supply_buffs = normalizeSupplyBuffs(supplyBuffs);
+  if (typeof playerClass === 'string' && playerClass) r.player_class = playerClass;
   await saveJson();
 }
 

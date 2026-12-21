@@ -27,6 +27,7 @@ import {
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
   TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
+  BUILD_BOUNDS, CORE_TILE, TOWER_IGNORES_PILLAR_LOS, pillarBounds, pillarTileSet, isTileOccupiedByPillar, isBlockedByPillar, rayHitPillar, resolvePillarCollision,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -79,6 +80,7 @@ const DEBUG = process.env.VOXEL_DEBUG === '1';
 
 const game = {
   playerTiles: new Set(), monsterTiles: new Set(), highlandTiles: new Set(), canyonWalls: new Set(),
+  pillars: [], pillarTiles: new Set(), airPolys: {},
   unlockedIslands: 1, awaitingIslandLink: false,
   islandPaths: {}, islandPolys: {}, spawnIslandCursor: 0,
   currentPath: null, poly: null,
@@ -95,6 +97,7 @@ const game = {
 function initWorld() {
   const t = createInitialTiles();
   game.playerTiles = t.playerTiles; game.monsterTiles = t.monsterTiles; game.highlandTiles = new Set(); game.canyonWalls = new Set();
+  game.pillars = []; game.pillarTiles = new Set(); game.airPolys = {};
   game.unlockedIslands = 1; game.awaitingIslandLink = false;
   game.islandPaths = {}; game.islandPolys = {}; game.spawnIslandCursor = 0;
   game.currentPath = null; game.poly = null;
@@ -134,6 +137,282 @@ function computeIslandPaths(ptiles, blocked) {
   }
   return paths;
 }
+
+// ---------- 實體戰術障礙柱子：每場隨機生成（1×1 與 2×2 混合）+ BFS 連通保護 + 飛行怪 A* 繞柱 ----------
+const PILLAR_AIR_PAD = 0.85;
+
+function mulberry32(seedVal) {
+  let t = (seedVal >>> 0) || 0x6d2b79f5;
+  return () => {
+    t = (t + 0x6d2b79f5) | 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function checkPillarsConnectivity(pillarOccupiedSet) {
+  const b = BUILD_BOUNDS;
+  const start = tkey(CORE_TILE.gx, CORE_TILE.gz);
+  if (pillarOccupiedSet.has(start) || game.canyonWalls.has(start)) return false;
+  const visited = new Set([start]);
+  const q = [CORE_TILE.gx, CORE_TILE.gz];
+  let head = 0;
+  while (head < q.length) {
+    const gx = q[head++], gz = q[head++];
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (let i = 0; i < 4; i++) {
+      const nx = gx + dirs[i][0], nz = gz + dirs[i][1];
+      if (nx < b.gxMin || nx > b.gxMax || nz < b.gzMin || nz > b.gzMax) continue;
+      const nk = tkey(nx, nz);
+      if (visited.has(nk) || pillarOccupiedSet.has(nk) || game.canyonWalls.has(nk)) continue;
+      visited.add(nk);
+      q.push(nx, nz);
+    }
+  }
+  for (const isl of MONSTER_ISLANDS) {
+    if (!visited.has(tkey(isl.tile.gx, isl.tile.gz))) return false;
+  }
+  return true;
+}
+
+function generatePillars(seedVal) {
+  const rng = mulberry32(seedVal);
+  const b = BUILD_BOUNDS;
+  // 建立安全保留區：初始玩家島與既有地板 +1 格緩衝、四方向怪物島 3×3 +1 格緩衝、高地與峽谷岩壁
+  const reserved = new Set();
+  const markBuffered = (gx, gz, buf) => {
+    for (let dx = -buf; dx <= buf; dx++) {
+      for (let dz = -buf; dz <= buf; dz++) reserved.add(tkey(gx + dx, gz + dz));
+    }
+  };
+  for (const k of game.playerTiles) {
+    const [gx, gz] = k.split(',').map(Number);
+    markBuffered(gx, gz, 1);
+  }
+  for (const k of game.highlandTiles) {
+    const [gx, gz] = k.split(',').map(Number);
+    markBuffered(gx, gz, 1);
+  }
+  for (const k of game.canyonWalls) reserved.add(k);
+  for (const isl of MONSTER_ISLANDS) {
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) reserved.add(tkey(isl.tile.gx + dx, isl.tile.gz + dz));
+    }
+  }
+
+  const pillars = [];
+  const occupied = new Set();
+  const nearPillar = new Set(); // 與既有柱子保持至少 2 格距離，確保走廊寬敞不卡死
+
+  const tryPlace = (size, minGx, maxGx, minGz, maxGz) => {
+    const hiX = Math.min(maxGx, b.gxMax - size);
+    const loX = Math.max(minGx, b.gxMin + 1);
+    const hiZ = Math.min(maxGz, b.gzMax - size);
+    const loZ = Math.max(minGz, b.gzMin + 1);
+    if (loX > hiX || loZ > hiZ) return false;
+    for (let attempt = 0; attempt < 90; attempt++) {
+      const gx = loX + Math.floor(rng() * (hiX - loX + 1));
+      const gz = loZ + Math.floor(rng() * (hiZ - loZ + 1));
+      let ok = true;
+      const candKeys = [];
+      for (let dx = 0; dx < size && ok; dx++) {
+        for (let dz = 0; dz < size && ok; dz++) {
+          const k = tkey(gx + dx, gz + dz);
+          if (reserved.has(k) || occupied.has(k) || nearPillar.has(k)) { ok = false; break; }
+          candKeys.push(k);
+        }
+      }
+      if (!ok) continue;
+      for (const k of candKeys) occupied.add(k);
+      if (!checkPillarsConnectivity(occupied)) {
+        for (const k of candKeys) occupied.delete(k);
+        continue;
+      }
+      for (let dx = -2; dx < size + 2; dx++) {
+        for (let dz = -2; dz < size + 2; dz++) nearPillar.add(tkey(gx + dx, gz + dz));
+      }
+      const height = r2(size === 2 ? (9.5 + rng() * 3.0) : (8.0 + rng() * 2.5));
+      pillars.push({ id: pillars.length + 1, gx, gz, size, height, style: Math.floor(rng() * 3) });
+      return true;
+    }
+    return false;
+  };
+
+  // 第一批：東方與中圈主要擴建海域（確保開局視野就能看到並遭遇戰術阻擋，1×1 與 2×2 混合）
+  tryPlace(2, 5, 10, -6, 6);
+  tryPlace(1, 5, 11, -5, 5);
+  tryPlace(2, 4, 11, -9, 9);
+  tryPlace(1, 4, 11, -8, 8);
+  tryPlace(1, -9, 9, -9, 9);
+
+  // 第二批：全海域均勻隨機分布（涵蓋北／西／南方向怪物島路徑與外圍海面）
+  const extraSizes = [2, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1];
+  for (const sz of extraSizes) {
+    tryPlace(sz, -15, 15, -15, 15);
+  }
+
+  game.pillars = pillars;
+  game.pillarTiles = pillarTileSet(pillars);
+  recomputeAirPaths();
+}
+
+function buildAirPolyline(pts) {
+  const segLens = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+    segLens.push(l);
+    total += l;
+  }
+  return { pts, segLens, total: Math.max(0.01, total) };
+}
+
+function sampleAirPoly(poly, dist) {
+  if (!poly || !poly.pts || !poly.pts.length) return { x: CORE_POS.x, z: CORE_POS.z, yaw: 0 };
+  if (poly.pts.length === 1) return { x: poly.pts[0].x, z: poly.pts[0].z, yaw: 0 };
+  let rem = Math.max(0, Math.min(poly.total, dist));
+  for (let i = 0; i < poly.segLens.length; i++) {
+    const l = poly.segLens[i];
+    if (rem <= l || i === poly.segLens.length - 1) {
+      const a = poly.pts[i], b = poly.pts[i + 1];
+      const t = l > 1e-6 ? Math.min(1, rem / l) : 1;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
+    }
+    rem -= l;
+  }
+  const last = poly.pts[poly.pts.length - 1];
+  return { x: last.x, z: last.z, yaw: 0 };
+}
+
+function computeAirPoly(startPos, goalPos, pillars) {
+  const sPt = { x: startPos.x, z: startPos.z };
+  const gPt = { x: goalPos.x, z: goalPos.z };
+  if (!pillars || !pillars.length || !isBlockedByPillar(sPt.x, sPt.z, gPt.x, gPt.z, pillars, PILLAR_AIR_PAD)) {
+    return buildAirPolyline([sPt, gPt]);
+  }
+  // 8 方向 A*（1 單位網格，範圍 -38..38），確保飛行怪繞開所有柱子 AABB + PILLAR_AIR_PAD
+  const MIN = -38, MAX = 38, W = MAX - MIN + 1;
+  const blockedGrid = new Uint8Array(W * W);
+  for (const p of pillars) {
+    const b = pillarBounds(p);
+    const x0 = Math.max(MIN, Math.floor(b.minX - PILLAR_AIR_PAD));
+    const x1 = Math.min(MAX, Math.ceil(b.maxX + PILLAR_AIR_PAD));
+    const z0 = Math.max(MIN, Math.floor(b.minZ - PILLAR_AIR_PAD));
+    const z1 = Math.min(MAX, Math.ceil(b.maxZ + PILLAR_AIR_PAD));
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        if (x >= b.minX - PILLAR_AIR_PAD && x <= b.maxX + PILLAR_AIR_PAD && z >= b.minZ - PILLAR_AIR_PAD && z <= b.maxZ + PILLAR_AIR_PAD) {
+          blockedGrid[(x - MIN) * W + (z - MIN)] = 1;
+        }
+      }
+    }
+  }
+  const clamp = (v) => Math.max(MIN, Math.min(MAX, Math.round(v)));
+  const sx = clamp(sPt.x), sz = clamp(sPt.z);
+  const gx = clamp(gPt.x), gz = clamp(gPt.z);
+  const idx = (x, z) => (x - MIN) * W + (z - MIN);
+  const sIdx = idx(sx, sz), gIdx = idx(gx, gz);
+  blockedGrid[sIdx] = 0;
+  blockedGrid[gIdx] = 0;
+
+  const gScore = new Float32Array(W * W).fill(Infinity);
+  const fScore = new Float32Array(W * W).fill(Infinity);
+  const cameFrom = new Int32Array(W * W).fill(-1);
+  const closed = new Uint8Array(W * W);
+  const heap = [];
+  const pushHeap = (node) => {
+    heap.push(node);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (fScore[heap[p]] <= fScore[heap[i]]) break;
+      const tmp = heap[p]; heap[p] = heap[i]; heap[i] = tmp;
+      i = p;
+    }
+  };
+  const popHeap = () => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      while (true) {
+        let l = i * 2 + 1, r = l + 1, sm = i;
+        if (l < heap.length && fScore[heap[l]] < fScore[heap[sm]]) sm = l;
+        if (r < heap.length && fScore[heap[r]] < fScore[heap[sm]]) sm = r;
+        if (sm === i) break;
+        const tmp = heap[i]; heap[i] = heap[sm]; heap[sm] = tmp;
+        i = sm;
+      }
+    }
+    return top;
+  };
+
+  gScore[sIdx] = 0;
+  fScore[sIdx] = Math.hypot(gx - sx, gz - sz);
+  pushHeap(sIdx);
+
+  const dirs = [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.4142],[1,-1,1.4142],[-1,1,1.4142],[-1,-1,1.4142]];
+  let found = false;
+  while (heap.length) {
+    const cur = popHeap();
+    if (closed[cur]) continue;
+    if (cur === gIdx) { found = true; break; }
+    closed[cur] = 1;
+    const cx = Math.floor(cur / W) + MIN;
+    const cz = (cur % W) + MIN;
+    for (let d = 0; d < 8; d++) {
+      const dx = dirs[d][0], dz = dirs[d][1], cost = dirs[d][2];
+      const nx = cx + dx, nz = cz + dz;
+      if (nx < MIN || nx > MAX || nz < MIN || nz > MAX) continue;
+      const nIdx = idx(nx, nz);
+      if (closed[nIdx] || blockedGrid[nIdx]) continue;
+      // 斜角移動需確保兩側正交格皆可通行，避免貼角擦撞柱子
+      if (dx !== 0 && dz !== 0 && (blockedGrid[idx(cx + dx, cz)] || blockedGrid[idx(cx, cz + dz)])) continue;
+      const ng = gScore[cur] + cost;
+      if (ng < gScore[nIdx]) {
+        cameFrom[nIdx] = cur;
+        gScore[nIdx] = ng;
+        fScore[nIdx] = ng + Math.hypot(gx - nx, gz - nz);
+        pushHeap(nIdx);
+      }
+    }
+  }
+  if (!found) return buildAirPolyline([sPt, gPt]);
+  const raw = [];
+  for (let c = gIdx; c !== -1; c = cameFrom[c]) {
+    raw.push({ x: Math.floor(c / W) + MIN, z: (c % W) + MIN });
+  }
+  raw.reverse();
+  raw[0] = sPt;
+  raw[raw.length - 1] = gPt;
+
+  // 視線拉直（String-pulling）：保留最短且完全不碰柱子 AABB + PILLAR_AIR_PAD 的轉折航點
+  const smooth = [raw[0]];
+  let i = 0;
+  while (i < raw.length - 1) {
+    let best = i + 1;
+    for (let j = raw.length - 1; j > i + 1; j--) {
+      if (!isBlockedByPillar(raw[i].x, raw[i].z, raw[j].x, raw[j].z, pillars, PILLAR_AIR_PAD)) {
+        best = j;
+        break;
+      }
+    }
+    smooth.push(raw[best]);
+    i = best;
+  }
+  return buildAirPolyline(smooth);
+}
+
+function recomputeAirPaths() {
+  const out = {};
+  for (const isl of MONSTER_ISLANDS) {
+    out[isl.id] = computeAirPoly(isl.pos, CORE_POS, game.pillars);
+  }
+  game.airPolys = out;
+}
+
 const allIslandsConnected = () => activeIslands().every((isl) => !!game.islandPaths[isl.id]);
 const connectedIslandIds = () => activeIslands().filter((isl) => !!game.islandPolys[isl.id]).map((isl) => isl.id);
 const publicIslands = () => activeIslands().map((isl) => ({
@@ -488,9 +767,10 @@ function spawnMob(kind, wave, opts = null) {
   const islandId = pickSpawnIslandId(opts);
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
   const flying = !!t.flying;
-  const airDist = flying ? Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z) : 0;
+  const airPoly = flying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
+  const airDist = flying ? Math.max(1, airPoly ? airPoly.total : Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z)) : 0;
   const shMax = t.shieldPct ? Math.round(hp * t.shieldPct) : 0;
-  const m = { id: nextMobId++, kind, islandId, flying, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: t.armor || 0, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
+  const m = { id: nextMobId++, kind, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: t.armor || 0, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
   if (!flying) placeMob(m);
   else {
     const dx = CORE_POS.x - isl.pos.x, dz = CORE_POS.z - isl.pos.z;
@@ -893,6 +1173,7 @@ function placeTile(p, msg) {
   if (game.phase !== 'combat') return reject('主城安全島不能擴建地板，請先點中央核心選擇關卡出征');
   if (game.gameover) return reject('遊戲已結束');
   if (game.canyonWalls.has(tkey(gx, gz))) return reject('這裡是天然峽谷岩壁，無法鋪設地板');
+  if (game.pillarTiles.has(tkey(gx, gz))) return reject('柱子阻擋，無法在此鋪設地板');
   if (!canPlaceTile(gx, gz, game.playerTiles, game.monsterTiles)) return reject('這裡不能擴建（要接在自己的島或已擴建的地板旁）');
   if (p.gold < FLOOR_COST) return reject('金幣不足');
   p.gold -= FLOOR_COST;
@@ -1400,7 +1681,9 @@ function firePellet(p, origin, dir, gun, def, mult, pellet) {
     const t = raySphere(origin, dir, mobCenter(m), mobRadius(m));
     if (t !== null && t < bestT) { bestT = t; best = m; }
   }
-  const end = best
+  const pillarHitT = game.pillars.length ? rayHitPillar(origin, dir, bestT, game.pillars) : null;
+  if (pillarHitT !== null && pillarHitT < bestT) { best = null; bestT = pillarHitT; }
+  const end = (best || pillarHitT !== null)
     ? { x: origin.x + dir.x * bestT, y: origin.y + dir.y * bestT, z: origin.z + dir.z * bestT }
     : { x: origin.x + dir.x * 60, y: origin.y + dir.y * 60, z: origin.z + dir.z * 60 };
   broadcast({ type: 'shot', id: p.id, origin, end: { x: r2(end.x), y: r2(end.y), z: r2(end.z) }, hitMob: best ? best.id : null, gunType: gun.weaponType, gunLevel: gun.level, pellet: !!pellet });
@@ -1889,6 +2172,7 @@ function placeTower(p, msg) {
   const { gx: tgx, gz: tgz } = worldToTile(x, z);
   const tKey = tkey(tgx, tgz);
   if (game.canyonWalls.has(tKey)) return reject('這裡是天然峽谷岩壁，無法建造防禦塔');
+  if (game.pillarTiles.has(tKey)) return reject('柱子阻擋，無法在此建造防禦塔');
   // 自動補地板：目標格沒有地板但緊鄰玩家島（海面空位）時，先免費補上這格地板再蓋塔
   const autoFloor = !game.playerTiles.has(tKey);
   if (autoFloor) {
@@ -2476,9 +2760,11 @@ function towerTick(dt, now) {
     const sniperPick = prio === 'strongest' || (prio === 'default' && t.type === 'sniper');
     const charmPick = prio === 'default' && t.type === 'charm';
     const flyingPick = prio === 'flying' && !TOWER_NO_ANTI_AIR.has(t.type);
+    const checkPillarLos = !TOWER_IGNORES_PILLAR_LOS.has(t.type) && game.pillars.length > 0;
     let bestD = Infinity;
     for (const m of mobs) {
       if (m.charmedLeft > 0) continue;
+      if (checkPillarLos && isBlockedByPillar(t.x, t.z, m.x, m.z, game.pillars)) continue;
       // 💜 魅惑免疫中的普通怪不會被迷惑塔選為目標（避免浪費射擊）；Boss 不受影響
       if (t.type === 'charm' && !m.boss && (m.charmImmuneLeft || 0) > 0) continue;
       const d = Math.hypot(m.x - t.x, m.z - t.z);
@@ -2552,6 +2838,7 @@ function towerTick(dt, now) {
         if (m.charmedLeft > 0 || m._dead) continue;
         const dx = m.x - t.x, dz = m.z - t.z, dist = Math.hypot(dx, dz);
         if (dist > st.range) continue;
+        if (game.pillars.length > 0 && isBlockedByPillar(t.x, t.z, m.x, m.z, game.pillars)) continue;
         const dot = dist > 0.01 ? (dx * aimX + dz * aimZ) / dist : 1;
         if (dist <= 1.8 || Math.acos(Math.max(-1, Math.min(1, dot))) <= cone) {
           let flameDmg = (hasTr(st, 'flame_ignite') && m.burnLeft > 0) ? Math.round(st.damage * 1.2) : st.damage;
@@ -2886,13 +3173,13 @@ function towerTick(dt, now) {
           const ox = o.x - target.x, oz = o.z - target.z, along = (ox * fx2 + oz * fz2) / fl;
           if (along <= 0 || along > 4) continue;
           const lat = Math.abs(ox * fz2 - oz * fx2) / fl;
-          if (lat <= 1.2 && along < pd) { pd = along; pt = o; }
+          if (lat <= 1.2 && along < pd && !isBlockedByPillar(t.x, t.z, o.x, o.z, game.pillars)) { pd = along; pt = o; }
         }
         if (pt) { emitGearFx({ kind: 'split', from: to, to: { x: r2(pt.x), y: r2(pt.y + 0.7), z: r2(pt.z) } }); applyTowerHit(t, st, pt, Math.max(1, Math.round(st.damage * 0.5)), by, true); }
       }
       if (t.type === 'mg' && hasTr(st, 'mg_relay') && target._dead) {
         let rt = null;
-        for (const o of mobs) { if (o._dead || o.charmedLeft > 0) continue; if (Math.hypot(o.x - t.x, o.z - t.z) > st.range) continue; if (!rt || o.progress > rt.progress) rt = o; }
+        for (const o of mobs) { if (o._dead || o.charmedLeft > 0) continue; if (Math.hypot(o.x - t.x, o.z - t.z) > st.range) continue; if (game.pillars.length > 0 && isBlockedByPillar(t.x, t.z, o.x, o.z, game.pillars)) continue; if (!rt || o.progress > rt.progress) rt = o; }
         if (rt) { emitGearFx({ kind: 'split', from, to: { x: r2(rt.x), y: r2(rt.y + 0.7), z: r2(rt.z) } }); applyTowerHit(t, st, rt, Math.max(1, Math.round(st.damage * 0.55)), by, true); }
       }
       if (t.type === 'sniper') {
@@ -2916,7 +3203,7 @@ function towerTick(dt, now) {
             if (o === target || o._dead || o.charmedLeft > 0) continue;
             const ox = o.x - target.x, oz = o.z - target.z, along = (ox * fx2 + oz * fz2) / fl;
             if (along <= 0 || along > pDist) continue;
-            if (Math.abs(ox * fz2 - oz * fx2) / fl <= 1.1) {
+            if (Math.abs(ox * fz2 - oz * fx2) / fl <= 1.1 && !isBlockedByPillar(t.x, t.z, o.x, o.z, game.pillars)) {
               emitGearFx({ kind: 'split', from: to, to: { x: r2(o.x), y: r2(o.y + 0.7), z: r2(o.z) } });
               applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * pMult)), by, true);
             }
@@ -3969,7 +4256,7 @@ function launchLeftSec() { return game.phase === 'launching' ? Math.max(0, Math.
 function resultLeftSec() { return (game.phase === 'victory' || game.phase === 'gameover') ? Math.max(0, Math.ceil(game.resultLeft)) : 0; }
 function phaseInfo() {
   return {
-    phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
+    phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed, pillars: game.pillars,
     launchStage: game.launchStage, launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
     result: game.result, resultLeft: resultLeftSec(),
     retreatVotes: [...game.retreatVotes],
@@ -4071,6 +4358,7 @@ function beginStageCombat() {
     game.highlandTiles = lay.highlandTiles;
     game.canyonWalls = lay.canyonWalls;
   }
+  generatePillars(game.landmarkSeed);
   setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
   if (game.currentPath) game.crystalState = 'ready';
   resetPlayersForNewRun();
@@ -4630,6 +4918,7 @@ wss.on('connection', (ws) => {
 
     if (msg.type === 'move') {
       me.x = num(msg.x, me.x); me.y = num(msg.y, me.y); me.z = num(msg.z, me.z);
+      if (game.pillars.length) { const pc = resolvePillarCollision(me.x, me.z, 0.55, game.pillars, me.y); me.x = pc.x; me.z = pc.z; }
       me.yaw = num(msg.yaw, me.yaw);
       // 坐騎飛行：只有擁有坐騎的玩家能進入騎乘；y 放寬到地面上方約 12 格，避免飛行中被視為異常
       const ownMount = !!validEquippedMount(me.equippedMount, normalizeOwnedMounts(me.ownedMounts));
@@ -4848,6 +5137,7 @@ setInterval(() => {
             const step = Math.min(dist - reach * 0.8, m.speed * 1.15 * sdt);
             m.x += (dx / dist) * step;
             m.z += (dz / dist) * step;
+            if (game.pillars.length) { const fc = resolvePillarCollision(m.x, m.z, PILLAR_AIR_PAD, game.pillars, FLYING_MOB_Y); m.x = fc.x; m.z = fc.z; }
             m.y = FLYING_MOB_Y;
           } else if (dist <= reach) {
             m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
@@ -4962,11 +5252,17 @@ setInterval(() => {
     if (!m.blockedBySoldier && !m.blockedByPlayer && !m.blockedByCharmed && slow > 0) {
       m.progress += m.speed * slow * frenzyMult * sdt;
       if (m.flying) {
-        const ratio = Math.min(1, m.progress / Math.max(1, m.airDist));
-        m.x = m.airStartX + (CORE_POS.x - m.airStartX) * ratio;
-        m.z = m.airStartZ + (CORE_POS.z - m.airStartZ) * ratio;
-        m.y = FLYING_MOB_Y;
-        m.yaw = Math.atan2(CORE_POS.x - m.airStartX, CORE_POS.z - m.airStartZ);
+        const ap = m.airPoly || game.airPolys[m.islandId || 0];
+        if (ap) {
+          const pt = sampleAirPoly(ap, m.progress);
+          m.x = pt.x; m.z = pt.z; m.y = FLYING_MOB_Y; m.yaw = pt.yaw;
+        } else {
+          const ratio = Math.min(1, m.progress / Math.max(1, m.airDist));
+          m.x = m.airStartX + (CORE_POS.x - m.airStartX) * ratio;
+          m.z = m.airStartZ + (CORE_POS.z - m.airStartZ) * ratio;
+          m.y = FLYING_MOB_Y;
+          m.yaw = Math.atan2(CORE_POS.x - m.airStartX, CORE_POS.z - m.airStartZ);
+        }
       } else {
         placeMob(m);
       }

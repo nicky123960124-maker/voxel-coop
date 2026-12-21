@@ -1842,3 +1842,164 @@ export const AURA_COMBO_BONUS = 0.40;
 export function getCombosForTower(towerType) {
   return TOWER_COMBOS.filter((c) => c.towers.includes(towerType));
 }
+
+// ---------- 實體戰術障礙柱子系統（1×1 與 2×2 混合，全海域隨機分布） ----------
+// 可越過柱子視線的防禦塔（高拋／迫擊砲／全圖空襲／範圍法術／光環／駐守與地面陷阱）
+// 其餘直線射擊塔（mg, ice, sniper, flamethrower, charm）會被柱子擋住視線
+export const TOWER_IGNORES_PILLAR_LOS = new Set(['cannon', 'sky_cannon', 'tesla', 'aura', 'barracks', 'spikes']);
+
+export function pillarBounds(p) {
+  const size = p && p.size === 2 ? 2 : 1;
+  const half = TILE_SIZE * 0.5;
+  const minX = p.gx * TILE_SIZE - half;
+  const maxX = (p.gx + size - 1) * TILE_SIZE + half;
+  const minZ = p.gz * TILE_SIZE - half;
+  const maxZ = (p.gz + size - 1) * TILE_SIZE + half;
+  const height = (p && typeof p.height === 'number' && p.height > 0) ? p.height : (size === 2 ? 10.5 : 8.8);
+  return {
+    minX, maxX, minZ, maxZ,
+    cx: (minX + maxX) * 0.5,
+    cz: (minZ + maxZ) * 0.5,
+    width: size * TILE_SIZE,
+    height,
+    topY: FLOOR_Y + height,
+  };
+}
+
+export function pillarTileSet(pillars) {
+  const s = new Set();
+  if (!Array.isArray(pillars)) return s;
+  for (const p of pillars) {
+    const sz = p && p.size === 2 ? 2 : 1;
+    for (let dx = 0; dx < sz; dx++) {
+      for (let dz = 0; dz < sz; dz++) {
+        s.add(tkey(p.gx + dx, p.gz + dz));
+      }
+    }
+  }
+  return s;
+}
+
+export function isTileOccupiedByPillar(gx, gz, pillarsOrSet) {
+  if (!pillarsOrSet) return false;
+  const k = tkey(gx, gz);
+  if (pillarsOrSet instanceof Set) return pillarsOrSet.has(k);
+  if (Array.isArray(pillarsOrSet)) {
+    for (const p of pillarsOrSet) {
+      const sz = p && p.size === 2 ? 2 : 1;
+      if (gx >= p.gx && gx < p.gx + sz && gz >= p.gz && gz < p.gz + sz) return true;
+    }
+  }
+  return false;
+}
+
+// 2D 線段 (x1,z1)->(x2,z2) 與 AABB [minX,maxX]×[minZ,maxZ] 相交檢測（Slab Method）
+export function segmentIntersectsAABB2D(x1, z1, x2, z2, minX, maxX, minZ, maxZ) {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  let tmin = 0;
+  let tmax = 1;
+  if (Math.abs(dx) < 1e-8) {
+    if (x1 < minX || x1 > maxX) return false;
+  } else {
+    let tx1 = (minX - x1) / dx;
+    let tx2 = (maxX - x1) / dx;
+    if (tx1 > tx2) { const tmp = tx1; tx1 = tx2; tx2 = tmp; }
+    tmin = Math.max(tmin, tx1);
+    tmax = Math.min(tmax, tx2);
+    if (tmin > tmax) return false;
+  }
+  if (Math.abs(dz) < 1e-8) {
+    if (z1 < minZ || z1 > maxZ) return false;
+  } else {
+    let tz1 = (minZ - z1) / dz;
+    let tz2 = (maxZ - z1) / dz;
+    if (tz1 > tz2) { const tmp = tz1; tz1 = tz2; tz2 = tmp; }
+    tmin = Math.max(tmin, tz1);
+    tmax = Math.min(tmax, tz2);
+    if (tmin > tmax) return false;
+  }
+  return tmax >= 0 && tmin <= 1;
+}
+
+export function isBlockedByPillar(x1, z1, x2, z2, pillars, pad = 0.05) {
+  if (!Array.isArray(pillars) || !pillars.length) return false;
+  for (const p of pillars) {
+    const b = pillarBounds(p);
+    if (segmentIntersectsAABB2D(x1, z1, x2, z2, b.minX - pad, b.maxX + pad, b.minZ - pad, b.maxZ + pad)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// 3D 射線 (origin + t*dir, 0 <= t <= maxT) 檢測是否撞到任何柱子，回傳最近交點 t 或 null
+export function rayHitPillar(origin, dir, maxT, pillars) {
+  if (!Array.isArray(pillars) || !pillars.length) return null;
+  let bestT = null;
+  for (const p of pillars) {
+    const b = pillarBounds(p);
+    const minY = -2, maxY = b.topY;
+    let tmin = 0, tmax = maxT;
+    const axes = [
+      [origin.x, dir.x, b.minX, b.maxX],
+      [origin.y, dir.y, minY, maxY],
+      [origin.z, dir.z, b.minZ, b.maxZ],
+    ];
+    let hit = true;
+    for (const [o, d, mn, mx] of axes) {
+      if (Math.abs(d) < 1e-8) {
+        if (o < mn || o > mx) { hit = false; break; }
+      } else {
+        let t1 = (mn - o) / d;
+        let t2 = (mx - o) / d;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) { hit = false; break; }
+      }
+    }
+    if (hit && tmin >= 0 && tmin <= maxT && (bestT === null || tmin < bestT)) {
+      bestT = tmin;
+    }
+  }
+  return bestT;
+}
+
+// 玩家／飛行物圓形對柱子 AABB 的推開碰撞（回傳推開後座標與是否碰撞）
+export function resolvePillarCollision(x, z, radius, pillars, y = FLOOR_Y) {
+  if (!Array.isArray(pillars) || !pillars.length) return { x, z, hit: false };
+  let px = x, pz = z, hit = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const p of pillars) {
+      const b = pillarBounds(p);
+      if (y >= b.topY + 0.1) continue;
+      const cx = Math.max(b.minX, Math.min(px, b.maxX));
+      const cz = Math.max(b.minZ, Math.min(pz, b.maxZ));
+      const dx = px - cx;
+      const dz = pz - cz;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        hit = true;
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          px += (dx / dist) * push;
+          pz += (dz / dist) * push;
+        } else {
+          // 圓心剛好在 AABB 內部：往最近的邊推開
+          const dLeft = Math.abs(px - b.minX);
+          const dRight = Math.abs(b.maxX - px);
+          const dTop = Math.abs(pz - b.minZ);
+          const dBottom = Math.abs(b.maxZ - pz);
+          const m = Math.min(dLeft, dRight, dTop, dBottom);
+          if (m === dLeft) px = b.minX - radius;
+          else if (m === dRight) px = b.maxX + radius;
+          else if (m === dTop) pz = b.minZ - radius;
+          else pz = b.maxZ + radius;
+        }
+      }
+    }
+  }
+  return { x: px, z: pz, hit };
+}

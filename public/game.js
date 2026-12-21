@@ -14,6 +14,7 @@ import {
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
   TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
+  FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -341,7 +342,6 @@ function rebuildTileInstanced() {
   trimInst.instanceMatrix.needsUpdate = true; if (trimInst.instanceColor) trimInst.instanceColor.needsUpdate = true;
   topInst.frustumCulled = false; sideInst.frustumCulled = false; trimInst.frustumCulled = false;
   tileInstGroup.add(topInst, sideInst, trimInst);
-  if (typeof updateBiomeLandmarkVisibility === 'function') updateBiomeLandmarkVisibility();
 }
 
 function makeTileMesh(gx, gz, kind) {
@@ -497,10 +497,12 @@ function buildFlowers(biome = currentBiome) {
   emitInst(glowParts, biome === 'hell' ? 0xb71c1c : biome === 'tundra' ? 0x0284c7 : 0x6d28d9);
 }
 
-// ---------- 地區專屬場景布置與水晶底座風格（純視覺，不擋路也不佔玩家建造地塊）----------
-let dynamicBiomeLandmarks = []; // { group, x, z, halfW }
+// ---------- 實體戰術障礙柱子（由伺服器權威生成，1×1 與 2×2 混合，不隱藏、實體阻擋）----------
+const solidPillarGroup = new THREE.Group();
+scene.add(solidPillarGroup);
+let solidPillars = [];
+let pillarTileSetLocal = new Set();
 let currentLandmarkSeed = 0;
-const LANDMARK_CLEARANCE = 1.6; // 裝飾柱/浮島外緣與地板外緣至少保留 1.6 單位淨空水面
 
 function mulberry32(seedVal) {
   let t = (seedVal >>> 0) || 0x6d2b79f5;
@@ -512,67 +514,79 @@ function mulberry32(seedVal) {
   };
 }
 
-function isLandmarkBlockedByTiles(x, z, halfW, extraMargin = LANDMARK_CLEARANCE) {
-  const reach = halfW + TILE_SIZE * 0.5 + extraMargin;
-  const minGx = Math.floor((x - reach) / TILE_SIZE);
-  const maxGx = Math.ceil((x + reach) / TILE_SIZE);
-  const minGz = Math.floor((z - reach) / TILE_SIZE);
-  const maxGz = Math.ceil((z + reach) / TILE_SIZE);
-  for (let gx = minGx; gx <= maxGx; gx++) {
-    for (let gz = minGz; gz <= maxGz; gz++) {
-      const k = tkey(gx, gz);
-      if (playerTiles.has(k) || monsterTiles.has(k) || highlandTiles.has(k) || canyonWalls.has(k) || pendingTiles.has(k)) {
-        const tx = gx * TILE_SIZE, tz = gz * TILE_SIZE;
-        if (Math.abs(x - tx) < reach && Math.abs(z - tz) < reach) return true;
+function pillarPaletteForBiome(biome) {
+  if (biome === 'hell') return { base: 0x1c1417, shaft: 0x2b1b21, trim: 0x451a1f, glow: 0xff5722, emissive: 0xd84315 };
+  if (biome === 'tundra') return { base: 0x3b5b75, shaft: 0x7ab4d8, trim: 0xdbeafe, glow: 0x38bdf8, emissive: 0x0284c7 };
+  if (biome === 'plains') return { base: 0x4b5563, shaft: 0x64748b, trim: 0x4d7c0f, glow: 0x4ade80, emissive: 0x15803d };
+  if (biome === 'sky' || biome === 'sky_islands') return { base: 0x94a3b8, shaft: 0xe2e8f0, trim: 0xf59e0b, glow: 0x38bdf8, emissive: 0x0284c7 };
+  if (biome === 'boss_rush') return { base: 0x1e131a, shaft: 0x38192a, trim: 0x7f1d1d, glow: 0xf43f5e, emissive: 0xbe123c };
+  if (biome === 'canyon') return { base: 0x5c2d16, shaft: 0x92400e, trim: 0xd97706, glow: 0xfbbf24, emissive: 0xb45309 };
+  // endless / default
+  return { base: 0x1e1b4b, shaft: 0x312e81, trim: 0x4f46e5, glow: 0xc084fc, emissive: 0x7c3aed };
+}
+
+function buildSolidPillars(pillars = solidPillars, biome = currentBiome) {
+  clearGroupMeshes(solidPillarGroup);
+  if (!Array.isArray(pillars) || !pillars.length || biome === 'hub') return;
+  const pal = pillarPaletteForBiome(biome);
+  const baseMat = new THREE.MeshLambertMaterial({ color: pal.base });
+  const shaftMat = new THREE.MeshLambertMaterial({ color: pal.shaft });
+  const trimMat = new THREE.MeshLambertMaterial({ color: pal.trim });
+  const glowMat = new THREE.MeshLambertMaterial({ color: pal.glow, emissive: pal.emissive, emissiveIntensity: 0.75 });
+
+  const addPart = (parent, w, h, d, mat, x, y, z, ry = 0) => {
+    const m = new THREE.Mesh(boxGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    if (ry) m.rotation.y = ry;
+    m.castShadow = true; m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+
+  for (const p of pillars) {
+    const b = pillarBounds(p);
+    const w = b.width;
+    const h = b.height;
+    const grp = new THREE.Group();
+    grp.position.set(b.cx, 0, b.cz);
+
+    // 1. 水下至地面基座（完整填滿 1×1 或 2×2 佔地格，清楚標示禁止建造範圍）
+    addPart(grp, w - 0.08, FLOOR_Y + 1.8, w - 0.08, baseMat, 0, (FLOOR_Y - 1.8) * 0.5 + 0.1, 0);
+    // 2. 地面階梯底座環
+    addPart(grp, w - 0.12, 0.55, w - 0.12, trimMat, 0, FLOOR_Y + 0.28, 0);
+    // 3. 高大主柱體（高於飛行怪高度 FLYING_MOB_Y，視覺上明顯遮擋塔視線與飛行路線）
+    const shaftW = p.size === 2 ? w * 0.84 : w * 0.78;
+    addPart(grp, shaftW, h - 0.9, shaftW, shaftMat, 0, FLOOR_Y + 0.55 + (h - 0.9) * 0.5, 0);
+    // 4. 2×2 巨柱加裝四角強化扶壁，讓 2×2 與 1×1 結構差異一目了然
+    if (p.size === 2) {
+      const off = w * 0.42;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        addPart(grp, 0.55, h * 0.72, 0.55, baseMat, sx * off, FLOOR_Y + 0.55 + h * 0.36, sz * off);
       }
     }
+    // 5. 飛行高度能量光環帶（位於 FLYING_MOB_Y 附近）
+    const bandY = Math.min(FLOOR_Y + h - 1.4, FLYING_MOB_Y + 0.3);
+    addPart(grp, shaftW + 0.14, 0.42, shaftW + 0.14, glowMat, 0, bandY, 0);
+    // 6. 柱頂石冠與懸浮發光水晶
+    const capY = FLOOR_Y + h;
+    addPart(grp, w * 0.92, 0.52, w * 0.92, trimMat, 0, capY - 0.2, 0);
+    const crySize = p.size === 2 ? 1.15 : 0.72;
+    addPart(grp, crySize, crySize * 1.35, crySize, glowMat, 0, capY + crySize * 0.85, 0, Math.PI / 4);
+
+    solidPillarGroup.add(grp);
   }
-  return false;
 }
 
-function updateBiomeLandmarkVisibility() {
-  if (!dynamicBiomeLandmarks.length) return;
-  for (const lm of dynamicBiomeLandmarks) {
-    lm.group.visible = !isLandmarkBlockedByTiles(lm.x, lm.z, lm.halfW, LANDMARK_CLEARANCE);
-  }
+function syncSolidPillars(pillars) {
+  solidPillars = Array.isArray(pillars) ? pillars : [];
+  pillarTileSetLocal = pillarTileSet(solidPillars);
+  buildSolidPillars(solidPillars, currentBiome);
 }
 
-function pickRandomLandmarkSpots(count, makeSpec, rng) {
-  const placed = [];
-  for (let i = 0; i < count; i++) {
-    const spec = makeSpec(i, rng);
-    const halfW = spec.halfW;
-    let chosen = null;
-    for (let attempt = 0; attempt < 90; attempt++) {
-      // 在玩家島與外圍海面之間隨機分布（確保視野可見且避開核心、四方向怪物島與初始橋道）
-      const angle = rng() * Math.PI * 2;
-      const radius = 14 + rng() * 24;
-      const x = Math.round(Math.max(-36, Math.min(38, Math.cos(angle) * radius + 4)) * 10) / 10;
-      const z = Math.round(Math.max(-34, Math.min(34, Math.sin(angle) * radius)) * 10) / 10;
-      if (Math.max(Math.abs(x - CORE_POS.x), Math.abs(z - CORE_POS.z)) < 7.5 + halfW) continue;
-      let nearIsland = false;
-      for (const isl of MONSTER_ISLANDS) {
-        if (Math.max(Math.abs(x - isl.pos.x), Math.abs(z - isl.pos.z)) < 6.0 + halfW) { nearIsland = true; break; }
-      }
-      if (nearIsland) continue;
-      if (x >= -2 && x <= 30 && Math.abs(z) < 6.2 + halfW) continue;
-      if (isLandmarkBlockedByTiles(x, z, halfW, LANDMARK_CLEARANCE + 0.6)) continue;
-      let tooClose = false;
-      for (const p of placed) {
-        if (Math.hypot(x - p.x, z - p.z) < halfW + p.halfW + 6.5) { tooClose = true; break; }
-      }
-      if (tooClose) continue;
-      chosen = { ...spec, x, z };
-      break;
-    }
-    if (chosen) placed.push(chosen);
-  }
-  return placed;
-}
-
+// ---------- 地區專屬場景布置與水晶底座風格（純遠景／核心底座裝飾，完全位於可建造區外圍）----------
 function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'undefined' && hub.landmarkSeed) || 0) {
   clearGroupMeshes(biomeLandmarkGroup);
-  dynamicBiomeLandmarks = [];
   const effectiveSeed = (lSeed >>> 0) || ((Math.random() * 0xffffffff) >>> 0) || 1;
   currentLandmarkSeed = (lSeed >>> 0);
   // 同步調整核心水晶底座配色（不同地區底座材質不同）
@@ -587,7 +601,7 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
   if (biome === 'hub') { biomeLandmarkGroup.visible = false; return; }
   biomeLandmarkGroup.visible = true;
 
-  const addBoxTo = (parent, w, h, d, color, x, y, z, emissive = 0, ry = 0) => {
+  const addBox = (w, h, d, color, x, y, z, emissive = 0, ry = 0) => {
     const mat = emissive
       ? new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: 0.65 })
       : new THREE.MeshLambertMaterial({ color });
@@ -596,20 +610,23 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
     mesh.position.set(x, y, z);
     if (ry) mesh.rotation.y = ry;
     mesh.castShadow = true; mesh.receiveShadow = true;
-    parent.add(mesh);
+    biomeLandmarkGroup.add(mesh);
     return mesh;
   };
-  const addBox = (w, h, d, color, x, y, z, emissive = 0, ry = 0) => addBoxTo(biomeLandmarkGroup, w, h, d, color, x, y, z, emissive, ry);
-  const addDynamic = (x, z, halfW, buildFn) => {
-    const grp = new THREE.Group();
-    buildFn(grp);
-    biomeLandmarkGroup.add(grp);
-    dynamicBiomeLandmarks.push({ group: grp, x, z, halfW });
+  const rng = mulberry32(effectiveSeed ^ 0x9e3779b9);
+
+  // 遠景地標一律放在可建造區（±36）外圍的遠海環帶（半徑 46..58），不與實體戰術柱子混淆
+  const pickHorizonSpots = (count) => {
+    const pts = [];
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.45;
+      const rad = 46 + rng() * 12;
+      pts.push({ x: Math.cos(ang) * rad, z: Math.sin(ang) * rad });
+    }
+    return pts;
   };
-  const rng = mulberry32(effectiveSeed);
 
   if (biome === 'tundra') {
-    // ❄️ 冰原：核心周圍冰錐拱柱 + 外圍隨機漂浮冰山與冰柱
     for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
       addBox(0.38, 2.3, 0.38, 0x7dd3fc, CORE_POS.x + ox, CORE_POS.y + 1.15, CORE_POS.z + oz, 0x0284c7, Math.PI / 4);
     }
@@ -617,19 +634,12 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
       addBox(0.65, 3.2, 0.65, 0x93c5fd, CRYSTAL_POS.x + ox, CRYSTAL_POS.y + 1.6, CRYSTAL_POS.z + oz, 0x0369a1);
       addBox(0.4, 1.4, 0.4, 0xe0f2fe, CRYSTAL_POS.x + ox, CRYSTAL_POS.y + 3.8, CRYSTAL_POS.z + oz, 0x38bdf8);
     }
-    const icebergs = pickRandomLandmarkSpots(8, (_, r) => {
-      const w = 3.4 + r() * 1.2, h = 3.2 + r() * 2.2;
-      return { w, h, halfW: w * 0.5 };
-    }, rng);
-    for (const { x, z, w, h, halfW } of icebergs) {
-      addDynamic(x, z, halfW, (g) => {
-        addBoxTo(g, w, 1.4, w * 0.9, 0xdbeafe, x, FLOOR_Y - 1.2, z);
-        addBoxTo(g, w * 0.55, h, w * 0.55, 0xbae6fd, x, FLOOR_Y - 0.5 + h / 2, z, 0x0284c7, 0.35);
-        addBoxTo(g, w * 0.28, h * 0.65, w * 0.28, 0xe0f2fe, x + w * 0.22, FLOOR_Y - 0.5 + h * 0.32, z - w * 0.15, 0x38bdf8);
-      });
+    for (const { x, z } of pickHorizonSpots(8)) {
+      const w = 5.0 + rng() * 2.2, h = 5.0 + rng() * 3.5;
+      addBox(w, 1.8, w * 0.9, 0xdbeafe, x, FLOOR_Y - 1.3, z);
+      addBox(w * 0.55, h, w * 0.55, 0xbae6fd, x, FLOOR_Y - 0.5 + h / 2, z, 0x0284c7, 0.35);
     }
   } else if (biome === 'hell') {
-    // 🔥 地獄：核心旁黑曜石熔岩火盆 + 怪物島黑曜石角門 + 外圍隨機火山岩柱
     for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
       addBox(0.5, 1.9, 0.5, 0x1c1417, CORE_POS.x + ox, CORE_POS.y + 0.95, CORE_POS.z + oz);
       addBox(0.36, 0.45, 0.36, 0xff5722, CORE_POS.x + ox, CORE_POS.y + 2.1, CORE_POS.z + oz, 0xd84315);
@@ -638,49 +648,24 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
     addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z + 2.3);
     addBox(0.9, 0.9, 5.8, 0x2a181e, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z);
     addBox(0.5, 0.5, 4.6, 0xff6d00, CRYSTAL_POS.x + 2.5, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z, 0xe65100);
-    const crags = pickRandomLandmarkSpots(8, (_, r) => {
-      const w = 3.2 + r() * 1.1, h = 4.5 + r() * 2.5;
-      return { w, h, halfW: w * 0.5 };
-    }, rng);
-    for (const { x, z, w, h, halfW } of crags) {
-      addDynamic(x, z, halfW, (g) => {
-        addBoxTo(g, w, 1.5, w, 0x1c1417, x, FLOOR_Y - 1.2, z);
-        addBoxTo(g, w * 0.52, h, w * 0.52, 0x291c20, x, FLOOR_Y - 0.5 + h / 2, z);
-        addBoxTo(g, w * 0.24, h * 0.35, w * 0.24, 0xff5722, x, FLOOR_Y - 0.5 + h + h * 0.12, z, 0xff3d00);
-      });
+    for (const { x, z } of pickHorizonSpots(8)) {
+      const w = 4.6 + rng() * 1.8, h = 6.5 + rng() * 3.5;
+      addBox(w, 1.8, w, 0x1c1417, x, FLOOR_Y - 1.2, z);
+      addBox(w * 0.52, h, w * 0.52, 0x291c20, x, FLOOR_Y - 0.5 + h / 2, z);
+      addBox(w * 0.24, h * 0.28, w * 0.24, 0xff5722, x, FLOOR_Y - 0.5 + h + h * 0.1, z, 0xff3d00);
     }
   } else if (biome === 'plains') {
-    // 🌿 平原：核心四角溫馨木石燈柱 + 外圍隨機浮空綠樹小島
     for (const [ox, oz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) {
       addBox(0.28, 1.7, 0.28, 0x7c5434, CORE_POS.x + ox, CORE_POS.y + 0.85, CORE_POS.z + oz);
       addBox(0.42, 0.42, 0.42, 0xfef08a, CORE_POS.x + ox, CORE_POS.y + 1.85, CORE_POS.z + oz, 0xf59e0b);
     }
-    const islets = pickRandomLandmarkSpots(6, () => ({ halfW: 1.7 }), rng);
-    for (const { x, z, halfW } of islets) {
-      addDynamic(x, z, halfW, (g) => {
-        addBoxTo(g, 3.4, 0.8, 3.4, 0x5cb85c, x, FLOOR_Y - 0.8, z);
-        addBoxTo(g, 3.2, 1.0, 3.2, 0x8b6b4a, x, FLOOR_Y - 1.7, z);
-        addBoxTo(g, 0.55, 2.4, 0.55, 0x6d4c33, x, FLOOR_Y + 0.8, z);
-        addBoxTo(g, 2.2, 1.6, 2.2, 0x3f9a3a, x, FLOOR_Y + 2.4, z);
-        addBoxTo(g, 1.4, 1.0, 1.4, 0x5cc24a, x, FLOOR_Y + 3.5, z);
-      });
-    }
-  } else {
-    // ☁️ 天空島 / 👹 Boss 連戰 / 🏔️ 峽谷 / 🌌 無盡：每場隨機位置浮空方尖碑柱（避開地板且擴建靠近時自動隱藏防穿模）
-    const obCol = isSky ? 0xf8fafc : biome === 'boss_rush' ? 0x2a1420 : biome === 'canyon' ? 0x78350f : 0x1e1b4b;
-    const glowCol = isSky ? 0x38bdf8 : biome === 'boss_rush' ? 0xf43f5e : biome === 'canyon' ? 0xfbbf24 : 0xa855f7;
-    const pts = pickRandomLandmarkSpots(7, (_, r) => ({
-      halfW: 0.75,
-      h: 4.8 + r() * 2.0,
-    }), rng);
-    for (const { x, z, halfW, h } of pts) {
-      addDynamic(x, z, halfW, (g) => {
-        addBoxTo(g, 1.4, h, 1.4, obCol, x, FLOOR_Y - 0.8 + h / 2, z);
-        addBoxTo(g, 0.7, 0.7, 0.7, glowCol, x, FLOOR_Y - 0.8 + h + 0.55, z, glowCol, Math.PI / 4);
-      });
+    for (const { x, z } of pickHorizonSpots(6)) {
+      addBox(4.4, 0.9, 4.4, 0x5cb85c, x, FLOOR_Y - 0.8, z);
+      addBox(4.0, 1.1, 4.0, 0x8b6b4a, x, FLOOR_Y - 1.7, z);
+      addBox(0.7, 3.0, 0.7, 0x6d4c33, x, FLOOR_Y + 1.1, z);
+      addBox(2.8, 2.0, 2.8, 0x3f9a3a, x, FLOOR_Y + 3.0, z);
     }
   }
-  updateBiomeLandmarkVisibility();
 }
 
 // ---------- 核心水晶 & 多方向怪物水晶（最多 4 座）----------
@@ -2530,8 +2515,21 @@ function findDismantleTarget() {
   return best;
 }
 
+let ghostRejectReason = '';
+function setBuildRejectHint(reason) {
+  let el = document.getElementById('buildRejectHint');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'buildRejectHint';
+    el.style.cssText = 'position:fixed;left:50%;top:56%;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:rgba(185,28,28,0.88);color:#fff;font-size:13px;font-weight:700;pointer-events:none;z-index:25;border:1px solid rgba(254,202,202,0.55);display:none;';
+    document.body.appendChild(el);
+  }
+  if (reason) { el.textContent = '🚫 ' + reason; el.style.display = 'block'; }
+  else { el.style.display = 'none'; }
+}
 function updateGhost() {
-  if (!buildMode) { ghost.visible = false; hideRangeRing(); return; }
+  ghostRejectReason = '';
+  if (!buildMode) { ghost.visible = false; hideRangeRing(); setBuildRejectHint(''); return; }
   hideRangeRing();
   // 瞄準已蓋好的砲台（任何建造工具，包括 [6] 拆砲台）：顯示該塔目前實際射程
   if (buildType !== 'removeTower') {
@@ -2585,7 +2583,10 @@ function updateGhost() {
     if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 8);
     const { gx, gz } = worldToTile(hit.x, hit.z);
     ghostCell = { gx, gz };
-    ghostValid = canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST;
+    const floorPillarBlocked = pillarTileSetLocal.has(tkey(gx, gz));
+    ghostValid = !floorPillarBlocked && !canyonWalls.has(tkey(gx, gz)) && canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST;
+    if (floorPillarBlocked) ghostRejectReason = '柱子阻擋，無法鋪設地板';
+    setBuildRejectHint(ghostRejectReason);
     ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
     const c = tileToWorld(gx, gz);
     ghost.position.set(c.x, FLOOR_Y, c.z);
@@ -2609,10 +2610,13 @@ function updateGhost() {
   const { gx: cgx, gz: cgz } = worldToTile(x, z);
   const ck = tkey(cgx, cgz);
   // 自動補地板：該格沒地板但緊鄰玩家島 → 視為合法，預覽會同時顯示半透明底座地板
-  const autoFloor = !playerTiles.has(ck) && canPlaceTile(cgx, cgz, playerTiles, monsterTiles);
+  const towerPillarBlocked = pillarTileSetLocal.has(ck);
+  const autoFloor = !towerPillarBlocked && !canyonWalls.has(ck) && !playerTiles.has(ck) && canPlaceTile(cgx, cgz, playerTiles, monsterTiles);
   const planTiles = autoFloor ? new Set(playerTiles).add(ck) : playerTiles;
   ghostFloor.visible = autoFloor;
-  ghostValid = (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost;
+  ghostValid = !towerPillarBlocked && !canyonWalls.has(ck) && (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost;
+  if (towerPillarBlocked) ghostRejectReason = '柱子阻擋，無法建造防禦塔';
+  setBuildRejectHint(ghostRejectReason);
   if (autoFloor && (ck === '0,0' || isAnyMonsterCrystalTile(cgx, cgz, gs.unlockedIslands || 1))) ghostValid = false;
   if (ghostValid) {
     const occ = towerTilesOf(others);
@@ -2680,7 +2684,7 @@ function tryPlace(quiet = false) {
     return;
   }
   if (buildType === 'floor') {
-    if (!ghostValid) { warn(me.gold < FLOOR_COST ? '金幣不足' : '這裡不能擴建（要接在自己的島或已擴建地板旁的海面）'); return; }
+    if (!ghostValid) { warn(ghostRejectReason || (me.gold < FLOOR_COST ? '金幣不足' : '這裡不能擴建（要接在自己的島或已擴建地板旁的海面）')); return; }
     send({ type: 'place_tile', gx: ghostCell.gx, gz: ghostCell.gz });
     // 0ms 本地即時回饋：先在本地長出地板並播音效，等伺服器確認
     const pk = tkey(ghostCell.gx, ghostCell.gz);
@@ -2689,7 +2693,7 @@ function tryPlace(quiet = false) {
     return;
   }
   if (!ghostValid) {
-    warn(me.gold < getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）');
+    warn(ghostRejectReason || (me.gold < getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）'));
     return;
   }
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
@@ -2910,7 +2914,9 @@ function attack(kind) {
       for (let i = 0; i < n; i++) {
         const d = dir.clone();
         if (n > 1) { d.x += (Math.random() - 0.5) * 0.2; d.y += (Math.random() - 0.5) * 0.2; d.z += (Math.random() - 0.5) * 0.2; d.normalize(); }
-        tracer(mz, { x: mz.x + d.x * 60, y: mz.y + d.y * 60, z: mz.z + d.z * 60 });
+        const pHit = solidPillars.length ? rayHitPillar(mz, d, 60, solidPillars) : null;
+        const tDist = pHit !== null ? pHit : 60;
+        tracer(mz, { x: mz.x + d.x * tDist, y: mz.y + d.y * tDist, z: mz.z + d.z * tDist });
       }
       burst(mz.x, mz.y, mz.z, 0xffd54f, 2, 1.5);
       audio.playSfx(me.gunType);
@@ -4835,6 +4841,10 @@ function updateLocal(dt) {
   const stepUp = 1.05;
   if (heightAt(nx, me.pos.z) - me.pos.y <= stepUp && !blocked(nx, me.pos.z, me.pos.y)) me.pos.x = nx;
   if (heightAt(me.pos.x, nz) - me.pos.y <= stepUp && !blocked(me.pos.x, nz, me.pos.y)) me.pos.z = nz;
+  if (solidPillars.length) {
+    const pc = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y);
+    me.pos.x = pc.x; me.pos.z = pc.z;
+  }
 
   if (mounted) {
     // 依坐騎飛行高度平滑升空並懸停
@@ -5814,6 +5824,7 @@ function applyBiome(name, lSeed = hub.landmarkSeed) {
   setWeather(d.weather);
   buildFlowers(b);
   buildBiomeLandmarks(b, seedNorm);
+  buildSolidPillars(solidPillars, b);
   markTilesDirty();
   if (!hubActive() && typeof updateTopHud === 'function') updateTopHud();
 }
@@ -6002,6 +6013,7 @@ function applyPhase(m) {
   if (m.result !== undefined) hub.result = m.result;
   if (Array.isArray(m.retreatVotes)) hub.retreatVotes = m.retreatVotes;
   if (m.landmarkSeed !== undefined) hub.landmarkSeed = Number(m.landmarkSeed) || 0;
+  if (Array.isArray(m.pillars)) syncSolidPillars(m.pillars);
   let biome = m.biome;
   if (biome === undefined) biome = hub.phase === 'hub' ? 'hub' : (hub.launchStage && STAGES[hub.launchStage] ? STAGES[hub.launchStage].biome : (hub.stage || 'hub'));
   hub.biome = biome || 'hub';
@@ -6834,7 +6846,7 @@ $('tradeBagSearch')?.addEventListener('input', (e) => {
 });
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
-if (params.get('debug') === '1') window.__voxelTest = { getBiomeLandmarks: () => dynamicBiomeLandmarks.map((l) => ({ x: l.x, z: l.z, halfW: l.halfW, visible: l.group.visible })), getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me };
+if (params.get('debug') === '1') window.__voxelTest = { getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

@@ -379,7 +379,7 @@ export const GEAR_TEMPLATES = {
   // 5. 地刺（三件套 A：踩到地刺的敵人被定身，後方敵人全擠在地刺上）
   spikes_barbs: { id: 'spikes_barbs', trait: 'spike_bleed', towerType: 'spikes', name: '倒鉤毒刺', icon: '🗡️', desc: '【地刺專屬】16% 機率短暫勾住凍結敵人 1.1 秒、暴擊率 +10%（湊齊三件套：必觸發定身聚怪）；玩法：被刺中的敵人流血 3 秒（每秒地刺 20% 傷害）', critChance: 0.10, freezeChance: 0.16, freezeDur: 1.1 },
   spikes_spring: { id: 'spikes_spring', trait: 'spike_bounce', towerType: 'spikes', name: '彈簧機構', icon: '🌀', desc: '【地刺專屬】觸發頻率 +16%、範圍 +10%、20% 機率額外二次連刺；玩法：刺中的敵人被彈開，傷害彈跳到 3 格內另一名敵人（50%）', ratePct: 0.16, rangePct: 0.10, splitChance: 0.20, splitDmgRatio: 0.70 },
-  spikes_greed: { id: 'spikes_greed', trait: 'spike_snare', towerType: 'spikes', name: '掠奪陷阱', icon: '🪙', desc: '【地刺專屬】地刺擊殺敵人額外 +5G、對殘血敵人處決 +16%；玩法：被刺中的敵人額外減速 1.2 秒', killGold: 5, execBonus: 0.16 },
+  spikes_greed: { id: 'spikes_greed', trait: 'spike_snare', towerType: 'spikes', name: '掠奪陷阱', icon: '💰', desc: '【地刺專屬】地刺擊殺敵人額外 +5G、對殘血敵人處決 +16%；玩法：被刺中的敵人額外減速 1.2 秒', killGold: 5, execBonus: 0.16 },
   // 6. 狙擊雷射塔（三件套 B：雷射持續照射同一目標時傷害逐步提高，最高 3.0×）
   sniper_scope: { id: 'sniper_scope', trait: 'sniper_mark', towerType: 'sniper', name: '高倍光學鏡', icon: '🎯', desc: '【狙擊雷射塔專屬】遠距鎖定高血量單位，射程 +12%、暴擊率 +12%（湊齊三件套：持續照射越照越痛）；玩法：命中的敵人被標記 4 秒，受到所有防禦塔傷害 +12%', rangePct: 0.12, critChance: 0.12 },
   sniper_prism: { id: 'sniper_prism', trait: 'sniper_pierce', towerType: 'sniper', name: '聚能水晶', icon: '💎', desc: '【狙擊雷射塔專屬】暴擊傷害 +45%、對殘血／Boss 處決 +24%；玩法：雷射穿透目標，命中目標後方直線 6 格內的敵人（40% 傷害）', critDmg: 0.45, execBonus: 0.24 },
@@ -444,7 +444,7 @@ export const GEAR_TEMPLATES = {
     rangePct: 0.08, freezeChance: 0.14, freezeDur: 1.3,
   },
   greed_gear: {
-    id: 'greed_gear', legacy: true, name: '貪婪齒輪(舊)', icon: '🪙',
+    id: 'greed_gear', legacy: true, name: '貪婪齒輪(舊)', icon: '💰',
     desc: '【舊版保留】此防禦塔擊殺敵人時額外獲得金幣，並提升傷害',
     dmgPct: 0.08, killGold: 4,
   },
@@ -893,7 +893,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (splitChance > 0) effects.push('💠 分裂彈 ' + Math.round(splitChance * 100) + '%（' + Math.round(splitDmgRatio * 100) + '%傷）');
   if (chainChance > 0) effects.push('⚡ 連鎖閃電 ' + Math.round(chainChance * 100) + '%（彈跳 ' + chainTargets + ' 目標）');
   if (freezeChance > 0) effects.push('❄️ 凍結 ' + Math.round(freezeChance * 100) + '%（' + freezeDur.toFixed(1) + '秒）');
-  if (killGold > 0) effects.push('🪙 擊殺額外 +' + killGold + 'G');
+  if (killGold > 0) effects.push('💰 擊殺額外 +' + killGold + 'G');
   if (execBonus > 0) effects.push('🎯 殘血 / Boss 處決 +' + Math.round(execBonus * 100) + '% 傷害');
   if (thornsPct > 0 && towerType === 'barracks') effects.push('🚩 士兵反傷 ' + Math.round(thornsPct * 100) + '%');
   if (splash > 0 && towerType !== 'cannon' && towerType !== 'spikes' && towerType !== 'barracks') effects.push('💥 附帶範圍濺射（半徑 ' + splash.toFixed(1) + '）');
@@ -1040,9 +1040,9 @@ export const TECH_NODES = {
   t_core: { id: 't_core', group: 'tower', branch: 'tower', name: '核心加固', icon: '💎', max: 5, base: 20, step: 20, per: 3, desc: '基地水晶最大血量 +3 / 級（多人取房內最高等級）' },
   k_artisan: { id: 'k_artisan', group: 'tower', branch: 'tower', keystone: true, reqBranchPts: 15, name: '終極天賦・工匠大師', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '每場戰鬥開局免費多帶 1 把強化鎚' },
   // 💰 經濟與刷寶
-  gold: { id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '🪙', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
+  gold: { id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '💰', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
   luck: { id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
-  e_bounty: { id: 'e_bounty', group: 'econ', branch: 'econ', name: '擊殺賞金', icon: '🪙', max: 5, base: 20, step: 20, per: 0.04, desc: '擊殺怪物獲得的金幣 +4% / 級' },
+  e_bounty: { id: 'e_bounty', group: 'econ', branch: 'econ', name: '擊殺賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.04, desc: '擊殺怪物獲得的金幣 +4% / 級' },
   e_refund: { id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
   e_appraise: { id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
   e_smith: { id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
@@ -2033,6 +2033,52 @@ export const CLASS_UPGRADE_COSTS = [150, 250, 400, 600];
 export function classUpgradeCost(level) {
   const lv = Math.max(1, Math.round(Number(level) || 1));
   return lv >= CLASS_MAX_LEVEL ? 0 : CLASS_UPGRADE_COSTS[lv - 1];
+}
+
+// ==================== ⚙️ 當局武器科技樹（每場從頭用金幣點，回主城／新開一場歸零）====================
+// 每個職業 3 條：主技能強化（Lv.1→5）＋科技分支 A、B（Lv.0→3）
+export const CLASS_TECH_MAX = 3;
+export const CLASS_TECH_COSTS = { a: [140, 240, 380], b: [150, 260, 400] };
+export const CLASS_TECH_DEFS = {
+  swordsman: {
+    main: { id: 'main', icon: '⚔️', name: '斬殺強化' },
+    a: { id: 'a', icon: '🌊', name: '劍氣延展', desc: '揮砍距離與扇形角度變大，更容易掃到遠處與兩側的敵人',
+      range: [0, 0.7, 1.4, 2.1], halfAngle: [0, 10, 20, 30] },
+    b: { id: 'b', icon: '🩸', name: '嗜血連斬', desc: '揮砍命中敵人時回復自身血量，並短時間提升移動速度',
+      heal: [0, 4, 8, 12], speed: [0, 0.15, 0.25, 0.35], speedDur: 2.5 },
+  },
+  shieldbearer: {
+    main: { id: 'main', icon: '🛡️', name: '震盪強化' },
+    a: { id: 'a', icon: '💥', name: '巨盾震波', desc: '衝擊波半徑變大，被定身的怪物在定身期間承受更多傷害（破甲易傷）',
+      radius: [0, 1.0, 2.0, 3.0], vuln: [0, 0.12, 0.24, 0.36] },
+    b: { id: 'b', icon: '🏰', name: '鋼鐵壁壘', desc: '施放盾擊時替自己與範圍內隊友回復血量，並獲得減傷護盾',
+      heal: [0, 8, 16, 24], reduce: [0, 0.20, 0.35, 0.50], shieldDur: 3 },
+  },
+  engineer: {
+    main: { id: 'main', icon: '🔧', name: '超頻強化' },
+    a: { id: 'a', icon: '⚡', name: '廣域矩陣', desc: '超頻半徑變大，被超頻的防禦塔額外提升攻擊力',
+      radius: [0, 1.2, 2.4, 3.6], towerDmg: [0, 0.10, 0.20, 0.30] },
+    b: { id: 'b', icon: '⚙️', name: '精密維修', desc: '每次超頻依命中的防禦塔數量回收金幣（單次最多計 5 座），並提升自身移動速度',
+      goldPerTower: [0, 5, 10, 15], maxTowers: 5, speed: [0, 0.15, 0.25, 0.35], speedDur: 3 },
+  },
+};
+const techLv = (v) => Math.max(0, Math.min(CLASS_TECH_MAX, Math.round(Number(v) || 0)));
+export function normalizeClassTech(t) { const s = t || {}; return { a: techLv(s.a), b: techLv(s.b) }; }
+// 分支從 currentLv 升到下一級所需金幣（滿級回傳 0）
+export function classTechCost(branchId, currentLv) {
+  const costs = CLASS_TECH_COSTS[branchId === 'b' ? 'b' : 'a'];
+  const lv = techLv(currentLv);
+  return lv >= CLASS_TECH_MAX ? 0 : costs[lv];
+}
+// 依職業與當局科技等級回傳目前生效的加成數值（前後端共用）
+export function classTechBonus(cls, techObj) {
+  const c = validClass(cls);
+  const t = normalizeClassTech(techObj);
+  const d = CLASS_TECH_DEFS[c];
+  const a = d.a, b = d.b;
+  if (c === 'swordsman') return { cls: c, a: t.a, b: t.b, rangeAdd: a.range[t.a], halfAngleAdd: a.halfAngle[t.a], heal: b.heal[t.b], speedBonus: b.speed[t.b], speedDur: b.speedDur };
+  if (c === 'shieldbearer') return { cls: c, a: t.a, b: t.b, radiusAdd: a.radius[t.a], vuln: a.vuln[t.a], heal: b.heal[t.b], reduce: b.reduce[t.b], shieldDur: b.shieldDur };
+  return { cls: c, a: t.a, b: t.b, radiusAdd: a.radius[t.a], towerDmg: a.towerDmg[t.a], goldPerTower: b.goldPerTower[t.b], maxTowers: b.maxTowers, speedBonus: b.speed[t.b], speedDur: b.speedDur };
 }
 
 // ==================== 🌱 難度種子與豐收作物（T-78）====================

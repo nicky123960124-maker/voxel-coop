@@ -29,6 +29,7 @@ import {
   TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
   BUILD_BOUNDS, CORE_TILE, TOWER_IGNORES_PILLAR_LOS, pillarBounds, pillarTileSet, isTileOccupiedByPillar, isBlockedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
+  CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -454,7 +455,7 @@ function publicMob(m) {
 function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
     gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1,
-    playerClass: validClass(p.playerClass), classLevels: classLevelsOf(p), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
+    playerClass: validClass(p.playerClass), classLevels: classLevelsOf(p), classTech: normalizeClassTech(p.classTech), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
     color: playerColorOf(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
 }
@@ -842,7 +843,7 @@ function bossSkillEvent(m, skill, extra = {}) {
 }
 function bossTick(sdt) {
   // 砲台被震地麻痺的計時
-  for (const t of towers) { if (t.stunLeft > 0) t.stunLeft = Math.max(0, t.stunLeft - sdt); if (t.overclockLeft > 0) { t.overclockLeft = Math.max(0, t.overclockLeft - sdt); if (t.overclockLeft <= 0) t.overclockHaste = 0; } }
+  for (const t of towers) { if (t.stunLeft > 0) t.stunLeft = Math.max(0, t.stunLeft - sdt); if (t.overclockLeft > 0) { t.overclockLeft = Math.max(0, t.overclockLeft - sdt); if (t.overclockLeft <= 0) { t.overclockHaste = 0; t.overclockDmgMult = 1; } } }
   const bosses = mobs.filter((m) => m.boss);
   // 極寒領主：寒霜光環（被麻痺的塔也一起標記）
   const frosts = bosses.filter((m) => m.kind === 'boss_frost');
@@ -867,7 +868,7 @@ function bossTick(sdt) {
           if (p.hp <= 0) continue;
           const d = Math.hypot(p.x - b.x, p.z - b.z);
           if (d <= LAVA_SLAM_RADIUS && Math.abs(p.y - b.y) < 4) {
-            p.hp = Math.max(0, p.hp - LAVA_SLAM_DMG);
+            p.hp = Math.max(0, p.hp - Math.max(1, Math.round(LAVA_SLAM_DMG * techShieldFactor(p))));
             hitPlayers.push(p.id);
             send(p.ws, { type: 'player_hit', hp: p.hp, by: b.id, dead: p.hp <= 0, knock: { x: r2(p.x - b.x), z: r2(p.z - b.z), dist: r2(d) }, boss: true });
           }
@@ -1224,6 +1225,7 @@ function fullReset() {
   initWorld();
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
+    resetClassTech(p);
     p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {};
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
@@ -1285,6 +1287,13 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
     if (m.markLeft > 0) vuln = Math.max(vuln, m.markPct || 0);
     if (m.staticLeft > 0 && typeof by === 'string' && by.startsWith('tower:') && towerById.get(by.slice(6))?.type === 'tesla') vuln = Math.max(vuln, 0.2);
     if (vuln > 0) dmg = dmg * (1 + vuln);
+  }
+  // 💥 盾兵「巨盾震波」破甲易傷：定身期間承受所有傷害提高
+  if ((m.shieldVulnLeft || 0) > 0 && (m.shieldVulnMult || 0) > 0) dmg = dmg * (1 + m.shieldVulnMult);
+  // ⚡ 工程師「廣域矩陣」：被超頻的防禦塔攻擊力提高
+  if (typeof by === 'string' && by.startsWith('tower:')) {
+    const ocT = towerById.get(Number(by.slice(6)));
+    if (ocT && (ocT.overclockLeft || 0) > 0 && (ocT.overclockDmgMult || 1) > 1) dmg = dmg * ocT.overclockDmgMult;
   }
   if (m.armor > 0 && !trueDmg) {
     const effArmor = (m.chillLeft > 0 || m.freezeLeft > 0 || m.markLeft > 0 || m.armorBreakLeft > 0) ? m.armor * 0.5 : m.armor;
@@ -1466,7 +1475,7 @@ function classStatePayload(p) {
   const now = Date.now();
   const cdLeft = {};
   for (const c of CLASS_IDS) cdLeft[c] = Math.max(0, Math.round(((p.classCdUntil && p.classCdUntil[c]) || 0) - now));
-  return { type: 'class_state', id: p.id, playerClass: cls, chosenClass: validClass(p.playerClass), locked: classLocked(), levels, cdLeft, gold: Math.floor(p.gold || 0) };
+  return { type: 'class_state', id: p.id, playerClass: cls, chosenClass: validClass(p.playerClass), locked: classLocked(), levels, classTech: normalizeClassTech(p.classTech), cdLeft, gold: Math.floor(p.gold || 0) };
 }
 function broadcastClassState() { for (const p of players.values()) send(p.ws, classStatePayload(p)); }
 function selectClass(p, msg) {
@@ -1478,10 +1487,55 @@ function selectClass(p, msg) {
   broadcast({ type: 'player_class', id: p.id, playerClass: cls });
   send(p.ws, classStatePayload(p));
 }
+const CLASS_DEFS_NAME = { swordsman: '劍士', shieldbearer: '盾兵', engineer: '工程師' };
+function resetClassTech(p) { p.classTech = { a: 0, b: 0 }; p.techSpeedUntil = 0; p.techSpeedBonus = 0; p.techShieldUntil = 0; p.techShieldReduce = 0; }
+function upgradeClassTech(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'class_upgrade_rejected', reason });
+  if (game.phase !== 'combat') return reject('當局武器科技樹只能在關卡戰鬥中使用金幣升級');
+  const branch = msg.branch === 'a' || msg.branch === 'b' ? msg.branch : null;
+  if (!branch) return reject('未知的科技分支');
+  const cls = activeClassOf(p);
+  if (msg.cls !== undefined && msg.cls !== null && msg.cls !== cls) return reject('只能升級本場選定職業的武器科技');
+  p.classTech = normalizeClassTech(p.classTech);
+  const lv = p.classTech[branch];
+  const def = CLASS_TECH_DEFS[cls][branch];
+  if (lv >= CLASS_TECH_MAX) return reject('「' + def.name + '」已達最高等級 Lv.' + CLASS_TECH_MAX);
+  const cost = classTechCost(branch, lv);
+  if ((p.gold || 0) < cost) return reject('金幣不足，升級需要 ' + cost + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
+  p.gold -= cost;
+  p.classTech[branch] = lv + 1;
+  send(p.ws, invPayload(p));
+  send(p.ws, classStatePayload(p));
+  send(p.ws, { type: 'class_tech_upgraded', cls, branch, level: lv + 1, cost, name: def.name, icon: def.icon });
+}
+// 當局科技：短暫移速加成（劍士 B／工程師 B）與減傷護盾（盾兵 B）
+function grantTechSpeed(p, bonus, dur) {
+  if (!(bonus > 0)) return;
+  const now = Date.now();
+  if ((p.techSpeedUntil || 0) > now) p.techSpeedBonus = Math.max(p.techSpeedBonus || 0, bonus); else p.techSpeedBonus = bonus;
+  p.techSpeedUntil = Math.max(p.techSpeedUntil || 0, now + Math.round(dur * 1000));
+  send(p.ws, { type: 'class_buff', id: p.id, speedBonus: p.techSpeedBonus, speedLeft: p.techSpeedUntil - now });
+}
+function grantTechShield(p, reduce, dur) {
+  if (!(reduce > 0)) return;
+  const now = Date.now();
+  p.techShieldReduce = (p.techShieldUntil || 0) > now ? Math.max(p.techShieldReduce || 0, reduce) : reduce;
+  p.techShieldUntil = Math.max(p.techShieldUntil || 0, now + Math.round(dur * 1000));
+}
+function techHeal(p, amount, reason) {
+  if (!(amount > 0) || p.hp <= 0) return 0;
+  const before = p.hp;
+  p.hp = Math.min(p.maxHp || 100, p.hp + amount);
+  const got = Math.round((p.hp - before) * 10) / 10;
+  send(p.ws, { type: 'player_healed', id: p.id, hp: p.hp, maxHp: p.maxHp || 100, amount: got, reason });
+  return got;
+}
+const techShieldFactor = (p) => ((p.techShieldUntil || 0) > Date.now() && (p.techShieldReduce || 0) > 0 ? 1 - p.techShieldReduce : 1);
 function upgradeClassSkill(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'class_upgrade_rejected', reason });
-  if (game.phase !== 'combat') return reject('職業技能強化只能在關卡戰鬥中使用金幣升級');
-  const cls = CLASS_IDS.includes(msg.cls) ? msg.cls : activeClassOf(p);
+  if (game.phase !== 'combat') return reject('當局武器科技只能在關卡戰鬥中使用金幣升級');
+  const cls = activeClassOf(p);
+  if (msg.cls !== undefined && msg.cls !== null && msg.cls !== cls) return reject('只能升級本場選定的職業「' + (CLASS_DEFS_NAME[cls] || cls) + '」的武器科技');
   p.classLevels = classLevelsOf(p);
   const lv = p.classLevels[cls];
   if (lv >= CLASS_MAX_LEVEL) return reject('此職業技能已達最高等級 Lv.' + CLASS_MAX_LEVEL);
@@ -1499,6 +1553,7 @@ function useClassSkill(p, dir) {
   const cls = activeClassOf(p);
   const lv = classLevelsOf(p)[cls];
   const st = classSkillStats(cls, lv);
+  const tb = classTechBonus(cls, p.classTech); // ⚙️ 當局武器科技樹加成
   const now = Date.now();
   p.classCdUntil = p.classCdUntil || {};
   const until = p.classCdUntil[cls] || 0;
@@ -1508,42 +1563,76 @@ function useClassSkill(p, dir) {
   const flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
   if (cls === 'swordsman') {
     const hits = [];
+    const slashRange = +(st.range + (tb.rangeAdd || 0)).toFixed(2); // 🌊 劍氣延展：距離
+    const halfAng = (150 / 2 + (tb.halfAngleAdd || 0)) * Math.PI / 180; // 🌊 劍氣延展：扇形半角
     for (const m of [...mobs]) {
       if (m._dead) continue;
       const dx = m.x - p.x, dz = m.z - p.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > st.range + mobRadius(m) * 0.5) continue;
+      if (dist > slashRange + mobRadius(m) * 0.5) continue;
       if (Math.abs(m.y - p.y) > 4) continue;
       const dot = dist < 0.6 ? 1 : (dx * flat.x + dz * flat.z) / dist;
-      if (dot < Math.cos((150 * Math.PI) / 180 / 2)) continue; // 前方 150° 扇形＋貼身周圍
+      if (dot < Math.cos(halfAng)) continue; // 前方 150° 扇形＋貼身周圍（科技可加大）
       const elite = isEliteOrBoss(m) || isHeavyMob(m.kind);
       const pct = elite ? st.pctBoss : st.pct;
       const dmg = Math.max(1, Math.round((m.maxHp || m.hp || 1) * pct));
       damageMob(p.id, m, dmg, elite, 0, 'class_slash', true);
       hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), pct: Math.round(pct * 1000) / 10, elite });
     }
-    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), dir: { x: r2(flat.x), z: r2(flat.z) }, range: st.range, hits, cd: st.cd });
+    // 🩸 嗜血連斬：命中至少 1 隻怪時回血一次＋短暫移速
+    let heal = 0;
+    if (hits.length && tb.heal > 0) heal = techHeal(p, tb.heal, 'bloodlust');
+    if (hits.length && tb.speedBonus > 0) grantTechSpeed(p, tb.speedBonus, tb.speedDur);
+    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), dir: { x: r2(flat.x), z: r2(flat.z) }, range: slashRange, halfAngle: Math.round(halfAng * 180 / Math.PI), hits, heal, cd: st.cd });
   } else if (cls === 'shieldbearer') {
     const rooted = [];
+    const shieldRadius = +(st.radius + (tb.radiusAdd || 0)).toFixed(2); // 💥 巨盾震波：半徑
     for (const m of mobs) {
       if (m._dead) continue;
-      if (Math.hypot(m.x - p.x, m.z - p.z) > st.radius + mobRadius(m) * 0.5) continue;
+      if (Math.hypot(m.x - p.x, m.z - p.z) > shieldRadius + mobRadius(m) * 0.5) continue;
       const dur = (m.boss || isEliteOrBoss(m)) ? st.rootBoss : st.root;
       m.rootLeft = Math.max(m.rootLeft || 0, dur);
       m.shieldRootLeft = Math.max(m.shieldRootLeft || 0, dur);
+      if (tb.vuln > 0) { // 💥 破甲易傷：定身期間承受所有傷害提高
+        m.shieldVulnLeft = Math.max(m.shieldVulnLeft || 0, dur);
+        m.shieldVulnMult = Math.max((m.shieldVulnLeft || 0) > 0 ? (m.shieldVulnMult || 0) : 0, tb.vuln);
+      }
       rooted.push(m.id);
     }
-    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: st.radius, rooted, root: st.root, cd: st.cd });
+    // 🏰 鋼鐵壁壘：自己與範圍內隊友回血＋減傷護盾
+    const healed = [];
+    if (tb.heal > 0 || tb.reduce > 0) {
+      for (const q of players.values()) {
+        if (q.hp <= 0) continue;
+        if (q !== p && Math.hypot(q.x - p.x, q.z - p.z) > shieldRadius) continue;
+        const got = techHeal(q, tb.heal, 'bulwark');
+        grantTechShield(q, tb.reduce, tb.shieldDur);
+        healed.push({ id: q.id, heal: got });
+      }
+    }
+    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: shieldRadius, rooted, root: st.root, vuln: tb.vuln || 0, healed, reduce: tb.reduce || 0, shieldDur: tb.shieldDur || 0, cd: st.cd });
   } else {
     const buffed = [];
+    const ocRadius = +(st.radius + (tb.radiusAdd || 0)).toFixed(2); // ⚡ 廣域矩陣：半徑
     for (const t of towers) {
-      if (Math.hypot(t.x - p.x, t.z - p.z) > st.radius) continue;
+      if (Math.hypot(t.x - p.x, t.z - p.z) > ocRadius) continue;
       // 同一座塔重複吃 buff：只刷新持續時間，加成取較高者，不無限疊加
-      t.overclockHaste = (t.overclockLeft || 0) > 0 ? Math.max(t.overclockHaste || 0, st.haste) : st.haste;
+      const wasOn = (t.overclockLeft || 0) > 0;
+      t.overclockHaste = wasOn ? Math.max(t.overclockHaste || 0, st.haste) : st.haste;
+      const dm = 1 + (tb.towerDmg || 0); // ⚡ 廣域矩陣：塔攻擊力
+      t.overclockDmgMult = wasOn ? Math.max(t.overclockDmgMult || 1, dm) : dm;
       t.overclockLeft = st.duration;
       buffed.push(t.id);
     }
-    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: st.radius, towers: buffed, haste: st.haste, duration: st.duration, cd: st.cd });
+    // ⚙️ 精密維修：依命中塔數回收金幣（最多 5 座）＋自身移速
+    let goldGain = 0;
+    if (tb.goldPerTower > 0 && buffed.length) {
+      goldGain = tb.goldPerTower * Math.min(tb.maxTowers || 5, buffed.length);
+      p.gold = (p.gold || 0) + goldGain;
+      send(p.ws, invPayload(p));
+    }
+    if (tb.speedBonus > 0 && buffed.length) grantTechSpeed(p, tb.speedBonus, tb.speedDur);
+    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: ocRadius, towers: buffed, haste: st.haste, dmgBonus: tb.towerDmg || 0, duration: st.duration, goldGain, cd: st.cd });
     broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) });
   }
   send(p.ws, classStatePayload(p));
@@ -3546,6 +3635,7 @@ function statusTick(sdt) {
     }
     if (m.freezeLeft > 0) m.freezeLeft = Math.max(0, m.freezeLeft - sdt);
     if (m.rootLeft > 0) m.rootLeft = Math.max(0, m.rootLeft - sdt);
+    if (m.shieldVulnLeft > 0) { m.shieldVulnLeft = Math.max(0, m.shieldVulnLeft - sdt); if (m.shieldVulnLeft <= 0) m.shieldVulnMult = 0; }
     if (m.burnImmune) { m.burnLeft = 0; }
     if (m.burnLeft > 0) {
       m.burnLeft = Math.max(0, m.burnLeft - sdt);
@@ -4409,6 +4499,7 @@ function grantGear(p, gear) {
 
 function resetPlayersForNewRun() {
   for (const p of players.values()) {
+    resetClassTech(p);
     p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {};
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
@@ -4417,8 +4508,8 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
-  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; }
-  for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; }
+  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); }
+  for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; t.overclockDmgMult = 1; }
   const prevPhase = game.phase;
   initWorld();
   resetPlayersForNewRun();
@@ -4462,7 +4553,7 @@ function cancelLaunch(p) {
 
 // 倒數結束：進入關卡戰鬥，怪物島升起，套用開局補給
 function beginStageCombat() {
-  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = validClass(p.playerClass); }
+  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = validClass(p.playerClass); resetClassTech(p); }
   broadcastClassState();
   const id = game.launchStage;
   const st = STAGES[id] || STAGES.endless;
@@ -5176,7 +5267,7 @@ wss.on('connection', (ws) => {
       const id = nextId++;
       const s = SPAWNS[(id - 1) % SPAWNS.length];
       const guestStarter = [makeStarterTowerGear()];
-      me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'class', playerClass: DEFAULT_CLASS, classLevels: { swordsman: 1, shieldbearer: 1, engineer: 1 }, classCdUntil: {}, hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
+      me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'class', playerClass: DEFAULT_CLASS, classLevels: { swordsman: 1, shieldbearer: 1, engineer: 1 }, classCdUntil: {}, classTech: { a: 0, b: 0 }, hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
         inventory: [], equippedGun: makeLootItem('weapon', 1, 'rifle'), equippedBlade: makeLootItem('weapon', 1, 'blade'),
         damageDealt: 0, towerStats: {}, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
@@ -5401,9 +5492,9 @@ wss.on('connection', (ws) => {
       return;
     }
     if (DEBUG && msg.type === 'debug_class_info') {
-      send(me.ws, { type: 'debug_class_info', playerClass: activeClassOf(me), chosenClass: me.playerClass, locked: classLocked(), levels: classLevelsOf(me), gold: me.gold, phase: game.phase,
-        mobs: mobs.map((q) => ({ id: q.id, kind: q.kind, boss: !!q.boss, hp: q.hp, maxHp: q.maxHp, x: q.x, z: q.z, rootLeft: q.rootLeft || 0 })),
-        towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, branch: t.branch || null, x: t.x, z: t.z, cd: t.cd, overclockLeft: t.overclockLeft || 0, overclockHaste: t.overclockHaste || 0 })) });
+      send(me.ws, { type: 'debug_class_info', playerClass: activeClassOf(me), chosenClass: me.playerClass, locked: classLocked(), levels: classLevelsOf(me), classTech: normalizeClassTech(me.classTech), hp: me.hp, maxHp: me.maxHp || 100, techSpeedBonus: (me.techSpeedUntil || 0) > Date.now() ? me.techSpeedBonus || 0 : 0, techShieldReduce: (me.techShieldUntil || 0) > Date.now() ? me.techShieldReduce || 0 : 0, gold: me.gold, phase: game.phase,
+        mobs: mobs.map((q) => ({ id: q.id, kind: q.kind, boss: !!q.boss, hp: q.hp, maxHp: q.maxHp, x: q.x, z: q.z, rootLeft: q.rootLeft || 0, shieldVulnLeft: q.shieldVulnLeft || 0, shieldVulnMult: q.shieldVulnMult || 0 })),
+        towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, branch: t.branch || null, x: t.x, z: t.z, cd: t.cd, overclockLeft: t.overclockLeft || 0, overclockHaste: t.overclockHaste || 0, overclockDmgMult: (t.overclockLeft || 0) > 0 ? t.overclockDmgMult || 1 : 1 })) });
       return;
     }
     if (DEBUG && msg.type === 'debug_set_tower') { const t = towers.find((tw) => tw.id === msg.towerId); if (t) { if (msg.level) t.level = msg.level; if (msg.branch !== undefined) t.branch = msg.branch; broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) }); } return; }
@@ -5428,6 +5519,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'hammer_hit') { hammerHit(me, msg); return; }
     if (msg.type === 'select_class') { selectClass(me, msg); return; }
     if (msg.type === 'upgrade_class_skill') { upgradeClassSkill(me, msg); return; }
+    if (msg.type === 'upgrade_class_tech') { upgradeClassTech(me, msg); return; }
     } catch (err) {
       console.error('[ws] message handler error:', msg && msg.type, err);
     }
@@ -5651,8 +5743,9 @@ setInterval(() => {
     if (blocker && now >= m.hitCd) {
       m.hitCd = now + 1000 / (game.gameSpeed === 2 ? 2 : 1);
       const dmg = m.boss ? 25 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 8 : 6;
-      blocker.hp = Math.max(0, blocker.hp - dmg);
-      send(blocker.ws, { type: 'player_hit', hp: blocker.hp, by: m.id, dmg, dead: blocker.hp <= 0 });
+      const blkDmg = Math.max(1, Math.round(dmg * techShieldFactor(blocker)));
+      blocker.hp = Math.max(0, blocker.hp - blkDmg);
+      send(blocker.ws, { type: 'player_hit', hp: blocker.hp, by: m.id, dmg: blkDmg, dead: blocker.hp <= 0 });
       broadcast({ type: 'mob_attack_player', mobId: m.id, playerId: blocker.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), dmg, boss: !!m.boss });
     }
   }

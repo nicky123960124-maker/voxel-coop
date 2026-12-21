@@ -16,6 +16,7 @@ import {
   TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
+  CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -2275,7 +2276,7 @@ function toggleMount() {
 // ---------------- local player state ----------------
 const me = {
   id: 0, name: '', pos: new THREE.Vector3(0, 4, 0), vy: 0, yaw: 0, onGround: false,
-  hp: 100, kills: 0, gold: 250, weapon: 'class', playerClass: DEFAULT_CLASS, classLevels: { swordsman: 1, shieldbearer: 1, engineer: 1 }, classLocked: false, classCdEnd: {}, ammo: 30, reloading: 0,
+  hp: 100, kills: 0, gold: 250, weapon: 'class', playerClass: DEFAULT_CLASS, classLevels: { swordsman: 1, shieldbearer: 1, engineer: 1 }, classTech: { a: 0, b: 0 }, techSpeedBonus: 0, techSpeedEnd: 0, classLocked: false, classCdEnd: {}, ammo: 30, reloading: 0,
   dead: 0, lastShot: 0,
   spawn: new THREE.Vector3(0, 4, 0),
   gunType: 'rifle', gunLevel: 1, bladeLevel: 1,
@@ -3023,6 +3024,7 @@ function applyClassState(m) {
   if (!m) return;
   if (m.playerClass) me.playerClass = validClass(m.playerClass);
   if (m.levels) me.classLevels = { ...me.classLevels, ...m.levels };
+  if (m.classTech) me.classTech = normalizeClassTech(m.classTech);
   if (m.locked !== undefined) me.classLocked = !!m.locked;
   if (m.cdLeft) {
     const now = performance.now();
@@ -3299,6 +3301,7 @@ function handleClassFx(m) {
       const d = rng * (0.65 + (si % 2 ? 0.18 : 0));
       burst(m.x + Math.sin(a) * d, m.y + 1.05, m.z + Math.cos(a) * d, si % 2 ? 0xfbbf24 : 0xff6b6b, 3, 3.6);
     }
+    if (m.heal > 0) floatText('🩸 +' + m.heal + ' HP', m.x, m.y + 2.6, m.z, '#fb7185', false);
     for (const h of m.hits || []) {
       spawnCrossSlash(h.x, h.y, h.z, h.elite ? 0xfbbf24 : 0xff5a45, h.elite ? 1.85 : 1.45);
       burst(h.x, h.y + 1.0, h.z, 0xfff7ed, 5, 4.4);
@@ -3311,6 +3314,12 @@ function handleClassFx(m) {
     spawnRing(m.x, m.y + 0.08, m.z, rad * 0.72, 0xfbbf24, 0.56);
     shockRing(m.x, m.y + 0.04, m.z, 0x38bdf8, 0.6, rad * 1.06, 0.5);
     spawnShieldBarrier(m.x, m.y, m.z, rad);
+    for (const h of m.healed || []) {
+      if (!(h.heal > 0)) continue;
+      const rp = h.id === me.id ? me.pos : remotes.get(h.id) && remotes.get(h.id).avatar ? remotes.get(h.id).avatar.group.position : null;
+      if (rp) floatText('🏰 +' + h.heal + ' HP', rp.x, rp.y + 2.5, rp.z, '#4ade80', false);
+    }
+    if ((m.reduce || 0) > 0) floatText('🛡️ 減傷 -' + Math.round(m.reduce * 100) + '%', m.x, m.y + 2.8, m.z, '#fbbf24', false);
     burst(m.x, m.y + 0.9, m.z, 0x67e8f9, 12, 5.5);
     burst(m.x, m.y + 0.6, m.z, 0xfbbf24, 8, 4.5);
     const rDur = m.root || 2.5;
@@ -3333,6 +3342,7 @@ function handleClassFx(m) {
     spawnRing(m.x, m.y + 0.08, m.z, rad * 0.62, 0x3b82f6, 0.58);
     shockRing(m.x, m.y + 0.04, m.z, 0x67e8f9, 0.5, rad * 1.04, 0.48);
     burst(m.x, m.y + 1.0, m.z, 0x22d3ee, 12, 5.4);
+    if (m.goldGain > 0) floatText('💰 回收 +' + m.goldGain + 'G', m.x, m.y + 2.7, m.z, '#fde047', false);
     const fromP = { x: m.x, y: m.y + 1.35, z: m.z };
     for (const id of m.towers || []) {
       const tv = towerViews.get(id);
@@ -3341,10 +3351,56 @@ function handleClassFx(m) {
         spawnElectricArc(fromP, { x: tp.x, y: tp.y + 2.0, z: tp.z }, 0x22d3ee);
         shockRing(tp.x, tp.y + 0.15, tp.z, 0x22d3ee, 0.4, 1.85, 0.42);
         burst(tp.x, tp.y + 2.1, tp.z, 0x67e8f9, 7, 3.4);
-        floatText('⚡ +' + Math.round((m.haste || 0.5) * 100) + '% 攻速', tp.x, tp.y + 3.1, tp.z, '#22d3ee', false);
+        floatText('⚡ +' + Math.round((m.haste || 0.5) * 100) + '% 攻速' + (m.dmgBonus > 0 ? ' · +' + Math.round(m.dmgBonus * 100) + '% 攻擊' : ''), tp.x, tp.y + 3.1, tp.z, '#22d3ee', false);
       }
     }
   }
+}
+
+
+// ---------- ⚙️ 當局武器科技樹（只針對本場選定職業：主技能 + 分支 A + 分支 B） ----------
+const techSpeedFactor = () => (me.techSpeedEnd && performance.now() < me.techSpeedEnd ? 1 + (me.techSpeedBonus || 0) : 1);
+const myClassTech = () => normalizeClassTech(me.classTech);
+const pctI = (v) => Math.round(v * 100) + '%';
+function techBranchLines(cls, branch, lv) {
+  const t = { a: 0, b: 0 }; t[branch] = lv;
+  const b = classTechBonus(cls, t);
+  if (lv <= 0) return ['尚未學習'];
+  if (cls === 'swordsman' && branch === 'a') return ['揮砍距離 +' + b.rangeAdd + ' 格', '扇形角度 +' + (b.halfAngleAdd * 2) + '°'];
+  if (cls === 'swordsman') return ['命中回血 +' + b.heal + ' HP', '移動速度 +' + pctI(b.speedBonus) + '（' + b.speedDur + ' 秒）'];
+  if (cls === 'shieldbearer' && branch === 'a') return ['衝擊波半徑 +' + b.radiusAdd + ' 格', '定身中敵人受傷 +' + pctI(b.vuln)];
+  if (cls === 'shieldbearer') return ['自己與範圍內隊友回血 +' + b.heal + ' HP', '減傷護盾 -' + pctI(b.reduce) + '（' + b.shieldDur + ' 秒）'];
+  if (branch === 'a') return ['超頻半徑 +' + b.radiusAdd + ' 格', '超頻塔攻擊力 +' + pctI(b.towerDmg)];
+  return ['每座超頻塔回收 +' + b.goldPerTower + 'G（最多 ' + b.maxTowers + ' 座）', '移動速度 +' + pctI(b.speedBonus) + '（' + b.speedDur + ' 秒）'];
+}
+function techPips(lv, max) { let o = '<div class="techPips">'; for (let i = 1; i <= max; i++) o += '<span class="techPip' + (i <= lv ? ' on' : '') + '"></span>'; return o + '</div>'; }
+function techTreeCardsHtml() {
+  const c = validClass(me.playerClass);
+  const d = CLASS_DEFS[c];
+  const defs = CLASS_TECH_DEFS[c];
+  const lv = myClassLevel(c);
+  const tech = myClassTech();
+  // 第 1 張：主技能強化
+  const cost = classUpgradeCost(lv);
+  const mainBtn = lv >= CLASS_MAX_LEVEL ? '<button type="button" class="clsBtn" disabled>✅ 已滿級 Lv.' + CLASS_MAX_LEVEL + '</button>'
+    : '<button type="button" class="clsBtn up" data-clsup="' + c + '"' + (me.gold < cost ? ' disabled' : '') + '>⬆ 升級到 Lv.' + (lv + 1) + '（' + cost + 'G）</button>';
+  let html = '<div class="clsCard sel techMain" style="--cc:' + d.color + '" data-tech="main"><div class="techTag">主技能</div><div class="clsIco">' + defs.main.icon + '</div><h3>' + defs.main.name + '</h3>'
+    + '<div class="clsWpn">' + d.icon + ' ' + d.name + ' · ' + d.skill + ' · <b>Lv.' + lv + ' / ' + CLASS_MAX_LEVEL + '</b></div>' + techPips(lv, CLASS_MAX_LEVEL)
+    + '<ul>' + classStatLines(c, lv).map((x) => '<li>' + x + '</li>').join('') + '</ul>'
+    + (lv < CLASS_MAX_LEVEL ? '<div class="clsNext">下一級：' + classStatLines(c, lv + 1).join('｜') + '</div>' : '') + mainBtn + '</div>';
+  for (const br of ['a', 'b']) {
+    const bd = defs[br];
+    const bl = tech[br];
+    const bc = classTechCost(br, bl);
+    const btn = bl >= CLASS_TECH_MAX ? '<button type="button" class="clsBtn" disabled>✅ 已滿級 Lv.' + CLASS_TECH_MAX + '</button>'
+      : '<button type="button" class="clsBtn up" data-clstech="' + br + '"' + (me.gold < bc ? ' disabled' : '') + '>⬆ ' + (bl === 0 ? '學習' : '升級到') + ' Lv.' + (bl + 1) + '（' + bc + 'G）</button>';
+    html += '<div class="clsCard techBranch' + (bl > 0 ? ' sel' : '') + '" style="--cc:' + d.color + '" data-tech="' + br + '"><div class="techTag">分支 ' + br.toUpperCase() + '</div><div class="clsIco">' + bd.icon + '</div><h3>' + bd.name + '</h3>'
+      + '<div class="clsWpn">科技等級 · <b>Lv.' + bl + ' / ' + CLASS_TECH_MAX + '</b></div>' + techPips(bl, CLASS_TECH_MAX)
+      + '<p>' + bd.desc + '</p>'
+      + '<ul>' + techBranchLines(c, br, bl).map((x) => '<li>' + x + '</li>').join('') + '</ul>'
+      + (bl < CLASS_TECH_MAX ? '<div class="clsNext">' + (bl === 0 ? 'Lv.1 效果' : '下一級') + '：' + techBranchLines(c, br, bl + 1).join('｜') + '</div>' : '') + btn + '</div>';
+  }
+  return html;
 }
 
 // ---------- 大廳／主城：職業選擇面板 ----------
@@ -3359,18 +3415,9 @@ function classCardsHtml(mode) {
   const locked = classLockedNow();
   return CLASS_IDS.map((c) => {
     const d = CLASS_DEFS[c];
-    const lv = mode === 'upgrade' ? myClassLevel(c) : 1;
+    const lv = 1;
     const sel = c === cur;
     let btn = '';
-    if (mode === 'upgrade') {
-      const cost = classUpgradeCost(lv);
-      const nxt = lv < CLASS_MAX_LEVEL ? classSkillStats(c, lv + 1) : null;
-      btn = lv >= CLASS_MAX_LEVEL ? '<button type="button" class="clsBtn" disabled>已滿級 Lv.' + CLASS_MAX_LEVEL + '</button>'
-        : '<button type="button" class="clsBtn up" data-clsup="' + c + '"' + (me.gold < cost ? ' disabled' : '') + '>⬆ 升級到 Lv.' + (lv + 1) + '（' + cost + 'G）</button>';
-      return '<div class="clsCard' + (sel ? ' sel' : '') + '" style="--cc:' + d.color + '" data-cls="' + c + '"><div class="clsIco">' + d.icon + '</div><h3>' + d.name + (sel ? ' <small>（目前職業）</small>' : '') + '</h3>'
-        + '<div class="clsWpn">技能：' + d.skill + ' · <b>Lv.' + lv + '</b></div><ul>' + classStatLines(c, lv).map((x) => '<li>' + x + '</li>').join('') + '</ul>'
-        + (nxt ? '<div class="clsNext">下一級：' + classStatLines(c, lv + 1).join('｜') + '</div>' : '') + btn + '</div>';
-    }
     btn = sel ? '<button type="button" class="clsBtn" disabled>✔ 目前職業</button>'
       : locked ? '<button type="button" class="clsBtn" disabled>🔒 本場已鎖定</button>'
       : '<button type="button" class="clsBtn" data-clspick="' + c + '">選擇' + d.name + '</button>';
@@ -3393,6 +3440,8 @@ function ensureClassPanel() {
     if (pick) { selectClassRequest(pick.dataset.clspick); return; }
     const up = e.target.closest('[data-clsup]');
     if (up) { send({ type: 'upgrade_class_skill', cls: up.dataset.clsup }); return; }
+    const tu = e.target.closest('[data-clstech]');
+    if (tu) { send({ type: 'upgrade_class_tech', branch: tu.dataset.clstech }); return; }
     if (e.target.closest('[data-clsclose]') || e.target === classPanelEl) closeClassPanel();
   });
   return classPanelEl;
@@ -3413,9 +3462,10 @@ function renderClassPanel() {
   if (!classPanelEl || !classPanelMode) return;
   const locked = classLockedNow();
   if (classPanelMode === 'upgrade') {
-    classPanelEl.innerHTML = '<div class="classCard"><div class="classHead"><h2>⚙️ 職業技能強化</h2><span class="clsGold">🪙 ' + me.gold + 'G</span><button type="button" class="clsClose" data-clsclose>✕</button></div>'
-      + '<p class="clsHint">在關卡中用金幣升級職業技能（每場從 Lv.1 開始，最高 Lv.' + CLASS_MAX_LEVEL + '）。目前職業：<b>' + classInfo(me.playerClass).icon + ' ' + classInfo(me.playerClass).name + '</b></p>'
-      + '<div class="clsGrid">' + classCardsHtml('upgrade') + '</div><p class="clsHint small">按 <kbd>R</kbd> 或點快捷列 [1] 的技能等級可再次開啟</p></div>';
+    const ci = classInfo(me.playerClass);
+    classPanelEl.innerHTML = '<div class="classCard techTreeCard"><div class="classHead"><h2>⚙️ 當局武器科技樹</h2><span class="clsGold">💰 ' + me.gold + 'G</span><button type="button" class="clsClose" data-clsclose>✕</button></div>'
+      + '<p class="clsHint">目前職業：<b class="techCurCls" style="color:' + ci.color + '">' + ci.icon + ' ' + ci.name + '</b>（' + ci.weapon + '）· 只能強化本場選定職業的武器科技，每場從頭開始，回主城後歸零。</p>'
+      + '<div class="clsGrid techGrid">' + techTreeCardsHtml() + '</div><p class="clsHint small">按 <kbd>R</kbd> 或點快捷列 [1] 的技能等級可再次開啟 · 按 <kbd>Esc</kbd> 關閉</p></div>';
   } else {
     classPanelEl.innerHTML = '<div class="classCard"><div class="classHead"><h2>🎭 職業選擇</h2><button type="button" class="clsClose" data-clsclose>✕</button></div>'
       + '<p class="clsHint">' + (locked ? '🔒 已進入關卡，本場職業分工已鎖定。' : '在主城（大廳）自由選擇職業，出征進入關卡後本場鎖定。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘</p>'
@@ -3429,6 +3479,7 @@ function openClassUpgrade() {
 }
 function renderClassUI() {
   renderClassPanel();
+  if (typeof invOpen !== 'undefined' && invOpen && invTab === 'equip') renderInventory();
   renderLobbyClassPane();
   const hb = $('hubClassBtn');
   if (hb) {
@@ -3674,6 +3725,7 @@ function handle(m) {
       avatar = makePlayer(self.name, self.id, true);
       me.playerClass = validClass(self.playerClass);
       if (self.classLevels) me.classLevels = { ...me.classLevels, ...self.classLevels };
+      if (self.classTech) me.classTech = normalizeClassTech(self.classTech);
       setAvatarClass(avatar, me.playerClass);
       setWeaponVisible(avatar, self.weapon === 'hammer' ? 'hammer' : 'class');
       {
@@ -3916,6 +3968,15 @@ function handle(m) {
       audio.playSfx('melee');
       break;
     }
+    case 'class_tech_upgraded': {
+      showMsg('⚙️ ' + (m.icon || '') + ' ' + (m.name || '科技') + ' 升級到 Lv.' + m.level + '（-' + m.cost + 'G）');
+      audio.playSfx('melee');
+      break;
+    }
+    case 'class_buff': {
+      if (m.id === me.id && m.speedBonus > 0) { me.techSpeedBonus = m.speedBonus; me.techSpeedEnd = performance.now() + (m.speedLeft || 0); }
+      break;
+    }
     case 'class_fx': handleClassFx(m); break;
     case 'hammer_result': handleHammerResult(m); break;
     case 'towers_sync_overclock': if (m.towers) syncTowers(m.towers); break;
@@ -3995,7 +4056,7 @@ function handle(m) {
     }
     case 'meta_rejected': $('lobbyErr').textContent = m.reason || '無法完成'; break;
     case 'player_healed': {
-      if (m.id === me.id) { me.hp = m.hp; if (m.maxHp) me.maxHp = m.maxHp; floatText('+' + m.amount + ' HP', me.pos.x, me.pos.y + 2.4, me.pos.z, '#4ade80'); updateHud(); }
+      if (m.id === me.id) { me.hp = m.hp; if (m.maxHp) me.maxHp = m.maxHp; if (m.reason !== 'bloodlust' && m.reason !== 'bulwark') floatText('+' + m.amount + ' HP', me.pos.x, me.pos.y + 2.4, me.pos.z, '#4ade80'); updateHud(); }
       break;
     }
     case 'hunter_bonus': showToast('🏆 寶藏獵人發動！Boss 額外掉落 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
@@ -4887,7 +4948,7 @@ function renderLobby() {
     + '<div class="sumItem">🩸 擊殺回血<b>+' + tb.leechHp + ' HP</b></div>'
     + '<div class="sumItem">🏰 塔傷 / 塔攻速 / 塔射程<b>' + pct(tb.towerDmgPct) + ' / ' + pct(tb.towerRatePct) + ' / ' + pct(tb.towerRangePct) + '</b></div>'
     + '<div class="sumItem">💎 核心血量<b>' + (20 + tb.coreHpBonus) + '（+' + tb.coreHpBonus + '）</b></div>'
-    + '<div class="sumItem">🪙 開局金幣<b>' + b.startGold + 'G</b></div>'
+    + '<div class="sumItem">💰 開局金幣<b>' + b.startGold + 'G</b></div>'
     + '<div class="sumItem">🍀 掉落機率<b>' + pct(b.luckMult - 1) + '</b></div>'
     + '<div class="sumItem">💰 殺怪賞金 / 拆塔退費<b>' + pct(tb.bountyPct) + ' / ' + Math.round(tb.refundRate * 100) + '%</b></div>'
     + '<div class="sumItem">📦 裝備升階 / 鐵匠折扣<b>' + pct(tb.appraiseChance) + ' / -' + Math.round(tb.smithDiscount * 100) + '%</b></div>'
@@ -5645,7 +5706,7 @@ function updateLocal(dt) {
   const mvInput = moveInput();
   const moving = mvInput.lengthSq() > 0;
   const curMt = mounted ? currentMountDef() : null;
-  const spd = 6.2 * (me.speedMult || 1) * (me.chilled ? 0.75 : 1) * (curMt ? (curMt.speedMult || MOUNT_SPEED_MULT) : 1);
+  const spd = 6.2 * (me.speedMult || 1) * techSpeedFactor() * (me.chilled ? 0.75 : 1) * (curMt ? (curMt.speedMult || MOUNT_SPEED_MULT) : 1);
   const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
@@ -6486,15 +6547,15 @@ function renderInventory() {
   const slots = [...activeSlots()];
   const inCombat = hub.phase === 'combat';
   const tabBar = '<div class="invTabs">'
-    + '<button type="button" class="invTab' + (invTab === 'equip' ? ' active' : '') + '" data-invtab="equip">⚙️ 職業技能強化</button>'
+    + '<button type="button" class="invTab' + (invTab === 'equip' ? ' active' : '') + '" data-invtab="equip">⚙️ 當局武器科技樹</button>'
     + '<button type="button" class="invTab' + (invTab === 'towers' ? ' active' : '') + '" data-invtab="towers">🏰 防禦塔 (' + hammers + ')</button>'
     + '</div>';
   let bodyHtml = '';
   if (invTab === 'equip') {
     const cur = classInfo(me.playerClass);
-    bodyHtml = '<h3>⚙️ 職業技能強化 <span class="n">' + cur.icon + ' 目前職業：' + cur.name + '</span></h3>'
-      + '<p class="clsHint">' + (inCombat ? '用金幣升級職業技能，升級後立刻套用新數值（每場從 Lv.1 開始）。' : '職業技能強化只能在關卡戰鬥中使用金幣升級；職業請在主城選擇。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘（對著防禦塔左鍵敲擊直接升級） · <kbd>R</kbd> 開啟技能強化</p>'
-      + '<div class="clsGrid invClsGrid">' + classCardsHtml('upgrade') + '</div>'
+    bodyHtml = '<h3>⚙️ 當局武器科技樹 <span class="n">' + cur.icon + ' 目前職業：' + cur.name + '</span></h3>'
+      + '<p class="clsHint">' + (inCombat ? '用金幣強化本場選定職業的武器科技（主技能＋兩條分支），升級後立刻套用（每場從頭開始）。' : '當局武器科技樹只能在關卡戰鬥中使用金幣升級；職業請在主城選擇。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘（對著防禦塔左鍵敲擊直接升級） · <kbd>R</kbd> 開啟科技樹</p>'
+      + '<div class="clsGrid invClsGrid">' + (inCombat ? techTreeCardsHtml() : classCardsHtml('pick')) + '</div>'
       + '<h3>💎 舊武器收藏 <span class="n">' + weapons.length + '</span></h3><div class="invList">'
       + (weapons.length ? weapons.map((it) => itemRow(it, null, '')).join('') : '<div class="invEmpty">沒有舊武器收藏（舊武器已停用，賣掉可獲得 💎 鑽石）</div>') + '</div>'
       + '<div class="invFoot"><span>💎 賣掉舊武器收藏可獲得鑽石，回大廳升級角色科技樹與買造型</span></div>';
@@ -6516,6 +6577,8 @@ function renderInventory() {
 invEl.addEventListener('click', (e) => {
   const cu = e.target.closest('[data-clsup]');
   if (cu) { send({ type: 'upgrade_class_skill', cls: cu.dataset.clsup }); return; }
+  const ctu = e.target.closest('[data-clstech]');
+  if (ctu) { send({ type: 'upgrade_class_tech', branch: ctu.dataset.clstech }); return; }
   const tb = e.target.closest('button[data-invtab]');
   if (tb) { invTab = tb.dataset.invtab === 'towers' ? 'towers' : 'equip'; renderInventory(); return; }
   const b = e.target.closest('button[data-act]');

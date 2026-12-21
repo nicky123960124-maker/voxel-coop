@@ -216,7 +216,7 @@ function towerDetailHtml(k) {
     : '';
 
   return '<div class="cxDHead"><div class="cxDIco">' + icon(d.icon) + '</div><div class="cxDTitle"><h2>' + esc(d.name) + '</h2>'
-    + '<div class="cxBadges">' + unlock + '<span class="cxBadge gold">🪙 ' + d.cost + 'G</span>' + (d.support ? '<span class="cxBadge">輔助塔</span>' : '') + '</div></div></div>'
+    + '<div class="cxBadges">' + unlock + '<span class="cxBadge gold">💰 ' + d.cost + 'G</span>' + (d.support ? '<span class="cxBadge">輔助塔</span>' : '') + '</div></div></div>'
     + '<p class="cxDesc">' + esc(d.desc) + '</p>'
     + '<div class="cxStats">' + stats.map(([a, b]) => '<div class="cxStat"><span>' + esc(a) + '</span><b>' + esc(b) + '</b></div>').join('') + '</div>'
     + (br ? '<section class="cxBlock"><h3 class="cxSec">⭐ Lv' + TOWER_BRANCH_LEVEL + ' 升級分支（二選一，選定後永久保留）</h3><div class="cxBranches">'

@@ -4382,6 +4382,88 @@ async function handleAdminSendMail(req, res) {
   return json(res, 200, { ok: true, mailId: mailItem.id, deliveredCount: delivered.length, delivered });
 }
 
+
+// ---------- 本機管理員踢人／禁登指令（僅限本機直連且無 Cloudflare 代理標頭，或帶 ADMIN_MAIL_SECRET） ----------
+const BANNED_FILE = path.join(ROOT, 'data', 'banned.json');
+let bannedSet = new Set();
+try {
+  if (fs.existsSync(BANNED_FILE)) {
+    const arr = JSON.parse(fs.readFileSync(BANNED_FILE, 'utf8'));
+    if (Array.isArray(arr)) bannedSet = new Set(arr.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean));
+  }
+} catch {}
+function saveBanned() {
+  try {
+    fs.mkdirSync(path.dirname(BANNED_FILE), { recursive: true });
+    fs.writeFileSync(BANNED_FILE, JSON.stringify([...bannedSet], null, 2), 'utf8');
+  } catch {}
+}
+function isBannedIdentity(name, accountKey) {
+  const n = String(name || '').trim().toLowerCase();
+  const k = String(accountKey || '').trim().toLowerCase();
+  return (n && bannedSet.has(n)) || (k && bannedSet.has(k));
+}
+function isAdminReq(req) {
+  const secret = process.env.ADMIN_MAIL_SECRET || '';
+  const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  const hdr = String(req.headers['x-admin-secret'] || '');
+  if (secret && (auth === secret || hdr === secret)) return true;
+  const ip = req.socket && req.socket.remoteAddress;
+  const isLocal = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  const viaProxy = !!(req.headers['cf-connecting-ip'] || req.headers['cf-ray'] || req.headers['x-forwarded-for']);
+  return isLocal && !viaProxy;
+}
+function kickMatchingPlayers(target, reason) {
+  const key = String(target || '').trim().toLowerCase();
+  const kicked = [];
+  if (!key) return kicked;
+  for (const q of [...players.values()]) {
+    const qn = String(q.name || '').trim().toLowerCase();
+    const qk = String(q.accountKey || '').trim().toLowerCase();
+    if (qn === key || qk === key) {
+      kicked.push({ id: q.id, name: q.name, accountKey: q.accountKey || null });
+      try { cancelPlayerTrades(q.id, '對方已被管理員移出伺服器，交易已取消'); } catch {}
+      try { send(q.ws, { type: 'kicked', reason: reason || '你已被管理員移出伺服器' }); } catch {}
+      try { q.ws.close(4001, 'kicked'); } catch {}
+      players.delete(q.id);
+      broadcast({ type: 'player_left', id: q.id });
+    }
+  }
+  return kicked;
+}
+async function handleAdminKickBan(req, res, mode) {
+  if (!isAdminReq(req)) return json(res, 403, { ok: false, error: '管理員驗證失敗' });
+  if (mode === 'players') {
+    return json(res, 200, {
+      ok: true,
+      players: [...players.values()].map((q) => ({ id: q.id, name: q.name, accountKey: q.accountKey || null })),
+      banned: [...bannedSet],
+    });
+  }
+  if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'Method not allowed' });
+  let body = {};
+  try { body = JSON.parse(await readBody(req, 8192) || '{}'); } catch { return json(res, 400, { ok: false, error: '資料格式錯誤' }); }
+  const target = String(body.target || '').trim();
+  if (!target) return json(res, 400, { ok: false, error: '請指定玩家名稱或帳號 target' });
+  const reason = String(body.reason || '').trim().slice(0, 120);
+  if (mode === 'kick') {
+    const kicked = kickMatchingPlayers(target, reason || '你已被管理員移出伺服器');
+    return json(res, 200, { ok: true, kicked });
+  }
+  if (mode === 'ban') {
+    bannedSet.add(target.toLowerCase());
+    saveBanned();
+    const kicked = kickMatchingPlayers(target, reason || '你已被管理員暫時限制進入伺服器');
+    return json(res, 200, { ok: true, banned: [...bannedSet], kicked });
+  }
+  if (mode === 'unban') {
+    bannedSet.delete(target.toLowerCase());
+    saveBanned();
+    return json(res, 200, { ok: true, banned: [...bannedSet] });
+  }
+  return json(res, 400, { ok: false, error: '未知操作' });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = (req.url || '/').split('?')[0];
   if (url === '/api/auth/login') return handleAuth(req, res, 'login');
@@ -4399,6 +4481,10 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/meta/convert_legacy_gear') return handleConvertLegacyGear(req, res);
   if (url === '/api/mail/claim') return handleMailClaim(req, res);
   if (url === '/api/admin/send_mail') return handleAdminSendMail(req, res);
+  if (url === '/api/admin/players') return handleAdminKickBan(req, res, 'players');
+  if (url === '/api/admin/kick') return handleAdminKickBan(req, res, 'kick');
+  if (url === '/api/admin/ban') return handleAdminKickBan(req, res, 'ban');
+  if (url === '/api/admin/unban') return handleAdminKickBan(req, res, 'unban');
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
@@ -4441,6 +4527,7 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'join') {
+      if (isBannedIdentity(msg.name, null)) { send(ws, { type: 'kicked', reason: '你已被管理員限制進入伺服器' }); try { ws.close(4003, 'banned'); } catch {} return; }
       if (me) return;
       const name = String(msg.name || '玩家').replace(/[<>&"']/g, '').trim().slice(0, 12) || '玩家';
       const id = nextId++;

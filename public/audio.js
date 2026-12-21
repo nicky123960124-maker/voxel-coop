@@ -369,6 +369,35 @@ const SFX = {
     if (lv === 4) tone({ type: 'sine', freq: base * 4, t: t + 0.24, dur: 0.5, vol: 0.08 });
   },
   socketCore(t) { [0, 4, 7, 12, 16].forEach((s, i) => { tone({ type: 'square', freq: midi(60 + s), t: t + i * 0.07, dur: 0.18, vol: 0.1 }); tone({ type: 'sine', freq: midi(72 + s), t: t + i * 0.07, dur: 0.2, vol: 0.08 }); }); },
+  plantSeed(t) {
+    noise({ t, dur: 0.18, vol: 0.22, filter: 'lowpass', freq: 900, slideTo: 200 });
+    tone({ type: 'sine', freq: 180, t, dur: 0.16, vol: 0.25, slideTo: 90 });
+    [76, 81, 84, 88].forEach((n, i) => tone({ type: 'triangle', freq: midi(n), t: t + 0.16 + i * 0.07, dur: 0.22, vol: 0.12 }));
+    tone({ type: 'sine', freq: 2637, t: t + 0.46, dur: 0.35, vol: 0.06 });
+  },
+  cropGrow(t, o) {
+    const st = Math.max(1, Math.min(4, (o && o.stage) || 2));
+    [0, 4, 7, 12].forEach((s, i) => {
+      tone({ type: 'triangle', freq: midi(64 + s + st), t: t + i * 0.08, dur: 0.3, vol: 0.14 });
+      tone({ type: 'sine', freq: midi(76 + s + st), t: t + i * 0.08 + 0.02, dur: 0.25, vol: 0.06 });
+    });
+    noise({ t: t + 0.02, dur: 0.25, vol: 0.08, filter: 'bandpass', freq: 1800, slideTo: 3600, q: 1.5 });
+    if (st >= 4) [72, 76, 79, 84, 88].forEach((n, i) => tone({ type: 'square', freq: midi(n), t: t + 0.36 + i * 0.09, dur: 0.3, vol: 0.07 }));
+  },
+  harvestBurst(t) {
+    // 叮叮噹噹開獎
+    const dings = [88, 91, 93, 96, 93, 100, 96, 103, 100, 105];
+    dings.forEach((n, i) => {
+      tone({ type: 'sine', freq: midi(n), t: t + i * 0.055, dur: 0.28, vol: 0.11 });
+      tone({ type: 'triangle', freq: midi(n + 12), t: t + i * 0.055, dur: 0.12, vol: 0.04 });
+    });
+    // 大勝利和弦
+    const t0 = t + 0.6;
+    [[60, 64, 67, 72], [65, 69, 72, 77], [67, 71, 74, 79], [72, 76, 79, 84]].forEach((ch, k) => {
+      ch.forEach((n) => { tone({ type: 'square', freq: midi(n), t: t0 + k * 0.22, dur: k === 3 ? 1.1 : 0.24, vol: 0.07 }); tone({ type: 'triangle', freq: midi(n - 12), t: t0 + k * 0.22, dur: k === 3 ? 1.1 : 0.24, vol: 0.09 }); });
+    });
+    noise({ t, dur: 0.5, vol: 0.12, filter: 'highpass', freq: 4000 });
+  },
   victory(t) { const seq = [[67, 0], [72, 0.12], [76, 0.24], [79, 0.36], [76, 0.52], [79, 0.64]]; for (const [n, d] of seq) { tone({ type: 'square', freq: midi(n), t: t + d, dur: d > 0.6 ? 0.7 : 0.16, vol: 0.12 }); tone({ type: 'triangle', freq: midi(n - 12), t: t + d, dur: d > 0.6 ? 0.7 : 0.16, vol: 0.14 }); } [60, 64, 67].forEach((n) => tone({ type: 'sine', freq: midi(n), t: t + 0.64, dur: 0.8, vol: 0.08 })); },
   hurt(t) { tone({ type: 'sawtooth', freq: 260, t, dur: 0.18, vol: 0.2, slideTo: 110 }); noise({ t, dur: 0.1, vol: 0.15, freq: 800 }); },
   coreHit(t) { tone({ type: 'sine', freq: 90, t, dur: 0.4, vol: 0.5, slideTo: 40 }); tone({ type: 'triangle', freq: 1400, t, dur: 0.5, vol: 0.1, slideTo: 900 }); noise({ t, dur: 0.2, vol: 0.2, freq: 1500, slideTo: 200 }); },

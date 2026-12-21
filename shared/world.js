@@ -1336,7 +1336,7 @@ export const GEAR_REFORGE_COST = { uncommon: 5, rare: 10, epic: 18, legendary: 3
 export function gearReforgeCost(gear) {
   return GEAR_REFORGE_COST[gear && gear.rarity] || GEAR_REFORGE_COST.uncommon;
 }
-function pickRarityByWeights(weights) {
+export function pickRarityByWeights(weights) {
   const total = weights.reduce((a, b) => a + b, 0);
   let x = Math.random() * total;
   for (let i = 0; i < GEAR_RARITY_IDS.length; i++) {
@@ -1345,7 +1345,7 @@ function pickRarityByWeights(weights) {
   }
   return 'uncommon';
 }
-const randomTemplate = (preferredTowers = null) => {
+export const randomTemplate = (preferredTowers = null) => {
   if (Array.isArray(preferredTowers) && preferredTowers.length && Math.random() < 0.70) {
     const pool = [];
     for (const tk of preferredTowers) {
@@ -1365,7 +1365,7 @@ export function rollStageGear(stageId, wave = 1, isBoss = false, preferredTowers
   if (!st || !st.normalWeights) return rollTowerGear(wave, isBoss, preferredTowers);
   return makeTowerGear(randomTemplate(preferredTowers), pickRarityByWeights(isBoss ? st.bossWeights : st.normalWeights), 0);
 }
-export function makeStageClearGear(stageId, preferredTowers = null) {
+function makeStageClearGear(stageId, preferredTowers = null) {
   const st = STAGES[stageId];
   if (!st || !st.clearGearMin) return null;
   const w = st.bossWeights;
@@ -2033,4 +2033,43 @@ export const CLASS_UPGRADE_COSTS = [150, 250, 400, 600];
 export function classUpgradeCost(level) {
   const lv = Math.max(1, Math.round(Number(level) || 1));
   return lv >= CLASS_MAX_LEVEL ? 0 : CLASS_UPGRADE_COSTS[lv - 1];
+}
+
+// ==================== 🌱 難度種子與豐收作物（T-78）====================
+// 大廳只選地圖；進入關卡後到中央沃土土坑按 [E] 種下難度種子，作物隨波次長大，過關後親手收成。
+export const SEED_DEFS = {
+  normal:    { id: 'normal', icon: '🌾', name: '陽光金麥種子', crop: '金黃閃耀巨型金麥叢', diff: '普通', stars: 1, hpMult: 1.0, rewardMult: 1.0, gearCount: [1, 1], rarityShift: 0, color: '#facc15', desc: '溫暖陽光孕育的金麥，適合第一次守護這片土地' },
+  hard:      { id: 'hard', icon: '🎃', name: '琥珀金瓜種子', crop: '發光巨型黃金南瓜王', diff: '困難', stars: 2, hpMult: 1.35, rewardMult: 1.35, gearCount: [2, 2], rarityShift: 0, color: '#fb923c', desc: '怪物更強悍，收成的黃金南瓜也更豐碩' },
+  nightmare: { id: 'nightmare', icon: '🍇', name: '星光晶樹種子', crop: '璀璨紫水晶魔果寶樹', diff: '噩夢', stars: 3, hpMult: 1.8, rewardMult: 1.8, gearCount: [2, 3], rarityShift: 1, color: '#c084fc', desc: '來自星空的晶種，怪物兇猛但寶樹果實更珍貴' },
+  hell:      { id: 'hell', icon: '🌸', name: '黃金聖樹種子', crop: '虹光黃金世界樹', diff: '地獄', stars: 4, hpMult: 2.3, rewardMult: 2.4, gearCount: [3, 3], rarityShift: 1, minRarity: 3, color: '#f472b6', desc: '只有勇者敢種下的聖種，枝頭掛滿鑽石與金幣' },
+  beanstalk: { id: 'beanstalk', icon: '🫘', name: '無盡魔豆種子', crop: '星空通天魔豆樹', diff: '無盡', stars: 0, hpMult: 1.0, rewardMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', desc: '每撐過 5 波長大一階，每 5 波里程碑開花可收成一次' },
+};
+export const SEED_IDS_STAGE = ['normal', 'hard', 'nightmare', 'hell'];
+export const BEAN_MILESTONE = 5;
+export function seedGearCount(seedId) {
+  const s = SEED_DEFS[seedId] || SEED_DEFS.normal;
+  const [a, b] = s.gearCount;
+  return a + Math.floor(Math.random() * (b - a + 1));
+}
+// 豐收裝備：沿用關卡掉落權重（大樹掉落使用 Boss 級權重），再依難度種子提升稀有度
+export function rollHarvestGear(stageId, seedId, preferredTowers = null, wave = 0) {
+  const s = SEED_DEFS[seedId] || SEED_DEFS.normal;
+  let weights;
+  const st = STAGES[stageId];
+  if (seedId === 'beanstalk' || !st || !st.bossWeights) {
+    const w = Math.max(1, wave || 1);
+    weights = w >= 30 ? [0, 12, 34, 34, 20] : w >= 20 ? [0, 22, 40, 28, 10] : w >= 10 ? [4, 36, 40, 18, 2] : [18, 46, 28, 8, 0];
+  } else weights = st.bossWeights.slice();
+  let idx = GEAR_RARITY_IDS.indexOf(pickRarityByWeights(weights));
+  idx = Math.min(GEAR_RARITY_IDS.length - 1, idx + (s.rarityShift || 0));
+  if (s.minRarity) idx = Math.max(idx, s.minRarity - 1);
+  return makeTowerGear(randomTemplate(preferredTowers), GEAR_RARITY_IDS[idx], 0);
+}
+export function harvestDiamondsFor(stageId, seedId) {
+  const st = STAGES[stageId];
+  const s = SEED_DEFS[seedId] || SEED_DEFS.normal;
+  return Math.round(((st && st.clearDiamonds) || 0) * (s.rewardMult || 1));
+}
+export function beanMilestoneDiamonds(milestone) {
+  return Math.min(120, 20 + Math.floor(Math.max(BEAN_MILESTONE, milestone) / BEAN_MILESTONE) * 5);
 }

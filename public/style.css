@@ -1692,3 +1692,49 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .slotCd i { position: absolute; left: 0; right: 0; top: 0; height: 0; background: rgba(2, 6, 23, 0.62); display: block; }
 .classSlot { position: relative; }
 .clsSlotIco { font-size: 26px; line-height: 30px; display: inline-block; }
+
+/* ===== 🌱 難度種子土坑 / 豐收慶典（T-78）===== */
+#cropPrompt { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); z-index: 30; padding: 8px 18px; border-radius: 14px; font-weight: 800; font-size: 17px; color: #fefce8; background: linear-gradient(135deg, rgba(22,101,52,.92), rgba(120,53,15,.9)); border: 2px solid #fde68a; box-shadow: 0 0 18px rgba(253,224,71,.55); pointer-events: none; text-shadow: 0 2px 3px rgba(0,0,0,.6); }
+#cropPrompt.hidden, #harvestBanner.hidden, #seedPanel.hidden, #harvestModal.hidden { display: none; }
+#harvestBanner { position: fixed; top: 84px; left: 50%; transform: translateX(-50%); z-index: 31; padding: 10px 26px; border-radius: 16px; font-weight: 900; font-size: 20px; color: #78350f; background: linear-gradient(90deg, #fef9c3, #fde047, #fef9c3); border: 3px solid #f59e0b; box-shadow: 0 0 28px rgba(250,204,21,.8); animation: hvPulse 1.2s ease-in-out infinite; text-align: center; }
+@keyframes hvPulse { 0%,100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.04); } }
+#seedPanel, #harvestModal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2,6,23,.55); }
+.seedCard { position: relative; width: min(980px, 94vw); max-height: 92vh; overflow: auto; padding: 22px 24px; border-radius: 22px; background: linear-gradient(160deg, #1c3b22, #3b2a14 70%, #1f2937); border: 3px solid #d9a441; box-shadow: 0 0 40px rgba(217,164,65,.55); color: #fefce8; }
+.seedCard h2 { margin: 0 0 4px; text-align: center; font-size: 28px; color: #fde68a; text-shadow: 0 0 12px rgba(253,224,71,.6); }
+.seedSub { text-align: center; margin: 0 0 14px; color: #d9f99d; }
+.seedClose { position: absolute; right: 12px; top: 10px; background: rgba(0,0,0,.35); color: #fff; border: 1px solid #fde68a; border-radius: 8px; cursor: pointer; font-size: 16px; }
+.seedList { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.seedOpt { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 12px; border-radius: 16px; cursor: pointer; color: #fffbeb; background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(0,0,0,.25)); border: 3px solid var(--sdc, #facc15); box-shadow: inset 0 0 18px rgba(0,0,0,.35), 0 0 14px color-mix(in srgb, var(--sdc, #facc15) 50%, transparent); transition: transform .15s; font: inherit; }
+.seedOpt:hover { transform: translateY(-4px) scale(1.02); }
+.seedOpt .soIco { font-size: 54px; line-height: 1; filter: drop-shadow(0 0 10px var(--sdc, #facc15)); }
+.seedOpt .soName { font-weight: 900; font-size: 17px; color: var(--sdc, #facc15); }
+.seedOpt .soDiff { font-weight: 800; padding: 2px 10px; border-radius: 999px; background: rgba(0,0,0,.35); }
+.seedOpt .soRow { font-size: 13px; color: #fef3c7; }
+.seedOpt .soCrop { font-size: 12px; color: #bbf7d0; text-align: center; }
+.seedOpt .soDesc { font-size: 12px; color: #e5e7eb; text-align: center; min-height: 32px; }
+.seedOpt .soPlant { margin-top: 4px; padding: 5px 14px; border-radius: 10px; background: linear-gradient(180deg, #84cc16, #4d7c0f); font-weight: 900; }
+.harvestCard { position: relative; width: min(760px, 94vw); max-height: 92vh; overflow: auto; padding: 26px 26px 20px; border-radius: 26px; text-align: center; color: #78350f; background: radial-gradient(circle at 50% 0%, #fffbeb, #fde68a 55%, #fbbf24); border: 5px solid #f59e0b; box-shadow: 0 0 60px rgba(253,224,71,.95), inset 0 0 30px rgba(255,255,255,.6); animation: hvPop .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes hvPop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.harvestCard h2 { margin: 0 0 6px; font-size: 38px; color: #b45309; text-shadow: 0 2px 0 #fff, 0 0 18px #fde047; }
+.hvSeed { font-weight: 800; font-size: 17px; }
+.hvDia { font-size: 52px; font-weight: 900; color: #0369a1; margin: 8px 0; text-shadow: 0 0 14px #7dd3fc, 0 2px 0 #fff; }
+.hvGearTitle { font-weight: 900; margin: 6px 0; }
+.hvGears { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.hvGear { width: 200px; padding: 10px; border-radius: 14px; background: rgba(255,255,255,.85); border: 4px solid var(--rc, #4ade80); box-shadow: 0 0 18px var(--rc, #4ade80); animation: hvCard .5s ease both; }
+@keyframes hvCard { from { transform: translateY(30px) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.hvGear .hgIco { font-size: 34px; }
+.hvGear .hgName { font-weight: 900; color: var(--rc, #166534); }
+.hvGear .hgRar { display: inline-block; margin: 3px 0; padding: 1px 10px; border-radius: 999px; color: #fff; background: var(--rc, #4ade80); font-weight: 800; font-size: 13px; }
+.hvGear .hgDesc { font-size: 12px; color: #374151; text-align: left; }
+.hvExtra { margin-top: 8px; font-weight: 700; }
+.hvBtns button { margin-top: 14px; padding: 12px 30px; font-size: 20px; font-weight: 900; border-radius: 14px; border: 3px solid #92400e; cursor: pointer; color: #fff; background: linear-gradient(180deg, #22c55e, #15803d); box-shadow: 0 4px 0 #14532d; }
+.hvRibbons { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 22px; }
+.hvRibbons i { position: absolute; top: -20px; width: 10px; height: 18px; background: var(--c); animation: hvFall linear infinite; }
+@keyframes hvFall { to { transform: translateY(760px) rotate(720deg); } }
+.harvestCard::before, .harvestCard::after { content: '✦'; position: absolute; font-size: 40px; color: #fff; text-shadow: 0 0 12px #fde047; animation: hvStar 1s ease-in-out infinite alternate; }
+.harvestCard::before { left: 18px; top: 12px; }
+.harvestCard::after { right: 18px; top: 12px; animation-delay: .5s; }
+@keyframes hvStar { from { transform: scale(.7) rotate(0); opacity: .6; } to { transform: scale(1.25) rotate(30deg); opacity: 1; } }
+.stageSeedHint { margin: 6px 12px; padding: 6px 10px; border-radius: 10px; background: rgba(22,101,52,.55); border: 1px dashed #bef264; color: #ecfccb; font-weight: 700; text-align: center; }
+#hvContinueBtn{margin-top:14px;margin-right:12px;padding:12px 30px;font-size:20px;font-weight:900;border-radius:14px;border:3px solid #92400e;cursor:pointer;color:#fff;background:linear-gradient(180deg,#f59e0b,#b45309);box-shadow:0 4px 0 #78350f} #hvContinueBtn.hidden{display:none}
+@media (min-width: 1100px) { #harvestModal { justify-content: flex-end; padding-right: 3vw; background: rgba(2,6,23,.28); } #harvestModal .harvestCard { width: min(640px, 46vw); overflow-x: hidden; } }

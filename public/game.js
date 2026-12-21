@@ -2471,6 +2471,7 @@ function updateEnvironment(dt, t) {
   skyDome.position.copy(camera.position);
   updateWeather(dt, t);
   updateHubVisuals(dt, t);
+  if (window.__cropReady) { updateCrop(dt, t); updateHarvestFx(dt); }
   for (const c of clouds) {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > 180) c.position.x = -180;
@@ -2802,6 +2803,7 @@ function callNextWave() {
 function canPickDifficulty() { return (gs.crystalState === 'ready' || gs.crystalState === 'shattered') && !gs.over; }
 function startChallenge(diff) {
   if (gs.over) return;
+  if (hub.phase === 'combat' && !cropState.seedId) { showMsg('🌱 請先到中央沃土土坑按 [E] 種下難度種子！'); return; }
   if (!canPickDifficulty()) { showMsg(gs.crystalState === 'dormant' ? '先把地板鋪到怪物水晶旁！' : '挑戰進行中'); return; }
   send({ type: 'start_challenge', difficulty: 'endless' });
 }
@@ -2835,13 +2837,15 @@ document.addEventListener('mousemove', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (!me.id) return;
-  if (e.code === 'Escape') { handleEscapeKey(); return; }
+  if (e.code === 'Escape' && seedPanelOpen) { closeSeedPanel(); return; }
   if (settingsOpen) return;
   if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !tradeOpen) {
     e.preventDefault();
     if (playerProfileOpen) { closePlayerProfile(); return; }
     if (playerInteractTarget && hub.phase === 'hub') { requestInspectPlayer(playerInteractTarget.id); return; }
     if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
+    if (seedPanelOpen) { closeSeedPanel(); return; }
+    if (cropInStage() && hub.phase !== 'gameover' && nearCropClient()) { send({ type: 'crop_interact' }); return; }
     toggleTowerInspector();
     return;
   }
@@ -3523,6 +3527,7 @@ function applyGame(m) {
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
   if (m.phase !== undefined) applyPhase(m);
   if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
+  if (m.crop) applyCropInfo(m.crop);
   if (m.remainingMobs !== undefined) gs.remainingMobs = m.remainingMobs;
   if (m.totalMobs !== undefined) gs.totalMobs = m.totalMobs;
   if (m.endlessWave !== undefined) gs.endlessWave = m.endlessWave;
@@ -3575,9 +3580,9 @@ function updateTopHud() {
   if (tcPanel) tcPanel.classList.remove('hubDock');
   $('goldText').textContent = me.gold + 'G';
   const banner = $('diffBanner');
-  if (canPickDifficulty()) {
+  if (canPickDifficulty() && hub.phase === 'combat' && !gs.over) {
     banner.classList.remove('hidden');
-    $('diffTitle').textContent = '已連通怪物水晶！按 [G]（或點此按鈕）開始' + (hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].short : '無盡模式');
+    $('diffTitle').textContent = !cropState.seedId ? '🌱 已連通怪物水晶！請先到中央沃土土坑按 [E] 種下難度種子，再按 [G] 開戰' : '已連通怪物水晶！按 [G]（或點此按鈕）開始' + (hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].short : '無盡模式');
     $('diffSub').textContent = '若滑鼠鎖定中點不到按鈕，直接按 [G] 即可';
   } else banner.classList.add('hidden');
   const ib = $('islandBanner');
@@ -3608,6 +3613,7 @@ function updateTopHud() {
 }
 
 function handle(m) {
+  if (handleCropMessages(m)) return;
   switch (m.type) {
     case 'pong': updatePingBadge(Math.max(0, performance.now() - Number(m.t || 0))); break;
     case 'tower_stats': myTowerStats = m.stats || {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); break;
@@ -3980,6 +3986,15 @@ function handle(m) {
     case 'stage_victory': {
       applyGame(m);
       hub.result = m.result; hub.resultLeft = m.resultLeft || 8; hub.resultSeen = performance.now();
+      if (hub.phase === 'harvest') {
+        audio.setMode('peace'); audio.setBossBgm(null); audio.playSfx('victory'); audio.playSfx('cropGrow', { stage: 4 });
+        setBuildMode(false); clearHeldButtons(); keysClear();
+        if (inspectTowerId) closeTowerInspector();
+        burst(CORE_POS.x, FLOOR_Y + 3, CORE_POS.z, 0xfde047, 16, 6);
+        showMsg('🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！');
+        updateHarvestBanner();
+        break;
+      }
       audio.setMode('peace'); audio.setBossBgm(null); audio.playSfx('victory');
       setBuildMode(false); clearHeldButtons(); keysClear();
       if (inspectTowerId) closeTowerInspector();
@@ -3991,6 +4006,7 @@ function handle(m) {
       break;
     }
     case 'hub_returned': {
+      closeSeedPanel(); hideHarvestModal(); cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
       myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
       gs.over = false;
       $('gameover').classList.add('hidden');
@@ -4110,7 +4126,7 @@ function handle(m) {
       setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
       const diaTxt = m.diamonds > 0 ? '・💎 +' + m.diamonds + ' 鑽石（無盡第 ' + (m.bossKillIndex || 1) + ' 隻王）' : '';
-      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G' + diaTxt + '・必掉 1 件高品質防禦塔裝備！</small>', '#facc15', 4800);
+      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G' + diaTxt + '・防禦塔裝備會在過關後由中央大樹豐收掉落！</small>', '#facc15', 4800);
       if (m.diamonds > 0) showToast('💎 無盡第 ' + (m.bossKillIndex || 1) + ' 隻王掉落 +' + m.diamonds + ' 鑽石！', 4);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
       burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
@@ -4145,6 +4161,12 @@ function handle(m) {
       $('gameover').classList.add('hidden');
       updateTopHud();
       hub.result = m.result || { kind: 'defeat', stage: hub.stage, stageName: hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].name : '', wave: m.endlessWave || 0 };
+      if (m.phase === 'harvest') {
+        gs.over = false; hub.phase = 'harvest';
+        showMsg('🫘 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！');
+        updateHarvestBanner();
+        break;
+      }
       hub.phase = 'gameover'; hub.resultLeft = m.resultLeft || 8; hub.resultSeen = performance.now();
       srSig = ''; updateStageResult();
       break;
@@ -7187,6 +7209,7 @@ function renderStageDrawer(cleared) {
     + '</div></div>'
     + '<div class="sdSec sdTowersSec"><h4>🏰 推薦防禦塔</h4><div class="sdTowers">' + g.towers.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>'
     + '</div>'
+    + '<div class="stageSeedHint">🌱 進入關卡後，請到中央沃土土坑按 [E] 種下' + (id === 'endless' ? '無盡魔豆' : '難度') + '種子！</div>'
     + '<div class="sdFoot">' + (s.unlocked
       ? '<button type="button" class="sdGo" data-stage="' + id + '"' + (canGo ? '' : ' disabled') + '>⚔️ 立即出征</button>'
       : '<button type="button" class="sdGo" disabled>🔒 通關' + esc(req ? req.short : '') + '解鎖</button>') + '</div>';
@@ -7909,3 +7932,322 @@ lobbyEl.addEventListener('click', (e) => {
 
 $('hubClassBtn')?.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); openClassPanel('pick'); });
 $('hubClassBtn')?.addEventListener('mousedown', (e) => e.stopPropagation());
+
+// ==================== 🌱 難度種子土坑 / 作物成長 / 豐收慶典（T-78）====================
+const cropState = { seedId: null, cropStage: 0, beanMilestone: 0, endlessEnded: false, harvestClaims: {}, info: null };
+let cropRoot = null, cropPit = null, cropModel = null, cropLabel = null;
+let cropModelKey = '';
+let cropPromptSig = '';
+const cropInStage = () => hub.phase === 'combat' || hub.phase === 'harvest' || hub.phase === 'victory' || hub.phase === 'gameover';
+function applyCropInfo(c) {
+  if (!c) return;
+  cropState.info = c;
+  cropState.seedId = c.seedId || null;
+  cropState.cropStage = c.cropStage || 0;
+  cropState.beanMilestone = c.beanMilestone || 0;
+  cropState.endlessEnded = !!c.endlessEnded;
+  cropState.harvestClaims = c.harvestClaims || {};
+  syncCropVisual();
+  updateHarvestBanner();
+}
+function ensureCropRoot() {
+  if (cropRoot || !window.CropModels) return;
+  cropRoot = new THREE.Group();
+  cropRoot.position.set(CORE_POS.x, FLOOR_Y, CORE_POS.z);
+  cropPit = window.CropModels.buildPit();
+  cropRoot.add(cropPit);
+  cropLabel = makeCapsuleLabel('🌱 按 [E] 種下難度種子', '#fef08a');
+  cropLabel.position.y = 3.2; cropLabel.scale.set(4.6, 1.2, 1);
+  cropRoot.add(cropLabel);
+  cropRoot.visible = false;
+  scene.add(cropRoot);
+}
+function cropLabelText() {
+  if (!cropState.seedId) return '🌱 按 [E] 種下難度種子';
+  const c = cropState.info || {};
+  const nm = (c.seedIcon || '') + ' ' + (c.seedName || '');
+  if (hub.phase === 'harvest') return cropClaimedByMe() ? '✅ 已收成 · ' + nm : '🎉 按 [E] 收成豐收獎勵';
+  if (hub.stage === 'endless' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) return '🫘 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收';
+  return nm + ' · 成長 ' + cropState.cropStage + '/4';
+}
+function cropClaimedByMe() {
+  const c = cropState.harvestClaims ? cropState.harvestClaims[me.id] : null;
+  if (hub.stage === 'endless') {
+    if (!Array.isArray(c)) return false;
+    if (hub.phase === 'harvest' && cropState.endlessEnded) return c.includes(-1);
+    return cropState.beanMilestone >= 5 && c.includes(cropState.beanMilestone);
+  }
+  return !!c;
+}
+function setCropLabel(text) {
+  if (!cropLabel || cropLabel.userData.text === text) return;
+  const nl = makeCapsuleLabel(text, '#fef08a');
+  nl.position.copy(cropLabel.position); nl.scale.copy(cropLabel.scale);
+  nl.userData.text = text;
+  cropRoot.remove(cropLabel); disposeSprite(cropLabel);
+  cropLabel = nl; cropRoot.add(nl);
+}
+function syncCropVisual() {
+  ensureCropRoot();
+  if (!cropRoot) return;
+  const show = cropInStage() && hub.phase !== 'launching';
+  cropRoot.visible = show;
+  // 戰鬥關卡隱藏原本的核心水晶，改為沃土土坑
+  const hideCore = show;
+  if (coreCrystal) coreCrystal.visible = !hideCore || hubActive();
+  if (coreRing) coreRing.visible = !hideCore || hubActive();
+  if (corePedestal) corePedestal.visible = !hideCore || hubActive();
+  if (!show) return;
+  const key = (cropState.seedId || 'none') + '|' + (cropState.cropStage || 0);
+  if (key !== cropModelKey) {
+    if (cropModel) { cropRoot.remove(cropModel); cropModel = null; }
+    if (cropState.seedId && cropState.cropStage > 0) {
+      cropModel = window.CropModels.buildCrop(cropState.seedId, cropState.cropStage);
+      cropModel.userData.born = performance.now();
+      cropRoot.add(cropModel);
+    }
+    cropModelKey = key;
+  }
+  setCropLabel(cropLabelText());
+}
+function nearCropClient() {
+  return Math.hypot(me.pos.x - CORE_POS.x, me.pos.z - CORE_POS.z) <= 6.5;
+}
+function updateCropPrompt() {
+  const el = $('cropPrompt');
+  if (!el) return;
+  let txt = '';
+  if (cropRoot && cropRoot.visible && me.id && nearCropClient() && !seedPanelOpen && $('harvestModal').classList.contains('hidden')) {
+    if (!cropState.seedId && hub.phase === 'combat') txt = '🌱 按 [E] 種下難度種子';
+    else if (cropState.seedId && hub.phase === 'harvest' && !cropClaimedByMe()) txt = cropState.endlessEnded ? '🫘 按 [E] 收成無盡魔豆樹獎勵' : '🎉 按 [E] 收成你的豐收獎勵！';
+    else if (cropState.seedId && hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) txt = '🫘 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收獎勵';
+  }
+  if (txt !== cropPromptSig) { cropPromptSig = txt; el.textContent = txt; el.classList.toggle('hidden', !txt); }
+}
+function updateHarvestBanner() {
+  const el = $('harvestBanner');
+  if (!el) return;
+  let txt = '';
+  if (hub.phase === 'harvest' && cropState.seedId) {
+    if (cropState.endlessEnded) txt = cropClaimedByMe() ? '🫘 無盡挑戰結束！收成完畢，可按「返回主城」' : '🫘 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！';
+    else txt = cropClaimedByMe() ? '🌾 已收成豐收獎勵！可按開獎視窗的「返回主城安全島」' : '🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！';
+  } else if (hub.phase === 'combat' && !cropState.seedId && hub.stage) {
+    txt = '';
+  }
+  if (el.textContent !== txt) el.textContent = txt;
+  el.classList.toggle('hidden', !txt);
+}
+let cropClock = 0;
+function updateCrop(dt, t) {
+  syncCropVisual();
+  if (!cropRoot || !cropRoot.visible) { updateCropPrompt(); return; }
+  cropClock += dt;
+  if (cropPit) {
+    for (const ch of cropPit.children) if (ch.userData.guideRing) {
+      const pulse = cropState.seedId ? 0.25 : 0.45 + Math.sin(t * 2.4) * 0.2;
+      ch.material = cropGuideMat(pulse);
+      const k = 1 + Math.sin(t * 2.2) * 0.05; ch.scale.set(2.6 * k, 2.6 * k, 1);
+    }
+  }
+  if (cropModel && window.CropModels) {
+    window.CropModels.animateCrop(cropModel, dt, t);
+    const age = (performance.now() - (cropModel.userData.born || 0)) / 1000;
+    if (age < 0.6) { const k = age / 0.6; cropModel.scale.setScalar(0.3 + 0.7 * k + Math.sin(k * Math.PI) * 0.15); } else cropModel.scale.setScalar(1);
+  }
+  if (cropLabel) cropLabel.position.y = (cropState.cropStage >= 4 ? 11.5 : cropState.cropStage >= 2 ? 6.2 : 3.2) + Math.sin(t * 2) * 0.1;
+  updateCropPrompt();
+}
+const cropGuideMats = new Map();
+function cropGuideMat(op) {
+  const k = Math.round(op * 20);
+  let m = cropGuideMats.get(k);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color: 0x86efac, transparent: true, opacity: k / 20, depthWrite: false, side: THREE.DoubleSide }); m.userData.shared = true; cropGuideMats.set(k, m); }
+  return m;
+}
+
+// ---------- 種子選擇面板 ----------
+let seedPanelOpen = false;
+function openSeedPanel(choices, endless) {
+  const el = $('seedPanel');
+  const list = $('seedList');
+  list.innerHTML = (choices || []).map((s) => {
+    const stars = s.stars ? '★'.repeat(s.stars) + '☆'.repeat(Math.max(0, 4 - s.stars)) : '♾️';
+    const gearTxt = s.gearCount[0] === s.gearCount[1] ? s.gearCount[0] + ' 件' : s.gearCount[0] + '~' + s.gearCount[1] + ' 件';
+    return '<button type="button" class="seedOpt" data-seed="' + s.id + '" style="--sdc:' + s.color + '">'
+      + '<span class="soIco">' + s.icon + '</span><span class="soName">' + esc(s.name) + '</span>'
+      + '<span class="soDiff">' + esc(s.diff) + ' ' + stars + '</span>'
+      + '<span class="soRow">💪 怪物血量 ×' + s.hpMult.toFixed(2) + (s.id !== 'beanstalk' ? ' · 💎 獎勵 ×' + s.rewardMult.toFixed(2) : '') + '</span>'
+      + '<span class="soRow">' + (s.id === 'beanstalk' ? '🎁 每 5 波階段豐收：+' + s.diamonds + '💎 起 · 裝備 ' + gearTxt : '🎁 預估豐收：+' + s.diamonds + ' 💎 · 大樹裝備 ' + gearTxt) + '</span>'
+      + '<span class="soCrop">成熟後：' + esc(s.crop) + '</span>'
+      + '<span class="soDesc">' + esc(s.desc) + '</span><span class="soPlant">🌱 種下</span></button>';
+  }).join('');
+  el.querySelector('h2').textContent = endless ? '🫘 種下無盡魔豆種子' : '🌱 選擇難度種子';
+  el.classList.remove('hidden');
+  seedPanelOpen = true;
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+}
+function closeSeedPanel() { seedPanelOpen = false; $('seedPanel').classList.add('hidden'); }
+$('seedClose').addEventListener('click', closeSeedPanel);
+$('seedPanel').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-seed]');
+  if (b) { send({ type: 'plant_seed', seed: b.dataset.seed }); closeSeedPanel(); return; }
+  if (e.target === $('seedPanel')) closeSeedPanel();
+});
+
+// ---------- 豐收爆噴 3D 粒子（固定池，零洩漏）----------
+const HARVEST_POOL = 150;
+const harvestPool = [];
+let harvestPoolReady = false;
+const harvestMats = {};
+function ensureHarvestPool() {
+  if (harvestPoolReady) return;
+  harvestPoolReady = true;
+  const cols = { dia: 0x7dd3fc, coin: 0xfbbf24, c1: 0xf472b6, c2: 0x4ade80, c3: 0xa78bfa, c4: 0xfb923c, c5: 0xfef08a };
+  for (const [k, c] of Object.entries(cols)) { const m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.45 }); m.userData.shared = true; harvestMats[k] = m; }
+  for (let i = 0; i < HARVEST_POOL; i++) {
+    const m = new THREE.Mesh(boxGeo, harvestMats.dia);
+    m.visible = false; m.castShadow = false;
+    scene.add(m);
+    harvestPool.push({ m, v: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, max: 1, active: false, bounce: 0, kind: '' });
+  }
+  harvestBeam = new THREE.Mesh(VFX_GEO.cyl, sharedGlow(0xfde047, 0.55));
+  harvestBeam.visible = false; scene.add(harvestBeam);
+  harvestRing = new THREE.Mesh(VFX_GEO.ringWide, sharedGlow(0xfef08a, 0.8));
+  harvestRing.rotation.x = -Math.PI / 2; harvestRing.visible = false; scene.add(harvestRing);
+}
+let harvestBeam = null, harvestRing = null, harvestFxT = 0;
+let harvestCursor = 0;
+function harvestBurstFx() {
+  ensureHarvestPool();
+  const kinds = ['dia', 'dia', 'coin', 'coin', 'c1', 'c2', 'c3', 'c4', 'c5'];
+  for (let i = 0; i < 110; i++) {
+    let p = harvestPool.find((q) => !q.active);
+    if (!p) { p = harvestPool[harvestCursor = (harvestCursor + 1) % harvestPool.length]; }
+    const k = kinds[i % kinds.length];
+    p.kind = k;
+    p.m.material = harvestMats[k];
+    if (k === 'coin') p.m.scale.set(0.42, 0.08, 0.42); else if (k === 'dia') p.m.scale.set(0.26, 0.42, 0.26); else p.m.scale.set(0.22, 0.05, 0.34);
+    p.m.position.set(CORE_POS.x, FLOOR_Y + 1.2, CORE_POS.z);
+    const a = Math.random() * Math.PI * 2, sp = 2.5 + Math.random() * 6;
+    p.v.set(Math.cos(a) * sp, 7 + Math.random() * 8, Math.sin(a) * sp);
+    p.spin.set(Math.random() * 8, Math.random() * 8, Math.random() * 8);
+    p.max = p.life = 2.4 + Math.random() * 1.4;
+    p.bounce = 0;
+    p.active = true; p.m.visible = true;
+  }
+  harvestFxT = 2.2;
+  harvestBeam.position.set(CORE_POS.x, FLOOR_Y + 16, CORE_POS.z);
+  harvestBeam.scale.set(2.4, 32, 2.4);
+  harvestBeam.visible = true;
+  harvestRing.position.set(CORE_POS.x, FLOOR_Y + 0.15, CORE_POS.z);
+  harvestRing.visible = true;
+  if (cropModel) cropModel.userData.bounce = 1.2;
+}
+function updateHarvestFx(dt) {
+  if (!harvestPoolReady) return;
+  for (const p of harvestPool) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; p.m.visible = false; continue; }
+    p.v.y -= 14 * dt;
+    p.m.position.addScaledVector(p.v, dt);
+    if (p.m.position.y < FLOOR_Y + 0.12 && p.v.y < 0) {
+      p.m.position.y = FLOOR_Y + 0.12;
+      if (p.bounce < 2) { p.v.y = -p.v.y * 0.42; p.v.x *= 0.7; p.v.z *= 0.7; p.bounce++; } else { p.v.set(0, 0, 0); }
+    }
+    p.m.rotation.x += p.spin.x * dt; p.m.rotation.y += p.spin.y * dt;
+    if (p.life < 0.5) p.m.scale.multiplyScalar(Math.max(0.9, 1 - dt * 2));
+  }
+  if (harvestFxT > 0) {
+    harvestFxT -= dt;
+    const k = Math.max(0, harvestFxT / 2.2);
+    harvestBeam.material = sharedGlow(0xfde047, 0.55);
+    harvestBeam.scale.set(2.4 * (0.6 + k * 0.6), 32, 2.4 * (0.6 + k * 0.6));
+    harvestBeam.rotation.y += dt * 1.5;
+    const rk = 1 + (1 - k) * 9;
+    harvestRing.scale.set(rk, rk, 1);
+    if (harvestFxT <= 0) { harvestBeam.visible = false; harvestRing.visible = false; }
+  }
+}
+
+// ---------- 豐收開獎視窗 ----------
+let hvCountAnim = 0;
+function showHarvestModal(m) {
+  const el = $('harvestModal');
+  const seed = m.seed || {};
+  $('hvTitle').textContent = m.kind === 'stage' ? '🌾 豐收大慶典！' : '🫘 魔豆樹階段豐收！';
+  let sub = (seed.icon || '') + ' ' + (seed.name || '') + (seed.diff ? '（' + seed.diff + '）' : '') + ' · ' + (m.icon || '') + ' ' + (m.stageName || '');
+  if (m.milestones && m.milestones.length) sub += ' · 第 ' + m.milestones.join('、') + ' 波里程碑';
+  $('hvSeed').textContent = sub;
+  const gears = m.gears || [];
+  $('hvGears').innerHTML = gears.length ? gears.map((g, i) => {
+    const it = g.gear || {};
+    const r = GEAR_RARITIES[it.rarity] || GEAR_RARITIES.uncommon;
+    const tpl = GEAR_TEMPLATES[it.templateId] || {};
+    const desc = String(tpl.desc || '').replace(/（湊齊三件套[^）]*）/, '');
+    return '<div class="hvGear" style="--rc:' + r.color + ';animation-delay:' + (0.25 + i * 0.18).toFixed(2) + 's"><div class="hgIco">' + (tpl.icon || '⚙️') + '</div><div class="hgName">' + esc(it.name || tpl.name || '') + '</div><span class="hgRar">' + r.name + '</span><div class="hgDesc">' + esc(desc) + '</div>' + (g.autoDismantled ? '<div class="hgDesc">倉庫已滿，自動分解 +' + g.autoDismantled + '💎</div>' : '') + '</div>';
+  }).join('') : '<div class="hvExtra">這次沒有掉落裝備</div>';
+  let extra = '';
+  if (m.nextStage && STAGES[m.nextStage]) extra = '🔓 已解鎖下一關：' + STAGES[m.nextStage].icon + ' ' + STAGES[m.nextStage].name;
+  if (m.kind === 'stage' && m.allClaimed) extra += (extra ? '<br>' : '') + '✅ 全隊都已收成！';
+  $('hvExtra').innerHTML = extra;
+  const rib = el.querySelector('.hvRibbons');
+  const rc = ['#f472b6', '#4ade80', '#38bdf8', '#facc15', '#a78bfa', '#fb923c'];
+  rib.innerHTML = Array.from({ length: 26 }, (_, i) => '<i style="left:' + (i * 3.9 + 1) + '%;--c:' + rc[i % rc.length] + ';animation-duration:' + (2.2 + (i % 5) * 0.5) + 's;animation-delay:-' + ((i * 0.37) % 3).toFixed(2) + 's"></i>').join('');
+  el.classList.remove('hidden');
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  // 動態跳數字
+  cancelAnimationFrame(hvCountAnim);
+  const target = m.diamonds || 0, t0 = performance.now();
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / 1100);
+    $('hvDia').textContent = '+' + Math.round(target * (1 - Math.pow(1 - k, 3))) + ' 💎';
+    if (k < 1) hvCountAnim = requestAnimationFrame(step);
+  };
+  step();
+  $('hvWait').textContent = '';
+  $('hvContinueBtn').classList.toggle('hidden', !(m.kind === 'endless' && hub.phase === 'combat'));
+}
+function hideHarvestModal() { $('harvestModal').classList.add('hidden'); }
+$('hvReturnBtn').addEventListener('click', () => send({ type: 'return_hub' }));
+$('hvContinueBtn').addEventListener('click', () => hideHarvestModal());
+
+function handleCropMessages(m) {
+  switch (m.type) {
+    case 'seed_menu': openSeedPanel(m.choices, m.endless); return true;
+    case 'seed_rejected': showMsg(m.reason); return true;
+    case 'seed_planted':
+      applyCropInfo(m);
+      closeSeedPanel();
+      audio.playSfx('plantSeed');
+      burst(CORE_POS.x, FLOOR_Y + 0.6, CORE_POS.z, 0x86efac, 16, 4);
+      showMsg('🌱 ' + (m.byName || '玩家') + ' 種下了「' + (m.seed ? m.seed.icon + ' ' + m.seed.name : '') + '」（' + (m.seed ? m.seed.diff : '') + '）！現在可以按 [G] 開戰');
+      return true;
+    case 'crop_grown':
+      applyCropInfo(m);
+      audio.playSfx('cropGrow', { stage: m.stage });
+      burst(CORE_POS.x, FLOOR_Y + 1.5, CORE_POS.z, m.stage >= 4 ? 0xfde047 : 0x4ade80, 16, 5);
+      if (m.stage >= 4 && hub.phase !== 'harvest') showMsg('✨ 作物長大到第 ' + m.stage + ' 階段！');
+      return true;
+    case 'bean_milestone':
+      applyCropInfo(m);
+      showMsg('🫘 撐過第 ' + m.milestone + ' 波！無盡魔豆樹開花了，去中央土坑按 [E] 領階段豐收獎勵');
+      return true;
+    case 'harvest_burst':
+      applyCropInfo(m);
+      harvestBurstFx();
+      if (m.by === me.id) audio.playSfx('harvestBurst'); else audio.playSfx('lootPickup', { level: 4 });
+      return true;
+    case 'harvest_result':
+      applyCropInfo(m);
+      showHarvestModal(m);
+      return true;
+    case 'harvest_rejected': showMsg(m.reason); return true;
+    case 'harvest_return_update':
+      $('hvWait').textContent = '⏳ ' + (m.byName || '玩家') + ' 想返回主城（' + m.votes + '/' + m.need + '），等全員收成或全員按下返回即可回城';
+      showMsg('🏠 ' + (m.byName || '玩家') + ' 想返回主城（' + m.votes + '/' + m.need + '）');
+      return true;
+  }
+  return false;
+}
+window.__cropReady = true;

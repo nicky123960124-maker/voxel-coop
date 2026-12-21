@@ -21,7 +21,7 @@ import {
   gearUpgradeCost, gearDismantleValue, makeTowerGear, makeStarterTowerGear, rollTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped, findGearEquippedTower, getEquippedGearsForTower, computeTowerCombatStats,
   STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN, normalizeClearedStages, stageUnlocked, nextStageOf,
-  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, gearReforgeCost, rollChestGear, rollStageGear, makeStageClearGear,
+  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
   GEAR_TEMPLATE_IDS, EXCLUSIVE_GEAR_IDS, TOWER_EXCLUSIVE_GEARS, isGearAllowedOnTower, GEAR_RARITY_IDS,
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
@@ -48,6 +48,7 @@ const ROUTES = {
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
   '/mount-models.js': ['public/mount-models.js', 'text/javascript; charset=utf-8'],
+  '/crop-models.js': ['public/crop-models.js', 'text/javascript; charset=utf-8'],
   '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
@@ -96,6 +97,9 @@ const game = {
   phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '',
   landmarkSeed: 0,
   result: null, resultLeft: 0, retreatVotes: new Set(),
+  // 🌱 難度種子 / 作物成長 / 豐收
+  seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
+  harvestClaims: new Map(), harvestReturns: new Set(),
 };
 function initWorld() {
   const t = createInitialTiles();
@@ -115,6 +119,8 @@ function initWorld() {
   game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = '';
   game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
+  game.seedId = null; game.seedBy = ''; game.cropStage = 0; game.beanMilestone = 0; game.beanBloomUntilWave = 0; game.endlessEnded = false;
+  game.harvestClaims = new Map(); game.harvestReturns = new Set();
   game.monsterTiles = new Set();
   game.difficulty = null;
 }
@@ -766,7 +772,7 @@ function spawnMob(kind, wave, opts = null) {
   const w = wave || game.endlessWave || 1;
   const hpScale = isEndless() ? endlessHpScale(w) : diff.hpScale;
   const sd = stageDef();
-  const hp = Math.round(t.hp * hpScale * (sd ? sd.hpMult : 1));
+  const hp = Math.round(t.hp * hpScale * (sd ? sd.hpMult : 1) * seedHpMult());
   const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * (sd ? sd.speedMult : 1);
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const islandId = pickSpawnIslandId(opts);
@@ -805,7 +811,7 @@ function spawnBoss(w, kindOverride, opts = null) {
   const tier = info.tier;
   const sdB = stageDef();
   const affixes = opts && Array.isArray(opts.affixes) ? opts.affixes.filter((a) => BOSS_AFFIXES[a]) : [];
-  let hpMult = sdB ? sdB.bossHpMult : 1;
+  let hpMult = (sdB ? sdB.bossHpMult : 1) * seedHpMult();
   let spdMult = sdB && sdB.id === 'tundra' ? 1.1 : 1;
   for (const af of affixes) {
     if (BOSS_AFFIXES[af].hpMult) hpMult *= BOSS_AFFIXES[af].hpMult;
@@ -903,22 +909,11 @@ function bossDeathRewards(m, by = null) {
   for (const p of players.values()) { p.gold += BOSS_GOLD_BONUS; scheduleSave(p); }
   const drops = [];
   const w = m.wave || game.endlessWave || 1;
-  // Boss 必掉 1 件高品質防禦塔裝備，另依波次配額掉落強化鎚與武器
   const put = (d) => { if (d) drops.push(publicDrop(d)); };
   const q = quotaFor(w);
   const before = q.hammer + q.weapon;
+  // 🌱 T-78：Boss 不再掉落防禦塔裝備，改由過關後中央大樹／作物豐收結算掉落（Boss 的金幣／鑽石／強化鎚／武器維持不變）
   put(tryWaveDrop(w, makeLootItem('hammer'), m.x + 0.9, m.z + 0.7));
-  put(spawnLoot(appraiseDrop(rollStageGear(game.stage, w, true, preferredLoadoutFor(by)), creditPlayer(by)), m.x, m.z - 1.0));
-  // 🏆 寶藏獵人：擊殺者或房內任一參與玩家擁有時，35% 機率額外多掉 1 件高品質防禦塔裝備
-  const hunters = [...players.values()].filter((p) => techOf(p).hunter);
-  if (hunters.length && Math.random() < HUNTER_EXTRA_CHANCE) {
-    const extra = appraiseDrop(rollStageGear(game.stage, w, true, hunters[0] && hunters[0].activeLoadout), hunters[0]);
-    const d = spawnLoot(extra, m.x - 1.0, m.z - 0.2);
-    if (d) {
-      drops.push(publicDrop(d));
-      broadcast({ type: 'hunter_bonus', gear: extra, byName: hunters.map((p) => p.name).join('、'), x: r2(m.x), y: r2(m.y), z: r2(m.z) });
-    }
-  }
   q.gear = Math.max(q.gear + 1, q.gearCap);
   const wlv = 3 + Math.floor(Math.random() * 3); // Lv3–Lv5
   const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
@@ -1059,6 +1054,7 @@ function spawnWaveBoss(w) {
 }
 function startEndlessWave(w) {
   game.endlessWave = w;
+  refreshCropStage('wave');
   game.nextWaveIn = 0;
   const q = endlessQueue(w);
   game.activeSpawners = [makeSpawner(w, q, endlessSpawnInterval(w))];
@@ -1081,6 +1077,7 @@ function callNextWave(p) {
   const w = game.endlessWave + 1;
   game.endlessWave = w;
   game.nextWaveIn = 0;
+  refreshCropStage('wave');
   const add = endlessQueue(w);
   game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   game.activeSpawners.push(makeSpawner(w, add, endlessSpawnInterval(w)));
@@ -1092,6 +1089,13 @@ function callNextWave(p) {
 function endlessWaveCleared() {
   if (game.phase !== 'combat') return;
   const w = game.endlessWave;
+  if (isBeanRun() && game.seedId && w >= BEAN_MILESTONE && w % BEAN_MILESTONE === 0 && w > (game.beanMilestone || 0)) {
+    game.beanMilestone = w;
+    game.beanBloomUntilWave = w + 2;
+    broadcast({ type: 'bean_milestone', milestone: w, ...cropInfo() });
+  }
+  refreshCropStage('wave');
+  // 波次推進後作物成長
   const stRun = stageDef();
   // 關卡最終波清完但關底 Boss 已不在場上（保險）：直接判定通關
   if (stRun && isStageRun() && w >= stRun.waves) { stageVictory(); return; }
@@ -1202,6 +1206,7 @@ function startChallenge(p, msg) {
   if (game.gameover || game.coreHp <= 0) return reject('遊戲已結束');
   if (!(game.crystalState === 'ready' || game.crystalState === 'shattered')) return reject('怪物水晶尚未連通或挑戰進行中');
   if (!game.currentPath) return reject('尚未連通怪物水晶');
+  if (!game.seedId) return reject('🌱 請先到中央沃土土坑按 [E] 種下難度種子！');
   game.difficulty = diff.id;
   mobs = [];
   electricFields = [];
@@ -4388,6 +4393,7 @@ function phaseInfo() {
     launchStage: game.launchStage, launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
     result: game.result, resultLeft: resultLeftSec(),
     retreatVotes: [...game.retreatVotes],
+    crop: cropInfo(),
   };
 }
 function stageCardsFor(p) {
@@ -4517,12 +4523,174 @@ function beginStageCombat() {
   broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, ...gameInfo() });
 }
 
+
+// ==================== 🌱 難度種子土坑 / 作物成長 / 豐收開獎 ====================
+const CROP_INTERACT_DIST = 6.5;
+const seedPlanted = () => !!game.seedId;
+const isBeanRun = () => game.stage === 'endless';
+const cropKey = (p) => p.accountKey || ('guest:' + p.id);
+function seedDef() { return game.seedId ? SEED_DEFS[game.seedId] : null; }
+function seedHpMult() { const s = seedDef(); return s ? s.hpMult || 1 : 1; }
+function beanMilestonesReached() { return isBeanRun() ? Math.floor((game.beanMilestone || 0) / BEAN_MILESTONE) : 0; }
+function computeCropStage() {
+  if (game.phase === 'hub' || game.phase === 'launching') return 0;
+  if (!game.seedId) return 0;
+  if (game.phase === 'harvest' && !game.endlessEnded) return 4;
+  const w = game.endlessWave || 0;
+  if (isBeanRun()) {
+    const ms = beanMilestonesReached();
+    if (ms <= 0) return 1;
+    if (game.beanBloomUntilWave && w < game.beanBloomUntilWave && !game.endlessEnded) return 4; // 里程碑開花期間完全綻放
+    if (game.endlessEnded && ms >= 1) return Math.min(4, 1 + ms);
+    return Math.min(4, 1 + ms);
+  }
+  const st = stageDef();
+  const W = Math.max(1, (st && st.waves) || 10);
+  if (w <= Math.ceil(W / 3)) return 1;
+  if (w <= Math.ceil((2 * W) / 3)) return 2;
+  return 3;
+}
+function cropInfo() {
+  const s = seedDef();
+  const claims = {};
+  for (const p of players.values()) {
+    const c = game.harvestClaims.get(cropKey(p));
+    claims[p.id] = isBeanRun() ? (c ? [...c] : []) : !!(c && c.done);
+  }
+  return {
+    seedId: game.seedId, seedBy: game.seedBy || '', seedName: s ? s.name : '', seedIcon: s ? s.icon : '', seedDiff: s ? s.diff : '',
+    seedHpMult: s ? s.hpMult : 1, cropStage: game.cropStage || 0, beanMilestone: game.beanMilestone || 0,
+    endlessEnded: !!game.endlessEnded, harvestClaims: claims, harvestReturns: [...game.harvestReturns],
+  };
+}
+function refreshCropStage(reason = '') {
+  const prev = game.cropStage || 0;
+  const next = computeCropStage();
+  game.cropStage = next;
+  if (next !== prev && game.seedId) broadcast({ type: 'crop_grown', from: prev, stage: next, reason, ...cropInfo() });
+  return next !== prev;
+}
+function nearCrop(p) { return Math.hypot((p.x || 0) - CORE_POS.x, (p.z || 0) - CORE_POS.z) <= CROP_INTERACT_DIST; }
+function seedChoices() {
+  const ids = isBeanRun() ? ['beanstalk'] : SEED_IDS_STAGE;
+  const st = stageDef();
+  return ids.map((id) => {
+    const s = SEED_DEFS[id];
+    return { ...s, diamonds: id === 'beanstalk' ? beanMilestoneDiamonds(BEAN_MILESTONE) : harvestDiamondsFor(game.stage, id), waves: st ? st.waves : 0 };
+  });
+}
+function plantSeed(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'seed_rejected', reason });
+  if (game.phase !== 'combat') return reject('只有在關卡中才能種下難度種子');
+  if (game.seedId) return reject('本場已經種下「' + (seedDef() ? seedDef().icon + ' ' + seedDef().name : '') + '」了');
+  if (!nearCrop(p)) return reject('請靠近中央沃土土坑再按 [E] 種下種子');
+  const id = String(msg.seed || '');
+  const ok = isBeanRun() ? id === 'beanstalk' : SEED_IDS_STAGE.includes(id);
+  if (!ok || !SEED_DEFS[id]) return reject(isBeanRun() ? '無盡模式只能種下無盡魔豆種子' : '未知的難度種子');
+  game.seedId = id; game.seedBy = p.name;
+  game.cropStage = 1;
+  broadcast({ type: 'seed_planted', by: p.id, byName: p.name, seed: SEED_DEFS[id], ...cropInfo(), ...gameInfo() });
+}
+function grantHarvestGears(p, count, wave) {
+  const gears = [];
+  let autoTotal = 0;
+  for (let i = 0; i < count; i++) {
+    const raw = rollHarvestGear(game.stage, game.seedId, p.activeLoadout || p.towerLoadout, wave);
+    const gear = appraiseGear(raw, techOf(p).appraiseChance || 0).gear;
+    const g = grantGear(p, gear);
+    gears.push({ gear: g.gear, autoDismantled: g.autoDismantled });
+    autoTotal += g.autoDismantled || 0;
+  }
+  return { gears, autoTotal };
+}
+function harvestCrop(p) {
+  const reject = (reason) => send(p.ws, { type: 'harvest_rejected', reason });
+  if (!game.seedId) return reject('土坑裡還沒有作物');
+  if (!nearCrop(p)) return reject('請靠近中央作物再按 [E] 收成');
+  const st = stageDef();
+  const key = cropKey(p);
+  if (game.phase === 'harvest' && !game.endlessEnded) {
+    const c = game.harvestClaims.get(key);
+    if (c && c.done) return reject('你已經收成過這次的豐收獎勵了！');
+    const diamonds = harvestDiamondsFor(game.stage, game.seedId);
+    const { gears, autoTotal } = grantHarvestGears(p, seedGearCount(game.seedId), 0);
+    p.diamonds = (p.diamonds || 0) + diamonds;
+    game.harvestClaims.set(key, { done: true });
+    scheduleSave(p, 200);
+    send(p.ws, metaPayload(p));
+    const online = onlinePlayers();
+    const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
+    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo() };
+    send(p.ws, { type: 'harvest_result', ...payload });
+    broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, ...cropInfo() });
+    for (const q of players.values()) savePlayer(q);
+    return;
+  }
+  if (isBeanRun() && (game.phase === 'combat' || (game.phase === 'harvest' && game.endlessEnded))) {
+    const reached = beanMilestonesReached();
+    const claimed = game.harvestClaims.get(key) || new Set();
+    const pending = [];
+    for (let k = 1; k <= reached; k++) if (!claimed.has(k * BEAN_MILESTONE)) pending.push(k * BEAN_MILESTONE);
+    const endBonus = game.endlessEnded && !claimed.has(-1);
+    if (!pending.length && !endBonus) {
+      if (reached <= 0 && !game.endlessEnded) return reject('無盡魔豆樹每撐過 5 波（第 5、10、15… 波）開花時才能收成階段豐收獎');
+      return reject('你已經領取過目前所有的魔豆樹階段豐收獎勵了！');
+    }
+    let diamonds = 0; const gears = []; let autoTotal = 0;
+    for (const ms of pending) {
+      diamonds += beanMilestoneDiamonds(ms);
+      const n = ms >= 20 ? 2 : (Math.random() < 0.5 ? 1 : 2);
+      const r = grantHarvestGears(p, n, ms);
+      gears.push(...r.gears); autoTotal += r.autoTotal;
+      claimed.add(ms);
+    }
+    if (endBonus) {
+      const w = game.endlessWave || 0;
+      diamonds += Math.min(60, 10 + w * 2);
+      if (!pending.length && w >= 3) { const r = grantHarvestGears(p, 1, w); gears.push(...r.gears); autoTotal += r.autoTotal; }
+      claimed.add(-1);
+    }
+    game.harvestClaims.set(key, claimed);
+    p.diamonds = (p.diamonds || 0) + diamonds;
+    scheduleSave(p, 200);
+    send(p.ws, metaPayload(p));
+    send(p.ws, { type: 'harvest_result', kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal, ...cropInfo() });
+    broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', ...cropInfo() });
+    savePlayer(p);
+    return;
+  }
+  return reject('作物還沒成熟，過關後才能收成豐收獎勵');
+}
+function cropInteract(p, msg) {
+  if (game.phase === 'hub' || game.phase === 'launching') return;
+  if (!game.seedId) {
+    if (game.phase !== 'combat') return;
+    if (!nearCrop(p)) return send(p.ws, { type: 'seed_rejected', reason: '請靠近中央沃土土坑再按 [E]' });
+    return send(p.ws, { type: 'seed_menu', choices: seedChoices(), stage: game.stage, endless: isBeanRun() });
+  }
+  return harvestCrop(p);
+}
+function harvestReturn(p) {
+  if (game.phase !== 'harvest') return;
+  const online = onlinePlayers();
+  if (online.length <= 1) { returnToHub('harvest'); return; }
+  game.harvestReturns.add(p.id);
+  const allClaimed = online.every((q) => {
+    const c = game.harvestClaims.get(cropKey(q));
+    return isBeanRun() ? !!c : !!(c && c.done);
+  });
+  const returned = online.filter((q) => game.harvestReturns.has(q.id));
+  if (allClaimed || returned.length >= online.length) { returnToHub('harvest'); return; }
+  broadcast({ type: 'harvest_return_update', votes: returned.length, need: online.length, byName: p.name, ...cropInfo() });
+}
+
 function stageVictory() {
   const st = stageDef();
   if (!st || game.phase !== 'combat') return;
-  game.phase = 'victory';
+  game.phase = 'harvest'; // 🌱 過關後留在關卡，等玩家到中央作物按 E 親手收成
   game.crystalState = 'shattered';
   mobs = []; game.activeSpawners = []; game.nextWaveIn = 0;
+  game.harvestClaims = new Map(); game.harvestReturns = new Set();
   const clearedNow = st.id;
   const nextId = nextStageOf(clearedNow);
   const perPlayer = [];
@@ -4530,23 +4698,31 @@ function stageVictory() {
     const before = normalizeClearedStages(p.clearedStages);
     const firstClear = !before.includes(clearedNow);
     p.clearedStages = normalizeClearedStages([...before, clearedNow]);
-    const gear = appraiseGear(makeStageClearGear(clearedNow, p.activeLoadout || p.towerLoadout), techOf(p).appraiseChance || 0).gear;
-    const g = grantGear(p, gear);
-    p.diamonds = (p.diamonds || 0) + st.clearDiamonds;
+    // 🌱 通關鑽石與防禦塔裝備改為玩家走到成熟作物按 E 收成時才發放
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
     sendStageCards(p);
-    perPlayer.push({ id: p.id, name: p.name, gear: g.gear, autoDismantled: g.autoDismantled, diamonds: st.clearDiamonds });
+    perPlayer.push({ id: p.id, name: p.name, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal') });
   }
   const unlockedNow = nextId && perPlayer.length ? nextId : null;
-  game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: st.clearDiamonds, nextStage: unlockedNow, rewards: perPlayer };
-  game.resultLeft = RESULT_AUTO_RETURN;
+  game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), nextStage: unlockedNow, rewards: perPlayer };
+  game.resultLeft = 0;
+  game.cropStage = 4;
   broadcast({ type: 'stage_victory', result: game.result, ...gameInfo() });
   for (const p of players.values()) savePlayer(p);
 }
 
 function stageGameOver() {
   const st = stageDef();
+  if (isBeanRun() && game.seedId) {
+    // 🌱 無盡模式結束：留在關卡讓玩家去魔豆樹收成
+    game.phase = 'harvest'; game.endlessEnded = true;
+    game.harvestReturns = new Set();
+    game.cropStage = computeCropStage();
+    game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true };
+    game.resultLeft = 0;
+    return;
+  }
   game.phase = 'gameover';
   game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0 };
   game.resultLeft = RESULT_AUTO_RETURN;
@@ -4555,6 +4731,7 @@ function stageGameOver() {
 function requestReturnHub(p) {
   if (game.phase === 'hub') return;
   if (game.phase === 'launching') { cancelLaunch(p); return; }
+  if (game.phase === 'harvest') { harvestReturn(p); return; }
   if (game.phase === 'victory' || game.phase === 'gameover') { returnToHub('result'); return; }
   // 戰鬥中：單人直接回城；多人需要全隊都同意撤退
   const online = onlinePlayers();
@@ -5161,6 +5338,7 @@ wss.on('connection', (ws) => {
       const w = Math.max(1, Math.floor(Number(msg.wave) || 1));
       game.endlessWave = w;
       if (msg.clearMobs) { game.activeSpawners = []; mobs = []; }
+      refreshCropStage('wave');
       broadcast({ type: 'path_updated', ...gameInfo() });
       return;
     }
@@ -5200,6 +5378,9 @@ wss.on('connection', (ws) => {
     if (msg.type === 'remove_tower') { removeTower(me, msg); return; }
     if (msg.type === 'place_tile') { placeTile(me, msg); return; }
     if (msg.type === 'start_challenge') { startChallenge(me, msg); return; }
+    if (msg.type === 'crop_interact') { cropInteract(me, msg); return; }
+    if (msg.type === 'plant_seed') { plantSeed(me, msg); return; }
+    if (DEBUG && msg.type === 'debug_crop') { send(ws, { type: 'debug_crop', phase: game.phase, wave: game.endlessWave, drops: lootDrops.map((d) => d.item && d.item.kind), bag: (me.towerGearBag || []).length, diamonds: me.diamonds || 0, ...cropInfo() }); return; }
     if (msg.type === 'next_wave') { callNextWave(me); return; }
     if (msg.type === 'continue_after_island') { continueAfterIsland(me); return; }
 

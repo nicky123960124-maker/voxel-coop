@@ -3474,7 +3474,7 @@ function stageCardsFor(p) {
 }
 function sendStageCards(p) { send(p.ws, { type: 'stage_cards', cards: stageCardsFor(p), clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) }); }
 
-// 發一件防禦塔裝備進帳號倉庫（滿 60 件自動分解換鑽）
+// 發一件防禦塔裝備進帳號倉庫（達到裝備庫上限時自動分解換鑽）
 function grantGear(p, gear) {
   if (!gear) return { gear: null, autoDismantled: 0 };
   p.towerGearBag = normalizeTowerGearBag(p.towerGearBag);

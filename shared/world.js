@@ -287,7 +287,7 @@ export function towerLevelMult(level) {
 
 
 // ---------- 防禦塔裝備系統（跨局永久養成，每種塔最多裝備 3 件，強化 +0～+10）----------
-export const TOWER_GEAR_MAX_BAG = 60;
+export const TOWER_GEAR_MAX_BAG = 150;
 export const TOWER_GEAR_SLOTS = 3;
 export const TOWER_GEAR_MAX_LEVEL = 10;
 

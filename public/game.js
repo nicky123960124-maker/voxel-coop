@@ -4715,7 +4715,7 @@ function updateHotbar() {
   gEl.style.setProperty('--rc', ci.color);
   $('slotBlade').style.setProperty('--rc', '#fbbf24');
   $('slotGunLv').textContent = ci.name + ' Lv' + lv;
-  $('slotGunAmmo').textContent = cdLeft > 0 ? (cdLeft / 1000).toFixed(1) + 's' : '左鍵技能';
+  $('slotGunAmmo').textContent = cdLeft > 0 ? (cdLeft / 1000).toFixed(1) + 's' : '';
   $('slotBladeLv').textContent = '升級錘';
   gEl.title = ci.name + '・' + ci.weapon + ' [1]：左鍵施放「' + ci.skill + '」';
   $('slotBlade').title = '敲擊升級錘 [2]：對準防禦塔按左鍵直接升級（Lv.5 未選分支時會跳出分支選擇）';

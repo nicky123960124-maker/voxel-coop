@@ -240,6 +240,114 @@
   </div>
 </div>
 
+
+<div id="tradeInviteBanner" class="tradeInviteBanner hidden">
+  <div class="tiText">
+    <span class="tiIco">🤝</span>
+    <span id="tradeInvMsg">玩家邀請你進行交易</span>
+    <span id="tradeInvTimer" class="tiTimer">30s</span>
+  </div>
+  <div class="tiActions">
+    <button id="tradeInvAcceptBtn" type="button" class="tiBtn accept">✅ 同意交易</button>
+    <button id="tradeInvDeclineBtn" type="button" class="tiBtn decline">❌ 拒絕</button>
+  </div>
+</div>
+
+<div id="playerProfileModal" class="tradeOverlay hidden">
+  <div class="ppCard">
+    <div class="ppHead">
+      <div class="ppHeadLeft">
+        <span id="ppColorDot" class="ppColorDot"></span>
+        <h2 id="ppName">玩家資料</h2>
+        <span id="ppRoleBadge" class="ppRoleBadge">正式帳號</span>
+      </div>
+      <button id="ppCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)">✖</button>
+    </div>
+    <div class="ppProgressBox">
+      <div class="ppProgRow">
+        <span class="ppProgLabel">🏆 通關進度</span>
+        <b id="ppClearedCount">0 / 0</b>
+        <span class="ppProgSep">·</span>
+        <span class="ppProgLabel">🌊 最高無盡波次</span>
+        <b id="ppBestWave">0</b>
+      </div>
+      <div id="ppStagesList" class="ppStagesList"></div>
+    </div>
+    <div class="ppSecTitle">🗼 攜帶防禦塔與裝備配置（3 座）</div>
+    <div id="ppTowersGrid" class="ppTowersGrid"></div>
+    <div class="ppFoot">
+      <div id="ppTradeHint" class="ppTradeHint"></div>
+      <div class="ppFootBtns">
+        <button id="ppTradeBtn" type="button" class="tradePrimaryBtn">🤝 發起交易</button>
+        <button id="ppDismissBtn" type="button" class="tradeSecBtn">關閉 (Esc)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="tradeModal" class="tradeOverlay hidden">
+  <div class="tradeCard">
+    <div class="tradeHead">
+      <div>
+        <h2>🤝 玩家交易</h2>
+        <div id="tradeHeaderSub" class="tradeSub">主城安全交易</div>
+      </div>
+      <button id="tradeCloseBtn" type="button" class="tradeXBtn" title="取消並關閉 (Esc)">✖</button>
+    </div>
+
+    <div id="tradeNoticeBar" class="tradeNoticeBar">
+      🛡️ 防詐騙保護：任一方更動裝備或鑽石，雙方的「已確定」狀態會自動重置
+    </div>
+
+    <div class="tradeOfferGrid">
+      <div class="tradeOfferCol mine">
+        <div class="tradeColHead">
+          <b id="tradeMyTitle">我方提供</b>
+          <span id="tradeMyStatus" class="tradeStatusBadge">⏳ 準備中</span>
+        </div>
+        <div class="tradeDiaRow">
+          <label for="tradeMyDiaInput">💎 放入鑽石</label>
+          <input id="tradeMyDiaInput" type="number" min="0" step="1" value="0" />
+          <span id="tradeMyDiaBal" class="tradeDiaBal">持有 0💎</span>
+        </div>
+        <div id="tradeMyOfferGears" class="tradeOfferGears"></div>
+      </div>
+
+      <div class="tradeOfferCol peer">
+        <div class="tradeColHead">
+          <b id="tradePeerTitle">對方提供</b>
+          <span id="tradePeerStatus" class="tradeStatusBadge">⏳ 準備中</span>
+        </div>
+        <div class="tradeDiaRow peerDiaRow">
+          <span>💎 對方提供鑽石</span>
+          <b id="tradePeerDiaVal" class="tradePeerDiaVal">0 💎</b>
+        </div>
+        <div id="tradePeerOfferGears" class="tradeOfferGears"></div>
+      </div>
+    </div>
+
+    <div class="tradeBagSec">
+      <div class="tradeBagHead">
+        <div class="tradeBagTitleWrap">
+          <b>🎒 我的可交易塔裝備</b>
+          <span id="tradeBagCount" class="tradeBagCount">0 件</span>
+        </div>
+        <div class="tradeBagFilters">
+          <select id="tradeBagTowerFilter"></select>
+          <input id="tradeBagSearch" type="text" maxlength="24" placeholder="搜尋名稱或屬性…" />
+        </div>
+      </div>
+      <div id="tradeBagGrid" class="tradeBagGrid"></div>
+    </div>
+
+    <div class="tradeFoot">
+      <button id="tradeCancelBtn" type="button" class="tradeDangerBtn">❌ 取消交易</button>
+      <div id="tradeErr" class="tradeErr"></div>
+      <button id="tradeConfirmBtn" type="button" class="tradePrimaryBtn">✅ 確定交易</button>
+    </div>
+  </div>
+</div>
+
 <div id="join">
   <div class="card loginCard">
     <div class="loginEmblem" data-ico="crystal"></div>

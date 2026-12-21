@@ -321,6 +321,87 @@ export async function updateMeta(key, mutator) {
   return { ok: true, profile: rowToProfile(row) };
 }
 
+// 雙帳號原子交易：Postgres 用交易 + 依帳號鍵字典序 FOR UPDATE 防死鎖；JSON 單次原子寫入
+export async function tradeSwap(keyA, keyB, mutator) {
+  if (!keyA || !keyB || keyA === keyB) return { ok: false, error: '無法與自己交易' };
+  const [firstKey, secondKey] = keyA < keyB ? [keyA, keyB] : [keyB, keyA];
+  if (mode === 'postgres') {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const r1 = await client.query('SELECT * FROM players WHERE username = $1 FOR UPDATE', [firstKey]);
+      const r2 = await client.query('SELECT * FROM players WHERE username = $1 FOR UPDATE', [secondKey]);
+      if (!r1.rows[0] || !r2.rows[0]) {
+        await client.query('ROLLBACK');
+        return { ok: false, error: '找不到交易對象的帳號資料' };
+      }
+      const rowA = firstKey === keyA ? r1.rows[0] : r2.rows[0];
+      const rowB = firstKey === keyA ? r2.rows[0] : r1.rows[0];
+      const toMeta = (row) => {
+        const prof = rowToProfile(row);
+        const bag = normalizeTowerGearBag(prof.towerGearBag);
+        return {
+          diamonds: Math.max(0, Math.round(prof.diamonds || 0)),
+          towerGearBag: bag,
+          towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, bag),
+        };
+      };
+      const metaA = toMeta(rowA);
+      const metaB = toMeta(rowB);
+      const res = mutator(metaA, metaB) || { ok: true };
+      if (!res.ok) {
+        await client.query('ROLLBACK');
+        return res;
+      }
+      metaA.towerGearBag = normalizeTowerGearBag(metaA.towerGearBag);
+      metaA.towerGearEquipped = normalizeTowerGearEquipped(metaA.towerGearEquipped, metaA.towerGearBag);
+      metaB.towerGearBag = normalizeTowerGearBag(metaB.towerGearBag);
+      metaB.towerGearEquipped = normalizeTowerGearEquipped(metaB.towerGearEquipped, metaB.towerGearBag);
+      const upA = await client.query(
+        'UPDATE players SET diamonds = $2, tower_gear_bag = $3, tower_gear_equipped = $4, updated_at = NOW() WHERE username = $1 RETURNING *',
+        [keyA, Math.max(0, Math.round(metaA.diamonds)), JSON.stringify(metaA.towerGearBag), JSON.stringify(metaA.towerGearEquipped)]
+      );
+      const upB = await client.query(
+        'UPDATE players SET diamonds = $2, tower_gear_bag = $3, tower_gear_equipped = $4, updated_at = NOW() WHERE username = $1 RETURNING *',
+        [keyB, Math.max(0, Math.round(metaB.diamonds)), JSON.stringify(metaB.towerGearBag), JSON.stringify(metaB.towerGearEquipped)]
+      );
+      await client.query('COMMIT');
+      return { ok: true, profileA: rowToProfile(upA.rows[0]), profileB: rowToProfile(upB.rows[0]) };
+    } catch (e) {
+      try { await client.query('ROLLBACK'); } catch {}
+      throw e;
+    } finally { client.release(); }
+  }
+  const db = loadJson();
+  const rowA = db[keyA], rowB = db[keyB];
+  if (!rowA || !rowB) return { ok: false, error: '找不到交易對象的帳號資料' };
+  const toMeta = (row) => {
+    const prof = rowToProfile(row);
+    const bag = normalizeTowerGearBag(prof.towerGearBag);
+    return {
+      diamonds: Math.max(0, Math.round(prof.diamonds || 0)),
+      towerGearBag: bag,
+      towerGearEquipped: normalizeTowerGearEquipped(prof.towerGearEquipped, bag),
+    };
+  };
+  const metaA = toMeta(rowA);
+  const metaB = toMeta(rowB);
+  const res = mutator(metaA, metaB) || { ok: true };
+  if (!res.ok) return res;
+  metaA.towerGearBag = normalizeTowerGearBag(metaA.towerGearBag);
+  metaA.towerGearEquipped = normalizeTowerGearEquipped(metaA.towerGearEquipped, metaA.towerGearBag);
+  metaB.towerGearBag = normalizeTowerGearBag(metaB.towerGearBag);
+  metaB.towerGearEquipped = normalizeTowerGearEquipped(metaB.towerGearEquipped, metaB.towerGearBag);
+  rowA.diamonds = Math.max(0, Math.round(metaA.diamonds));
+  rowA.tower_gear_bag = metaA.towerGearBag;
+  rowA.tower_gear_equipped = metaA.towerGearEquipped;
+  rowB.diamonds = Math.max(0, Math.round(metaB.diamonds));
+  rowB.tower_gear_bag = metaB.towerGearBag;
+  rowB.tower_gear_equipped = metaB.towerGearEquipped;
+  await saveJson();
+  return { ok: true, profileA: rowToProfile(rowA), profileB: rowToProfile(rowB) };
+}
+
 export async function dbHealth() {
   if (mode === 'postgres') { try { await pool.query('SELECT 1'); return { mode, ok: true }; } catch (e) { return { mode, ok: false }; } }
   return { mode, ok: true };

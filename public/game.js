@@ -2643,7 +2643,7 @@ for (const ev of ['pointerdown', 'keydown', 'click']) {
 }
 canvas.addEventListener('click', () => {
   if (me.id || hasJoined) ensureGameAudio(true);
-  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && $('stageResult').classList.contains('hidden')) canvas.requestPointerLock();
+  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && !playerProfileOpen && !tradeOpen && $('stageResult').classList.contains('hidden')) canvas.requestPointerLock();
 });
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked) clearHeldButtons(); });
 document.addEventListener('mousemove', (e) => {
@@ -2655,17 +2655,20 @@ document.addEventListener('keydown', (e) => {
   if (!me.id) return;
   if (e.code === 'Escape') { handleEscapeKey(); return; }
   if (settingsOpen) return;
-  if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) {
+  if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !tradeOpen) {
     e.preventDefault();
+    if (playerProfileOpen) { closePlayerProfile(); return; }
+    if (playerInteractTarget && hub.phase === 'hub') { requestInspectPlayer(playerInteractTarget.id); return; }
     if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
     toggleTowerInspector();
     return;
   }
+  if (playerProfileOpen || tradeOpen) return;
   if (inspectTowerId) return;
   keys[e.code] = true;
   if (isTypingTarget(e.target)) return; // 打字輸入時不觸發任何遊戲按鍵操作
   // 按 Enter 開啟聊天輸入框
-  if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter') && hasJoined && !lobbyOpen && !invOpen && !settingsOpen) {
+  if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter') && hasJoined && !lobbyOpen && !invOpen && !settingsOpen && !playerProfileOpen && !tradeOpen) {
     e.preventDefault();
     openChatInput();
     return;
@@ -2706,7 +2709,7 @@ const BUILD_HOLD_MS = 80;
 function stopBuildHold() { buildHold = false; }
 function buildHoldTick() {
   if (!buildHold) return;
-  if (!buildMode || (buildType !== 'floor' && buildType !== 'remove') || !locked || !me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId) { buildHold = false; return; }
+  if (!buildMode || (buildType !== 'floor' && buildType !== 'remove') || !locked || !me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen) { buildHold = false; return; }
   if (!ghostCell || ghostCell.gx === undefined || !ghostValid) return;
   const k = buildType + ':' + ghostCell.gx + ',' + ghostCell.gz;
   const now = performance.now();
@@ -2717,7 +2720,7 @@ function buildHoldTick() {
 }
 function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; }
 canvas.addEventListener('mousedown', (e) => {
-  if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId) return;
+  if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId || playerProfileOpen || tradeOpen) return;
   if (buildMode) {
     if (e.button === 0) {
       tryPlace();
@@ -3275,9 +3278,61 @@ function handle(m) {
       applyMeta(m);
       if (m.hp !== undefined) me.hp = m.hp;
       renderLobby();
+      if (tradeOpen) renderTradeModal();
       updateBuildBar();
       if (invOpen) renderInventory();
       updateHud();
+      break;
+    }
+    case 'player_profile': {
+      openPlayerProfile(m.profile);
+      break;
+    }
+    case 'trade_invite_sent': {
+      showToast('🤝 已向 ' + (m.toName || '對方') + ' 發送交易邀請（' + (m.timeoutSec || 30) + ' 秒內有效）', 3.5);
+      break;
+    }
+    case 'trade_invite_received': {
+      showTradeInviteBanner(m);
+      break;
+    }
+    case 'trade_invite_declined': {
+      showToast('❌ ' + (m.byName || '對方') + ' 拒絕了你的交易邀請', 3);
+      break;
+    }
+    case 'trade_invite_cancelled': {
+      if (!pendingTradeInvite || !m.inviteId || pendingTradeInvite.inviteId === m.inviteId) hideTradeInviteBanner();
+      if (m.reason && m.reason !== '已拒絕交易邀請') showToast('ℹ️ ' + m.reason, 3);
+      break;
+    }
+    case 'trade_started': {
+      hideTradeInviteBanner();
+      closePlayerProfile();
+      openTradeModal(m);
+      break;
+    }
+    case 'trade_updated': {
+      updateTradeState(m);
+      break;
+    }
+    case 'trade_completed': {
+      closeTradeModal(false);
+      audio.playSfx('lootPickup', { level: 3 });
+      const gotParts = [];
+      if (m.gotGears > 0) gotParts.push(m.gotGears + ' 件裝備');
+      if (m.gotDiamonds > 0) gotParts.push(m.gotDiamonds.toLocaleString() + ' 💎');
+      const gotTxt = gotParts.length ? '（獲得 ' + gotParts.join('、') + '）' : '';
+      showToast('✅ 與 ' + (m.peerName || '對方') + ' 交易完成！' + gotTxt, 4.5);
+      break;
+    }
+    case 'trade_cancelled': {
+      closeTradeModal(false);
+      showToast('⚠️ ' + (m.reason || '交易已取消'), 3.5);
+      break;
+    }
+    case 'trade_error': {
+      if (tradeOpen && $('tradeErr')) $('tradeErr').textContent = m.reason || '交易操作失敗';
+      else showToast('⚠️ ' + (m.reason || '操作失敗'), 3);
       break;
     }
     case 'meta_rejected': $('lobbyErr').textContent = m.reason || '無法完成'; break;
@@ -3692,12 +3747,15 @@ function applyPlayerColorTag(av, color) {
 function upsertRemote(p) {
   let r = remotes.get(p.id);
   if (!r) {
-    r = { avatar: makePlayer(p.name, p.id, false), target: new THREE.Vector3(p.x, p.y, p.z), yaw: p.yaw, weapon: p.weapon, moving: false };
+    r = { id: p.id, name: p.name || '玩家', account: !!p.account, color: p.color || '', avatar: makePlayer(p.name, p.id, false), target: new THREE.Vector3(p.x, p.y, p.z), yaw: p.yaw, weapon: p.weapon, moving: false };
     r.avatar.group.position.set(p.x, Math.max(p.y, heightAt(p.x, p.z)), p.z);
     remotes.set(p.id, r);
   }
   r.moving = r.target.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) > 0.02;
   r.target.set(p.x, p.y, p.z);
+  r.name = p.name || r.name || '玩家';
+  r.account = !!p.account;
+  if (p.color) r.color = p.color;
   r.yaw = p.yaw;
   if (r.weapon !== p.weapon) { r.weapon = p.weapon; setWeaponVisible(r.avatar, p.weapon); }
   r.avatar.group.visible = p.hp > 0;
@@ -5072,10 +5130,18 @@ function findInspectTarget() {
 function updateTowerPrompt() {
   inspectTarget = null;
   hubTarget = null;
-  if (!me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId) { promptEl.classList.add('hidden'); return; }
+  playerInteractTarget = null;
+  if (!me.id || invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen) { promptEl.classList.add('hidden'); return; }
   if (hubActive()) {
-    hubTarget = findHubTarget();
-    if (hubTarget) { showHubPrompt(hubTarget); return; }
+    const st = findHubTarget();
+    const pl = hub.phase === 'hub' ? findNearbyPlayerTarget() : null;
+    if (pl && st) {
+      const stDist = Math.hypot(st.x - me.pos.x, st.z - me.pos.z);
+      if (pl.dist <= stDist) { playerInteractTarget = pl; showPlayerInteractPrompt(pl); return; }
+      hubTarget = st; showHubPrompt(st); return;
+    }
+    if (pl) { playerInteractTarget = pl; showPlayerInteractPrompt(pl); return; }
+    if (st) { hubTarget = st; showHubPrompt(st); return; }
     promptEl.classList.add('hidden'); return;
   }
   inspectTarget = findInspectTarget();
@@ -5545,6 +5611,8 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
+  if (tradeOpen) { cancelActiveTrade(); escJustClosedInv = performance.now(); return; }
+  if (playerProfileOpen) { closePlayerProfile(); escJustClosedInv = performance.now(); return; }
   if (lobbyOpen) { closeLobbyToGame(); return; }
   if (inspectTowerId) { closeTowerInspector(); escJustClosedInv = performance.now(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
@@ -5557,7 +5625,7 @@ document.addEventListener('pointerlockchange', () => {
   if (!nowLocked && locked) {
     setTimeout(() => {
       if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
-      if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || !me.id || gs.over) return;
+      if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen || !me.id || gs.over) return;
       if (performance.now() - escJustClosedInv < 400) return;
       openSettings();
     }, 0);
@@ -5846,6 +5914,11 @@ function applyPhase(m) {
   updateStageResult();
 }
 function onPhaseChanged(prev, next) {
+  if (next !== 'hub') {
+    if (playerProfileOpen) closePlayerProfile();
+    if (tradeOpen) closeTradeModal(false);
+    hideTradeInviteBanner();
+  }
   if (next === 'hub') {
     showVictoryChest(false);
     $('stageResult').classList.add('hidden');
@@ -6272,6 +6345,394 @@ lobbyEl.addEventListener('click', (e) => {
     send({ type: 'select_stage', stage: stg.dataset.stage });
     closeLobbyToGame();
   }
+});
+
+
+// ==================== 主城玩家資料查看 & 玩家交易系統（前端）====================
+let playerInteractTarget = null;
+let playerProfileOpen = false;
+let inspectedProfile = null;
+let pendingTradeInvite = null;
+let tradeInviteTimerId = null;
+let tradeOpen = false;
+let tradeState = null; // { tradeId, mine, peer, myDiamonds, resetNotice }
+let tradeBagFilterTower = 'all';
+let tradeBagFilterQuery = '';
+
+function findNearbyPlayerTarget() {
+  if (!me.id || hub.phase !== 'hub' || !hubGroup.visible) return null;
+  const fwd = forwardFlat();
+  let best = null, bestScore = Infinity;
+  for (const [id, r] of remotes) {
+    if (!r || !r.avatar || !r.avatar.group.visible) continue;
+    const dx = r.target.x - me.pos.x, dz = r.target.z - me.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 4.0) continue;
+    const dot = dist < 2.6 ? 1 : (dx * fwd.x + dz * fwd.z) / dist;
+    if (dot < 0.2) continue;
+    const score = dist * (1.4 - dot);
+    if (score < bestScore) { bestScore = score; best = { id, name: r.name || '玩家', dist, score }; }
+  }
+  return best;
+}
+
+function showPlayerInteractPrompt(pl) {
+  promptEl.innerHTML = '<div class="pRow"><span class="pItem"><kbd>E</kbd><b>查看 ' + esc(pl.name) + ' 資料／交易</b></span></div>';
+  promptEl.style.borderColor = '#38bdf8';
+  promptEl.classList.remove('hidden');
+}
+
+function requestInspectPlayer(targetId) {
+  if (!targetId || hub.phase !== 'hub') return;
+  send({ type: 'inspect_player', targetId });
+}
+
+function openPlayerProfile(profile) {
+  if (!profile) return;
+  inspectedProfile = profile;
+  playerProfileOpen = true;
+  clearHeldButtons();
+  keysClear();
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  promptEl.classList.add('hidden');
+  renderPlayerProfile();
+  $('playerProfileModal')?.classList.remove('hidden');
+}
+
+function closePlayerProfile() {
+  playerProfileOpen = false;
+  inspectedProfile = null;
+  $('playerProfileModal')?.classList.add('hidden');
+}
+
+function gearShortStats(g, towerKey) {
+  const gs = computeGearStats(g, towerKey || (GEAR_TEMPLATES[g.templateId]?.onlyTower) || 'mg');
+  return (gs.tags || []).slice(0, 2).join(' · ') || '防禦塔裝備';
+}
+
+function renderPlayerProfile() {
+  const p = inspectedProfile;
+  if (!p) return;
+  if ($('ppColorDot')) $('ppColorDot').style.background = p.color || '#38bdf8';
+  if ($('ppName')) $('ppName').textContent = p.name || '玩家';
+  const roleEl = $('ppRoleBadge');
+  if (roleEl) {
+    roleEl.textContent = p.account ? '正式帳號' : '訪客';
+    roleEl.className = 'ppRoleBadge' + (p.account ? '' : ' guest');
+  }
+  const cleared = Array.isArray(p.clearedStages) ? p.clearedStages : [];
+  if ($('ppClearedCount')) $('ppClearedCount').textContent = cleared.length + ' / ' + STAGE_IDS.length + ' 關';
+  if ($('ppBestWave')) $('ppBestWave').textContent = '第 ' + (p.bestWave || 0) + ' 波';
+
+  const stagesEl = $('ppStagesList');
+  if (stagesEl) {
+    if (cleared.length) {
+      stagesEl.innerHTML = cleared.map((sid) => {
+        const st = STAGES[sid];
+        return '<span class="ppStageChip">' + (st ? esc((st.icon || '') + ' ' + st.short) : esc(sid)) + '</span>';
+      }).join('');
+    } else {
+      stagesEl.innerHTML = '<span class="ppStageChip empty">尚未通關任何主題關卡</span>';
+    }
+  }
+
+  const gridEl = $('ppTowersGrid');
+  if (gridEl) {
+    const list = Array.isArray(p.towers) ? p.towers : [];
+    gridEl.innerHTML = list.map((t, idx) => {
+      const def = TOWER_DEFS[t.type] || { name: t.type, icon: 'mg' };
+      const gears = Array.isArray(t.gears) ? t.gears : [];
+      const gearsHtml = gears.length ? gears.map((g) => {
+        const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+        const tpl = GEAR_TEMPLATES[g.templateId] || {};
+        return '<div class="ppGearRow" style="border-left-color:' + r.color + '">'
+          + '<div class="ppGearRowName" style="color:' + r.color + '"><span>' + (tpl.icon || '⚙') + '</span><span>' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
+          + '<div class="ppGearRowStat">' + esc(gearShortStats(g, t.type)) + '</div>'
+          + '</div>';
+      }).join('') : '<div class="ppGearEmpty">尚未裝備塔裝備</div>';
+      return '<div class="ppTowerCard">'
+        + '<div class="ppTowerHead">' + icon(def.icon) + '<span>' + esc(def.name) + '</span><span class="ppTowerSlotTag">槽位 ' + (idx + 1) + '</span></div>'
+        + '<div class="ppTowerGears">' + gearsHtml + '</div>'
+        + '</div>';
+    }).join('');
+  }
+
+  const tradeBtn = $('ppTradeBtn');
+  const hintEl = $('ppTradeHint');
+  if (tradeBtn) tradeBtn.disabled = !p.canTrade;
+  if (hintEl) hintEl.textContent = p.canTrade ? '' : ('🔒 ' + (p.tradeDisabledReason || '目前無法發起交易'));
+}
+
+function showTradeInviteBanner(m) {
+  hideTradeInviteBanner();
+  const sec = Math.max(1, Number(m.timeoutSec) || 30);
+  pendingTradeInvite = { inviteId: m.inviteId, fromId: m.fromId, fromName: m.fromName || '玩家', expireAt: Date.now() + sec * 1000 };
+  if ($('tradeInvMsg')) $('tradeInvMsg').textContent = (pendingTradeInvite.fromName) + ' 邀請你進行交易';
+  const tick = () => {
+    if (!pendingTradeInvite) return;
+    const left = Math.max(0, Math.ceil((pendingTradeInvite.expireAt - Date.now()) / 1000));
+    if ($('tradeInvTimer')) $('tradeInvTimer').textContent = left + 's';
+    if (left <= 0) hideTradeInviteBanner();
+  };
+  tick();
+  tradeInviteTimerId = setInterval(tick, 500);
+  $('tradeInviteBanner')?.classList.remove('hidden');
+  audio.playSfx('lootPickup', { level: 2 });
+}
+
+function hideTradeInviteBanner() {
+  pendingTradeInvite = null;
+  if (tradeInviteTimerId) { clearInterval(tradeInviteTimerId); tradeInviteTimerId = null; }
+  $('tradeInviteBanner')?.classList.add('hidden');
+}
+
+function initTradeTowerFilterOptions() {
+  const sel = $('tradeBagTowerFilter');
+  if (!sel || sel.options.length > 0) return;
+  const opts = ['<option value="all">全部塔種</option>'];
+  for (const tk of LOADOUT_TOWERS) {
+    const def = TOWER_DEFS[tk];
+    if (def) opts.push('<option value="' + tk + '">' + esc(def.name) + '</option>');
+  }
+  sel.innerHTML = opts.join('');
+}
+
+function openTradeModal(m) {
+  tradeOpen = true;
+  tradeState = {
+    tradeId: m.tradeId,
+    mine: m.mine || { gearIds: [], gears: [], diamonds: 0, confirmed: false },
+    peer: m.peer || { name: '對方', gearIds: [], gears: [], diamonds: 0, confirmed: false },
+    myDiamonds: m.myDiamonds !== undefined ? m.myDiamonds : (meta.diamonds || 0),
+    resetNotice: '',
+  };
+  tradeBagFilterTower = 'all';
+  tradeBagFilterQuery = '';
+  initTradeTowerFilterOptions();
+  if ($('tradeBagTowerFilter')) $('tradeBagTowerFilter').value = 'all';
+  if ($('tradeBagSearch')) $('tradeBagSearch').value = '';
+  if ($('tradeErr')) $('tradeErr').textContent = '';
+  clearHeldButtons();
+  keysClear();
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  promptEl.classList.add('hidden');
+  renderTradeModal();
+  $('tradeModal')?.classList.remove('hidden');
+}
+
+function updateTradeState(m) {
+  if (!tradeOpen || !tradeState || (m.tradeId && m.tradeId !== tradeState.tradeId)) return;
+  tradeState.mine = m.mine || tradeState.mine;
+  tradeState.peer = m.peer || tradeState.peer;
+  if (m.myDiamonds !== undefined) tradeState.myDiamonds = m.myDiamonds;
+  if (m.resetBy) {
+    tradeState.resetNotice = '⚠️ ' + m.resetBy + ' 更動了交易內容，雙方的「已確定」狀態已自動重置，請重新確認！';
+  }
+  if ($('tradeErr')) $('tradeErr').textContent = '';
+  renderTradeModal();
+}
+
+function closeTradeModal(notifyServer = true) {
+  const tid = tradeState ? tradeState.tradeId : null;
+  tradeOpen = false;
+  tradeState = null;
+  $('tradeModal')?.classList.add('hidden');
+  if (notifyServer && tid) send({ type: 'trade_cancel', tradeId: tid });
+}
+
+function cancelActiveTrade() {
+  closeTradeModal(true);
+}
+
+function myEquippedGearIdSet() {
+  const s = new Set();
+  const eq = meta.towerGearEquipped || {};
+  for (const ids of Object.values(eq)) {
+    if (Array.isArray(ids)) for (const id of ids) s.add(id);
+  }
+  return s;
+}
+
+function renderTradeGearCardHtml(g, { picked = false, readonly = false, action = '' } = {}) {
+  const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+  const tpl = GEAR_TEMPLATES[g.templateId] || {};
+  const towerTag = tpl.onlyTower && TOWER_DEFS[tpl.onlyTower] ? TOWER_DEFS[tpl.onlyTower].name : '通用';
+  const statLine = gearShortStats(g, tpl.onlyTower || 'mg');
+  const tag = readonly ? 'div' : 'button';
+  const typeAttr = readonly ? '' : ' type="button"';
+  const actAttr = action ? ' data-tact="' + action + '" data-gid="' + esc(g.id) + '"' : '';
+  return '<' + tag + typeAttr + ' class="tradeGearCard' + (picked ? ' picked' : '') + (readonly ? ' readonly' : '') + '"' + actAttr + ' style="border-left-color:' + r.color + '">'
+    + '<div class="tgTop" style="color:' + r.color + '"><span>' + (tpl.icon || '⚙') + '</span><span>' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span>'
+    + (picked ? '<span class="tgPickTag">✓ 已放入</span>' : '')
+    + '</div>'
+    + '<div class="tgMeta">[' + esc(towerTag) + '] ' + esc(statLine) + '</div>'
+    + '</' + tag + '>';
+}
+
+function renderTradeModal() {
+  if (!tradeState) return;
+  const { mine, peer } = tradeState;
+  const myBal = Math.max(0, Math.floor(meta.diamonds || tradeState.myDiamonds || 0));
+
+  if ($('tradeHeaderSub')) $('tradeHeaderSub').textContent = (mine.name || me.name || '我方') + ' ⇄ ' + (peer.name || '對方') + '（主城安全交易）';
+  if ($('tradeMyTitle')) $('tradeMyTitle').textContent = '我方提供（' + (mine.name || me.name || '我') + '）';
+  if ($('tradePeerTitle')) $('tradePeerTitle').textContent = '對方提供（' + (peer.name || '對方') + '）';
+
+  const myStatusEl = $('tradeMyStatus');
+  if (myStatusEl) {
+    myStatusEl.textContent = mine.confirmed ? '✅ 已確定' : '⏳ 準備中';
+    myStatusEl.className = 'tradeStatusBadge' + (mine.confirmed ? ' ok' : '');
+  }
+  const peerStatusEl = $('tradePeerStatus');
+  if (peerStatusEl) {
+    peerStatusEl.textContent = peer.confirmed ? '✅ 已確定' : '⏳ 準備中';
+    peerStatusEl.className = 'tradeStatusBadge' + (peer.confirmed ? ' ok' : '');
+  }
+
+  document.querySelector('.tradeOfferCol.mine')?.classList.toggle('confirmed', !!mine.confirmed);
+  document.querySelector('.tradeOfferCol.peer')?.classList.toggle('confirmed', !!peer.confirmed);
+
+  const noticeEl = $('tradeNoticeBar');
+  if (noticeEl) {
+    if (tradeState.resetNotice) {
+      noticeEl.textContent = tradeState.resetNotice;
+      noticeEl.classList.add('warn');
+    } else {
+      noticeEl.textContent = '🛡️ 防詐騙保護：任一方更動裝備或鑽石，雙方的「已確定」狀態會自動重置';
+      noticeEl.classList.remove('warn');
+    }
+  }
+
+  const diaInput = $('tradeMyDiaInput');
+  if (diaInput && document.activeElement !== diaInput) {
+    diaInput.value = String(mine.diamonds || 0);
+  }
+  if (diaInput) diaInput.max = String(myBal);
+  if ($('tradeMyDiaBal')) $('tradeMyDiaBal').textContent = '持有 ' + myBal.toLocaleString() + '💎';
+  if ($('tradePeerDiaVal')) $('tradePeerDiaVal').textContent = (peer.diamonds || 0).toLocaleString() + ' 💎';
+
+  const myOfferEl = $('tradeMyOfferGears');
+  if (myOfferEl) {
+    const list = Array.isArray(mine.gears) ? mine.gears : [];
+    myOfferEl.innerHTML = list.length
+      ? list.map((g) => renderTradeGearCardHtml(g, { action: 'remove' })).join('')
+      : '<div class="tradeEmptySlot">尚未放入裝備（點下方背包裝備加入）</div>';
+  }
+
+  const peerOfferEl = $('tradePeerOfferGears');
+  if (peerOfferEl) {
+    const list = Array.isArray(peer.gears) ? peer.gears : [];
+    peerOfferEl.innerHTML = list.length
+      ? list.map((g) => renderTradeGearCardHtml(g, { readonly: true })).join('')
+      : '<div class="tradeEmptySlot">對方尚未放入裝備</div>';
+  }
+
+  // 可交易背包（未裝備且未上鎖）
+  const bag = normalizeTowerGearBag(meta.towerGearBag);
+  const eqSet = myEquippedGearIdSet();
+  const offeredSet = new Set(mine.gearIds || []);
+  const tradeable = bag.filter((g) => !eqSet.has(g.id) && !g.locked);
+  const q = tradeBagFilterQuery.trim().toLowerCase();
+  const filtered = tradeable.filter((g) => {
+    const tpl = GEAR_TEMPLATES[g.templateId] || {};
+    if (tradeBagFilterTower !== 'all' && tpl.onlyTower && tpl.onlyTower !== tradeBagFilterTower) return false;
+    if (q) {
+      const hay = (g.name + ' ' + gearShortStats(g, tpl.onlyTower || 'mg')).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if ($('tradeBagCount')) {
+    $('tradeBagCount').textContent = '顯示 ' + filtered.length + ' / 可交易 ' + tradeable.length + ' 件（已裝備或已鎖定自動隱藏）';
+  }
+  const bagGridEl = $('tradeBagGrid');
+  if (bagGridEl) {
+    bagGridEl.innerHTML = filtered.length
+      ? filtered.map((g) => renderTradeGearCardHtml(g, { picked: offeredSet.has(g.id), action: 'toggle' })).join('')
+      : '<div class="tradeEmptySlot">沒有符合條件的可交易塔裝備</div>';
+  }
+
+  const confirmBtn = $('tradeConfirmBtn');
+  if (confirmBtn) {
+    if (mine.confirmed) {
+      confirmBtn.textContent = peer.confirmed ? '⏳ 結算中…' : '🔄 取消確定（等待對方確認）';
+      confirmBtn.classList.add('confirmed');
+    } else {
+      confirmBtn.textContent = '✅ 確定交易';
+      confirmBtn.classList.remove('confirmed');
+    }
+  }
+}
+
+function toggleMyTradeGear(gid) {
+  if (!tradeOpen || !tradeState || !gid) return;
+  const cur = Array.isArray(tradeState.mine.gearIds) ? [...tradeState.mine.gearIds] : [];
+  const idx = cur.indexOf(gid);
+  if (idx >= 0) cur.splice(idx, 1);
+  else cur.push(gid);
+  send({ type: 'trade_update_offer', tradeId: tradeState.tradeId, gearIds: cur });
+}
+
+function sendMyTradeDiamonds(val) {
+  if (!tradeOpen || !tradeState) return;
+  const maxDia = Math.max(0, Math.floor(meta.diamonds || tradeState.myDiamonds || 0));
+  let n = Math.floor(Number(val));
+  if (!Number.isFinite(n) || n < 0) n = 0;
+  if (n > maxDia) n = maxDia;
+  if ($('tradeMyDiaInput')) $('tradeMyDiaInput').value = String(n);
+  if (n === (tradeState.mine.diamonds || 0)) return;
+  send({ type: 'trade_update_offer', tradeId: tradeState.tradeId, diamonds: n });
+}
+
+// 綁定玩家資料卡 / 邀請橫幅 / 交易介面事件
+$('ppCloseBtn')?.addEventListener('click', closePlayerProfile);
+$('ppDismissBtn')?.addEventListener('click', closePlayerProfile);
+$('ppTradeBtn')?.addEventListener('click', () => {
+  if (!inspectedProfile || !inspectedProfile.canTrade) return;
+  send({ type: 'trade_request', targetId: inspectedProfile.id });
+  closePlayerProfile();
+});
+
+$('tradeInvAcceptBtn')?.addEventListener('click', () => {
+  if (!pendingTradeInvite) return;
+  send({ type: 'trade_invite_reply', inviteId: pendingTradeInvite.inviteId, accept: true });
+  hideTradeInviteBanner();
+});
+$('tradeInvDeclineBtn')?.addEventListener('click', () => {
+  if (!pendingTradeInvite) return;
+  send({ type: 'trade_invite_reply', inviteId: pendingTradeInvite.inviteId, accept: false });
+  hideTradeInviteBanner();
+});
+
+$('tradeCloseBtn')?.addEventListener('click', cancelActiveTrade);
+$('tradeCancelBtn')?.addEventListener('click', cancelActiveTrade);
+$('tradeConfirmBtn')?.addEventListener('click', () => {
+  if (!tradeOpen || !tradeState) return;
+  send({ type: 'trade_confirm', tradeId: tradeState.tradeId, confirmed: !tradeState.mine.confirmed });
+});
+
+$('tradeMyDiaInput')?.addEventListener('change', (e) => sendMyTradeDiamonds(e.target.value));
+$('tradeMyDiaInput')?.addEventListener('blur', (e) => sendMyTradeDiamonds(e.target.value));
+$('tradeMyDiaInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); sendMyTradeDiamonds(e.target.value); }
+});
+
+$('tradeMyOfferGears')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-tact="remove"]');
+  if (btn) toggleMyTradeGear(btn.dataset.gid);
+});
+$('tradeBagGrid')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-tact="toggle"]');
+  if (btn) toggleMyTradeGear(btn.dataset.gid);
+});
+$('tradeBagTowerFilter')?.addEventListener('change', (e) => {
+  tradeBagFilterTower = e.target.value || 'all';
+  renderTradeModal();
+});
+$('tradeBagSearch')?.addEventListener('input', (e) => {
+  tradeBagFilterQuery = e.target.value || '';
+  renderTradeModal();
 });
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈

@@ -1453,3 +1453,207 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyFoot { margin-top: 6px; }
 .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyFoot button { padding: 6px 16px; }
 .sdBody { padding-bottom: 0; }
+
+
+/* ==================== 玩家資料卡 & 玩家交易介面 ==================== */
+.tradeInviteBanner {
+  position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 65;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 11px 16px; border-radius: 14px;
+  background: rgba(15, 23, 42, 0.94); border: 2px solid #38bdf8;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.3);
+  color: #f8fafc; backdrop-filter: blur(10px);
+}
+.tradeInviteBanner.hidden { display: none; }
+.tiText { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.tiIco { font-size: 18px; }
+.tiTimer {
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);
+}
+.tiActions { display: flex; gap: 8px; }
+.tiBtn {
+  padding: 7px 14px; border-radius: 9px; border: 1px solid transparent;
+  font-size: 13px; font-weight: 700; cursor: pointer; transition: transform .1s, filter .15s;
+}
+.tiBtn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.tiBtn.accept { background: linear-gradient(135deg, #16a34a, #22c55e); color: #fff; }
+.tiBtn.decline { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+
+.tradeOverlay {
+  position: fixed; inset: 0; z-index: 70;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px);
+}
+.tradeOverlay.hidden { display: none; }
+
+.ppCard, .tradeCard {
+  width: 100%; max-height: 92vh; overflow: hidden; display: flex; flex-direction: column;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.97), rgba(10, 16, 30, 0.98));
+  border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65); color: #f1f5f9;
+}
+.ppCard { max-width: 720px; padding: 18px 20px; gap: 14px; }
+.tradeCard { max-width: 960px; padding: 16px 20px; gap: 12px; }
+
+.ppHead, .tradeHead {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-bottom: 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+.ppHeadLeft { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ppHeadLeft h2, .tradeHead h2 { margin: 0; font-size: 19px; font-weight: 800; color: #f8fafc; }
+.tradeSub { font-size: 12.5px; color: #94a3b8; margin-top: 2px; }
+.ppColorDot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 2px solid rgba(255,255,255,0.65); }
+.ppRoleBadge {
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.ppRoleBadge.guest { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.35); }
+.tradeXBtn {
+  width: 32px; height: 32px; border-radius: 9px; border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.8); color: #cbd5e1; font-size: 14px; cursor: pointer;
+}
+.tradeXBtn:hover { background: rgba(239, 68, 68, 0.28); color: #fff; border-color: rgba(239, 68, 68, 0.5); }
+
+.ppProgressBox {
+  background: rgba(30, 41, 59, 0.55); border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 12px; padding: 11px 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.ppProgRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.ppProgLabel { color: #94a3b8; }
+.ppProgSep { color: #475569; }
+.ppStagesList { display: flex; flex-wrap: wrap; gap: 6px; }
+.ppStageChip {
+  padding: 3px 9px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35);
+}
+.ppStageChip.empty { background: rgba(51, 65, 85, 0.5); color: #94a3b8; border-color: rgba(100, 116, 139, 0.3); }
+
+.ppSecTitle { font-size: 13.5px; font-weight: 700; color: #cbd5e1; }
+.ppTowersGrid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  overflow-y: auto; max-height: 44vh;
+}
+.ppTowerCard {
+  background: rgba(30, 41, 59, 0.65); border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+}
+.ppTowerHead { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+.ppTowerHead svg { width: 22px; height: 22px; flex-shrink: 0; }
+.ppTowerSlotTag { margin-left: auto; font-size: 11px; color: #94a3b8; font-weight: 600; }
+.ppTowerGears { display: flex; flex-direction: column; gap: 5px; }
+.ppGearRow {
+  padding: 5px 7px; border-radius: 8px; background: rgba(15, 23, 42, 0.72);
+  border-left: 3px solid #64748b; font-size: 12px; line-height: 1.35;
+}
+.ppGearRowName { font-weight: 700; display: flex; align-items: center; gap: 4px; }
+.ppGearRowStat { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.ppGearEmpty { font-size: 12px; color: #64748b; text-align: center; padding: 10px 4px; border: 1px dashed rgba(100, 116, 139, 0.35); border-radius: 8px; }
+
+.ppFoot, .tradeFoot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+.ppTradeHint { font-size: 12.5px; color: #fbbf24; }
+.ppFootBtns { display: flex; gap: 8px; margin-left: auto; }
+
+.tradePrimaryBtn, .tradeSecBtn, .tradeDangerBtn {
+  padding: 9px 16px; border-radius: 10px; font-size: 13.5px; font-weight: 700;
+  cursor: pointer; border: 1px solid transparent; transition: filter .15s, transform .1s;
+}
+.tradePrimaryBtn { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #fff; }
+.tradePrimaryBtn.confirmed { background: linear-gradient(135deg, #16a34a, #22c55e); }
+.tradePrimaryBtn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; transform: none; }
+.tradeSecBtn { background: rgba(51, 65, 85, 0.85); color: #e2e8f0; border-color: rgba(148, 163, 184, 0.3); }
+.tradeDangerBtn { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+.tradePrimaryBtn:not(:disabled):hover, .tradeSecBtn:hover, .tradeDangerBtn:hover { filter: brightness(1.1); }
+
+.tradeNoticeBar {
+  padding: 8px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+  background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.32); color: #bae6fd;
+}
+.tradeNoticeBar.warn {
+  background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.55); color: #fde68a;
+}
+
+.tradeOfferGrid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
+.tradeOfferCol {
+  background: rgba(30, 41, 59, 0.58); border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 13px; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px;
+}
+.tradeOfferCol.confirmed { border-color: rgba(34, 197, 94, 0.7); box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.25); }
+.tradeColHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.tradeStatusBadge {
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  background: rgba(71, 85, 105, 0.6); color: #cbd5e1;
+}
+.tradeStatusBadge.ok { background: rgba(34, 197, 94, 0.22); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45); }
+
+.tradeDiaRow {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 10px; border-radius: 9px; background: rgba(15, 23, 42, 0.65); font-size: 12.5px;
+}
+.tradeDiaRow input {
+  width: 110px; padding: 5px 8px; border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35); background: #0f172a; color: #f8fafc;
+  font-size: 13px; font-weight: 700;
+}
+.tradeDiaBal { margin-left: auto; color: #7dd3fc; font-weight: 600; font-size: 12px; }
+.peerDiaRow { justify-content: space-between; }
+.tradePeerDiaVal { color: #38bdf8; font-size: 14px; }
+
+.tradeOfferGears {
+  min-height: 98px; max-height: 150px; overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 7px;
+  align-content: start;
+}
+.tradeEmptySlot {
+  grid-column: 1 / -1; text-align: center; padding: 26px 8px; font-size: 12.5px; color: #64748b;
+  border: 1px dashed rgba(100, 116, 139, 0.35); border-radius: 10px;
+}
+
+.tradeBagSec {
+  display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1;
+  background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 13px; padding: 10px 12px;
+}
+.tradeBagHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tradeBagTitleWrap { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.tradeBagCount { font-size: 12px; color: #94a3b8; }
+.tradeBagFilters { display: flex; gap: 8px; flex-wrap: wrap; }
+.tradeBagFilters select, .tradeBagFilters input {
+  padding: 5px 9px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.3);
+  background: #0f172a; color: #f1f5f9; font-size: 12.5px;
+}
+.tradeBagGrid {
+  overflow-y: auto; max-height: 195px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 7px;
+  align-content: start;
+}
+
+.tradeGearCard {
+  text-align: left; padding: 7px 9px; border-radius: 9px;
+  background: rgba(30, 41, 59, 0.78); border: 1px solid rgba(148, 163, 184, 0.28);
+  border-left-width: 3px; color: #f1f5f9; cursor: pointer;
+  display: flex; flex-direction: column; gap: 3px; transition: background .12s, transform .08s;
+}
+.tradeGearCard:hover { background: rgba(51, 65, 85, 0.88); transform: translateY(-1px); }
+.tradeGearCard.readonly { cursor: default; }
+.tradeGearCard.readonly:hover { background: rgba(30, 41, 59, 0.78); transform: none; }
+.tradeGearCard.picked {
+  background: rgba(14, 116, 144, 0.28); box-shadow: inset 0 0 0 1px #38bdf8;
+}
+.tgTop { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; }
+.tgPickTag {
+  margin-left: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+  background: rgba(56, 189, 248, 0.25); color: #7dd3fc;
+}
+.tgMeta { font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tradeErr { font-size: 12.5px; color: #fca5a5; font-weight: 600; flex: 1; text-align: center; }
+
+@media (max-width: 760px) {
+  .ppTowersGrid { grid-template-columns: 1fr; }
+  .tradeOfferGrid { grid-template-columns: 1fr; }
+}

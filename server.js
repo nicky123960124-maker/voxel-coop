@@ -3528,6 +3528,433 @@ async function savePlayer(p) {
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
 
 
+
+// ==================== 主城玩家資料查看 & 玩家交易系統 ====================
+const TRADE_INVITE_TIMEOUT_MS = 30000;
+let nextTradeId = 1;
+const tradeInvites = new Map(); // inviteId -> { id, fromId, toId, fromName, toName, createdAt, timer }
+const activeTrades = new Map(); // tradeId -> { id, aId, bId, a, b, executing }
+
+function equippedGearIdSet(eq) {
+  const s = new Set();
+  if (!eq || typeof eq !== 'object') return s;
+  for (const ids of Object.values(eq)) {
+    if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') s.add(id);
+  }
+  return s;
+}
+
+function findPlayerActiveTrade(playerId) {
+  for (const tr of activeTrades.values()) {
+    if (tr.aId === playerId || tr.bId === playerId) return tr;
+  }
+  return null;
+}
+
+function tradeSidePayload(side, owner) {
+  const bag = normalizeTowerGearBag(owner ? owner.towerGearBag : []);
+  const byId = new Map(bag.map((g) => [g.id, g]));
+  const gears = side.gearIds.map((id) => byId.get(id)).filter(Boolean);
+  return {
+    playerId: side.playerId,
+    name: side.name,
+    gearIds: gears.map((g) => g.id),
+    gears,
+    diamonds: side.diamonds,
+    confirmed: !!side.confirmed,
+  };
+}
+
+function sendTradeState(tr, type, extra = {}) {
+  const pA = players.get(tr.aId);
+  const pB = players.get(tr.bId);
+  const sideA = tradeSidePayload(tr.a, pA);
+  const sideB = tradeSidePayload(tr.b, pB);
+  if (pA) send(pA.ws, { type, tradeId: tr.id, mine: sideA, peer: sideB, myDiamonds: pA.diamonds || 0, ...extra });
+  if (pB) send(pB.ws, { type, tradeId: tr.id, mine: sideB, peer: sideA, myDiamonds: pB.diamonds || 0, ...extra });
+}
+
+function cancelInvite(inv, reason, notifyFrom = true, notifyTo = true) {
+  if (!inv) return;
+  if (inv.timer) { clearTimeout(inv.timer); inv.timer = null; }
+  tradeInvites.delete(inv.id);
+  const pFrom = players.get(inv.fromId);
+  const pTo = players.get(inv.toId);
+  if (notifyFrom && pFrom) send(pFrom.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason });
+  if (notifyTo && pTo) send(pTo.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason });
+}
+
+function cancelTrade(tr, reason) {
+  if (!tr) return;
+  if (tr.executing) return; // 原子交換進行中，交由該流程結束
+  activeTrades.delete(tr.id);
+  const pA = players.get(tr.aId);
+  const pB = players.get(tr.bId);
+  if (pA) send(pA.ws, { type: 'trade_cancelled', tradeId: tr.id, reason });
+  if (pB) send(pB.ws, { type: 'trade_cancelled', tradeId: tr.id, reason });
+}
+
+function cancelPlayerTrades(playerId, reason) {
+  for (const inv of [...tradeInvites.values()]) {
+    if (inv.fromId === playerId || inv.toId === playerId) cancelInvite(inv, reason);
+  }
+  const tr = findPlayerActiveTrade(playerId);
+  if (tr) cancelTrade(tr, reason);
+}
+
+function cancelAllTrades(reason) {
+  for (const inv of [...tradeInvites.values()]) cancelInvite(inv, reason);
+  for (const tr of [...activeTrades.values()]) cancelTrade(tr, reason);
+}
+
+function handleInspectPlayer(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'trade_error', reason: '僅能在主城安全島查看玩家資料' });
+  const target = players.get(Number(msg.targetId));
+  if (!target || target.id === me.id) return send(me.ws, { type: 'trade_error', reason: '找不到該玩家或已離開' });
+  if (Math.hypot(target.x - me.x, target.z - me.z) > 5.5) return send(me.ws, { type: 'trade_error', reason: '距離太遠，請靠近該玩家再按 E' });
+
+  const cleared = normalizeClearedStages(target.clearedStages);
+  const loadout = normalizeLoadout(target.towerLoadout, cleared);
+  const bag = normalizeTowerGearBag(target.towerGearBag);
+  const eq = normalizeTowerGearEquipped(target.towerGearEquipped, bag);
+  const byId = new Map(bag.map((g) => [g.id, g]));
+
+  const towersInfo = loadout.map((tk) => ({
+    type: tk,
+    gears: (eq[tk] || []).map((id) => byId.get(id)).filter(Boolean),
+  }));
+
+  let tradeDisabledReason = '';
+  if (!me.accountKey) tradeDisabledReason = '需登入正式帳號才能交易';
+  else if (!target.accountKey) tradeDisabledReason = '對方為訪客身分，需登入正式帳號才能交易';
+  else if (findPlayerActiveTrade(me.id)) tradeDisabledReason = '你目前正在另一筆交易中';
+  else if (findPlayerActiveTrade(target.id)) tradeDisabledReason = '對方目前正在交易中';
+
+  send(me.ws, {
+    type: 'player_profile',
+    profile: {
+      id: target.id,
+      name: target.name,
+      account: !!target.accountKey,
+      color: playerColorOf(target),
+      bestWave: target.bestWave || 0,
+      clearedStages: cleared,
+      towerLoadout: loadout,
+      towers: towersInfo,
+      canTrade: !tradeDisabledReason,
+      tradeDisabledReason,
+    },
+  });
+}
+
+function handleTradeRequest(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'trade_error', reason: '僅限主城安全島可以進行交易' });
+  if (!me.accountKey) return send(me.ws, { type: 'trade_error', reason: '需登入正式帳號才能交易' });
+  const target = players.get(Number(msg.targetId));
+  if (!target || target.id === me.id) return send(me.ws, { type: 'trade_error', reason: '找不到交易對象' });
+  if (!target.accountKey) return send(me.ws, { type: 'trade_error', reason: '對方為訪客身分，需登入正式帳號才能交易' });
+  if (target.accountKey === me.accountKey) return send(me.ws, { type: 'trade_error', reason: '無法與自己交易' });
+  if (findPlayerActiveTrade(me.id)) return send(me.ws, { type: 'trade_error', reason: '你目前正在交易中' });
+  if (findPlayerActiveTrade(target.id)) return send(me.ws, { type: 'trade_error', reason: '對方目前正在交易中' });
+
+  for (const inv of tradeInvites.values()) {
+    if (inv.fromId === me.id && inv.toId === target.id) {
+      return send(me.ws, { type: 'trade_error', reason: '已經向對方發送交易邀請，請等待回應' });
+    }
+    if (inv.fromId === me.id) {
+      return send(me.ws, { type: 'trade_error', reason: '你已有一筆待回應的交易邀請，請稍候' });
+    }
+  }
+
+  const inviteId = 'ti_' + (nextTradeId++);
+  const inv = { id: inviteId, fromId: me.id, toId: target.id, fromName: me.name, toName: target.name, createdAt: Date.now(), timer: null };
+  inv.timer = setTimeout(() => {
+    if (tradeInvites.has(inviteId)) cancelInvite(inv, '交易邀請已逾時自動取消');
+  }, TRADE_INVITE_TIMEOUT_MS);
+  tradeInvites.set(inviteId, inv);
+
+  const timeoutSec = Math.round(TRADE_INVITE_TIMEOUT_MS / 1000);
+  send(me.ws, { type: 'trade_invite_sent', inviteId, toId: target.id, toName: target.name, timeoutSec });
+  send(target.ws, { type: 'trade_invite_received', inviteId, fromId: me.id, fromName: me.name, timeoutSec });
+}
+
+function handleTradeInviteReply(me, msg) {
+  const inv = tradeInvites.get(String(msg.inviteId || ''));
+  if (!inv || inv.toId !== me.id) return send(me.ws, { type: 'trade_error', reason: '交易邀請已失效或逾時' });
+  if (inv.timer) { clearTimeout(inv.timer); inv.timer = null; }
+  tradeInvites.delete(inv.id);
+
+  const from = players.get(inv.fromId);
+  if (!msg.accept) {
+    if (from) send(from.ws, { type: 'trade_invite_declined', inviteId: inv.id, byName: me.name });
+    send(me.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason: '已拒絕交易邀請' });
+    return;
+  }
+
+  if (game.phase !== 'hub') {
+    if (from) send(from.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason: '已離開主城安全島，無法交易' });
+    return send(me.ws, { type: 'trade_error', reason: '僅限主城安全島可以進行交易' });
+  }
+  if (!from || !from.accountKey || !me.accountKey) {
+    return send(me.ws, { type: 'trade_error', reason: '對方已離線或帳號狀態變更，無法交易' });
+  }
+  if (findPlayerActiveTrade(from.id) || findPlayerActiveTrade(me.id)) {
+    return send(me.ws, { type: 'trade_error', reason: '其中一方已在進行其他交易' });
+  }
+
+  // 清除兩人其他未決邀請
+  for (const other of [...tradeInvites.values()]) {
+    if (other.fromId === from.id || other.toId === from.id || other.fromId === me.id || other.toId === me.id) {
+      cancelInvite(other, '對方已進入其他交易');
+    }
+  }
+
+  const tradeId = 'tr_' + (nextTradeId++);
+  const tr = {
+    id: tradeId,
+    aId: from.id,
+    bId: me.id,
+    a: { playerId: from.id, accountKey: from.accountKey, name: from.name, gearIds: [], diamonds: 0, confirmed: false },
+    b: { playerId: me.id, accountKey: me.accountKey, name: me.name, gearIds: [], diamonds: 0, confirmed: false },
+    executing: false,
+  };
+  activeTrades.set(tradeId, tr);
+  sendTradeState(tr, 'trade_started');
+}
+
+function handleTradeUpdateOffer(me, msg) {
+  const tr = findPlayerActiveTrade(me.id);
+  if (!tr || tr.id !== String(msg.tradeId || '')) return send(me.ws, { type: 'trade_error', reason: '目前沒有進行中的交易' });
+  if (tr.executing) return send(me.ws, { type: 'trade_error', reason: '交易正在結算中，請稍候' });
+  if (game.phase !== 'hub') { cancelTrade(tr, '已離開主城安全島，交易已自動取消'); return; }
+
+  const mySide = tr.aId === me.id ? tr.a : tr.b;
+  let nextGearIds = mySide.gearIds;
+  let nextDiamonds = mySide.diamonds;
+
+  if (msg.gearIds !== undefined) {
+    if (!Array.isArray(msg.gearIds)) return send(me.ws, { type: 'trade_error', reason: '裝備清單格式錯誤' });
+    const bag = normalizeTowerGearBag(me.towerGearBag);
+    const byId = new Map(bag.map((g) => [g.id, g]));
+    const eqSet = equippedGearIdSet(me.towerGearEquipped);
+    const seen = new Set();
+    const cleaned = [];
+    for (const rawId of msg.gearIds) {
+      const gid = String(rawId || '');
+      if (!gid || seen.has(gid)) return send(me.ws, { type: 'trade_error', reason: '禁止重複放入同一件裝備' });
+      const g = byId.get(gid);
+      if (!g) return send(me.ws, { type: 'trade_error', reason: '背包中找不到該裝備' });
+      if (g.locked) return send(me.ws, { type: 'trade_error', reason: '🔒 已上鎖的裝備無法放上交易欄' });
+      if (eqSet.has(gid)) return send(me.ws, { type: 'trade_error', reason: '已裝備在防禦塔上的裝備無法交易，請先卸下' });
+      seen.add(gid);
+      cleaned.push(gid);
+    }
+    if (cleaned.length > TOWER_GEAR_MAX_BAG) return send(me.ws, { type: 'trade_error', reason: '放入裝備數量超過上限' });
+    nextGearIds = cleaned;
+  }
+
+  if (msg.diamonds !== undefined) {
+    const raw = Number(msg.diamonds);
+    if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
+      return send(me.ws, { type: 'trade_error', reason: '鑽石數量必須為 0 以上的整數' });
+    }
+    const maxDia = Math.max(0, Math.floor(me.diamonds || 0));
+    if (raw > maxDia) {
+      return send(me.ws, { type: 'trade_error', reason: '鑽石不足（目前持有 ' + maxDia + '💎）' });
+    }
+    nextDiamonds = raw;
+  }
+
+  const gearsChanged = nextGearIds.length !== mySide.gearIds.length || nextGearIds.some((id, i) => id !== mySide.gearIds[i]);
+  const diaChanged = nextDiamonds !== mySide.diamonds;
+  if (!gearsChanged && !diaChanged) return;
+
+  const hadConfirm = tr.a.confirmed || tr.b.confirmed;
+  mySide.gearIds = nextGearIds;
+  mySide.diamonds = nextDiamonds;
+  // 防改單詐騙：任何一方更動物品或鑽石，雙方的「已確定」一律重置
+  tr.a.confirmed = false;
+  tr.b.confirmed = false;
+  sendTradeState(tr, 'trade_updated', hadConfirm ? { resetBy: me.name } : {});
+}
+
+async function handleTradeConfirm(me, msg) {
+  const tr = findPlayerActiveTrade(me.id);
+  if (!tr || tr.id !== String(msg.tradeId || '')) return send(me.ws, { type: 'trade_error', reason: '目前沒有進行中的交易' });
+  if (tr.executing) return send(me.ws, { type: 'trade_error', reason: '交易正在結算中，請稍候' });
+  if (game.phase !== 'hub') { cancelTrade(tr, '已離開主城安全島，交易已自動取消'); return; }
+
+  const mySide = tr.aId === me.id ? tr.a : tr.b;
+  const want = msg.confirmed !== false;
+  mySide.confirmed = want;
+
+  if (!tr.a.confirmed || !tr.b.confirmed) {
+    sendTradeState(tr, 'trade_updated');
+    return;
+  }
+
+  if (tr.a.gearIds.length === 0 && tr.a.diamonds === 0 && tr.b.gearIds.length === 0 && tr.b.diamonds === 0) {
+    tr.a.confirmed = false;
+    tr.b.confirmed = false;
+    send(me.ws, { type: 'trade_error', reason: '雙方都尚未放入任何裝備或鑽石' });
+    sendTradeState(tr, 'trade_updated');
+    return;
+  }
+
+  const pA = players.get(tr.aId);
+  const pB = players.get(tr.bId);
+  if (!pA || !pB || pA.accountKey !== tr.a.accountKey || pB.accountKey !== tr.b.accountKey) {
+    cancelTrade(tr, '交易對象已離線或帳號狀態變更，交易已取消');
+    return;
+  }
+
+  tr.executing = true;
+  const [firstKey, secondKey] = pA.accountKey < pB.accountKey
+    ? [pA.accountKey, pB.accountKey]
+    : [pB.accountKey, pA.accountKey];
+
+  try {
+    const result = await serializeMeta(firstKey, () => serializeMeta(secondKey, async () => {
+      if (game.phase !== 'hub') return { ok: false, cancel: true, error: '已離開主城安全島，交易已自動取消' };
+      const curA = players.get(tr.aId);
+      const curB = players.get(tr.bId);
+      if (!curA || !curB || curA.accountKey !== tr.a.accountKey || curB.accountKey !== tr.b.accountKey) {
+        return { ok: false, cancel: true, error: '對方已離線，交易已自動取消' };
+      }
+
+      await savePlayer(curA);
+      await savePlayer(curB);
+      curA.metaBusy = true;
+      curB.metaBusy = true;
+      try {
+        const swapRes = await db.tradeSwap(curA.accountKey, curB.accountKey, (metaA, metaB) => {
+          const bagA = normalizeTowerGearBag(metaA.towerGearBag);
+          const bagB = normalizeTowerGearBag(metaB.towerGearBag);
+          const eqA = equippedGearIdSet(normalizeTowerGearEquipped(metaA.towerGearEquipped, bagA));
+          const eqB = equippedGearIdSet(normalizeTowerGearEquipped(metaB.towerGearEquipped, bagB));
+          const mapA = new Map(bagA.map((g) => [g.id, g]));
+          const mapB = new Map(bagB.map((g) => [g.id, g]));
+
+          if ((metaA.diamonds || 0) < tr.a.diamonds) return { ok: false, error: curA.name + ' 的鑽石不足，無法完成交易' };
+          if ((metaB.diamonds || 0) < tr.b.diamonds) return { ok: false, error: curB.name + ' 的鑽石不足，無法完成交易' };
+
+          const offerGearsA = [];
+          const setA = new Set();
+          for (const gid of tr.a.gearIds) {
+            if (setA.has(gid)) return { ok: false, error: curA.name + ' 的交易欄有重複裝備' };
+            const g = mapA.get(gid);
+            if (!g) return { ok: false, error: curA.name + ' 背包中已找不到欲交易的裝備' };
+            if (g.locked) return { ok: false, error: curA.name + ' 的裝備已上鎖，無法交易' };
+            if (eqA.has(gid)) return { ok: false, error: curA.name + ' 的裝備目前正裝備在塔上，無法交易' };
+            setA.add(gid);
+            offerGearsA.push(g);
+          }
+
+          const offerGearsB = [];
+          const setB = new Set();
+          for (const gid of tr.b.gearIds) {
+            if (setB.has(gid)) return { ok: false, error: curB.name + ' 的交易欄有重複裝備' };
+            const g = mapB.get(gid);
+            if (!g) return { ok: false, error: curB.name + ' 背包中已找不到欲交易的裝備' };
+            if (g.locked) return { ok: false, error: curB.name + ' 的裝備已上鎖，無法交易' };
+            if (eqB.has(gid)) return { ok: false, error: curB.name + ' 的裝備目前正裝備在塔上，無法交易' };
+            setB.add(gid);
+            offerGearsB.push(g);
+          }
+
+          const finalCountA = bagA.length - offerGearsA.length + offerGearsB.length;
+          const finalCountB = bagB.length - offerGearsB.length + offerGearsA.length;
+          if (finalCountA > TOWER_GEAR_MAX_BAG) {
+            return { ok: false, error: curA.name + ' 的塔裝備背包空間不足（上限 ' + TOWER_GEAR_MAX_BAG + ' 件）' };
+          }
+          if (finalCountB > TOWER_GEAR_MAX_BAG) {
+            return { ok: false, error: curB.name + ' 的塔裝備背包空間不足（上限 ' + TOWER_GEAR_MAX_BAG + ' 件）' };
+          }
+
+          metaA.diamonds = Math.max(0, Math.round((metaA.diamonds || 0) - tr.a.diamonds + tr.b.diamonds));
+          metaB.diamonds = Math.max(0, Math.round((metaB.diamonds || 0) - tr.b.diamonds + tr.a.diamonds));
+          metaA.towerGearBag = bagA.filter((g) => !setA.has(g.id)).concat(offerGearsB.map((g) => ({ ...g })));
+          metaB.towerGearBag = bagB.filter((g) => !setB.has(g.id)).concat(offerGearsA.map((g) => ({ ...g })));
+          return { ok: true };
+        });
+
+        if (!swapRes.ok) return swapRes;
+
+        curA.diamonds = swapRes.profileA.diamonds || 0;
+        curA.towerGearBag = normalizeTowerGearBag(swapRes.profileA.towerGearBag);
+        curA.towerGearEquipped = normalizeTowerGearEquipped(swapRes.profileA.towerGearEquipped, curA.towerGearBag);
+
+        curB.diamonds = swapRes.profileB.diamonds || 0;
+        curB.towerGearBag = normalizeTowerGearBag(swapRes.profileB.towerGearBag);
+        curB.towerGearEquipped = normalizeTowerGearEquipped(swapRes.profileB.towerGearEquipped, curB.towerGearBag);
+
+        return { ok: true };
+      } finally {
+        curA.metaBusy = false;
+        curB.metaBusy = false;
+      }
+    }));
+
+    if (!result.ok) {
+      tr.executing = false;
+      if (result.cancel) {
+        cancelTrade(tr, result.error || '交易已取消');
+      } else {
+        tr.a.confirmed = false;
+        tr.b.confirmed = false;
+        const msgErr = result.error || '交易驗證失敗';
+        if (players.get(tr.aId)) send(players.get(tr.aId).ws, { type: 'trade_error', reason: msgErr });
+        if (players.get(tr.bId)) send(players.get(tr.bId).ws, { type: 'trade_error', reason: msgErr });
+        sendTradeState(tr, 'trade_updated');
+      }
+      return;
+    }
+
+    activeTrades.delete(tr.id);
+    const finA = players.get(tr.aId);
+    const finB = players.get(tr.bId);
+    if (finA) {
+      send(finA.ws, metaPayload(finA));
+      send(finA.ws, invPayload(finA));
+      send(finA.ws, {
+        type: 'trade_completed', tradeId: tr.id, peerName: tr.b.name,
+        gaveGears: tr.a.gearIds.length, gaveDiamonds: tr.a.diamonds,
+        gotGears: tr.b.gearIds.length, gotDiamonds: tr.b.diamonds,
+      });
+    }
+    if (finB) {
+      send(finB.ws, metaPayload(finB));
+      send(finB.ws, invPayload(finB));
+      send(finB.ws, {
+        type: 'trade_completed', tradeId: tr.id, peerName: tr.a.name,
+        gaveGears: tr.b.gearIds.length, gaveDiamonds: tr.b.diamonds,
+        gotGears: tr.a.gearIds.length, gotDiamonds: tr.a.diamonds,
+      });
+    }
+  } catch (e) {
+    console.error('[trade] atomic swap failed:', e);
+    tr.executing = false;
+    tr.a.confirmed = false;
+    tr.b.confirmed = false;
+    if (players.get(tr.aId)) send(players.get(tr.aId).ws, { type: 'trade_error', reason: '交易結算發生系統錯誤，請重試' });
+    if (players.get(tr.bId)) send(players.get(tr.bId).ws, { type: 'trade_error', reason: '交易結算發生系統錯誤，請重試' });
+    sendTradeState(tr, 'trade_updated');
+  }
+}
+
+function handleTradeCancel(me, msg) {
+  const tr = findPlayerActiveTrade(me.id);
+  if (tr && (!msg.tradeId || tr.id === String(msg.tradeId))) {
+    cancelTrade(tr, me.name + ' 取消了交易');
+    return;
+  }
+  for (const inv of [...tradeInvites.values()]) {
+    if ((inv.fromId === me.id || inv.toId === me.id) && (!msg.inviteId || inv.id === String(msg.inviteId))) {
+      cancelInvite(inv, me.name + ' 取消了交易邀請');
+    }
+  }
+}
+
 // ==================== 主城安全島 / 主題關卡流程 ====================
 function launchLeftSec() { return game.phase === 'launching' ? Math.max(0, Math.ceil(game.launchLeft)) : 0; }
 function resultLeftSec() { return (game.phase === 'victory' || game.phase === 'gameover') ? Math.max(0, Math.ceil(game.resultLeft)) : 0; }
@@ -3591,6 +4018,7 @@ function selectStage(p, msg) {
     const req = STAGES[st.requires];
     return reject('尚未解鎖：請先通關「' + (req ? req.icon + ' ' + req.name : st.requires) + '」');
   }
+  cancelAllTrades('關卡即將出征，已自動取消交易');
   game.phase = 'launching';
   game.launchStage = id;
   game.launchLeft = LAUNCH_COUNTDOWN;
@@ -3611,6 +4039,7 @@ function beginStageCombat() {
   const id = game.launchStage;
   const st = STAGES[id] || STAGES.endless;
   initWorld();
+  cancelAllTrades('已開始關卡出征，交易已自動取消');
   game.phase = 'combat';
   game.stage = st.id;
   game.biome = st.biome;
@@ -4069,6 +4498,7 @@ wss.on('connection', (ws) => {
         if (pending.accountKey) {
           for (const q of [...players.values()]) {
             if (q.accountKey === pending.accountKey) {
+              cancelPlayerTrades(q.id, '對方帳號在其他地方登入，交易已取消');
               await savePlayer(q);
               players.delete(q.id);
               broadcast({ type: 'player_leave', id: q.id });
@@ -4132,6 +4562,12 @@ wss.on('connection', (ws) => {
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
     if (msg.type === 'return_hub') { requestReturnHub(me); return; }
     if (msg.type === 'stage_cards') { sendStageCards(me); return; }
+    if (msg.type === 'inspect_player') { handleInspectPlayer(me, msg); return; }
+    if (msg.type === 'trade_request') { handleTradeRequest(me, msg); return; }
+    if (msg.type === 'trade_invite_reply') { handleTradeInviteReply(me, msg); return; }
+    if (msg.type === 'trade_update_offer') { handleTradeUpdateOffer(me, msg); return; }
+    if (msg.type === 'trade_confirm') { handleTradeConfirm(me, msg); return; }
+    if (msg.type === 'trade_cancel') { handleTradeCancel(me, msg); return; }
     if (msg.type === 'fuse_tower_gear') {
       const fu = fuseTowerGear(me, msg);
       if (!fu.ok) return send(me.ws, { type: 'meta_rejected', reason: fu.error });
@@ -4250,6 +4686,7 @@ wss.on('connection', (ws) => {
   });
   ws.on('close', () => {
     if (!me) return;
+    cancelPlayerTrades(me.id, '對方已離線，交易已自動取消');
     if (me.accountKey) savePlayer(me);
     players.delete(me.id);
     game.retreatVotes.delete(me.id);

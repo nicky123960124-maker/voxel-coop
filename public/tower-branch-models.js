@@ -277,7 +277,7 @@ function barracks_b(m) {
   m.badgeY = 3.8;
 }
 
-// 🌵 地刺 — 🩸 倒鉤流血：血紅倒鉤尖刺陣
+// 🌵 地刺 — ❤️ 倒鉤流血：血紅倒鉤尖刺陣
 function spikes_a(m) {
   const A = 0xef4444;
   bx(m.root, 1.96, 0.12, 1.96, 0x3f0d0d, 0, 0.06, 0);

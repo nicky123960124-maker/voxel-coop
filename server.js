@@ -1461,7 +1461,7 @@ function upgradeTower(p, msg, onReject = null) {
 
 // ==================== 三職業武器系統（劍士／盾兵／工程師）＋敲擊升級錘 ====================
 // 職業：主城（大廳）自由選擇，出征進入關卡後鎖定；技能等級每場從 Lv.1 開始，關卡內用金幣升級。
-const classLocked = () => game.phase === 'combat' || game.phase === 'victory' || game.phase === 'gameover';
+const classLocked = () => game.phase !== 'hub'; // 出征倒數、戰鬥、豐收、結算期間都鎖定職業（與前端一致）
 function classLevelsOf(p) {
   const src = (p && p.classLevels) || {};
   const out = {};
@@ -1575,14 +1575,21 @@ function useClassSkill(p, dir) {
       if (dot < Math.cos(halfAng)) continue; // 前方 150° 扇形＋貼身周圍（科技可加大）
       const elite = isEliteOrBoss(m) || isHeavyMob(m.kind);
       const pct = elite ? st.pctBoss : st.pct;
-      const dmg = Math.max(1, Math.round((m.maxHp || m.hp || 1) * pct));
-      damageMob(p.id, m, dmg, elite, 0, 'class_slash', true);
-      hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), pct: Math.round(pct * 1000) / 10, elite });
+      // ⚔️ 火力強化：職業技能傷害 +6% / 級；💥 致命一擊：職業技能暴擊率 +4% / 級（暴擊 ×1.6）
+      const pc = techOf(p).critChance || 0;
+      const crit = pc > 0 && Math.random() < pc;
+      let dmg = (m.maxHp || m.hp || 1) * pct * (p.dmgMult || 1);
+      if (crit) dmg *= PLAYER_CRIT_MULT;
+      dmg = Math.max(1, Math.round(dmg));
+      damageMob(p.id, m, dmg, crit || elite, 0, 'class_slash', true);
+      hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), pct: Math.round(pct * 1000) / 10, elite, crit, dmg });
     }
-    // 🩸 嗜血連斬：命中至少 1 隻怪時回血一次＋短暫移速
+    // ❤️ 嗜血連斬：命中至少 1 隻怪時回血一次＋短暫移速
     let heal = 0;
     if (hits.length && tb.heal > 0) heal = techHeal(p, tb.heal, 'bloodlust');
     if (hits.length && tb.speedBonus > 0) grantTechSpeed(p, tb.speedBonus, tb.speedDur);
+    // 🏆 戰神降臨：職業技能命中敵人時，周圍 7 格內友方防禦塔獲得 3 秒攻速 +15%
+    if (hits.length) triggerWarGod(p);
     broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), dir: { x: r2(flat.x), z: r2(flat.z) }, range: slashRange, halfAngle: Math.round(halfAng * 180 / Math.PI), hits, heal, cd: st.cd });
   } else if (cls === 'shieldbearer') {
     const rooted = [];
@@ -1610,6 +1617,8 @@ function useClassSkill(p, dir) {
         healed.push({ id: q.id, heal: got });
       }
     }
+    // 🏆 戰神降臨：盾擊命中（定身）敵人時觸發
+    if (rooted.length) triggerWarGod(p);
     broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: shieldRadius, rooted, root: st.root, vuln: tb.vuln || 0, healed, reduce: tb.reduce || 0, shieldDur: tb.shieldDur || 0, cd: st.cd });
   } else {
     const buffed = [];
@@ -1767,7 +1776,7 @@ function killMob(m, by) {
     p.gold += g;
     if (p === killer) bountyShown = g;
   }
-  // 🩸 嗜血回復：角色親自擊殺
+  // ❤️ 嗜血回復：角色親自擊殺
   if (killer && !m._noLeech) {
     const leech = techOf(killer).leechHp || 0;
     if (leech > 0 && killer.hp > 0 && killer.hp < (killer.maxHp || 100)) {
@@ -1930,7 +1939,7 @@ function handleMelee(p, origin, dir) {
   }
 }
 
-// 🏆 戰神降臨：角色暴擊時，周圍 7 格內友方防禦塔獲得 3 秒攻速 +15%
+// 🏆 戰神降臨：職業技能命中敵人（或角色攻擊暴擊）時，周圍 7 格內友方防禦塔獲得 3 秒攻速 +15%
 function triggerWarGod(p) {
   if (!techOf(p).warGod) return;
   const R = WARGOD_RADIUS_TILES * TILE_SIZE;
@@ -3739,6 +3748,7 @@ function cleanTech(tree) {
   return out;
 }
 const authAttempts = new Map();
+setInterval(() => { const now = Date.now(); for (const [k, v] of authAttempts) if (now - v.t > 60000) authAttempts.delete(k); }, 60000).unref();
 async function handleAuth(req, res, mode) {
   if (req.method !== 'POST') return json(res, 405, { ok: false, error: '只接受 POST' });
   const ip = req.socket.remoteAddress || '?';
@@ -3746,6 +3756,8 @@ async function handleAuth(req, res, mode) {
   const att = authAttempts.get(ip) || { n: 0, t: now };
   if (now - att.t > 60000) { att.n = 0; att.t = now; }
   att.n++; authAttempts.set(ip, att);
+  // 清掉超過 60 秒沒有再嘗試的 IP 紀錄，避免長期累積
+  for (const [k, v] of authAttempts) if (now - v.t > 60000) authAttempts.delete(k);
   if (att.n > 40) return json(res, 429, { ok: false, error: '嘗試次數太多，請稍後再試' });
   let body;
   try { body = JSON.parse(await readBody(req) || '{}'); } catch { return json(res, 400, { ok: false, error: '格式錯誤' }); }
@@ -4497,6 +4509,83 @@ function grantGear(p, gear) {
   return { gear, autoDismantled };
 }
 
+// ==================== 🔁 斷線自動重連：保留本局進度與防禦塔歸屬 ====================
+// 關卡進行中（非主城）斷線時，以帳號（登入玩家）或重連 token（訪客）暫存本局快照；
+// 10 分鐘內回到同一場關卡就還原，並把原本的防禦塔重新綁到新的 player.id。回主城／開新局時全部清空。
+const RUN_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
+const runSnapshots = new Map(); // key -> snapshot
+let runSerial = 0;
+const runSnapKey = (p) => (p.accountKey ? 'acc:' + p.accountKey : (p.reconnectToken ? 'guest:' + p.reconnectToken : null));
+function clearRunSnapshots() { runSnapshots.clear(); }
+function pruneRunSnapshots() {
+  const now = Date.now();
+  for (const [k, v] of runSnapshots) if (now - v.at > RUN_SNAPSHOT_TTL_MS || v.runSerial !== runSerial) runSnapshots.delete(k);
+}
+setInterval(pruneRunSnapshots, 60000).unref();
+function saveRunSnapshot(p) {
+  if (game.phase === 'hub' || p._replaced) return;
+  const key = runSnapKey(p);
+  if (!key) return;
+  runSnapshots.set(key, {
+    at: Date.now(), runSerial, oldId: p.id, phase: game.phase,
+    gold: p.gold, hp: p.hp, kills: p.kills, damageDealt: p.damageDealt || 0, towerStats: p.towerStats || {},
+    playerClass: validClass(p.playerClass), lockedClass: p.lockedClass || null,
+    classLevels: { ...classLevelsOf(p) }, classTech: normalizeClassTech(p.classTech), classCdUntil: { ...(p.classCdUntil || {}) },
+    inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade,
+    x: p.x, y: p.y, z: p.z, yaw: p.yaw,
+    guest: !p.accountKey ? {
+      diamonds: p.diamonds || 0, techTree: p.techTree || {}, skin: p.skin, ownedSkins: p.ownedSkins,
+      towerLoadout: p.towerLoadout, activeLoadout: p.activeLoadout, towerGearBag: p.towerGearBag, towerGearEquipped: p.towerGearEquipped,
+      clearedStages: p.clearedStages, supplyBuffs: p.supplyBuffs, playerColor: p.playerColor, ownedMounts: p.ownedMounts, equippedMount: p.equippedMount,
+    } : null,
+  });
+}
+function restoreRunSnapshot(p) {
+  if (game.phase === 'hub') return false;
+  const key = runSnapKey(p);
+  if (!key) return false;
+  pruneRunSnapshots();
+  const snap = runSnapshots.get(key);
+  if (!snap) return false;
+  runSnapshots.delete(key);
+  if (snap.guest) {
+    const g = snap.guest;
+    p.diamonds = g.diamonds; p.skin = g.skin || p.skin; p.ownedSkins = g.ownedSkins || p.ownedSkins;
+    p.towerLoadout = g.towerLoadout || p.towerLoadout; p.activeLoadout = g.activeLoadout || p.activeLoadout;
+    p.towerGearBag = g.towerGearBag || p.towerGearBag; p.towerGearEquipped = g.towerGearEquipped || p.towerGearEquipped;
+    p.clearedStages = g.clearedStages || p.clearedStages; p.supplyBuffs = g.supplyBuffs || p.supplyBuffs;
+    p.playerColor = g.playerColor; p.ownedMounts = g.ownedMounts || p.ownedMounts; p.equippedMount = g.equippedMount || '';
+    applyTech(p, g.techTree || {});
+  }
+  p.gold = snap.gold; p.kills = snap.kills; p.damageDealt = snap.damageDealt; p.towerStats = snap.towerStats || {};
+  p.playerClass = snap.playerClass; p.lockedClass = snap.lockedClass || validClass(snap.playerClass);
+  p.classLevels = { ...snap.classLevels }; p.classTech = normalizeClassTech(snap.classTech); p.classCdUntil = { ...(snap.classCdUntil || {}) };
+  if (Array.isArray(snap.inventory)) p.inventory = snap.inventory;
+  if (snap.equippedGun) p.equippedGun = snap.equippedGun;
+  if (snap.equippedBlade) p.equippedBlade = snap.equippedBlade;
+  p.hp = Math.max(1, Math.min(p.maxHp || 100, snap.hp || p.maxHp || 100));
+  if ([snap.x, snap.y, snap.z].every(Number.isFinite)) { p.x = snap.x; p.y = snap.y; p.z = snap.z; }
+  if (Number.isFinite(snap.yaw)) p.yaw = snap.yaw;
+  // 防禦塔／士兵重新綁定到新的 player.id
+  const oldId = snap.oldId;
+  let rebound = 0;
+  if (oldId !== p.id) {
+    for (const t of towers) {
+      if (t.ownerId !== oldId) continue;
+      t.ownerId = p.id; t.ownerRef = p; t.ownerName = p.name; t.ownerColor = playerColorOf(p);
+      rebound++;
+    }
+    for (const sd of soldiers) if (sd.ownerId === oldId) sd.ownerId = p.id;
+    // 訪客的豐收領取紀錄以 guest:<id> 為鍵，一併搬到新 id，避免重連後重複領取
+    if (!p.accountKey && game.harvestClaims && game.harvestClaims.has('guest:' + oldId)) {
+      game.harvestClaims.set('guest:' + p.id, game.harvestClaims.get('guest:' + oldId));
+      game.harvestClaims.delete('guest:' + oldId);
+    }
+  }
+  p._runRestored = { oldId, rebound };
+  return true;
+}
+
 function resetPlayersForNewRun() {
   for (const p of players.values()) {
     resetClassTech(p);
@@ -4508,6 +4597,7 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  clearRunSnapshots(); // 🔁 回主城：清空斷線暫存，避免跨局殘留
   for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); }
   for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; t.overclockDmgMult = 1; }
   const prevPhase = game.phase;
@@ -4553,6 +4643,7 @@ function cancelLaunch(p) {
 
 // 倒數結束：進入關卡戰鬥，怪物島升起，套用開局補給
 function beginStageCombat() {
+  runSerial++; clearRunSnapshots(); // 🔁 開新局：清空斷線暫存
   for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = validClass(p.playerClass); resetClassTech(p); }
   broadcastClassState();
   const id = game.launchStage;
@@ -4674,9 +4765,16 @@ function plantSeed(p, msg) {
   game.cropStage = 1;
   broadcast({ type: 'seed_planted', by: p.id, byName: p.name, seed: SEED_DEFS[id], ...cropInfo(), ...gameInfo() });
 }
-function grantHarvestGears(p, count, wave) {
+const rollHunterBonus = (p) => !!techOf(p).hunter && Math.random() < HUNTER_EXTRA_CHANCE;
+function grantHarvestGears(p, count, wave, hunterExtra = false) {
   const gears = [];
   let autoTotal = 0;
+  let hunterBonus = null;
+  // 🏆 寶藏獵人：豐收結算時 35% 機率額外多獲得 1 件防禦塔裝備
+  if (count > 0 && hunterExtra) {
+    count += 1;
+    hunterBonus = true;
+  }
   for (let i = 0; i < count; i++) {
     const raw = rollHarvestGear(game.stage, game.seedId, p.activeLoadout || p.towerLoadout, wave);
     const gear = appraiseGear(raw, techOf(p).appraiseChance || 0).gear;
@@ -4684,7 +4782,13 @@ function grantHarvestGears(p, count, wave) {
     gears.push({ gear: g.gear, autoDismantled: g.autoDismantled });
     autoTotal += g.autoDismantled || 0;
   }
-  return { gears, autoTotal };
+  if (hunterBonus && gears.length) {
+    const last = gears[gears.length - 1];
+    last.hunterBonus = true;
+    hunterBonus = last.gear;
+    send(p.ws, { type: 'hunter_bonus', gear: last.gear });
+  } else hunterBonus = null;
+  return { gears, autoTotal, hunterBonus };
 }
 function harvestCrop(p) {
   const reject = (reason) => send(p.ws, { type: 'harvest_rejected', reason });
@@ -4696,7 +4800,7 @@ function harvestCrop(p) {
     const c = game.harvestClaims.get(key);
     if (c && c.done) { if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
     const diamonds = harvestDiamondsFor(game.stage, game.seedId);
-    const { gears, autoTotal } = grantHarvestGears(p, seedGearCount(game.seedId), 0);
+    const { gears, autoTotal, hunterBonus } = grantHarvestGears(p, seedGearCount(game.seedId), 0, rollHunterBonus(p));
     p.diamonds = (p.diamonds || 0) + diamonds;
     const claimRec = { done: true };
     game.harvestClaims.set(key, claimRec);
@@ -4704,7 +4808,7 @@ function harvestCrop(p) {
     send(p.ws, metaPayload(p));
     const online = onlinePlayers();
     const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
-    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo() };
+    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo() };
     claimRec.result = { ...payload };
     send(p.ws, { type: 'harvest_result', ...payload });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, ...cropInfo() });
@@ -4724,17 +4828,18 @@ function harvestCrop(p) {
       return reject('你已經領取過目前所有的魔豆樹階段豐收獎勵了！');
     }
     let diamonds = 0; const gears = []; let autoTotal = 0;
+    let hunterLeft = rollHunterBonus(p); // 🏆 寶藏獵人：每次收成結算最多額外 +1 件
     for (const ms of pending) {
       diamonds += beanMilestoneDiamonds(ms);
       const n = ms >= 20 ? 2 : (Math.random() < 0.5 ? 1 : 2);
-      const r = grantHarvestGears(p, n, ms);
+      const r = grantHarvestGears(p, n, ms, hunterLeft); hunterLeft = false;
       gears.push(...r.gears); autoTotal += r.autoTotal;
       claimed.add(ms);
     }
     if (endBonus) {
       const w = game.endlessWave || 0;
       diamonds += Math.min(60, 10 + w * 2);
-      if (!pending.length && w >= 3) { const r = grantHarvestGears(p, 1, w); gears.push(...r.gears); autoTotal += r.autoTotal; }
+      if (!pending.length && w >= 3) { const r = grantHarvestGears(p, 1, w, hunterLeft); hunterLeft = false; gears.push(...r.gears); autoTotal += r.autoTotal; }
       claimed.add(-1);
     }
     const beanRec = { done: claimed };
@@ -5275,6 +5380,9 @@ wss.on('connection', (ws) => {
         clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 },
         playerColor: '', ownedMounts: [], equippedMount: '', mounted: false };
       applyTech(me, {});
+      // 🔁 訪客重連 token：沿用客戶端帶回的 token，沒有就發一組新的
+      const rt = typeof msg.reconnectToken === 'string' && /^[a-f0-9]{16,64}$/.test(msg.reconnectToken) ? msg.reconnectToken : crypto.randomBytes(16).toString('hex');
+      me.reconnectToken = rt;
       const pending = me;
       (async () => {
         let profile = null;
@@ -5322,6 +5430,7 @@ wss.on('connection', (ws) => {
             if (q.accountKey === pending.accountKey) {
               cancelPlayerTrades(q.id, '對方帳號在其他地方登入，交易已取消');
               await savePlayer(q);
+              q._replaced = true;
               players.delete(q.id);
               broadcast({ type: 'player_leave', id: q.id });
               send(q.ws, { type: 'kicked', reason: '這個帳號在其他地方登入了' });
@@ -5330,6 +5439,7 @@ wss.on('connection', (ws) => {
           }
         }
         players.set(id, pending);
+        const restored = restoreRunSnapshot(pending);
         // 戰鬥中途加入：核心加固取房內最高；工匠大師補發 1 把強化鎚
         if (game.phase === 'combat') {
           if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
@@ -5342,8 +5452,14 @@ wss.on('connection', (ws) => {
           towerLoadout: normalizeLoadout(pending.towerLoadout, pending.clearedStages), activeLoadout: normalizeLoadout(pending.activeLoadout, pending.clearedStages),
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
+          reconnectToken: pending.reconnectToken, runRestored: restored || undefined,
           playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '' });
-        if (pending.accountKey) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點
+        if (pending.accountKey || restored) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點；訪客重連也同步還原的大廳資料
+        if (restored) {
+          send(ws, invPayload(pending));
+          send(ws, { type: 'run_restored', oldId: pending._runRestored.oldId, gold: Math.floor(pending.gold || 0), towers: pending._runRestored.rebound });
+          if (pending._runRestored.rebound) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+        }
         if (pending.loginGiftDelivered) send(ws, { type: 'mail_received', title: '🎁 登入福利：50,000 鑽石' });
         if (classLocked() && !pending.lockedClass) pending.lockedClass = validClass(pending.playerClass);
         send(ws, classStatePayload(pending));
@@ -5527,6 +5643,7 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     if (!me) return;
     cancelPlayerTrades(me.id, '對方已離線，交易已自動取消');
+    if (!me.joining) saveRunSnapshot(me); // 🔁 關卡中斷線：暫存本局進度
     if (me.accountKey) savePlayer(me);
     players.delete(me.id);
     game.retreatVotes.delete(me.id);

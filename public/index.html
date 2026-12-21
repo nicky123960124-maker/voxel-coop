@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261221b" />
-<link rel="stylesheet" href="/codex.css?v=20261221b" />
+<link rel="stylesheet" href="/style.css?v=20261222a" />
+<link rel="stylesheet" href="/codex.css?v=20261222a" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261221b", "/audio.js": "/audio.js?v=20261221b", "/icons.js": "/icons.js?v=20261221b" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222a", "/audio.js": "/audio.js?v=20261222a", "/icons.js": "/icons.js?v=20261222a" } }
 </script>
 </head>
 <body>
@@ -133,7 +133,7 @@
       <button id="setTest" type="button">測試音效</button>
       <button id="setReset" type="button">恢復預設</button>
       
-      <button id="unstuckBtn" type="button" class="lobbyBtn">🛟 脫離卡死（回到初始地）</button>
+      <button id="unstuckBtn" type="button" class="lobbyBtn">🧭 脫離卡死（回到初始地）</button>
       <button id="toLobbyBtn" type="button" class="lobbyBtn">🏠 返回主城安全島</button>
       <button id="accountInfoBtn" type="button" class="lobbyBtn">👤 帳號資訊</button>
       <button id="logoutBtn" type="button" class="guestBtn">🚪 登出 / 切換帳號</button>
@@ -148,7 +148,7 @@
 <div id="cropPrompt" class="hidden"></div>
 <div id="harvestBanner" class="hidden"></div>
 <div id="seedPanel" class="hidden"><div class="seedCard"><button type="button" class="seedClose" id="seedClose">✕</button><h2>🌱 選擇難度種子</h2><p class="seedSub">種下後本場難度即鎖定，作物會隨波次一起長大，過關後回到這裡親手收成！</p><div id="seedList" class="seedList"></div></div></div>
-<div id="harvestModal" class="hidden"><div class="harvestCard"><div class="hvRibbons"></div><h2 id="hvTitle">🌾 豐收大慶典！</h2><div id="hvSeed" class="hvSeed"></div><div class="hvDia" id="hvDia">+0 💎</div><div class="hvGearTitle">🎁 大樹掉落的防禦塔裝備</div><div id="hvGears" class="hvGears"></div><div id="hvExtra" class="hvExtra"></div><div class="hvBtns"><button id="hvContinueBtn" type="button" class="hidden">⚔️ 繼續戰鬥</button><button id="hvReturnBtn" type="button">🏠 同意返回主城</button></div><p id="hvWait" class="small"></p></div></div>
+<div id="harvestModal" class="hidden"><div class="harvestCard"><div class="hvRibbons"></div><h2 id="hvTitle">🌾 豐收大慶典！</h2><div id="hvSeed" class="hvSeed"></div><div class="hvDia" id="hvDia">+0 💎</div><div class="hvGearTitle">🎁 大樹收成的防禦塔裝備</div><div id="hvGears" class="hvGears"></div><div id="hvExtra" class="hvExtra"></div><div class="hvBtns"><button id="hvContinueBtn" type="button" class="hidden">⚔️ 繼續戰鬥</button><button id="hvReturnBtn" type="button">🏠 同意返回主城</button></div><p id="hvWait" class="small"></p></div></div>
 <div id="stageResult" class="hidden"><div class="stageResultCard"><h2 id="srTitle"></h2><div id="srBody"></div><div class="srBtns"><button id="srReturnBtn" type="button" class="lobbyEnter">🏠 返回主城安全島</button></div><p id="srAuto" class="small"></p></div></div>
 <div id="hubHint" class="hidden"></div>
 <div id="frostTint" class="hidden"><span>❄️ 寒霜光環：移動速度 -25%</span></div>
@@ -370,7 +370,7 @@
     <input id="nick" maxlength="12" placeholder="帳號 / 名字" autocomplete="username" />
     <input id="pw" type="password" maxlength="64" placeholder="密碼（至少 4 個字）" autocomplete="current-password" />
     <button id="joinBtn">登入並進入主城</button>
-    <div id="diaLoginHint" class="diaLoginHint">💎 打怪與 Boss 掉落「防禦塔裝備」，登入後永久保存並可在大廳強化配裝</div>
+    <div id="diaLoginHint" class="diaLoginHint">💎 過關後到中央大樹豐收「防禦塔裝備」，登入後永久保存並可在大廳強化配裝</div>
     <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
     <div id="recordBox" class="recordBox hidden"></div>
     <p id="joinErr" class="err"></p>
@@ -384,10 +384,10 @@
     <input id="chatInput" type="text" maxlength="120" autocomplete="off" placeholder="輸入聊天內容，按 Enter 送出 / Esc 取消" />
   </div>
 </div>
-<script type="module" src="/tower-branch-models.js?v=20261221b"></script>
-<script type="module" src="/mount-models.js?v=20261221b"></script>
-<script type="module" src="/crop-models.js?v=20261221b"></script>
-<script type="module" src="/game.js?v=20261221b"></script>
-<script type="module" src="/codex.js?v=20261221b"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222a"></script>
+<script type="module" src="/mount-models.js?v=20261222a"></script>
+<script type="module" src="/crop-models.js?v=20261222a"></script>
+<script type="module" src="/game.js?v=20261222a"></script>
+<script type="module" src="/codex.js?v=20261222a"></script>
 </body>
 </html>

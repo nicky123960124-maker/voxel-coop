@@ -514,7 +514,7 @@ export const TOWER_EXCLUSIVE_SET_VARIANTS = {
   },
   barracks: {
     classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.barracks, variant: 'classic', tag: '原版 3 件' },
-    varA:    { icon: '🩸', variant: 'varA', tag: '含吸血聖劍', title: '血戰狂潮', desc: '士兵吸血提高至 18% 最大生命，血量低於 60% 時攻速 +40%、傷害 +25%' },
+    varA:    { icon: '❤️', variant: 'varA', tag: '含吸血聖劍', title: '血戰狂潮', desc: '士兵吸血提高至 18% 最大生命，血量低於 60% 時攻速 +40%、傷害 +25%' },
     varB:    { icon: '👢', variant: 'varB', tag: '含震地戰靴', title: '震地鐵壁', desc: '保留正面擋怪能力，且士兵每第 3 次攻擊釋放 3.2 格震地波（80% 傷害並減速 1.8 秒）' },
     hybrid:  { icon: '⚔️', variant: 'hybrid', tag: '聖劍＋戰靴融合', title: '不屈先鋒', desc: '保留正面擋怪能力，每次震地波依命中敵人數回復士兵生命（每命中 1 人回 8% 最大生命）' },
   },
@@ -1027,12 +1027,12 @@ export function sellDiamondPrice(it) {
 // cost(lv) = base + lv*step，lv 為目前等級
 export const TECH_NODES = {
   // ⚔️ 角色戰鬥
-  atk: { id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '槍械與近戰傷害 +6% / 級' },
+  atk: { id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '職業技能傷害 +6% / 級' },
   hp: { id: 'hp', group: 'player', branch: 'combat', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
   spd: { id: 'spd', group: 'player', branch: 'combat', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
-  p_crit: { id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '槍械與近戰暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
-  p_leech: { id: 'p_leech', group: 'player', branch: 'combat', name: '嗜血回復', icon: '🩸', max: 5, base: 20, step: 20, per: 2, desc: '角色親自擊殺怪物回復 +2 HP / 級' },
-  k_wargod: { id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '角色暴擊時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
+  p_crit: { id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '職業技能暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
+  p_leech: { id: 'p_leech', group: 'player', branch: 'combat', name: '嗜血回復', icon: '❤️', max: 5, base: 20, step: 20, per: 2, desc: '角色親自擊殺怪物回復 +2 HP / 級' },
+  k_wargod: { id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '職業技能命中敵人時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
   // 🏰 防禦塔工學
   t_dmg: { id: 't_dmg', group: 'tower', branch: 'tower', name: '精密砲台', icon: '🔧', max: 10, base: 15, step: 15, per: 0.04, desc: '所有防禦塔基礎傷害 +4% / 級' },
   t_spd: { id: 't_spd', group: 'tower', branch: 'tower', name: '快速裝填', icon: '⚡', max: 8, base: 15, step: 15, per: 0.03, desc: '所有防禦塔攻擊速度 +3% / 級' },
@@ -1046,7 +1046,7 @@ export const TECH_NODES = {
   e_refund: { id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
   e_appraise: { id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
   e_smith: { id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
-  k_hunter: { id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: 'Boss 死亡時有 35% 機率額外多掉 1 件防禦塔裝備' },
+  k_hunter: { id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '豐收結算時 35% 機率額外獲得 1 件防禦塔裝備' },
 };
 export const TECH_BRANCHES = {
   combat: { id: 'combat', name: '角色戰鬥', icon: '⚔️' },
@@ -1398,7 +1398,7 @@ export const EXCLUSIVE_PAIR_SYNERGIES = {
     { id: 'pair_bar_quake', items: ['barracks_shield', 'barracks_fortress'], icon: '💥', name: '鐵壁震盪', desc: '震地範圍擴大至 3.4 格，受震敵人對士兵傷害 -25%' },
   ],
   spikes: [
-    { id: 'pair_spike_hemorrhage', items: ['spikes_barbs', 'spikes_greed'], icon: '🩸', name: '血債陷阱', desc: '流血中的敵人被減速時，流血傷害提升 60%' },
+    { id: 'pair_spike_hemorrhage', items: ['spikes_barbs', 'spikes_greed'], icon: '❤️', name: '血債陷阱', desc: '流血中的敵人被減速時，流血傷害提升 60%' },
     { id: 'pair_spike_acid', items: ['spikes_barbs', 'spikes_venom'], icon: '🧪', name: '劇毒倒鉤', desc: '腐蝕與流血並存的敵人死亡時，向 2.5 格內擴散流血' },
     { id: 'pair_spike_overcharge', items: ['spikes_spring', 'spikes_tesla_pad'], icon: '⚡', name: '彈跳電網', desc: '傷害彈跳命中副目標時額外觸發一次感應電弧' },
   ],
@@ -1743,7 +1743,7 @@ export const TOWER_BRANCHES = {
     b: { id: 'b', name: '衝鋒精銳', shortName: '精銳', icon: '⚔️', color: '#f43f5e', tag: '四兵橫掃', desc: '駐守士兵上限 +1（共 4 名），士兵攻速 +20%，每第 3 刀發動 1.6× 範圍橫掃斬擊' },
   },
   spikes: {
-    a: { id: 'a', name: '倒鉤流血', shortName: '倒鉤', icon: '🩸', color: '#ef4444', tag: '流血緩速', desc: '刺中敵人附加 3.5 秒流血（每秒造成地刺傷害 35%）並減速 1.5 秒，專門削弱坦怪' },
+    a: { id: 'a', name: '倒鉤流血', shortName: '倒鉤', icon: '❤️', color: '#ef4444', tag: '流血緩速', desc: '刺中敵人附加 3.5 秒流血（每秒造成地刺傷害 35%）並減速 1.5 秒，專門削弱坦怪' },
     b: { id: 'b', name: '彈射毒刺', shortName: '飛刺', icon: '🌵', color: '#4ade80', tag: '飛刺對空', desc: '觸發冷卻縮短 25%，每次刺出向 3.2 格內彈射 2 根飛刺（65% 傷害，可打中飛行怪）' },
   },
   sniper: {
@@ -2044,7 +2044,7 @@ export const CLASS_TECH_DEFS = {
     main: { id: 'main', icon: '⚔️', name: '斬殺強化' },
     a: { id: 'a', icon: '🌊', name: '劍氣延展', desc: '揮砍距離與扇形角度變大，更容易掃到遠處與兩側的敵人',
       range: [0, 0.7, 1.4, 2.1], halfAngle: [0, 10, 20, 30] },
-    b: { id: 'b', icon: '🩸', name: '嗜血連斬', desc: '揮砍命中敵人時回復自身血量，並短時間提升移動速度',
+    b: { id: 'b', icon: '❤️', name: '嗜血連斬', desc: '揮砍命中敵人時回復自身血量，並短時間提升移動速度',
       heal: [0, 4, 8, 12], speed: [0, 0.15, 0.25, 0.35], speedDur: 2.5 },
   },
   shieldbearer: {

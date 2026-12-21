@@ -699,6 +699,7 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
 
 // ---------- 核心水晶 & 多方向怪物水晶（最多 4 座）----------
 let coreCrystal = null, coreRing = null, corePedestal = null;
+let coreRoot = null; // 🔁 中央核心整組（重連重蓋前先移除並釋放）
 const corePedestalBlocks = [];
 let monsterCrystal = null, monsterCrystalGroup = null, monsterLight = null, monsterRing = null;
 const monsterCrystalViews = new Map(); // islandId -> { root, crystalGroup, ring, light, beacon, label, pos, id, connected }
@@ -781,6 +782,9 @@ function syncMonsterIslands(count, islandsList) {
   rebuildBlockCells();
 }
 function buildLandmarks() {
+  // 🔁 重連收到 welcome 會再次呼叫：先移除舊的中央核心（底座、水晶、光環、點光源）並釋放資源，避免疊加破圖與變卡
+  if (coreRoot) { scene.remove(coreRoot); disposeObject3D(coreRoot); coreRoot = null; }
+  coreCrystal = null; coreRing = null; corePedestal = null; corePedestalBlocks.length = 0;
   const C = CORE_POS;
   const core = new THREE.Group();
   corePedestal = new THREE.Group();
@@ -815,6 +819,7 @@ function buildLandmarks() {
   cl.position.y = C.y + 3;
   core.add(cl);
   core.position.set(C.x, 0, C.z);
+  coreRoot = core;
   scene.add(core);
 
   // 緋紅怪物水晶（開局先建第 1 座東方怪物島，之後隨波次動態增建其餘方向）
@@ -968,9 +973,11 @@ function makeClassWeapon(kind) {
     g.add(voxel(0.075, 0.075, 0.36, 0x3f1d1d, 0, 0, -0.13));
     g.add(voxel(0.09, 0.09, 0.05, 0xfbbf24, 0, 0, -0.22)); g.add(voxel(0.09, 0.09, 0.05, 0xfbbf24, 0, 0, -0.08));
     g.add(voxel(0.5, 0.1, 0.12, 0xf59e0b, 0, 0, 0.1));
-    g.add(voxel(0.12, 0.16, 0.2, 0xb91c1c, -0.28, 0.05, 0.14)); g.add(voxel(0.12, 0.16, 0.2, 0xb91c1c, 0.28, 0.05, 0.14));
+    // 龍翼背面與護手背面原本共面（z=0.04）：龍翼往後錯開 0.008
+    g.add(voxel(0.12, 0.16, 0.2, 0xb91c1c, -0.28, 0.05, 0.132)); g.add(voxel(0.12, 0.16, 0.2, 0xb91c1c, 0.28, 0.05, 0.132));
     g.add(voxel(0.08, 0.12, 0.26, 0xfbbf24, -0.34, 0.1, 0.2)); g.add(voxel(0.08, 0.12, 0.26, 0xfbbf24, 0.34, 0.1, 0.2));
-    glowBox(g, 0.12, 0.12, 0.12, 0, 0, 0.1, 0xff3b30, 0.7);
+    // 中央紅色核心與護手前後兩面原本共面：核心前後各加厚 0.008
+    glowBox(g, 0.12, 0.12, 0.136, 0, 0, 0.1, 0xff3b30, 0.7);
     g.add(voxel(0.24, 0.065, 1.25, 0x475569, 0, 0, 0.76));
     g.add(voxel(0.11, 0.085, 1.2, 0x1e293b, 0, 0, 0.76));
     glowBox(g, 0.042, 0.075, 1.2, -0.11, 0, 0.76, 0xff4d3d, 0.58);
@@ -1011,8 +1018,9 @@ function makeClassWeapon(kind) {
     for (let i = 0; i < 3; i++) glowBox(g, 0.15, 0.15, 0.06, 0, 0, -0.12 + i * 0.2, 0x22d3ee, 1.0);
     g.add(voxel(0.13, 0.13, 0.16, 0x334155, 0, 0, 0.56));
     g.add(voxel(0.42, 0.14, 0.16, 0x94a3b8, 0, 0, 0.7));
-    g.add(voxel(0.1, 0.14, 0.3, 0xcbd5e1, -0.17, 0, 0.9));
-    g.add(voxel(0.1, 0.14, 0.3, 0xcbd5e1, 0.17, 0, 0.9));
+    // 兩側鉗口與鉗頭橫桿上下兩面原本共面：鉗口上下各加厚 0.008
+    g.add(voxel(0.1, 0.156, 0.3, 0xcbd5e1, -0.17, 0, 0.9));
+    g.add(voxel(0.1, 0.156, 0.3, 0xcbd5e1, 0.17, 0, 0.9));
     g.add(voxel(0.12, 0.15, 0.1, 0x94a3b8, -0.1, 0, 1.02));
     glowBox(g, 0.16, 0.16, 0.16, 0, 0, 0.72, 0x67e8f9, 1.3);
     glowBox(g, 0.05, 0.05, 0.7, 0, 0.075, 0.12, 0xa5f3fc, 1.0);
@@ -1026,8 +1034,10 @@ function makeClassWeapon(kind) {
     g.add(voxel(0.08, 0.4, 0.4, 0xf59e0b, -0.3, 0, 0.66)); g.add(voxel(0.08, 0.4, 0.4, 0xf59e0b, 0.3, 0, 0.66));
     g.add(voxel(0.16, 0.2, 0.2, 0x64748b, 0, 0, 0.66));
     glowBox(g, 0.2, 0.06, 0.06, 0, 0.19, 0.66, 0x4ade80, 1.1);
-    glowBox(g, 0.06, 0.06, 0.2, 0, 0.19, 0.66, 0x4ade80, 1.1);
-    glowBox(g, 0.12, 0.12, 0.12, 0, 0, -0.36, 0xfde047, 0.8);
+    // 綠色十字兩條原本上下共面：直條上下各加厚 0.008
+    glowBox(g, 0.06, 0.076, 0.2, 0, 0.19, 0.66, 0x4ade80, 1.1);
+    // 尾端發光塊與尾端本體原本前後共面：發光塊前後各加厚 0.008
+    glowBox(g, 0.12, 0.12, 0.136, 0, 0, -0.36, 0xfde047, 0.8);
   }
   return g;
 }
@@ -3080,13 +3090,27 @@ function spawnRing(x, y, z, radius, color, dur = 0.6) {
 // 雙層交錯能量斬擊弧光（共用幾何體 + 上限保護）
 const FX_ARC_MAX = 20;
 const fxArcs = [];
+// 🌊 劍氣延展：刀光扇形依伺服器回傳的 halfAngle（半角，Lv.0 為 75°）等比拉寬；幾何快取共用
+const slashGeoCache = new Map();
+function slashArcGeometry(inner, totalDeg) {
+  const baseLen = inner ? Math.PI * 0.76 : Math.PI * 0.84; // 原本幾何的弧長（約 137° / 151°）
+  const deg = Math.max(30, Math.min(350, Number(totalDeg) || 150));
+  const key = (inner ? 'i' : 'o') + Math.round(deg);
+  let g = slashGeoCache.get(key);
+  if (!g) {
+    const len = Math.min(Math.PI * 1.95, baseLen * (deg / 150));
+    g = inner ? new THREE.RingGeometry(0.72, 0.99, 32, 1, -len / 2, len) : new THREE.RingGeometry(0.42, 1.0, 32, 1, -len / 2, len);
+    slashGeoCache.set(key, g);
+  }
+  return g;
+}
 function spawnSlashArc(x, y, z, dir, range, color, opts = {}) {
   if (fxArcs.length >= FX_ARC_MAX) {
     const old = fxArcs.shift();
     scene.remove(old.mesh);
     old.mesh.material.dispose();
   }
-  const geo = opts.inner ? VFX_GEO.slashInner : VFX_GEO.slashArc;
+  const geo = opts.arcDeg ? slashArcGeometry(!!opts.inner, opts.arcDeg) : (opts.inner ? VFX_GEO.slashInner : VFX_GEO.slashArc);
   const mesh = new THREE.Mesh(geo, glowMat(color, opts.opacity || 0.92));
   // VFX_GEO.slashArc 在 XY 平面上、弧心在 theta=0 (+X)；先繞 X 轉 -PI/2 放平到 XZ 平面，
   // 再繞世界 Y 軸轉 atan2(-dz, dx)，讓弧心 (+1,0,0) 精準指向水平前方向量 (dx, 0, dz)
@@ -3303,21 +3327,24 @@ function handleClassFx(m) {
     const dir = m.dir || { x: 0, z: -1 };
     if (r) { r.yaw = Math.atan2(dir.x, dir.z); r.avatar.group.rotation.y = r.yaw; }
     const rng = m.range || 4.8;
+    // 🌊 劍氣延展：伺服器 halfAngle 為扇形半角（75° → 最大 105°），刀光總角度 = halfAngle × 2
+    const arcDeg = Number.isFinite(m.halfAngle) && m.halfAngle > 0 ? m.halfAngle * 2 : 150;
+    const arcK = arcDeg / 150;
     audio.playSfx('classSword', { level: lv, hits: (m.hits || []).length });
     // 雙層交錯發光能量劍氣弧（寬幅熾紅主弧＋內層熾白刃光，以正前方為中心由右往左揮掃）
-    spawnSlashArc(m.x, m.y, m.z, dir, rng, 0xff4d3d, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.92 });
-    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, 0xfff7ed, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.98 });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng, 0xff4d3d, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.92, arcDeg });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, 0xfff7ed, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.98, arcDeg });
     if (lv >= 3) {
-      spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, 0xfbbf24, { yOff: 0.28, tilt: 0.22, yawOffset: -0.08, sweep: 0.96, dur: 0.38, opacity: 0.78 });
+      spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, 0xfbbf24, { yOff: 0.28, tilt: 0.22, yawOffset: -0.08, sweep: 0.96, dur: 0.38, opacity: 0.78, arcDeg });
     }
     // 沿揮砍扇形軌跡飛濺能量火星
     const baseYaw = Math.atan2(dir.x, dir.z);
     for (let si = -2; si <= 2; si++) {
-      const a = baseYaw + si * 0.32;
+      const a = baseYaw + si * 0.32 * arcK;
       const d = rng * (0.65 + (si % 2 ? 0.18 : 0));
       burst(m.x + Math.sin(a) * d, m.y + 1.05, m.z + Math.cos(a) * d, si % 2 ? 0xfbbf24 : 0xff6b6b, 3, 3.6);
     }
-    if (m.heal > 0) floatText('🩸 +' + m.heal + ' HP', m.x, m.y + 2.6, m.z, '#fb7185', false);
+    if (m.heal > 0) floatText('❤️ +' + m.heal + ' HP', m.x, m.y + 2.6, m.z, '#fb7185', false);
     for (const h of m.hits || []) {
       spawnCrossSlash(h.x, h.y, h.z, h.elite ? 0xfbbf24 : 0xff5a45, h.elite ? 1.85 : 1.45);
       burst(h.x, h.y + 1.0, h.z, 0xfff7ed, 5, 4.4);
@@ -3490,7 +3517,8 @@ function renderClassPanel() {
   for (const el of classPanelEl.querySelectorAll('[data-clsprev]')) el.appendChild(classPreviewCanvas(el.dataset.clsprev));
 }
 function openClassUpgrade() {
-  if (hub.phase !== 'combat') { openClassPanel('pick'); return; }
+  // 關卡鎖定期間（出征倒數／戰鬥／豐收／結算）一律顯示「當局武器科技樹」；只有主城顯示職業選擇
+  if (!classLockedNow()) { openClassPanel('pick'); return; }
   openClassPanel('upgrade');
 }
 function renderClassUI() {
@@ -3568,13 +3596,21 @@ function scheduleReconnect() {
   reconnectTimer = setTimeout(() => { reconnectTimer = null; reconnecting = true; connect(joinedName); }, 1500);
 }
 let authToken = null, accountInfo = null;
+// 🔁 訪客重連 token：存 sessionStorage，自動重連（或重新整理）時帶回伺服器以接回本局進度
+let reconnectToken = (() => { try { return sessionStorage.getItem('voxel_reconnect') || ''; } catch { return ''; } })();
+function getReconnectToken() { return reconnectToken || undefined; }
+function setReconnectToken(t) {
+  if (typeof t !== 'string' || !t) return;
+  reconnectToken = t;
+  try { sessionStorage.setItem('voxel_reconnect', t); } catch {}
+}
 function connect(name) {
   ensureGameAudio(true);
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
   ws = new WebSocket(proto + location.host);
   const sock = ws;
   joinedName = name;
-  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined, loadout: normalizeLoadout(meta.towerLoadout, hub.cleared) }); send({ type: 'ping', t: performance.now() }); };
+  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined, reconnectToken: getReconnectToken(), loadout: normalizeLoadout(meta.towerLoadout, hub.cleared) }); send({ type: 'ping', t: performance.now() }); };
   ws.onerror = () => { $('joinErr').textContent = '連線失敗，請確認伺服器已啟動'; };
   ws.onclose = () => {
     if (sock !== ws) return;
@@ -3722,13 +3758,14 @@ function handle(m) {
       hasJoined = true; updateMailBadges();
       if (reconnecting) {
         reconnecting = false; setConnToast(null); showMsg('已重新連線！');
-        if (avatar) { scene.remove(avatar.group); avatar = null; }
-        for (const r of remotes.values()) scene.remove(r.avatar.group);
+        if (avatar) { scene.remove(avatar.group); disposeObject3D(avatar.group); avatar = null; }
+        for (const r of remotes.values()) { scene.remove(r.avatar.group); disposeObject3D(r.avatar.group); }
         remotes.clear();
-        for (const mv of mobViews.values()) scene.remove(mv.group);
+        for (const mv of mobViews.values()) { scene.remove(mv.group); disposeObject3D(mv.group); }
         mobViews.clear(); bossState.clear(); updateBossHud();
       }
       me.id = m.id; seed = m.seed;
+      if (m.reconnectToken) setReconnectToken(m.reconnectToken);
       pendingTiles.clear(); startPingLoop();
       playerTiles = new Set(m.playerTiles || []); monsterTiles = new Set(m.monsterTiles || []);
       if (!playerTiles.size) { const t = createInitialTiles(); playerTiles = t.playerTiles; monsterTiles = t.monsterTiles; }
@@ -4075,7 +4112,8 @@ function handle(m) {
       if (m.id === me.id) { me.hp = m.hp; if (m.maxHp) me.maxHp = m.maxHp; if (m.reason !== 'bloodlust' && m.reason !== 'bulwark') floatText('+' + m.amount + ' HP', me.pos.x, me.pos.y + 2.4, me.pos.z, '#4ade80'); updateHud(); }
       break;
     }
-    case 'hunter_bonus': showToast('🏆 寶藏獵人發動！Boss 額外掉落 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
+    case 'run_restored': showToast('🔁 已接回本局進度：💰 ' + (m.gold || 0) + 'G・職業等級與科技' + (m.towers ? '・' + m.towers + ' 座防禦塔' : ''), 3.5); break;
+    case 'hunter_bonus': showToast('🏆 寶藏獵人發動！豐收額外獲得 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
     case 'wargod_buff': { if (inspectTowerId) renderTowerInspector(); break; }
     case 'core_max_changed': { if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; updateHud(); } break; }
     case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; audio.playSfx('lootPickup', { level: 3 }); } if (lobbyOpen) renderLobby(); break;
@@ -4961,7 +4999,7 @@ function renderLobby() {
     + '<div class="sumItem">❤️ 最大生命<b>' + b.maxHp + '</b></div>'
     + '<div class="sumItem">👟 移動速度<b>' + pct(b.speedMult - 1) + '</b></div>'
     + '<div class="sumItem">💥 暴擊率<b>' + pct(tb.critChance) + '</b></div>'
-    + '<div class="sumItem">🩸 擊殺回血<b>+' + tb.leechHp + ' HP</b></div>'
+    + '<div class="sumItem">❤️ 擊殺回血<b>+' + tb.leechHp + ' HP</b></div>'
     + '<div class="sumItem">🏰 塔傷 / 塔攻速 / 塔射程<b>' + pct(tb.towerDmgPct) + ' / ' + pct(tb.towerRatePct) + ' / ' + pct(tb.towerRangePct) + '</b></div>'
     + '<div class="sumItem">💎 核心血量<b>' + (20 + tb.coreHpBonus) + '（+' + tb.coreHpBonus + '）</b></div>'
     + '<div class="sumItem">💰 開局金幣<b>' + b.startGold + 'G</b></div>'
@@ -5053,7 +5091,7 @@ function techBonusSummaryHtml() {
     ? b.keystones.map((k) => '<span class="tbsKey">🏆 ' + esc(TECH_NODES[k].name.replace('終極天賦・', '')) + '</span>').join('')
     : '<span class="tbsKey none">尚未解鎖終極天賦</span>';
   return '<div class="tbsTitle">📊 目前生效科技總加成</div><div class="tbsGrid">'
-    + col('⚔️ 角色', [['武器傷害', pc(b.dmgMult - 1)], ['最大生命', String(b.maxHp)], ['移動速度', pc(b.speedMult - 1)], ['暴擊率', pc(b.critChance)], ['擊殺回血', '+' + b.leechHp + ' HP']])
+    + col('⚔️ 角色', [['技能傷害', pc(b.dmgMult - 1)], ['最大生命', String(b.maxHp)], ['移動速度', pc(b.speedMult - 1)], ['暴擊率', pc(b.critChance)], ['擊殺回血', '+' + b.leechHp + ' HP']])
     + col('🏰 防禦塔', [['塔傷害', pc(b.towerDmgPct)], ['塔攻速', pc(b.towerRatePct)], ['塔射程', pc(b.towerRangePct)], ['核心血量', '+' + b.coreHpBonus + '（上限 ' + (20 + b.coreHpBonus) + '）']])
     + col('💰 經濟與刷寶', [['開局金幣', b.startGold + 'G'], ['掉寶幸運', pc(b.luckMult - 1)], ['殺怪賞金', pc(b.bountyPct)], ['拆塔退費', Math.round(b.refundRate * 100) + '%'], ['裝備升階', pc(b.appraiseChance)], ['鐵匠折扣', '-' + Math.round(b.smithDiscount * 100) + '%']])
     + '</div><div class="tbsKeys"><span class="tbsKeysLbl">🏆 已啟用終極天賦</span>' + ks + '</div>';
@@ -5270,7 +5308,7 @@ function renderLobbyGearPane() {
   });
 
   if (!sorted.length) {
-    bagEl.innerHTML = '<div class="gearEmpty">目前還沒有防禦塔裝備。進入遊戲擊殺怪物或 Boss 即可掉落並永久保存！</div>';
+    bagEl.innerHTML = '<div class="gearEmpty">目前還沒有防禦塔裝備。進入關卡過關後，到中央大樹收成豐收獎勵即可獲得並永久保存！</div>';
     renderFusionPanel();
     return;
   }
@@ -5533,7 +5571,7 @@ $('lobbySwitchBtn').addEventListener('click', () => {
   try { localStorage.removeItem(LS_TOKEN); } catch {}
   joinEl.classList.remove('hidden');
 });
-// 🛟 脫離卡死：回到本局初始出生點（落地、歸零速度、解除騎乘）並立刻同步給其他玩家
+// 🧭 脫離卡死：回到本局初始出生點（落地、歸零速度、解除騎乘）並立刻同步給其他玩家
 $('unstuckBtn').addEventListener('click', () => {
   if (!me.id) return;
   send({ type: 'unstuck' });
@@ -5543,7 +5581,7 @@ $('unstuckBtn').addEventListener('click', () => {
   lastMoveSig = '';
   send({ type: 'move', x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, weapon: me.weapon, hp: me.hp, mounted });
   closeSettings();
-  showToast('🛟 已傳送回初始出生點', 2);
+  showToast('🧭 已傳送回初始出生點', 2);
 });
 $('toLobbyBtn').addEventListener('click', () => {
   if (!me.id) return;
@@ -6562,16 +6600,17 @@ function renderInventory() {
   const hammers = hammerCount();
   const slots = [...activeSlots()];
   const inCombat = hub.phase === 'combat';
+  const runLocked = classLockedNow(); // 關卡鎖定期間（含出征倒數、豐收）顯示當局武器科技樹
   const tabBar = '<div class="invTabs">'
-    + '<button type="button" class="invTab' + (invTab === 'equip' ? ' active' : '') + '" data-invtab="equip">⚙️ 當局武器科技樹</button>'
+    + '<button type="button" class="invTab' + (invTab === 'equip' ? ' active' : '') + '" data-invtab="equip">' + (runLocked ? '⚙️ 當局武器科技樹' : '🎭 職業選擇') + '</button>'
     + '<button type="button" class="invTab' + (invTab === 'towers' ? ' active' : '') + '" data-invtab="towers">🏰 防禦塔 (' + hammers + ')</button>'
     + '</div>';
   let bodyHtml = '';
   if (invTab === 'equip') {
     const cur = classInfo(me.playerClass);
-    bodyHtml = '<h3>⚙️ 當局武器科技樹 <span class="n">' + cur.icon + ' 目前職業：' + cur.name + '</span></h3>'
-      + '<p class="clsHint">' + (inCombat ? '用金幣強化本場選定職業的武器科技（主技能＋兩條分支），升級後立刻套用（每場從頭開始）。' : '當局武器科技樹只能在關卡戰鬥中使用金幣升級；職業請在主城選擇。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘（對著防禦塔左鍵敲擊直接升級） · <kbd>R</kbd> 開啟科技樹</p>'
-      + '<div class="clsGrid invClsGrid">' + (inCombat ? techTreeCardsHtml() : classCardsHtml('pick')) + '</div>'
+    bodyHtml = '<h3>' + (runLocked ? '⚙️ 當局武器科技樹' : '🎭 職業選擇') + ' <span class="n">' + cur.icon + ' 目前職業：' + cur.name + '</span></h3>'
+      + '<p class="clsHint">' + (inCombat ? '用金幣強化本場選定職業的武器科技（主技能＋兩條分支），升級後立刻套用（每場從頭開始）。' : runLocked ? '🔒 本場職業分工已鎖定；當局武器科技樹只能在關卡戰鬥中使用金幣升級。' : '在主城選擇你的職業，出征進入關卡後本場鎖定；當局武器科技樹在關卡戰鬥中用金幣升級。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘（對著防禦塔左鍵敲擊直接升級） · <kbd>R</kbd> 開啟科技樹</p>'
+      + '<div class="clsGrid invClsGrid">' + (runLocked ? techTreeCardsHtml() : classCardsHtml('pick')) + '</div>'
       + '<h3>💎 舊武器收藏 <span class="n">' + weapons.length + '</span></h3><div class="invList">'
       + (weapons.length ? weapons.map((it) => itemRow(it, null, '')).join('') : '<div class="invEmpty">沒有舊武器收藏（舊武器已停用，賣掉可獲得 💎 鑽石）</div>') + '</div>'
       + '<div class="invFoot"><span>💎 賣掉舊武器收藏可獲得鑽石，回大廳升級角色科技樹與買造型</span></div>';

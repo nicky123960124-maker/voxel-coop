@@ -518,8 +518,34 @@ const SFX = {
       noise({ t: t + 0.18, dur: 0.28, vol: 0.1, filter: 'bandpass', freq: 2800, slideTo: 5200, q: 1.5 });
     }
   },
+  // 🌊 關卡進場：破水水花聲（濾波浪花＋水滴清脆泛音）
+  stageRiseWater(t, o) {
+    const inten = Math.max(0.4, Math.min(1.2, Number(o && o.intensity) || 1));
+    noise({ t, dur: 0.62, vol: 0.18 * inten, filter: 'bandpass', freq: 900, slideTo: 2400, q: 1.1 });
+    noise({ t: t + 0.12, dur: 0.48, vol: 0.12 * inten, filter: 'highpass', freq: 2200, slideTo: 4200, q: 0.8 });
+    [72, 76, 79, 84].forEach((n, i) => {
+      tone({ type: 'sine', freq: midi(n), t: t + 0.06 + i * 0.075, dur: 0.16, vol: 0.055 * inten, slideTo: midi(n + 2) });
+    });
+  },
+  // ⛰️ 關卡進場：山壁與主島隆隆浮起低頻聲
+  stageRiseRumble(t, o) {
+    const inten = Math.max(0.4, Math.min(1.2, Number(o && o.intensity) || 1));
+    tone({ type: 'sine', freq: 52, t, dur: 0.88, vol: 0.34 * inten, slideTo: 86 });
+    tone({ type: 'triangle', freq: 78, t: t + 0.04, dur: 0.78, vol: 0.18 * inten, slideTo: 118 });
+    noise({ t, dur: 0.82, vol: 0.16 * inten, filter: 'lowpass', freq: 340, slideTo: 190, q: 1.2 });
+  },
+  // 💎 關卡進場：怪物水晶光柱破水衝擊音
+  stageCrystalBeam(t, o) {
+    const inten = Math.max(0.4, Math.min(1.2, Number(o && o.intensity) || 1));
+    tone({ type: 'sine', freq: 110, t, dur: 0.55, vol: 0.4 * inten, slideTo: 44 });
+    noise({ t, dur: 0.45, vol: 0.17 * inten, filter: 'bandpass', freq: 1600, slideTo: 4600, q: 1.4 });
+    [64, 71, 76, 83, 88].forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + 0.03 + i * 0.05, dur: 0.55, vol: 0.1 * inten });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + 0.05 + i * 0.05, dur: 0.42, vol: 0.055 * inten });
+    });
+  },
 };
-const THROTTLE = { gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

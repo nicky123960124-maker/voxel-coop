@@ -4,14 +4,18 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222e" />
-<link rel="stylesheet" href="/codex.css?v=20261222e" />
+<link rel="stylesheet" href="/style.css?v=20261222f" />
+<link rel="stylesheet" href="/codex.css?v=20261222f" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222e", "/audio.js": "/audio.js?v=20261222e", "/icons.js": "/icons.js?v=20261222e", "/avatar-models.js": "/avatar-models.js?v=20261222e", "/shop-3d.js": "/shop-3d.js?v=20261222e", "/shared/progression.js": "/shared/progression.js?v=20261222e", "/profile-ui.js": "/profile-ui.js?v=20261222e" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222f", "/audio.js": "/audio.js?v=20261222f", "/icons.js": "/icons.js?v=20261222f", "/avatar-models.js": "/avatar-models.js?v=20261222f", "/shop-3d.js": "/shop-3d.js?v=20261222f", "/shared/progression.js": "/shared/progression.js?v=20261222f", "/profile-ui.js": "/profile-ui.js?v=20261222f", "/stage-intro.js": "/stage-intro.js?v=20261222f" } }
 </script>
 </head>
 <body>
 <div id="achToastHost" class="achToastHost" aria-live="polite"></div>
+<div id="stageIntroHud" class="stageIntroHud hidden">
+  <div id="stageIntroTitle" class="stageIntroTitle">🌊 島嶼升起中…</div>
+  <button type="button" id="stageIntroSkipBtn" class="stageIntroSkipBtn">⏭ 按空白鍵或點擊跳過 (Skip)</button>
+</div>
 <canvas id="game"></canvas>
 
 <div id="hud" class="hidden">
@@ -472,10 +476,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222e"></script>
-<script type="module" src="/mount-models.js?v=20261222e"></script>
-<script type="module" src="/crop-models.js?v=20261222e"></script>
-<script type="module" src="/game.js?v=20261222e"></script>
-<script type="module" src="/codex.js?v=20261222e"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222f"></script>
+<script type="module" src="/mount-models.js?v=20261222f"></script>
+<script type="module" src="/crop-models.js?v=20261222f"></script>
+<script type="module" src="/game.js?v=20261222f"></script>
+<script type="module" src="/codex.js?v=20261222f"></script>
 </body>
 </html>

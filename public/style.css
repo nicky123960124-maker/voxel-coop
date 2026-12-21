@@ -2889,3 +2889,64 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 }
 .achRewDia { background: rgba(14, 165, 233, 0.25); border: 1px solid #38bdf8; color: #7dd3fc; }
 .achRewMedal { background: rgba(251, 191, 36, 0.22); border: 1px solid #fbbf24; color: #fde68a; }
+
+/* ---------- 關卡進場地形與怪物水晶升起動畫 Skip HUD ---------- */
+.stageIntroHud {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 420;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+  animation: stageIntroFadeIn 0.25s ease-out;
+}
+.stageIntroHud.hidden { display: none !important; }
+body.stageIntroActive #diffBanner,
+body.stageIntroActive #islandBanner,
+body.stageIntroActive #mapHud,
+body.stageIntroActive #prompt,
+body.stageIntroActive #harvestBanner,
+body.stageIntroActive #codexBtn,
+body.stageIntroActive #helpBtn,
+body.stageIntroActive .codexFab,
+body.stageIntroActive #hotbar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.stageIntroTitle {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+.stageIntroSkipBtn {
+  padding: 10px 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.92));
+  color: #fef08a;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 14px rgba(250, 204, 21, 0.22);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+.stageIntroSkipBtn:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.96), rgba(51, 65, 85, 0.96));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), 0 0 18px rgba(250, 204, 21, 0.38);
+}
+.stageIntroSkipBtn:active { transform: translateY(0); }
+@keyframes stageIntroFadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}

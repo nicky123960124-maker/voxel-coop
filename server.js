@@ -73,6 +73,7 @@ const ROUTES = {
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],
   '/shared/progression.js': ['shared/progression.js', 'text/javascript; charset=utf-8'],
   '/profile-ui.js': ['public/profile-ui.js', 'text/javascript; charset=utf-8'],
+  '/stage-intro.js': ['public/stage-intro.js', 'text/javascript; charset=utf-8'],
 };
 
 const players = new Map();

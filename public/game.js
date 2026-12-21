@@ -24,6 +24,8 @@ import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
+import { createStageIntro } from '/stage-intro.js';
+let stageIntro = null;
 
 // ---------------- DOM ----------------
 const $ = (id) => document.getElementById(id);
@@ -2899,6 +2901,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (settingsOpen) return;
+  if (e.code === 'Space' && !e.repeat && !isTypingTarget(e.target) && stageIntro && stageIntro.isActive()) { e.preventDefault(); stageIntro.skip(); return; }
   if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !tradeOpen) {
     e.preventDefault();
     if (playerProfileOpen) { closePlayerProfile(); return; }
@@ -4260,6 +4263,12 @@ function handle(m) {
       syncMonsterIslands(gs.unlockedIslands, gs.islands);
       for (const v of monsterCrystalViews.values()) v.root.visible = true;
       setMonsterCrystalVisible(true);
+      if (_tileBatchDirty) rebuildTileInstanced();
+      if (_foamDirty) rebuildFoam();
+      if (stageIntro) {
+        stageIntro.start({ stageId: hub.stage, biome: currentBiome, icon: m.icon || '', stageName: m.stageName || '' });
+        renderMutatorOffer();
+      }
       audio.playSfx('victory');
       const mine = (m.supplies || []).find((s) => s.id === me.id);
       showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！鋪地板連通怪物水晶後按 [G] 開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
@@ -4288,6 +4297,7 @@ function handle(m) {
       break;
     }
     case 'hub_returned': {
+      if (stageIntro && stageIntro.isActive()) stageIntro.abort();
       closeSeedPanel(); hideHarvestModal(); cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
       myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
       gs.over = false;
@@ -6224,7 +6234,8 @@ function addCameraShake(amount, wx, wz) {
   if (atten <= 0.05) return;
   camShake = Math.min(0.22, Math.max(camShake, amount * atten));
 }
-function updateCamera(dt = 0.016) {
+const _camDesiredLook = new THREE.Vector3();
+function computeDesiredCamera() {
   const dist = 5.0, shoulder = 0.9;
   const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
   _camBack.set(Math.sin(camYaw), 0, Math.cos(camYaw));
@@ -6233,6 +6244,21 @@ function updateCamera(dt = 0.016) {
     .addScaledVector(_camBack, cp * dist).addScaledVector(_camRight, shoulder);
   const minCamY = Math.max(FLOOR_Y, heightAt(_camDesired.x, _camDesired.z)) + 0.55;
   if (_camDesired.y < minCamY) _camDesired.y = minCamY;
+  _camLookDir.set(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
+  _camDesiredLook.copy(_camDesired).addScaledVector(_camLookDir, 20);
+  return { pos: _camDesired, look: _camDesiredLook, minCamY };
+}
+function updateCamera(dt = 0.016) {
+  const { minCamY } = computeDesiredCamera();
+  if (stageIntro && stageIntro.isActive()) {
+    stageIntro.applyCamera(camera);
+    if (camShake > 0.002) {
+      camera.position.x += (Math.random() - 0.5) * camShake;
+      camera.position.y += (Math.random() - 0.5) * camShake * 0.7;
+      camShake = Math.max(0, camShake - dt * 0.65);
+    }
+    return;
+  }
   camera.position.lerp(_camDesired, 0.35);
   if (camera.position.distanceTo(_camDesired) > 8) camera.position.copy(_camDesired);
   if (camera.position.y < minCamY) camera.position.y = minCamY;
@@ -6241,7 +6267,6 @@ function updateCamera(dt = 0.016) {
     camera.position.y += (Math.random() - 0.5) * camShake * 0.7;
     camShake = Math.max(0, camShake - dt * 0.65);
   }
-  _camLookDir.set(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
   camTarget.copy(camera.position).addScaledVector(_camLookDir, 20);
   camera.lookAt(camTarget);
 }
@@ -6282,6 +6307,7 @@ function tick() {
     }
   }
   if (_tileBatchDirty) rebuildTileInstanced();
+  if (stageIntro && stageIntro.isActive()) stageIntro.update(dt);
   if (me.id) {
     updateLocal(dt);
     holdAttackTick();
@@ -7430,7 +7456,7 @@ function onPhaseChanged(prev, next) {
     $('stageResult').classList.add('hidden');
     if (lobbyOpen && lobbyStation !== 'account') closeLobbyToGame();
   }
-  if (next !== 'combat') setBuildModeSafe();
+  if (next !== 'combat') { if (stageIntro && stageIntro.isActive()) stageIntro.abort(); setBuildModeSafe(); }
 }
 function setBuildModeSafe() { if (buildMode) setBuildMode(false); }
 
@@ -8301,9 +8327,32 @@ $('tradeBagSearch')?.addEventListener('input', (e) => {
   renderTradeModal();
 });
 
+stageIntro = createStageIntro({
+  scene,
+  audio,
+  burst,
+  addCameraShake,
+  tileToWorld,
+  getCorePos: () => CORE_POS,
+  getBaseGroups: () => [tileInstGroup, foamGroup, coreRoot].filter(Boolean),
+  getWaveGroups: () => [canyonGroup, solidPillarGroup, decorGroup, biomeLandmarkGroup, mapMechGroup].filter(Boolean),
+  getMonsterCrystalViews: () => monsterCrystalViews,
+  getMapState: () => mapState,
+  getDesiredCamera: () => computeDesiredCamera(),
+  onComplete: () => {
+    renderMutatorOffer();
+  },
+});
+if ($('stageIntroSkipBtn')) {
+  $('stageIntroSkipBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (stageIntro && stageIntro.isActive()) stageIntro.skip();
+  });
+}
+
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------
@@ -9136,7 +9185,7 @@ function renderMutatorOffer() {
   const o = $('mutatorOffer');
   const off = mapState.mutatorOffer;
   const inStage = hub.phase === 'combat';
-  if (!off || !inStage || mutatorOfferDismissed) { o.classList.add('hidden'); clearInterval(mutatorTickTimer); mutatorTickTimer = 0; return; }
+  if (!off || !inStage || mutatorOfferDismissed || (stageIntro && stageIntro.isActive())) { o.classList.add('hidden'); clearInterval(mutatorTickTimer); mutatorTickTimer = 0; return; }
   const votes = off.votes || {};
   const mine = votes[me.id];
   const counts = {};

@@ -2042,7 +2042,7 @@ export const SEED_DEFS = {
   hard:      { id: 'hard', icon: '🎃', name: '琥珀金瓜種子', crop: '發光巨型黃金南瓜王', diff: '困難', stars: 2, hpMult: 1.35, rewardMult: 1.35, gearCount: [2, 2], rarityShift: 0, color: '#fb923c', desc: '怪物更強悍，收成的黃金南瓜也更豐碩' },
   nightmare: { id: 'nightmare', icon: '🍇', name: '星光晶樹種子', crop: '璀璨紫水晶魔果寶樹', diff: '噩夢', stars: 3, hpMult: 1.8, rewardMult: 1.8, gearCount: [2, 3], rarityShift: 1, color: '#c084fc', desc: '來自星空的晶種，怪物兇猛但寶樹果實更珍貴' },
   hell:      { id: 'hell', icon: '🌸', name: '黃金聖樹種子', crop: '虹光黃金世界樹', diff: '地獄', stars: 4, hpMult: 2.3, rewardMult: 2.4, gearCount: [3, 3], rarityShift: 1, minRarity: 3, color: '#f472b6', desc: '只有勇者敢種下的聖種，枝頭掛滿鑽石與金幣' },
-  beanstalk: { id: 'beanstalk', icon: '🫘', name: '無盡魔豆種子', crop: '星空通天魔豆樹', diff: '無盡', stars: 0, hpMult: 1.0, rewardMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', desc: '每撐過 5 波長大一階，每 5 波里程碑開花可收成一次' },
+  beanstalk: { id: 'beanstalk', icon: '🌿', name: '無盡魔豆種子', crop: '星空通天魔豆樹', diff: '無盡', stars: 0, hpMult: 1.0, rewardMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', desc: '每撐過 5 波長大一階，每 5 波里程碑開花可收成一次' },
 };
 export const SEED_IDS_STAGE = ['normal', 'hard', 'nightmare', 'hell'];
 export const BEAN_MILESTONE = 5;

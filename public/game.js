@@ -4197,7 +4197,7 @@ function handle(m) {
       hub.result = m.result || { kind: 'defeat', stage: hub.stage, stageName: hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].name : '', wave: m.endlessWave || 0 };
       if (m.phase === 'harvest') {
         gs.over = false; hub.phase = 'harvest';
-        showMsg('🫘 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！');
+        showMsg('🌿 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！');
         updateHarvestBanner();
         break;
       }
@@ -7999,7 +7999,7 @@ function cropLabelText() {
   const c = cropState.info || {};
   const nm = (c.seedIcon || '') + ' ' + (c.seedName || '');
   if (hub.phase === 'harvest') return cropClaimedByMe() ? '✅ 已收成 · ' + nm : '🎉 按 [E] 收成豐收獎勵';
-  if (hub.stage === 'endless' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) return '🫘 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收';
+  if (hub.stage === 'endless' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) return '🌿 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收';
   return nm + ' · 成長 ' + cropState.cropStage + '/4';
 }
 function cropClaimedByMe() {
@@ -8051,9 +8051,9 @@ function updateCropPrompt() {
   let txt = '';
   if (cropRoot && cropRoot.visible && me.id && nearCropClient() && !seedPanelOpen && $('harvestModal').classList.contains('hidden')) {
     if (!cropState.seedId && hub.phase === 'combat') txt = '🌱 按 [E] 種下難度種子';
-    else if (cropState.seedId && hub.phase === 'harvest' && !cropClaimedByMe()) txt = cropState.endlessEnded ? '🫘 按 [E] 收成無盡魔豆樹獎勵' : '🎉 按 [E] 收成你的豐收獎勵！';
+    else if (cropState.seedId && hub.phase === 'harvest' && !cropClaimedByMe()) txt = cropState.endlessEnded ? '🌿 按 [E] 收成無盡魔豆樹獎勵' : '🎉 按 [E] 收成你的豐收獎勵！';
     else if (cropState.seedId && hub.phase === 'harvest' && cropClaimedByMe()) txt = '🏠 按 [E] 重新打開豐收結算視窗，按同意返回主城';
-    else if (cropState.seedId && hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) txt = '🫘 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收獎勵';
+    else if (cropState.seedId && hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) txt = '🌿 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收獎勵';
   }
   if (txt !== cropPromptSig) { cropPromptSig = txt; el.textContent = txt; el.classList.toggle('hidden', !txt); }
 }
@@ -8077,7 +8077,7 @@ function updateHarvestBanner() {
       else txt = '🌾 已收成豐收獎勵！點這裡或靠近' + tree + '按 [E] 打開結算視窗返回主城';
       clickable = true;
     } else {
-      txt = cropState.endlessEnded ? '🫘 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！' : '🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！';
+      txt = cropState.endlessEnded ? '🌿 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！' : '🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！';
       if (v.total > 1 && v.n > 0) txt += '　🌾 ' + v.n + '/' + v.total + ' 位玩家已同意返回主城，領完' + tree + '獎勵後請按同意';
     }
   }
@@ -8129,7 +8129,7 @@ function openSeedPanel(choices, endless) {
       + '<span class="soCrop">成熟後：' + esc(s.crop) + '</span>'
       + '<span class="soDesc">' + esc(s.desc) + '</span><span class="soPlant">🌱 種下</span></button>';
   }).join('');
-  el.querySelector('h2').textContent = endless ? '🫘 種下無盡魔豆種子' : '🌱 選擇難度種子';
+  el.querySelector('h2').textContent = endless ? '🌿 種下無盡魔豆種子' : '🌱 選擇難度種子';
   el.classList.remove('hidden');
   seedPanelOpen = true;
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
@@ -8223,7 +8223,7 @@ let hvCountAnim = 0;
 function showHarvestModal(m) {
   const el = $('harvestModal');
   const seed = m.seed || {};
-  $('hvTitle').textContent = m.kind === 'stage' ? '🌾 豐收大慶典！' : '🫘 魔豆樹階段豐收！';
+  $('hvTitle').textContent = m.kind === 'stage' ? '🌾 豐收大慶典！' : '🌿 魔豆樹階段豐收！';
   let sub = (seed.icon || '') + ' ' + (seed.name || '') + (seed.diff ? '（' + seed.diff + '）' : '') + ' · ' + (m.icon || '') + ' ' + (m.stageName || '');
   if (m.milestones && m.milestones.length) sub += ' · 第 ' + m.milestones.join('、') + ' 波里程碑';
   $('hvSeed').textContent = sub;
@@ -8304,7 +8304,7 @@ function handleCropMessages(m) {
       return true;
     case 'bean_milestone':
       applyCropInfo(m);
-      showMsg('🫘 撐過第 ' + m.milestone + ' 波！無盡魔豆樹開花了，去中央土坑按 [E] 領階段豐收獎勵');
+      showMsg('🌿 撐過第 ' + m.milestone + ' 波！無盡魔豆樹開花了，去中央土坑按 [E] 領階段豐收獎勵');
       return true;
     case 'harvest_burst':
       applyCropInfo(m);

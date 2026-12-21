@@ -4701,7 +4701,7 @@ function checkHarvestReturnAll() {
 function harvestReturn(p) {
   if (game.phase !== 'harvest') return;
   if (!harvestClaimedBy(p)) {
-    send(p.ws, { type: 'harvest_rejected', reason: (isBeanRun() ? '🫘 請先到中央魔豆樹按 [E] 收成你的獎勵' : '🌾 請先到中央大樹按 [E] 領取你的豐收獎勵') + '，再按同意返回主城' });
+    send(p.ws, { type: 'harvest_rejected', reason: (isBeanRun() ? '🌿 請先到中央魔豆樹按 [E] 收成你的獎勵' : '🌾 請先到中央大樹按 [E] 領取你的豐收獎勵') + '，再按同意返回主城' });
     return;
   }
   let cancelled = false;

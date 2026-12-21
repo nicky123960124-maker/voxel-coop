@@ -47,6 +47,7 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
+  '/mount-models.js': ['public/mount-models.js', 'text/javascript; charset=utf-8'],
   '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],

@@ -1333,3 +1333,119 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .gearCardBtns:not(:has(button[data-gact="convert_open"])) .gearLockBtn,
 .gearCardBtns:not(:has(button[data-gact="convert_open"])) .gearBtnRf { grid-column: span 3; white-space: nowrap; }
 .gearCardBtns:not(:has(button[data-gact="convert_open"])) .gearBtnDis { grid-column: 1 / -1; white-space: nowrap; }
+
+/* ================= 關卡出征：方塊浮島世界地圖 ================= */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) { width: min(1240px, 96vw); height: min(95vh, 1000px); max-height: 96vh; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) > #lobbyErr:empty { display: none; }
+.lobbyBody:has(> .lobbyPane[data-pane="stages"]:not(.hidden)) { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.lobbyPane[data-pane="stages"]:not(.hidden) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.stageMapHint { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 2px 6px; font-size: 14px; font-weight: 700; color: #e0f2fe; }
+.stageMapHint .small { font-weight: 400; }
+.stageMap { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; border-radius: 18px; border: 2px solid rgba(125, 211, 252, .35);
+  background: radial-gradient(ellipse at 50% 115%, #0e7490 0%, transparent 55%), radial-gradient(ellipse at 20% 0%, #1e3a8a 0%, transparent 60%), linear-gradient(180deg, #0b2a4a 0%, #0a3b5c 45%, #075985 100%);
+  box-shadow: inset 0 0 60px rgba(2, 6, 23, .55), 0 8px 30px rgba(0,0,0,.4); }
+.smBg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.smCloud { position: absolute; width: 150px; height: 60px; pointer-events: none; opacity: .85; animation: smDrift 38s linear infinite alternate; }
+.smCloud svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 6px rgba(2,6,23,.25)); }
+.smCloud.c1 { left: 4%; top: 6%; }
+.smCloud.c2 { right: 6%; top: 10%; width: 120px; animation-duration: 46s; animation-direction: alternate-reverse; }
+.smCloud.c3 { left: 38%; bottom: 3%; width: 110px; opacity: .6; animation-duration: 52s; }
+.smCloud.c4 { right: 22%; top: 44%; width: 90px; opacity: .45; animation-duration: 60s; }
+@keyframes smDrift { from { transform: translateX(-14px); } to { transform: translateX(26px); } }
+.smSpark { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #e0f2fe; box-shadow: 0 0 8px #7dd3fc; pointer-events: none; animation: smTwinkle 3.2s ease-in-out infinite; }
+@keyframes smTwinkle { 0%,100% { opacity: .15; transform: scale(.6); } 50% { opacity: .9; transform: scale(1.1); } }
+.smRoute { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.smRoute .routeBase { stroke: rgba(226, 232, 240, .38); stroke-width: 4; stroke-dasharray: 3 11; stroke-linecap: round; fill: none; }
+.smRoute .routeLit { stroke: #fde047; stroke-width: 5; stroke-dasharray: 12 8; stroke-linecap: round; fill: none; filter: drop-shadow(0 0 6px rgba(253, 224, 71, .9)); animation: smRouteFlow 1.6s linear infinite; }
+@keyframes smRouteFlow { to { stroke-dashoffset: -20; } }
+.smRouteLabel { position: absolute; transform: translate(-50%, -50%); pointer-events: none; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #fef9c3; padding: 1px 8px; border-radius: 999px; background: rgba(8, 20, 40, .7); border: 1px solid rgba(253, 224, 71, .45); white-space: nowrap; }
+.smCompass { position: absolute; right: 14px; top: 12px; width: 64px; height: 64px; pointer-events: none; opacity: .8; }
+.smLegend { position: absolute; left: 12px; bottom: 10px; display: flex; gap: 10px; pointer-events: none; font-size: 11px; color: #e0f2fe; padding: 3px 10px; border-radius: 999px; background: rgba(8, 20, 40, .6); border: 1px solid rgba(125, 211, 252, .3); }
+.smLegend i { font-style: normal; }
+
+.islandNode { position: absolute; transform: translate(-50%, -50%); width: 190px; padding: 0; border: 0; background: none; color: #f8fafc; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; outline: none; }
+.islandNode .islArt { position: relative; width: 168px; height: 122px; transition: transform .25s ease, filter .25s ease; }
+.islandNode .islArt svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.islandNode .islRing { position: absolute; left: 50%; top: 62%; width: 150px; height: 58px; transform: translate(-50%, -50%) scale(.8); border-radius: 50%; border: 3px solid #fde047; box-shadow: 0 0 18px #fde047, inset 0 0 14px rgba(253,224,71,.6); opacity: 0; transition: .25s; pointer-events: none; }
+.islandNode .islBeacon { position: absolute; left: 50%; bottom: 34%; width: 10px; height: 70px; transform: translateX(-50%); background: linear-gradient(180deg, rgba(253,224,71,0), rgba(253,224,71,.75)); border-radius: 6px; opacity: 0; transition: .25s; pointer-events: none; filter: blur(1px); }
+.islandNode .islTitle { margin-top: -6px; padding: 3px 12px; border-radius: 10px; font-size: 14px; font-weight: 800; white-space: nowrap; color: #fff; background: linear-gradient(180deg, rgba(15, 23, 42, .92), rgba(8, 15, 30, .95)); border: 1.5px solid var(--sc, #94a3b8); box-shadow: 0 3px 10px rgba(0,0,0,.45); position: relative; z-index: 2; }
+.islandNode .islState { margin-top: 3px; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap; position: relative; z-index: 2; background: rgba(8, 20, 40, .82); border: 1px solid rgba(148,163,184,.4); color: #cbd5e1; }
+.islandNode .islState.open { color: #052e16; background: linear-gradient(180deg, #86efac, #4ade80); border-color: #bbf7d0; box-shadow: 0 0 12px rgba(74, 222, 128, .8); animation: smOpenPulse 2.2s ease-in-out infinite; }
+.islandNode .islState.done { color: #fef9c3; background: rgba(113, 63, 18, .85); border-color: #fde047; }
+.islandNode .islState.locked { color: #cbd5e1; background: rgba(30, 41, 59, .9); border-color: #64748b; }
+@keyframes smOpenPulse { 0%,100% { box-shadow: 0 0 8px rgba(74, 222, 128, .55); } 50% { box-shadow: 0 0 18px rgba(74, 222, 128, 1); } }
+.islandNode .islQuick { position: absolute; top: -14px; left: 50%; transform: translate(-50%, 6px); padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap; color: #082f49; background: #e0f2fe; border: 1px solid #7dd3fc; opacity: 0; transition: .2s; pointer-events: none; z-index: 3; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+.islandNode:hover .islQuick, .islandNode:focus-visible .islQuick { opacity: 1; transform: translate(-50%, 0); }
+.islandNode:hover .islArt, .islandNode:focus-visible .islArt { transform: translateY(-9px); filter: drop-shadow(0 0 14px rgba(253, 224, 71, .75)) drop-shadow(0 12px 8px rgba(0,0,0,.35)); }
+.islandNode.locked .islArt { filter: grayscale(.55) brightness(.8); }
+.islandNode.locked:hover .islArt { filter: grayscale(.35) brightness(.95) drop-shadow(0 0 10px rgba(148,163,184,.6)); }
+.islandNode.selected { z-index: 4; }
+.islandNode.selected .islRing { opacity: 1; transform: translate(-50%, -50%) scale(1); animation: smRing 1.8s ease-in-out infinite; }
+.islandNode.selected .islBeacon { opacity: 1; }
+.islandNode.selected .islTitle { border-color: #fde047; box-shadow: 0 0 14px rgba(253, 224, 71, .7); }
+@keyframes smRing { 0%,100% { box-shadow: 0 0 12px #fde047, inset 0 0 10px rgba(253,224,71,.5); } 50% { box-shadow: 0 0 26px #fde047, inset 0 0 18px rgba(253,224,71,.8); } }
+
+.stageDrawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 46%); z-index: 6; display: flex; flex-direction: column; transform: translateX(104%); transition: transform .35s cubic-bezier(.2,.8,.2,1); color: #e2e8f0;
+  background: linear-gradient(165deg, rgba(15, 23, 42, .97), rgba(8, 20, 38, .98)); border-left: 2px solid var(--sc, #7dd3fc); box-shadow: -14px 0 36px rgba(0,0,0,.5); }
+.stageMap.drawerOpen .stageDrawer { transform: translateX(0); }
+.sdHead { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; border-bottom: 1px solid rgba(148,163,184,.25); background: linear-gradient(90deg, color-mix(in srgb, var(--sc, #7dd3fc) 22%, transparent), transparent); }
+.sdEmblem { width: 74px; height: 54px; flex: 0 0 74px; }
+.sdEmblem svg { width: 100%; height: 100%; display: block; }
+.sdTitles { flex: 1 1 auto; min-width: 0; }
+.sdTitles h3 { margin: 0 0 4px; font-size: 19px; letter-spacing: 1px; color: #fff; }
+.sdBadge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid rgba(148,163,184,.5); }
+.sdBadge.open { color: #052e16; background: #4ade80; border-color: #bbf7d0; }
+.sdBadge.done { color: #fef9c3; background: #854d0e; border-color: #fde047; }
+.sdBadge.locked { color: #e2e8f0; background: #334155; }
+.sdClose { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 9px; border: 1px solid rgba(254,202,202,.7); background: rgba(239,68,68,.75); color: #fff; font-size: 15px; font-weight: 900; cursor: pointer; }
+.sdClose:hover { background: rgba(239,68,68,.95); }
+.sdBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 14px; }
+.sdSec { margin: 0 0 10px; }
+.sdSec h4 { margin: 0 0 5px; font-size: 13.5px; color: var(--sc, #7dd3fc); letter-spacing: 1px; }
+.sdTips { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; color: #e2e8f0; }
+.sdTips li { margin: 2px 0; }
+.sdInfo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sdInfo div { padding: 6px 9px; border-radius: 10px; background: rgba(30, 41, 59, .7); border: 1px solid rgba(148,163,184,.22); font-size: 12.5px; }
+.sdInfo small { display: block; color: #94a3b8; font-size: 11px; margin-bottom: 1px; }
+.sdInfo b { color: #f8fafc; font-weight: 800; }
+.sdInfo .wide { grid-column: 1 / -1; }
+.sdTowers { display: flex; flex-wrap: wrap; gap: 6px; }
+.sdTowers span { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: #fef3c7; background: rgba(120, 53, 15, .55); border: 1px solid rgba(251, 191, 36, .55); }
+.sdFoot { padding: 10px 14px 12px; border-top: 1px solid rgba(148,163,184,.25); }
+.sdGo { width: 100%; padding: 11px 16px; border-radius: 12px; border: 1.5px solid #fde047; background: linear-gradient(180deg, #d97706, #92400e); color: #fffbeb; font: 900 17px inherit; letter-spacing: 2px; cursor: pointer; box-shadow: 0 0 18px rgba(251, 191, 36, .35); }
+.sdGo:hover:not(:disabled) { filter: brightness(1.12); }
+.sdGo:disabled { border-color: #64748b; background: rgba(51, 65, 85, .9); color: #cbd5e1; cursor: not-allowed; box-shadow: none; letter-spacing: 1px; }
+@media (max-height: 700px) {
+  .islandNode .islArt { width: 146px; height: 106px; }
+  .islandNode .islTitle { font-size: 13px; }
+}
+.stageMapLegend { display: flex; gap: 12px; font-size: 12px; font-weight: 600; color: #bae6fd; margin-left: auto; margin-right: 18px; }
+.stageMapLegend i { font-style: normal; }
+.stageDrawer { width: min(372px, 44%); }
+.sdHead { padding: 8px 12px 8px; }
+.sdEmblem { width: 66px; height: 48px; flex-basis: 66px; }
+.sdTitles h3 { font-size: 18px; margin-bottom: 3px; }
+.sdBody { padding: 8px 12px 6px; }
+.sdSec { margin-bottom: 7px; }
+.sdSec h4 { margin-bottom: 3px; font-size: 13px; }
+.sdTips { font-size: 12.5px; line-height: 1.4; }
+.sdInfo { gap: 5px; }
+.sdInfo div { padding: 4px 8px; font-size: 12px; }
+.sdTowers span { padding: 2px 9px; font-size: 12px; }
+.sdFoot { padding: 8px 12px 10px; }
+.sdGo { padding: 9px 16px; font-size: 16px; }
+.sdHead { padding: 6px 12px 6px; }
+.sdBody { padding: 6px 12px 4px; }
+.sdSec { margin-bottom: 5px; }
+.sdTips { line-height: 1.35; }
+.sdFoot { padding: 6px 12px 8px; }
+.sdGo { padding: 8px 16px; }
+.sdBody::-webkit-scrollbar { width: 6px; }
+.sdTowersSec { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sdTowersSec h4 { margin: 0; white-space: nowrap; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) { padding-top: 10px; padding-bottom: 8px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyTabs { margin: 8px 0 6px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyTab { padding: 6px 10px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyFoot { margin-top: 6px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyFoot button { padding: 6px 16px; }
+.sdBody { padding-bottom: 0; }

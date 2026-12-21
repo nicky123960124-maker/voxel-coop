@@ -4286,6 +4286,7 @@ function openLobby(opts = {}) {
   lobbyFromGame = !!opts.fromGame;
   lobbyPostGame = !!opts.postGame;
   lobbyBannerText = opts.banner || '';
+  stageDrawerOpen = false; stageMapSelected = null;
   lobbyEl.classList.remove('hidden');
   joinEl.classList.add('hidden');
   if (lobbyFromGame) { hudEl.classList.add('hidden'); clearHeldButtons(); keysClear(); if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } if (invOpen) toggleInventory(false); closeSettings(); }
@@ -5974,28 +5975,222 @@ function renderShopPane() {
   }
 }
 
-// ---------- 關卡選擇 ----------
+// ---------- 關卡選擇：方塊浮島世界地圖 ----------
 const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', sky_islands: '#38bdf8', boss_rush: '#f43f5e', canyon: '#f59e0b', endless: '#c084fc' };
-function renderStagePane() {
-  const grid = $('stageGrid');
-  if (!grid) return;
-  const cleared = normalizeClearedStages(hub.cleared);
-  grid.innerHTML = STAGE_IDS.map((id) => {
-    const st = STAGES[id];
-    const unlocked = stageUnlocked(id, cleared);
-    const done = cleared.includes(id);
-    const req = st.requires && STAGES[st.requires];
-    const state = !unlocked ? '🔒 通關' + (req ? req.short : '') + '解鎖' : done ? '✅ 已通關' : id === 'endless' ? '♾️ 隨時可挑戰' : '🟢 可出征';
-    return '<div class="stageCard' + (unlocked ? '' : ' locked') + '" data-stagecard="' + id + '" style="--sc:' + STAGE_COLORS[id] + '">'
-      + '<div class="stIco">' + st.icon + '</div><b class="stName">' + esc(st.name) + '</b>'
-      + '<div class="stRow">' + (st.waves ? '🌊 ' + st.waves + ' 波通關' : '🌊 無限波數 · 30/60/90 波開放多面怪物島') + '</div>'
-      + '<div class="stRow">🎁 ' + esc(st.dropText) + '</div>'
-      + '<div class="stRow">👹 關底 Boss：' + esc(st.bossName) + '</div>'
-      + (st.clearDiamonds ? '<div class="stRow">🏆 通關 +' + st.clearDiamonds + '💎 與保底高階裝備</div>' : '')
-      + '<div class="stState">' + state + '</div>'
-      + '<button type="button" data-stage="' + id + '"' + (!unlocked || lobbyBusy || hub.phase !== 'hub' ? ' disabled' : '') + '>⚔️ 出征</button></div>';
-  }).join('');
+const STAGE_MAP_POS = { sky_islands: [16, 25], hell: [47, 21], tundra: [27, 49], boss_rush: [80, 40], plains: [15, 76], canyon: [47, 77], endless: [80, 76] };
+// 等角方塊：cx, cy 為頂面中心
+function isoCube(cx, cy, w, h, colTop, colL, colR) {
+  const hw = w / 2, qh = w / 4;
+  return '<polygon points="' + cx + ',' + (cy - qh) + ' ' + (cx + hw) + ',' + cy + ' ' + cx + ',' + (cy + qh) + ' ' + (cx - hw) + ',' + cy + '" fill="' + colTop + '"/>'
+    + '<polygon points="' + (cx - hw) + ',' + cy + ' ' + cx + ',' + (cy + qh) + ' ' + cx + ',' + (cy + qh + h) + ' ' + (cx - hw) + ',' + (cy + h) + '" fill="' + colL + '"/>'
+    + '<polygon points="' + (cx + hw) + ',' + cy + ' ' + cx + ',' + (cy + qh) + ' ' + cx + ',' + (cy + qh + h) + ' ' + (cx + hw) + ',' + (cy + h) + '" fill="' + colR + '"/>';
 }
+function isoTree(cx, cy, s, leaf, leafD) {
+  return isoCube(cx, cy, s * 0.35, s * 0.9, '#a16207', '#854d0e', '#713f12')
+    + isoCube(cx, cy - s * 0.55, s * 1.25, s * 0.55, leaf, leafD, leafD)
+    + isoCube(cx, cy - s * 1.05, s * 0.8, s * 0.45, leaf, leafD, leafD);
+}
+function isoCrystal(cx, cy, s, c1, c2, c3) {
+  return '<polygon points="' + cx + ',' + (cy - s * 1.6) + ' ' + (cx + s * 0.55) + ',' + (cy - s * 0.7) + ' ' + cx + ',' + cy + ' ' + (cx - s * 0.55) + ',' + (cy - s * 0.7) + '" fill="' + c1 + '"/>'
+    + '<polygon points="' + cx + ',' + (cy - s * 1.6) + ' ' + cx + ',' + cy + ' ' + (cx - s * 0.55) + ',' + (cy - s * 0.7) + '" fill="' + c2 + '"/>'
+    + '<polygon points="' + (cx + s * 0.1) + ',' + (cy - s * 1.25) + ' ' + (cx + s * 0.3) + ',' + (cy - s * 0.75) + ' ' + (cx + s * 0.12) + ',' + (cy - s * 0.55) + '" fill="' + c3 + '" opacity=".9"/>';
+}
+// 浮島本體：頂面 + 側壁 + 底部岩石尖端
+function isoIslandBody(top, sideL, sideR, rock, rockR, edge) {
+  return '<polygon points="100,134 62,116 40,100 58,118" fill="' + rock + '"/>'
+    + '<polygon points="100,134 138,116 160,100 142,118" fill="' + rockR + '"/>'
+    + '<polygon points="100,134 80,112 120,112" fill="' + rockR + '"/>'
+    + '<polygon points="22,62 100,101 100,119 22,80" fill="' + sideL + '"/>'
+    + '<polygon points="178,62 100,101 100,119 178,80" fill="' + sideR + '"/>'
+    + '<polygon points="22,74 44,85 44,93 22,82" fill="' + rock + '" opacity=".55"/>'
+    + '<polygon points="132,105 156,93 156,101 132,113" fill="' + rockR + '" opacity=".6"/>'
+    + '<polygon points="100,23 178,62 100,101 22,62" fill="' + top + '"/>'
+    + (edge ? '<polygon points="100,23 178,62 100,70 22,62" fill="' + edge + '" opacity=".45"/>' : '');
+}
+const STAGE_ISLAND_SVG = {
+  plains: () => isoIslandBody('#4ade80', '#92603a', '#74482a', '#6b4423', '#523318', '#86efac')
+    + '<polygon points="60,62 100,42 140,62 100,82" fill="#65d68a" opacity=".5"/>'
+    + isoTree(66, 60, 22, '#22c55e', '#15803d') + isoTree(132, 66, 17, '#16a34a', '#166534')
+    + isoCrystal(104, 66, 11, '#38bdf8', '#0284c7', '#e0f2fe')
+    + '<circle cx="84" cy="72" r="2.2" fill="#fde047"/><circle cx="118" cy="50" r="2" fill="#f9a8d4"/>',
+  tundra: () => isoIslandBody('#e0f2fe', '#7dd3fc', '#38bdf8', '#93c5fd', '#60a5fa', '#ffffff')
+    + '<polygon points="100,30 160,60 100,66 40,60" fill="#ffffff" opacity=".55"/>'
+    + isoCube(70, 58, 26, 12, '#f0f9ff', '#bae6fd', '#7dd3fc')
+    + isoCrystal(122, 66, 15, '#a5f3fc', '#22d3ee', '#ffffff') + isoCrystal(104, 74, 10, '#cffafe', '#67e8f9', '#ffffff')
+    + isoTree(56, 70, 15, '#e0f2fe', '#bae6fd')
+    + '<polygon points="146,76 152,66 158,76" fill="#f8fafc"/>',
+  hell: () => isoIslandBody('#57534e', '#44403c', '#292524', '#3f3a36', '#292524', '#78716c')
+    + '<polygon points="52,62 70,58 78,66 96,62 92,68 72,70 66,64" fill="#fb923c"/>'
+    + '<polygon points="58,63 70,60.5 75,65.5 71,66.5 67,64" fill="#fde047" opacity=".9"/>'
+    + '<polygon points="110,78 124,70 140,74 130,80 118,82" fill="#f97316"/>'
+    + '<polygon points="86,50 100,46 112,52 100,58" fill="#ef4444" opacity=".9"/>'
+    + '<ellipse cx="104" cy="60" rx="17" ry="8" fill="#7f1d1d"/><ellipse cx="104" cy="59" rx="12" ry="5.5" fill="#f97316"/><ellipse cx="104" cy="58.5" rx="6" ry="2.6" fill="#fde047"/>'
+    + isoCube(62, 56, 20, 18, '#78716c', '#57534e', '#44403c')
+    + isoCube(62, 38, 12, 10, '#71717a', '#52525b', '#3f3f46')
+    + '<polygon points="140,66 146,44 152,66" fill="#44403c"/><polygon points="146,44 149,52 143,52" fill="#fb7185"/>',
+  sky_islands: () => '<ellipse cx="100" cy="124" rx="66" ry="10" fill="#fde68a" opacity=".35"/>'
+    + '<g transform="translate(52,-12) scale(.46)">' + isoIslandBody('#bae6fd', '#94a3b8', '#64748b', '#64748b', '#475569', '#e0f2fe') + isoCrystal(100, 62, 14, '#fde047', '#f59e0b', '#fffbeb') + '</g>'
+    + '<g transform="translate(-52,12) scale(.46)">' + isoIslandBody('#86efac', '#94a3b8', '#64748b', '#64748b', '#475569', '#d1fae5') + isoTree(100, 62, 24, '#22c55e', '#15803d') + '</g>'
+    + '<g transform="translate(0,22) scale(.78)">' + isoIslandBody('#7dd3fc', '#94a3b8', '#64748b', '#64748b', '#475569', '#e0f2fe')
+    + isoCube(76, 58, 24, 12, '#f8fafc', '#e2e8f0', '#cbd5e1') + isoTree(126, 64, 18, '#4ade80', '#16a34a') + '</g>'
+    + '<g fill="#fffbeb" opacity=".95"><rect x="22" y="118" width="52" height="9" rx="4"/><rect x="34" y="112" width="18" height="8" rx="3"/><rect x="126" y="120" width="54" height="9" rx="4"/><rect x="146" y="114" width="18" height="8" rx="3"/></g>'
+    + '<g fill="#fde68a" opacity=".9"><rect x="78" y="132" width="46" height="8" rx="4"/><rect x="92" y="127" width="16" height="6" rx="3"/></g>',
+  canyon: () => isoIslandBody('#c2703e', '#8a4b2a', '#6b371d', '#5b2f19', '#452312', '#d98b55')
+    + '<polygon points="100,33 168,67 100,71 32,67" fill="#d98b55" opacity=".6"/>'
+    + '<polygon points="100,23 178,62 166,68 100,35 34,68 22,62" fill="#b45309" opacity=".0"/>'
+    // S 形峽谷
+    + '<path d="M150,58 L150,46 L104,36 L96,44 L96,74 L60,80 L54,70" fill="none" stroke="#5b2f19" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>'
+    + '<path d="M150,58 L150,46 L104,36 L96,44 L96,74 L60,80 L54,70" fill="none" stroke="#fcd9b0" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>'
+    + isoCube(124, 60, 18, 9, '#e8a06a', '#b45309', '#92400e')
+    + isoCube(74, 56, 18, 9, '#e8a06a', '#b45309', '#92400e')
+    + isoCube(128, 80, 14, 7, '#f0b27a', '#b45309', '#92400e')
+    + '<polygon points="44,62 48,50 54,62" fill="#7c2d12"/><polygon points="150,78 155,66 160,78" fill="#7c2d12"/>',
+  boss_rush: () => isoIslandBody('#4c1d2e', '#2a1020', '#1a0a14', '#1f0a16', '#120610', '#6b2138')
+    + '<ellipse cx="100" cy="64" rx="34" ry="16" fill="none" stroke="#f43f5e" stroke-width="2.5" opacity=".9"/>'
+    + '<ellipse cx="100" cy="64" rx="22" ry="10" fill="none" stroke="#fb7185" stroke-width="1.5" opacity=".8"/>'
+    + '<polygon points="100,54 108,64 100,74 92,64" fill="#ef4444" opacity=".85"/>'
+    // 惡魔角門
+    + isoCube(74, 50, 14, 26, '#3f3f46', '#27272a', '#18181b') + isoCube(126, 50, 14, 26, '#3f3f46', '#27272a', '#18181b')
+    + '<polygon points="70,26 126,22 126,31 70,35" fill="#52525b"/><polygon points="70,35 126,31 126,36 70,40" fill="#27272a"/>'
+    + '<polygon points="66,30 56,12 72,24" fill="#e7e5e4"/><polygon points="130,27 140,9 124,21" fill="#e7e5e4"/>'
+    + '<polygon points="86,36 110,34 110,56 98,62 86,57" fill="#1c0a12" opacity=".9"/>'
+    + isoCrystal(50, 76, 8, '#fb7185', '#be123c', '#fecdd3') + isoCrystal(150, 74, 8, '#fb7185', '#be123c', '#fecdd3'),
+  endless: () => isoIslandBody('#312e81', '#1e1b4b', '#15123a', '#17143f', '#0f0d2e', '#4338ca')
+    + '<ellipse cx="100" cy="62" rx="40" ry="19" fill="#0b0726"/>'
+    + '<path d="M100,62 m-36,0 a36,17 0 1,0 72,0 a36,17 0 1,0 -72,0 M100,62 m-24,0 a24,11 0 1,1 48,0 a24,11 0 1,1 -48,0 M100,62 m-12,0 a12,6 0 1,0 24,0 a12,6 0 1,0 -24,0" fill="#7c3aed" opacity=".75" fill-rule="evenodd"/>'
+    + '<path d="M64,62 a36,17 0 0,1 36,-17" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linecap="round"/>'
+    + '<path d="M136,62 a36,17 0 0,1 -36,17" fill="none" stroke="#c084fc" stroke-width="3" stroke-linecap="round"/>'
+    + '<ellipse cx="100" cy="62" rx="7" ry="3.5" fill="#e0f2fe"/>'
+    + '<g transform="translate(52,40) rotate(-12)">' + isoCube(0, 0, 14, 12, '#a5f3fc', '#22d3ee', '#0891b2') + '</g>'
+    + '<g transform="translate(148,44) rotate(14)">' + isoCube(0, 0, 12, 10, '#ddd6fe', '#a78bfa', '#7c3aed') + '</g>'
+    + '<g transform="translate(140,84) rotate(8)">' + isoCube(0, 0, 10, 8, '#a5f3fc', '#22d3ee', '#0891b2') + '</g>',
+};
+function stageIslandSvg(id) {
+  return '<svg viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + (STAGE_ISLAND_SVG[id] || STAGE_ISLAND_SVG.plains)() + '</svg>';
+}
+const STAGE_GUIDE = {
+  plains: { quick: '精良～稀有', tips: ['新手友善的均衡關卡：怪物血量與速度為基準，共 10 波。', '路線單純，適合熟悉鋪路、架塔與升級節奏。', '經濟穩定後優先把主力塔升到 Lv5 選擇分支。'], towers: ['機槍塔', '加農砲', '士兵塔', '寒冰塔'] },
+  tundra: { quick: '稀有～史詩', tips: ['怪物血量 ×1.25、移速 ×1.15，共 15 波，冰霜敵人更耐打。', '怪物跑得比較快，建議用寒冰塔或地刺減速爭取輸出時間。', '關底 Boss「極寒巨像」，記得保留金幣升級主力塔。'], towers: ['寒冰塔', '機槍塔', '地刺', '狙擊雷射塔'] },
+  hell: { quick: '史詩～傳說', tips: ['高血量的火焰與黑曜系敵人，怪物血量 ×1.7，共 20 波。', '第 10 波起開放第二面怪物島，需要同時防守兩個方向。', '關底 Boss「煉獄魔王」，建議準備範圍傷害與高階裝備。'], towers: ['加農砲', '噴火槍', '磁暴雷電塔', '狙擊雷射塔'] },
+  sky_islands: { quick: '稀有～史詩', tips: ['飛行怪會無視迷宮直接飛向水晶，地面迷宮擋不住牠們。', '騎乘坐騎進行空戰傷害 +30%；天空砲對飛行怪 +35%，並擁有全圖射程。', '共 12 波，關底 Boss「蒼穹暴風領主」。'], towers: ['天空砲', '狙擊雷射塔', '磁暴雷電塔', '機槍塔'] },
+  canyon: { quick: '稀有～史詩', tips: ['固定的 S 形峽谷迷宮，怪物會沿著天然彎道前進。', '在高地平台架塔可獲得射程 +20%，俯瞰轉折點最有效率。', '共 15 波，怪物血量 ×1.25，關底 Boss「峽谷巨岩領主」。'], towers: ['加農砲', '狙擊雷射塔', '地刺', '噴火槍'] },
+  boss_rush: { quick: '史詩～神話', tips: ['6 波帶詞條的 Boss 連戰（疾風、鋼鐵、再生、狂暴）。', '開局額外 +450G，每擊敗一隻 Boss 再 +25💎。', '需要高單體傷害與控制，建議保留金幣集中升級主力塔。'], towers: ['狙擊雷射塔', '加農砲', '磁暴雷電塔', '光環輔助塔'] },
+  endless: { quick: '品質隨波數提升', tips: ['無限波數，怪物會隨波數越來越強，挑戰最高波數紀錄。', '第 30 / 60 / 90 波會依序出現北、西、南方向的怪物島，需要多面防守。', '元素領主輪替登場，擊敗 Boss 可獲得鑽石。'], towers: ['光環輔助塔', '加農砲', '寒冰塔', '磁暴雷電塔'] },
+};
+let stageMapSelected = null;
+let stageDrawerOpen = false;
+function stageStateInfo(id, cleared) {
+  const st = STAGES[id];
+  const unlocked = stageUnlocked(id, cleared);
+  const done = cleared.includes(id);
+  const req = st.requires && STAGES[st.requires];
+  if (!unlocked) return { key: 'locked', unlocked, pill: '🔒 通關' + (req ? req.short : '') + '解鎖', badge: '未解鎖' };
+  if (done) return { key: 'done', unlocked, pill: '✓ 已通關', badge: '已通關' };
+  if (id === 'endless') return { key: 'open', unlocked, pill: '♾️ 隨時可挑戰', badge: '可出征' };
+  return { key: 'open', unlocked, pill: '可出征', badge: '可出征' };
+}
+function stageMapBackground() {
+  const cloud = '<svg viewBox="0 0 120 48" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="26" width="100" height="14" fill="#f8fafc" opacity=".9"/><rect x="26" y="14" width="30" height="14" fill="#ffffff"/><rect x="58" y="8" width="26" height="20" fill="#f1f5f9"/><rect x="4" y="32" width="112" height="8" fill="#dbeafe" opacity=".8"/></svg>';
+  let bg = '<svg class="smBg" viewBox="0 0 1000 560" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">'
+    + '<defs><pattern id="smGrid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#bae6fd" stroke-opacity=".08" stroke-width="1"/></pattern></defs>'
+    + '<rect width="1000" height="560" fill="url(#smGrid)"/>'
+    + '<g fill="none" stroke="#e0f2fe" stroke-opacity=".13" stroke-width="1.5"><ellipse cx="500" cy="300" rx="420" ry="220"/><ellipse cx="500" cy="300" rx="330" ry="170"/><ellipse cx="500" cy="300" rx="230" ry="115"/><ellipse cx="180" cy="470" rx="160" ry="70"/><ellipse cx="840" cy="120" rx="150" ry="70"/></g>'
+    + '<g stroke="#e0f2fe" stroke-opacity=".22" stroke-width="2" stroke-linecap="round"><path d="M60 200q15-8 30 0t30 0"/><path d="M860 470q15-8 30 0t30 0"/><path d="M470 520q15-8 30 0t30 0"/><path d="M300 60q15-8 30 0t30 0"/><path d="M640 300q15-8 30 0t30 0"/></g>'
+    + '</svg>';
+  bg += ['c1', 'c2', 'c3', 'c4'].map((c) => '<div class="smCloud ' + c + '">' + cloud + '</div>').join('');
+  const sparks = [[8, 52], [36, 10], [62, 90], [90, 62], [70, 8], [30, 90], [55, 50], [92, 20]];
+  bg += sparks.map((p, i) => '<i class="smSpark" style="left:' + p[0] + '%;top:' + p[1] + '%;animation-delay:' + (i * 0.4).toFixed(1) + 's"></i>').join('');
+  bg += '<svg class="smCompass" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="40" fill="rgba(8,20,40,.45)" stroke="#fde68a" stroke-opacity=".7"/><circle cx="50" cy="50" r="32" fill="none" stroke="#fde68a" stroke-opacity=".35" stroke-dasharray="2 4"/>'
+    + '<polygon points="50,8 56,50 50,44 44,50" fill="#f87171"/><polygon points="50,92 56,50 50,56 44,50" fill="#fef3c7"/><polygon points="92,50 50,56 56,50 50,44" fill="#fde68a"/><polygon points="8,50 50,56 44,50 50,44" fill="#fef3c7"/>'
+    + '<text x="50" y="7" font-size="11" fill="#fef3c7" text-anchor="middle" font-weight="bold">N</text></svg>';
+  return bg;
+}
+function buildStageMap(map) {
+  const p = STAGE_MAP_POS;
+  const seg = (a, b, cx, cy) => 'M' + a[0] + ',' + a[1] + ' Q' + cx + ',' + cy + ' ' + b[0] + ',' + b[1];
+  let h = stageMapBackground();
+  h += '<svg class="smRoute" viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">'
+    + '<path class="routeBase" vector-effect="non-scaling-stroke" d="' + seg(p.plains, p.tundra, 12, 62) + '"/>'
+    + '<path class="routeBase" vector-effect="non-scaling-stroke" d="' + seg(p.tundra, p.hell, 30, 30) + '"/>'
+    + '<path class="routeLit hidden" data-route="plains" vector-effect="non-scaling-stroke" d="' + seg(p.plains, p.tundra, 12, 62) + '"/>'
+    + '<path class="routeLit hidden" data-route="tundra" vector-effect="non-scaling-stroke" d="' + seg(p.tundra, p.hell, 30, 30) + '"/>'
+    + '</svg>';
+  h += STAGE_IDS.map((id) => {
+    const pos = p[id];
+    return '<button type="button" class="islandNode" data-island="' + id + '" style="left:' + pos[0] + '%;top:' + pos[1] + '%;--sc:' + STAGE_COLORS[id] + '">'
+      + '<span class="islQuick"></span>'
+      + '<span class="islArt"><span class="islBeacon"></span><span class="islRing"></span>' + stageIslandSvg(id) + '</span>'
+      + '<span class="islTitle">' + esc(STAGES[id].name) + '</span>'
+      + '<span class="islState"></span></button>';
+  }).join('');
+  h += '<aside class="stageDrawer" id="stageDrawer" aria-hidden="true"></aside>';
+  map.innerHTML = h;
+  map.dataset.built = '1';
+}
+function renderStageDrawer(cleared) {
+  const dr = $('stageDrawer');
+  if (!dr) return;
+  const id = stageMapSelected;
+  if (!id || !STAGES[id]) { dr.innerHTML = ''; return; }
+  const st = STAGES[id];
+  const g = STAGE_GUIDE[id] || { tips: [], towers: [], quick: '' };
+  const s = stageStateInfo(id, cleared);
+  const req = st.requires && STAGES[st.requires];
+  const canGo = s.unlocked && !lobbyBusy && hub.phase === 'hub';
+  const dropMain = String(st.dropText || '').split('（')[0];
+  dr.style.setProperty('--sc', STAGE_COLORS[id]);
+  dr.innerHTML = '<div class="sdHead"><div class="sdEmblem">' + stageIslandSvg(id) + '</div>'
+    + '<div class="sdTitles"><h3>' + esc(st.name) + '</h3><span class="sdBadge ' + s.key + '">' + (s.key === 'locked' ? '🔒 ' : s.key === 'done' ? '✓ ' : '🟢 ') + s.badge + (s.key === 'locked' && req ? ' · 需通關' + esc(req.short) : '') + '</span></div>'
+    + '<button type="button" class="sdClose" data-drawer-close title="收合介紹">✕</button></div>'
+    + '<div class="sdBody">'
+    + '<div class="sdSec"><h4>📜 玩法特色與攻略提示</h4><ul class="sdTips">' + g.tips.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></div>'
+    + '<div class="sdSec"><h4>🧭 關卡情報</h4><div class="sdInfo">'
+    + '<div><small>🌊 波數</small><b>' + (st.waves ? st.waves + ' 波通關' : '無限波數') + '</b></div>'
+    + '<div><small>👹 關底 Boss</small><b>' + esc(st.bossName) + '</b></div>'
+    + '<div class="wide"><small>🎁 掉落品質</small><b>' + esc(st.dropText) + '</b></div>'
+    + '<div class="wide"><small>🏆 通關獎勵</small><b>' + (st.clearDiamonds ? '+' + st.clearDiamonds + ' 💎 與保底高階裝備' : '依抵達波數獲得鑽石與掉落') + (st.bossRush ? '（另每隻 Boss +' + st.bossRushDiamonds + '💎）' : '') + '</b></div>'
+    + '</div></div>'
+    + '<div class="sdSec sdTowersSec"><h4>🏰 推薦防禦塔</h4><div class="sdTowers">' + g.towers.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div></div>'
+    + '</div>'
+    + '<div class="sdFoot">' + (s.unlocked
+      ? '<button type="button" class="sdGo" data-stage="' + id + '"' + (canGo ? '' : ' disabled') + '>⚔️ 立即出征</button>'
+      : '<button type="button" class="sdGo" disabled>🔒 通關' + esc(req ? req.short : '') + '解鎖</button>') + '</div>';
+  void dropMain;
+}
+function renderStagePane() {
+  const map = $('stageGrid');
+  if (!map) return;
+  if (!map.dataset.built) buildStageMap(map);
+  const cleared = normalizeClearedStages(hub.cleared);
+  for (const btn of map.querySelectorAll('.islandNode')) {
+    const id = btn.dataset.island;
+    const s = stageStateInfo(id, cleared);
+    const st = STAGES[id];
+    btn.classList.toggle('locked', !s.unlocked);
+    btn.classList.toggle('selected', stageDrawerOpen && stageMapSelected === id);
+    const pill = btn.querySelector('.islState');
+    pill.className = 'islState ' + s.key;
+    pill.textContent = s.pill;
+    btn.querySelector('.islQuick').textContent = (st.waves ? st.waves + ' 波' : '無限波') + ' · ' + (STAGE_GUIDE[id] ? STAGE_GUIDE[id].quick : '');
+  }
+  for (const r of map.querySelectorAll('.routeLit')) r.classList.toggle('hidden', !cleared.includes(r.dataset.route));
+  map.classList.toggle('drawerOpen', stageDrawerOpen && !!stageMapSelected);
+  const dr = $('stageDrawer');
+  if (dr) dr.setAttribute('aria-hidden', stageDrawerOpen ? 'false' : 'true');
+  renderStageDrawer(cleared);
+}
+function closeStageDrawer() { stageDrawerOpen = false; renderStagePane(); }
+(() => {
+  const map = $('stageGrid');
+  if (!map) return;
+  map.addEventListener('click', (e) => {
+    const isl = e.target.closest('.islandNode');
+    if (isl) { stageMapSelected = isl.dataset.island; stageDrawerOpen = true; renderStagePane(); return; }
+    if (e.target.closest('[data-drawer-close]')) { closeStageDrawer(); return; }
+    if (e.target.closest('.stageDrawer')) return;
+    if (stageDrawerOpen) closeStageDrawer();
+  });
+})();
 
 function renderHubPanes() { addReforgeButtons(); renderShopPane(); renderStagePane(); renderMailPane(); }
 

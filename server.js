@@ -911,15 +911,12 @@ function bossDeathRewards(m, by = null) {
   const w = m.wave || game.endlessWave || 1;
   const put = (d) => { if (d) drops.push(publicDrop(d)); };
   const q = quotaFor(w);
-  const before = q.hammer + q.weapon;
-  // 🌱 T-78：Boss 不再掉落防禦塔裝備，改由過關後中央大樹／作物豐收結算掉落（Boss 的金幣／鑽石／強化鎚／武器維持不變）
+  const before = q.hammer;
+  // 🌱 T-78 + 停掉舊武器：Boss 不再掉落防禦塔裝備與舊版武器（改由過關大樹豐收掉落防禦塔裝備；Boss 保留金幣／鑽石／強化鎚）
   put(tryWaveDrop(w, makeLootItem('hammer'), m.x + 0.9, m.z + 0.7));
   q.gear = Math.max(q.gear + 1, q.gearCap);
-  const wlv = 3 + Math.floor(Math.random() * 3); // Lv3–Lv5
-  const guns = ['rifle', 'shotgun', 'sniper', 'blade'];
-  put(tryWaveDrop(w, makeLootItem('weapon', wlv, guns[Math.floor(Math.random() * guns.length)]), m.x, m.z + 1.1));
-  const after = q.hammer + q.weapon;
-  const extraGold = BOSS_REPLACED_ITEM_GOLD * Math.max(0, 2 - (after - before));
+  const after = q.hammer;
+  const extraGold = BOSS_REPLACED_ITEM_GOLD * Math.max(0, 1 - (after - before));
   let bossDiamonds = 0, bossKillIndex = 0;
   const stBD = stageDef();
   if (isEndless() && !isStageRun()) {
@@ -1334,7 +1331,7 @@ function tryWaveDrop(wave, item, x, z) {
   const q = quotaFor(wave);
   const kind = item.kind;
   if (kind === 'hammer') { if (q.hammer >= 1) return null; q.hammer++; }
-  else if (kind === 'weapon') { if (q.weapon >= 1) return null; q.weapon++; }
+  else if (kind === 'weapon') return null; // 舊版武器已全面停掉
   else if (kind === 'tower_gear') {
     if (q.gear >= q.gearCap) return null;
     q.gear++;
@@ -1776,18 +1773,12 @@ function killMob(m, by) {
   if (m.boss) bossDeathRewards(m, by);
   if (m.boss && m.finalBoss && game.phase === 'combat' && isStageRun() && !mobs.some((x) => !x._dead && x.boss && x.finalBoss)) stageVictory();
   else if (!m.summoned) {
-    // 普通怪掉落（每殺期望）：武器 5.5%、強化鎚 2.75%、防禦塔裝備 3.2%；幸運尋寶按比例加成
+    // 普通怪掉落（已全面停掉舊版武器）：強化鎚 2.75%、防禦塔裝備 3.2%；幸運尋寶按比例加成
     const r = Math.random();
-    const wW = Math.min(0.95, NORMAL_DROP_WEAPON * luck);
-    const wH = Math.min(0.95 - wW, NORMAL_DROP_HAMMER * luck);
-    const wG = Math.min(0.95 - wW - wH, NORMAL_DROP_GEAR * luck);
-    if (r < wW) {
-      let it = rollLootDrop(game.difficulty || 'easy');
-      for (let k = 0; k < 20 && it.kind !== 'weapon'; k++) it = rollLootDrop(game.difficulty || 'easy');
-      if (it.kind !== 'weapon') { const guns = ['rifle', 'shotgun', 'sniper', 'blade']; it = makeLootItem('weapon', 1, guns[Math.floor(Math.random() * guns.length)]); }
-      tryWaveDrop(m.wave, it, m.x, m.z);
-    } else if (r < wW + wH) tryWaveDrop(m.wave, makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
-    else if (r < wW + wH + wG) {
+    const wH = Math.min(0.95, NORMAL_DROP_HAMMER * luck);
+    const wG = Math.min(0.95 - wH, NORMAL_DROP_GEAR * luck);
+    if (r < wH) tryWaveDrop(m.wave, makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
+    else if (r < wH + wG) {
       tryWaveDrop(m.wave, appraiseDrop(rollStageGear(game.stage, m.wave || game.endlessWave || 1, false, preferredLoadoutFor(by)), creditPlayer(by)), m.x, m.z);
     }
   }
@@ -5686,7 +5677,7 @@ setInterval(() => {
     const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
     for (const p of players.values()) p.gold += diff.reward;
     const bonus = [];
-    [[CRYSTAL_POS.x - 1.5, -1.6], [CRYSTAL_POS.x - 2.4, 1.6], [CRYSTAL_POS.x - 0.8, 0.2]].forEach(([x, z]) => { const bd = tryWaveDrop(0, rollLootDrop(diff.id, true), x, z); if (bd) bonus.push(publicDrop(bd)); });
+    // 舊版武器已全面停掉，不再於水晶擊破時掉落武器
     broadcast({ type: 'crystal_shattered', difficulty: diff.id, label: diff.label, reward: diff.reward, bonusDrops: bonus, ...gameInfo() });
   }
 

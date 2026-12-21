@@ -3771,6 +3771,7 @@ helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classLis
 // ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
 const meta = { playerColor: '', ownedMounts: [], equippedMount: '', mailbox: [], diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
 let selectedGearTower = 'mg';
+let gearBagOnlyTower = true; // 鐵匠鋪裝備庫：預設只顯示目前選取的塔可用的裝備（本塔專屬＋舊版通用）
 let convertingLegacyGearId = null;
 let newestBossId = 0;
 function updateDiamondUI() {
@@ -4175,7 +4176,20 @@ function renderLobbyGearPane() {
     statsEl.innerHTML = '<div class="auraSelfLine">✨ 光環範圍 ' + au.radius + ' · 友方塔攻速 +' + Math.round(au.rate * 100) + '% · 暴擊 +' + Math.round(au.crit * 100) + '% · 暴傷 +' + Math.round(au.critDmg * 100) + '%（Lv1）</div>' + statsEl.innerHTML;
   }
 
-  if ($('gearBagTitle')) $('gearBagTitle').textContent = '🎒 防禦塔裝備庫（' + bag.length + '/' + TOWER_GEAR_MAX_BAG + '）';
+  // 合成模式的塔分頁是隱藏的，且合成可混搭不同塔的裝備，因此合成模式一律顯示全部裝備
+  const onlyTower = gearBagOnlyTower && gearMode !== 'fuse';
+  const usable = bag.filter((g) => isGearAllowedOnTower(g, selectedGearTower));
+  const filterBtn = $('gearTowerFilterBtn');
+  if (filterBtn) {
+    filterBtn.classList.toggle('hidden', gearMode === 'fuse');
+    filterBtn.classList.toggle('active', gearBagOnlyTower);
+    filterBtn.setAttribute('aria-pressed', gearBagOnlyTower ? 'true' : 'false');
+    filterBtn.textContent = gearBagOnlyTower ? '🔎 僅看本塔' : '📚 全部裝備';
+    filterBtn.title = gearBagOnlyTower ? '目前只顯示「' + selDef.name + '」可用的裝備（本塔專屬＋舊版通用），點一下改為顯示全部裝備' : '目前顯示全部裝備，點一下改為只看「' + selDef.name + '」可用的裝備';
+  }
+  if ($('gearBagTitle')) $('gearBagTitle').textContent = onlyTower
+    ? '🎒 防禦塔裝備庫（' + selDef.name + '可用 ' + usable.length + ' 件｜總計 ' + bag.length + '/' + TOWER_GEAR_MAX_BAG + '）'
+    : '🎒 防禦塔裝備庫（' + bag.length + '/' + TOWER_GEAR_MAX_BAG + '）' + (gearMode === 'fuse' ? ' · 合成可混搭不同塔的裝備' : '');
   const bulkBtn = $('gearBulkDismantle');
   const hasBulk = bag.some((g) => !findGearEquippedTower(eq, g.id) && ((GEAR_RARITIES[g.rarity]?.rank || 1) <= 2));
   if (bulkBtn) bulkBtn.disabled = !hasBulk || lobbyBusy;
@@ -4188,6 +4202,7 @@ function renderLobbyGearPane() {
 
   if (!sorted.length) {
     bagEl.innerHTML = '<div class="gearEmpty">目前還沒有防禦塔裝備。進入遊戲擊殺怪物或 Boss 即可掉落並永久保存！</div>';
+    renderFusionPanel();
     return;
   }
 
@@ -4211,7 +4226,13 @@ function renderLobbyGearPane() {
     }).join('');
     return;
   }
-  const ordered = [...sorted].sort((a, b) => (isGearAllowedOnTower(b, selectedGearTower) ? 1 : 0) - (isGearAllowedOnTower(a, selectedGearTower) ? 1 : 0));
+  if (onlyTower && !usable.length) {
+    bagEl.innerHTML = '<div class="gearEmpty">目前沒有「' + esc(selDef.name) + '」可使用的裝備，可點上方切換查看「全部裝備」</div>';
+    return;
+  }
+  const ordered = onlyTower
+    ? sorted.filter((g) => isGearAllowedOnTower(g, selectedGearTower))
+    : [...sorted].sort((a, b) => (isGearAllowedOnTower(b, selectedGearTower) ? 1 : 0) - (isGearAllowedOnTower(a, selectedGearTower) ? 1 : 0));
   bagEl.innerHTML = ordered.map((g) => {
     const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
     const tpl = GEAR_TEMPLATES[g.templateId] || {};
@@ -4256,6 +4277,7 @@ function renderLobbyGearPane() {
       })() : '')
       + '</div>';
   }).join('');
+  addReforgeButtons();
 }
 
 function openLobby(opts = {}) {
@@ -4397,6 +4419,8 @@ lobbyEl.addEventListener('click', (e) => {
   }
   const gt = e.target.closest('button[data-gtower]');
   if (gt) { selectedGearTower = gt.dataset.gtower; renderLobbyGearPane(); return; }
+  const gfb = e.target.closest('#gearTowerFilterBtn');
+  if (gfb) { gearBagOnlyTower = !gearBagOnlyTower; renderLobbyGearPane(); return; }
   const bulk = e.target.closest('#gearBulkDismantle');
   if (bulk) { lobbyAction('gear', { action: 'dismantle_bulk', maxRarity: 'rare' }); return; }
   const ga = e.target.closest('button[data-gact]');
@@ -5906,6 +5930,7 @@ function addReforgeButtons() {
   for (const btn of bagEl.querySelectorAll('button[data-gact="dismantle"]')) {
     const g = bag.find((x) => x.id === btn.dataset.gid);
     if (!g) continue;
+    if (btn.parentNode.querySelector('button[data-greforge]')) continue; // 避免重複加入重鑄按鈕
     const cost = smithCost(gearReforgeCost(g), meta.techTree);
     const rfDisc = computeTechBonuses(meta.techTree).smithDiscount;
     const rb = document.createElement('button');

@@ -5216,17 +5216,17 @@ function renderMountShop() {
 }
 // ---------- 🌌 大廳永久科技樹：方案 A 放射星盤（星座連線） ----------
 const RADIAL_BRANCH_STYLE = {
-  combat: { color: '#ff6b6b', icon: '⚔️', name: '角色戰鬥', label: [273, 26] },
-  tower: { color: '#38bdf8', icon: '🏰', name: '防禦塔工學', label: [727, 26] },
-  econ: { color: '#fbbf24', icon: '💰', name: '經濟與刷寶', label: [880, 530] },
+  combat: { color: '#ff6b6b', icon: '⚔️', name: '角色戰鬥', label: [300, 24] },
+  tower: { color: '#38bdf8', icon: '🏰', name: '防禦塔工學', label: [700, 24] },
+  econ: { color: '#fbbf24', icon: '💰', name: '經濟與刷寶', label: [500, 24] },
 };
 // 星盤座標（viewBox 1000 × 560）
 const RADIAL_POS = {
-  core: [500, 255],
-  atk: [373, 312], p_leech: [261, 300], spd: [149, 392], hp: [149, 212], p_crit: [270, 172], k_wargod: [142, 92],
-  t_spd: [627, 312], t_core: [739, 300], t_dmg: [851, 392], t_rng: [851, 212], k_artisan: [858, 92],
-  gold: [432, 366], luck: [568, 366], e_bounty: [280, 432], e_refund: [745, 425],
-  e_appraise: [325, 492], e_smith: [705, 490], k_hunter: [500, 462],
+  core: [500, 225],
+  atk: [375, 266], p_leech: [235, 270], spd: [160, 378], hp: [100, 212], p_crit: [255, 150], k_wargod: [110, 88],
+  t_spd: [625, 266], t_core: [765, 270], t_dmg: [840, 378], t_rng: [900, 212], k_artisan: [890, 88],
+  gold: [388, 372], luck: [612, 372], e_bounty: [110, 488], e_refund: [890, 488],
+  e_appraise: [290, 488], e_smith: [722, 488], k_hunter: [500, 470],
 };
 const RADIAL_LINKS = {
   combat: [['core', 'atk'], ['atk', 'p_leech'], ['p_leech', 'hp'], ['p_leech', 'spd'], ['hp', 'p_crit'], ['p_crit', 'k_wargod'], ['atk', 'spd']],

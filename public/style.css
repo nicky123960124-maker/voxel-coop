@@ -1972,3 +1972,524 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 #mapBanner.storm { border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 34px rgba(56, 189, 248, .7); }
 #mapBanner.mut { border-color: #a78bfa; }
 @keyframes mapBannerIn { from { opacity: 0; transform: translate(-50%, -60%) scale(.85); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+
+
+/* ========== 3D 櫥窗商店（1280×720 響應式零重疊） ========== */
+.lobbyPane[data-pane="skins"] {
+  height: min(444px, calc(100vh - 260px));
+  min-height: 360px;
+  overflow: hidden;
+}
+.shop3dLayout {
+  display: grid;
+  grid-template-columns: minmax(290px, 39%) 1fr;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+}
+.shop3dStageWrap {
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 50% 42%, rgba(30, 58, 138, 0.42), rgba(15, 23, 42, 0.94) 72%);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 14px;
+  padding: 10px;
+  min-height: 0;
+  box-shadow: 0 0 28px rgba(56, 189, 248, 0.14) inset;
+}
+.shop3dStageHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.shop3dBadge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+}
+.shop3dStageBtns { display: flex; gap: 5px; }
+.shopMiniBtn {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.shopMiniBtn:hover { border-color: #38bdf8; color: #fff; }
+.shop3dCanvasBox {
+  position: relative;
+  flex: 1;
+  min-height: 190px;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: grab;
+  background: radial-gradient(circle at 50% 72%, rgba(56, 189, 248, 0.18), transparent 64%);
+}
+.shop3dCanvasBox:active { cursor: grabbing; }
+#shop3dCanvas { width: 100%; height: 100%; display: block; }
+.shop3dDragHint {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.78);
+  background: rgba(2, 6, 23, 0.58);
+  padding: 3px 10px;
+  border-radius: 999px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.shop3dFoot {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #cbd5e1;
+  text-align: center;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shop3dRight {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.shopSubTabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.shopSubTab {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.shopSubTab:hover { border-color: #38bdf8; color: #fff; }
+.shopSubTab.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(99, 102, 241, 0.35));
+  border-color: #38bdf8;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+}
+.shopSubPane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.shopSubPane.hidden { display: none; }
+
+/* 稀有度發光造型卡片 */
+.skinGrid3d {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+.skinCard3d {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  cursor: pointer;
+  transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s;
+}
+.skinCard3d:hover { transform: translateY(-2px); }
+.skinCard3d.rar-rare { border-color: rgba(96, 165, 250, 0.6); box-shadow: 0 0 12px rgba(59, 130, 246, 0.18) inset; }
+.skinCard3d.rar-epic { border-color: rgba(192, 132, 252, 0.72); box-shadow: 0 0 14px rgba(168, 85, 247, 0.24) inset; }
+.skinCard3d.rar-legendary { border-color: rgba(250, 204, 21, 0.82); box-shadow: 0 0 16px rgba(234, 179, 8, 0.26) inset; }
+.skinCard3d.rar-mythic { border-color: rgba(244, 63, 94, 0.9); box-shadow: 0 0 18px rgba(244, 63, 94, 0.34) inset, 0 0 12px rgba(244, 63, 94, 0.2); }
+.skinCard3d.previewing { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.skinCard3d.equipped { background: rgba(22, 78, 99, 0.38); }
+.skTopRow { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.skRarTag { font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: rgba(2, 6, 23, 0.6); }
+.skEqBadge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: rgba(16, 185, 129, 0.24); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); }
+.skTitle { font-size: 14px; font-weight: 800; color: #f8fafc; }
+.skDesc { font-size: 11px; line-height: 1.35; color: #94a3b8; flex: 1; }
+.skActRow { display: flex; gap: 6px; margin-top: 4px; }
+.skActRow button { flex: 1; font-size: 12px; padding: 6px 8px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+.skBtnTry { background: rgba(51, 65, 85, 0.78); border: 1px solid rgba(148, 163, 184, 0.4); color: #e2e8f0; }
+.skBtnBuy { background: linear-gradient(135deg, #2563eb, #4f46e5); border: 1px solid #60a5fa; color: #fff; }
+.skBtnBuy:disabled { opacity: 0.45; cursor: not-allowed; }
+.skBtnEq { background: linear-gradient(135deg, #059669, #10b981); border: 1px solid #34d399; color: #fff; }
+
+/* 免費角色捏外形 */
+.customizerRoot { display: flex; flex-direction: column; gap: 10px; }
+.custSection {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.custLabel { font-size: 12px; font-weight: 800; color: #e2e8f0; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+.custPills { display: flex; flex-wrap: wrap; gap: 6px; }
+.custPill {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.custPill.active {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: #38bdf8;
+  color: #fff;
+  font-weight: 700;
+}
+.custSwatches { display: flex; flex-wrap: wrap; gap: 7px; }
+.custSwatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s;
+}
+.custSwatch:hover { transform: scale(1.12); }
+.custSwatch.active { border-color: #fff; box-shadow: 0 0 0 2px #38bdf8; transform: scale(1.12); }
+.custActions { display: flex; gap: 8px; align-items: center; }
+.custSaveBtn {
+  flex: 1;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #34d399;
+  background: linear-gradient(135deg, #059669, #10b981);
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.custRandBtn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+.customTeamColor { margin-top: 10px; }
+
+/* 坐騎 3D 試騎卡片 */
+.mountGrid3d {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+/* ========== CS 開箱感橫向輪盤轉蛋 Modal ========== */
+.gachaOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(2, 6, 23, 0.84);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.gachaOverlay.hidden { display: none; }
+.gachaCard {
+  width: min(860px, 95vw);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.98), rgba(2, 6, 23, 0.98));
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7), 0 0 36px rgba(250, 204, 21, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.gachaHead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.gachaHead h2 { margin: 0; font-size: 20px; color: #fef08a; }
+.gachaSub { font-size: 12px; color: #94a3b8; }
+.gachaViewport {
+  position: relative;
+  width: 100%;
+  height: 158px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(2, 6, 23, 0.95), rgba(15, 23, 42, 0.85) 15%, rgba(15, 23, 42, 0.85) 85%, rgba(2, 6, 23, 0.95));
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  display: flex;
+  align-items: center;
+}
+.gachaPointerLine {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #fde047, #f59e0b, #fde047);
+  box-shadow: 0 0 14px #facc15, 0 0 26px rgba(250, 204, 21, 0.75);
+  z-index: 6;
+  pointer-events: none;
+}
+.gachaPointerTop, .gachaPointerBot {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #fde047;
+  font-size: 14px;
+  line-height: 1;
+  text-shadow: 0 0 10px #facc15;
+  z-index: 7;
+  pointer-events: none;
+}
+.gachaPointerTop { top: 2px; }
+.gachaPointerBot { bottom: 2px; }
+.gachaTrack {
+  display: flex;
+  gap: 10px;
+  will-change: transform;
+  padding: 0;
+}
+.gachaItem {
+  flex: 0 0 136px;
+  height: 124px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));
+  border: 2px solid var(--rc, #94a3b8);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--rc, #94a3b8) 32%, transparent) inset;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  box-sizing: border-box;
+}
+.gachaItem.gachaWinner {
+  transform: scale(1.06);
+  box-shadow: 0 0 26px var(--rc, #facc15), 0 0 18px var(--rc, #facc15) inset;
+  z-index: 3;
+}
+.giTag { font-size: 11px; font-weight: 800; color: var(--rc, #e2e8f0); }
+.giIco { font-size: 30px; line-height: 1; }
+.giName { font-size: 12px; font-weight: 800; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 118px; }
+.giTower { font-size: 10px; color: #94a3b8; }
+.gachaResult {
+  position: relative;
+  border-radius: 12px;
+  padding: 12px 16px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: spotPop 0.35s ease-out;
+}
+.gachaResult.hidden { display: none; }
+.gachaResult.epic { border-color: #c084fc; box-shadow: 0 0 22px rgba(192, 132, 252, 0.3); }
+.gachaResult.legendary { border-color: #facc15; box-shadow: 0 0 26px rgba(250, 204, 21, 0.38); }
+.gachaResult.mythic { border-color: #f43f5e; box-shadow: 0 0 32px rgba(244, 63, 94, 0.5); }
+.grHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.grRarity { font-weight: 900; font-size: 15px; }
+.grName { font-size: 16px; color: #fff; }
+.grTower { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.2); color: #bae6fd; }
+.grStats { display: flex; flex-wrap: wrap; gap: 6px; }
+.grStat { font-size: 12px; padding: 3px 8px; border-radius: 7px; background: rgba(30, 41, 59, 0.9); color: #e2e8f0; }
+.grNote { font-size: 12px; color: #94a3b8; }
+.gachaActions { display: flex; justify-content: flex-end; gap: 10px; }
+.gachaSkipBtn, .gachaCloseBtn, .gachaSpotBtn {
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gachaSkipBtn { background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.45); color: #e2e8f0; }
+.gachaSpotBtn { background: linear-gradient(135deg, #db2777, #f59e0b); border: 1px solid #fde047; color: #fff; }
+.gachaCloseBtn { background: linear-gradient(135deg, #059669, #10b981); border: 1px solid #34d399; color: #fff; }
+.gachaActions .hidden { display: none; }
+
+/* ========== 高稀有裝備「神秘預告＋破光爆開特寫」Modal ========== */
+.spotOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 105;
+  background: radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.92), rgba(2, 6, 23, 0.97));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.spotOverlay.hidden { display: none; }
+.spotFlash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+.spotOverlay.phase-reveal .spotFlash { animation: spotFlashAnim 0.65s ease-out forwards; }
+.spotBeam {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 50%;
+  width: 240px;
+  transform: translateX(-50%) scaleX(0.1);
+  background: linear-gradient(90deg, transparent, var(--spot-color, #facc15), #ffffff, var(--spot-color, #facc15), transparent);
+  opacity: 0;
+  filter: blur(10px);
+  pointer-events: none;
+}
+.spotOverlay.phase-reveal .spotBeam {
+  animation: spotBeamAnim 0.8s ease-out forwards;
+}
+.spotParticles {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+}
+.spotParticles i {
+  position: absolute;
+  width: var(--sz, 8px);
+  height: var(--sz, 8px);
+  border-radius: 999px;
+  background: var(--spot-color, #fde047);
+  box-shadow: 0 0 12px var(--spot-color, #fde047);
+  opacity: 0;
+}
+.spotOverlay.phase-reveal .spotParticles i {
+  animation: spotBurstPart 1.05s cubic-bezier(0.12, 0.82, 0.25, 1) var(--delay, 0s) forwards;
+}
+.spotStage { position: relative; z-index: 4; display: flex; flex-direction: column; align-items: center; }
+.spotChargeBox, .spotRevealBox { display: none; flex-direction: column; align-items: center; gap: 16px; }
+.spotOverlay.phase-charge .spotChargeBox { display: flex; }
+.spotOverlay.phase-reveal .spotRevealBox { display: flex; animation: spotPop 0.48s cubic-bezier(0.18, 0.89, 0.32, 1.28); }
+.spotOrb {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: spotShake 0.28s linear infinite;
+}
+.spotOrbRing {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 4px solid var(--spot-color, #c084fc);
+  box-shadow: 0 0 36px var(--spot-color, #c084fc), 0 0 28px var(--spot-color, #c084fc) inset;
+  animation: spotPulse 0.65s ease-in-out infinite alternate;
+}
+.spotOrbCore {
+  font-size: 56px;
+  filter: blur(1.5px) drop-shadow(0 0 18px var(--spot-color, #c084fc));
+}
+.spotChargeText { font-size: 18px; font-weight: 800; color: #f8fafc; text-shadow: 0 0 16px var(--spot-color, #c084fc); }
+.spotSkipBtn {
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.spotBadge {
+  font-size: 26px;
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: 2px;
+  text-shadow: 0 0 22px var(--spot-color, #facc15), 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+.spotCard {
+  width: min(390px, 88vw);
+  padding: 24px 22px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.95), rgba(2, 6, 23, 0.98));
+  border: 2.5px solid var(--spot-color, #facc15);
+  box-shadow: 0 0 42px var(--spot-color, #facc15), 0 0 24px color-mix(in srgb, var(--spot-color, #facc15) 35%, transparent) inset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.spotIco { font-size: 58px; filter: drop-shadow(0 0 18px var(--spot-color, #facc15)); }
+.spotRarity { font-size: 15px; font-weight: 900; color: var(--spot-color, #facc15); }
+.spotName { font-size: 22px; font-weight: 900; color: #fff; }
+.spotStats { width: 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.spotStat {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: rgba(30, 41, 59, 0.85);
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.spotStat b { color: #fef08a; }
+.spotNextBtn {
+  padding: 11px 28px;
+  border-radius: 12px;
+  border: 1.5px solid var(--spot-color, #fde047);
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 0 20px rgba(124, 58, 237, 0.5);
+}
+
+@keyframes spotShake {
+  0% { transform: translate(0, 0) scale(1); }
+  25% { transform: translate(-4px, 3px) scale(1.04); }
+  50% { transform: translate(4px, -3px) scale(1.06); }
+  75% { transform: translate(-3px, -2px) scale(1.03); }
+  100% { transform: translate(3px, 2px) scale(1); }
+}
+@keyframes spotPulse {
+  from { transform: scale(0.94); opacity: 0.75; }
+  to { transform: scale(1.12); opacity: 1; }
+}
+@keyframes spotFlashAnim {
+  0% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+@keyframes spotBeamAnim {
+  0% { opacity: 0.95; transform: translateX(-50%) scaleX(0.15); }
+  45% { opacity: 0.72; transform: translateX(-50%) scaleX(1.35); }
+  100% { opacity: 0.42; transform: translateX(-50%) scaleX(0.95); }
+}
+@keyframes spotBurstPart {
+  0% { opacity: 1; transform: translate(0, 0) scale(1.2); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.2); }
+}
+@keyframes spotPop {
+  0% { opacity: 0; transform: scale(0.72); }
+  100% { opacity: 1; transform: scale(1); }
+}

@@ -1172,14 +1172,80 @@ export function appraiseGear(gear, chance, rnd = Math.random) {
 
 // ---------- 造型商店 ----------
 export const SKINS = {
-  default: { id: 'default', name: '探險家', cost: 0, desc: '預設藍色探險服' },
-  gold_knight: { id: 'gold_knight', name: '黃金騎士', cost: 35, desc: '金色盔甲＋金色頭盔冠飾' },
-  shadow_ninja: { id: 'shadow_ninja', name: '暗影忍者', cost: 45, desc: '黑紅忍者服＋紅色頭帶飄帶＋發光紅眼' },
-  cyber_neon: { id: 'cyber_neon', name: '霓虹賽博', cost: 60, desc: '深紫裝甲＋發光青色護目鏡＋霓虹肩甲' },
-  flame_mage: { id: 'flame_mage', name: '火焰法師', cost: 75, desc: '暗紅法袍＋尖頂法師帽＋橘紅發光符文' },
-  frost_lord: { id: 'frost_lord', name: '冰霜領主', cost: 90, desc: '冰藍水晶甲＋漂浮寒冰王冠' },
-  royal_mecha: { id: 'royal_mecha', name: '皇家機甲', cost: 120, desc: '白金機甲＋發光天線＋背部推進器' },
+  default:          { id: 'default',          name: '探險家',   cost: 0,   rarity: 'common',    desc: '自由套用捏外形（髮型／表情／配色／頭飾完全呈現）' },
+  gold_knight:      { id: 'gold_knight',      name: '黃金騎士', cost: 35,  rarity: 'rare',      desc: '立體金冠頭盔＋重裝肩甲＋緋紅披風＋金光邊條' },
+  shadow_ninja:     { id: 'shadow_ninja',     name: '暗影忍者', cost: 45,  rarity: 'rare',      desc: '紅焰面罩圍巾＋背後雙太刀＋發光紅眼＋暗影微粒' },
+  cyber_neon:       { id: 'cyber_neon',       name: '霓虹賽博', cost: 60,  rarity: 'epic',      desc: '全息護目鏡＋雙色霓虹肩甲＋胸口核心＋電能噴翼' },
+  flame_mage:       { id: 'flame_mage',       name: '火焰法師', cost: 75,  rarity: 'epic',      desc: '尖頂魔導帽＋烈焰符文胸甲＋火紋披風＋上升火星' },
+  frost_lord:       { id: 'frost_lord',       name: '冰霜領主', cost: 90,  rarity: 'legendary', desc: '漂浮寒冰王冠＋水晶肩刺＋寒冰星環＋霜晶粒子' },
+  royal_mecha:      { id: 'royal_mecha',      name: '皇家機甲', cost: 120, rarity: 'legendary', desc: '白金機甲面罩＋重裝肩炮＋雙噴射光翼＋反應爐核心' },
+  abyss_dragon:     { id: 'abyss_dragon',     name: '深淵魔龍', cost: 160, rarity: 'mythic',    desc: '黑紫雙龍角盔＋展開惡魔龍翼＋紫焰裂紋胸甲＋龍息粒子' },
+  celestial_seraph: { id: 'celestial_seraph', name: '聖光天使', cost: 180, rarity: 'mythic',    desc: '懸浮聖金光環＋多層發光能量翼＋聖金肩甲披風＋光羽粒子' },
 };
+
+// ---------- 輕量角色捏外形（免費、多人即時同步、相容舊存檔）----------
+export const APPEARANCE_HAIR_STYLES = [
+  { id: 'short',    name: '經典短髮' },
+  { id: 'spiky',    name: '熱血刺髮' },
+  { id: 'long',     name: '飄逸長髮' },
+  { id: 'twintail', name: '雙馬尾' },
+  { id: 'bob',      name: '波波頭' },
+  { id: 'mohawk',   name: '龐克雞冠' },
+  { id: 'bald',     name: '俐落光頭' },
+];
+export const APPEARANCE_FACES = [
+  { id: 'classic', name: '經典' },
+  { id: 'happy',   name: '開心笑' },
+  { id: 'cool',    name: '酷炫墨鏡' },
+  { id: 'fierce',  name: '熱血戰意' },
+  { id: 'cat',     name: '貓咪臉' },
+  { id: 'star',    name: '閃亮星眼' },
+];
+export const APPEARANCE_HEADWEAR = [
+  { id: 'none',       name: '無頭飾' },
+  { id: 'cap',        name: '棒球帽' },
+  { id: 'glasses',    name: '方框眼鏡' },
+  { id: 'crown',      name: '迷你皇冠' },
+  { id: 'headphones', name: '電競耳機' },
+  { id: 'cat_ears',   name: '貓耳髮箍' },
+  { id: 'halo',       name: '天使光環' },
+];
+export const APPEARANCE_SKIN_TONES = ['#f1c9a5', '#ffe0c4', '#e0ac69', '#c68642', '#8d5524', '#f9d5e5', '#bae6fd', '#d8b4fe'];
+export const APPEARANCE_HAIR_COLORS = ['#4a2f1b', '#18181b', '#facc15', '#dc2626', '#2563eb', '#e2e8f0', '#f472b6', '#10b981', '#8b5cf6', '#f97316'];
+export const APPEARANCE_SHIRT_COLORS = ['#4f81d9', '#dc2626', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f8fafc', '#1e293b', '#84cc16'];
+export const APPEARANCE_PANTS_COLORS = ['#34495e', '#1e293b', '#3b82f6', '#7c2d12', '#14532d', '#4c1d95', '#64748b', '#9f1239'];
+export const DEFAULT_APPEARANCE = {
+  hairStyle: 'short',
+  hairColor: '#4a2f1b',
+  face: 'classic',
+  skinTone: '#f1c9a5',
+  shirtColor: '#4f81d9',
+  pantsColor: '#34495e',
+  headwear: 'none',
+};
+const HAIR_STYLE_SET = new Set(APPEARANCE_HAIR_STYLES.map((x) => x.id));
+const FACE_SET = new Set(APPEARANCE_FACES.map((x) => x.id));
+const HEADWEAR_SET = new Set(APPEARANCE_HEADWEAR.map((x) => x.id));
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+function cleanHex(v, allowed, fallback) {
+  if (typeof v !== 'string') return fallback;
+  const s = v.trim().toLowerCase();
+  if (allowed.includes(s)) return s;
+  if (HEX_RE.test(s)) return s;
+  return fallback;
+}
+export function normalizeAppearance(a) {
+  const o = a && typeof a === 'object' ? a : {};
+  return {
+    hairStyle: HAIR_STYLE_SET.has(o.hairStyle) ? o.hairStyle : DEFAULT_APPEARANCE.hairStyle,
+    hairColor: cleanHex(o.hairColor, APPEARANCE_HAIR_COLORS, DEFAULT_APPEARANCE.hairColor),
+    face: FACE_SET.has(o.face) ? o.face : DEFAULT_APPEARANCE.face,
+    skinTone: cleanHex(o.skinTone, APPEARANCE_SKIN_TONES, DEFAULT_APPEARANCE.skinTone),
+    shirtColor: cleanHex(o.shirtColor, APPEARANCE_SHIRT_COLORS, DEFAULT_APPEARANCE.shirtColor),
+    pantsColor: cleanHex(o.pantsColor, APPEARANCE_PANTS_COLORS, DEFAULT_APPEARANCE.pantsColor),
+    headwear: HEADWEAR_SET.has(o.headwear) ? o.headwear : DEFAULT_APPEARANCE.headwear,
+  };
+}
 export const SKIN_IDS = Object.keys(SKINS);
 export const validSkin = (id) => (typeof id === 'string' && SKINS[id] ? id : 'default');
 export function normalizeOwnedSkins(list) {

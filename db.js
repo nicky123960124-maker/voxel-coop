@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   refundRemovedPlayerTowerTech, makeStarterTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped,
-  normalizeClearedStages, normalizeSupplyBuffs,
+  normalizeClearedStages, normalizeSupplyBuffs, normalizeAppearance,
 } from './shared/world.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -56,7 +56,8 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS equipped_mount TEXT NOT NULL DEFAULT '',
         ADD COLUMN IF NOT EXISTS mailbox JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS mail_grants JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ADD COLUMN IF NOT EXISTS player_class TEXT NOT NULL DEFAULT 'swordsman'`);
+        ADD COLUMN IF NOT EXISTS player_class TEXT NOT NULL DEFAULT 'swordsman',
+        ADD COLUMN IF NOT EXISTS appearance JSONB NOT NULL DEFAULT '{}'::jsonb`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -131,6 +132,7 @@ function rowToProfile(r) {
     mailbox: Array.isArray(parseJsonField(r.mailbox, [])) ? parseJsonField(r.mailbox, []) : [],
     mailGrants: Array.isArray(parseJsonField(r.mail_grants, [])) ? parseJsonField(r.mail_grants, []) : [],
     playerClass: typeof r.player_class === 'string' && r.player_class ? r.player_class : 'swordsman',
+    appearance: normalizeAppearance(parseJsonField(r.appearance, {})),
   };
 }
 
@@ -172,7 +174,7 @@ export async function createAccount(key, displayName, passwordHash) {
     tower_loadout: ['mg', 'ice', 'cannon'],
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
     cleared_stages: [], supply_buffs: {},
-    player_color: '', owned_mounts: [], equipped_mount: '',
+    player_color: '', owned_mounts: [], equipped_mount: '', appearance: normalizeAppearance({}),
   };
   await saveJson();
   return rowToProfile(db[key]);
@@ -250,6 +252,7 @@ export async function updateMeta(key, mutator) {
         equippedMount: typeof prof.equippedMount === 'string' ? prof.equippedMount : '',
         mailbox: Array.isArray(prof.mailbox) ? prof.mailbox.map((m) => ({ ...m })) : [],
         mailGrants: Array.isArray(prof.mailGrants) ? [...prof.mailGrants] : [],
+        appearance: normalizeAppearance(prof.appearance),
       };
       const ptRefund = applyPtRefund(meta);
       const r = mutator(meta) || { ok: true };
@@ -264,7 +267,7 @@ export async function updateMeta(key, mutator) {
       meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
       meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, updated_at = NOW() WHERE username = $1 RETURNING *',
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, updated_at = NOW() WHERE username = $1 RETURNING *',
         [
           key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
           JSON.stringify(meta.ownedSkins), meta.equippedSkin,
@@ -274,6 +277,7 @@ export async function updateMeta(key, mutator) {
           meta.playerColor || '', JSON.stringify(meta.ownedMounts || []), meta.equippedMount || '',
           JSON.stringify(Array.isArray(meta.mailbox) ? meta.mailbox.slice(0, 50) : []),
           JSON.stringify(Array.isArray(meta.mailGrants) ? meta.mailGrants : []),
+          JSON.stringify(normalizeAppearance(meta.appearance)),
         ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
@@ -301,6 +305,7 @@ export async function updateMeta(key, mutator) {
     equippedMount: typeof prof.equippedMount === 'string' ? prof.equippedMount : '',
     mailbox: Array.isArray(prof.mailbox) ? prof.mailbox.map((m) => ({ ...m })) : [],
     mailGrants: Array.isArray(prof.mailGrants) ? [...prof.mailGrants] : [],
+    appearance: normalizeAppearance(prof.appearance),
   };
   const ptRefund = applyPtRefund(meta);
   const r = mutator(meta) || { ok: true };
@@ -322,6 +327,7 @@ export async function updateMeta(key, mutator) {
   row.player_color = meta.playerColor || ''; row.owned_mounts = meta.ownedMounts || []; row.equipped_mount = meta.equippedMount || '';
   row.mailbox = Array.isArray(meta.mailbox) ? meta.mailbox.slice(0, 50) : [];
   row.mail_grants = Array.isArray(meta.mailGrants) ? meta.mailGrants : [];
+  row.appearance = normalizeAppearance(meta.appearance);
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222c" />
-<link rel="stylesheet" href="/codex.css?v=20261222c" />
+<link rel="stylesheet" href="/style.css?v=20261222d" />
+<link rel="stylesheet" href="/codex.css?v=20261222d" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222c", "/audio.js": "/audio.js?v=20261222c", "/icons.js": "/icons.js?v=20261222c" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222d", "/audio.js": "/audio.js?v=20261222d", "/icons.js": "/icons.js?v=20261222d", "/avatar-models.js": "/avatar-models.js?v=20261222d", "/shop-3d.js": "/shop-3d.js?v=20261222d" } }
 </script>
 </head>
 <body>
@@ -166,8 +166,8 @@
       <button type="button" class="lobbyTab" data-tab="loadout">🏰 防禦塔配裝</button>
       <button type="button" class="lobbyTab" data-tab="gear">⚙️ 防禦塔裝備</button>
       <button type="button" class="lobbyTab" data-tab="tech">🧬 科技樹</button>
-      <button type="button" class="lobbyTab" data-tab="skins">🎨 造型商店</button>
-      <button type="button" class="lobbyTab" data-tab="shop">🛒 商店</button>
+      <button type="button" class="lobbyTab" data-tab="skins">🎨 3D 櫥窗商店</button>
+      <button type="button" class="lobbyTab" data-tab="shop">🎰 轉蛋與補給</button>
       <button type="button" class="lobbyTab" data-tab="stages">🗺️ 關卡出征</button>
       <button type="button" class="lobbyTab" data-tab="mail">📬 郵件<span id="mailTabBadge" class="mailBadge hidden">0</span></button>
     </div>
@@ -219,17 +219,57 @@
         </div>
         <p class="small">科技樹為永久升級，角色加成在遊戲中自動生效。已點過的舊「玩家塔」科技鑽石會自動全額退還。</p>
       </div>
-      <div class="lobbyPane hidden" data-pane="skins"><div class="colorPickWrap"><div class="techGroupTitle">🎨 專屬玩家顏色</div><div id="playerColorRow" class="playerColorRow"></div><p class="small">你蓋的防禦塔底座會顯示這個顏色，其他玩家也看得到。</p></div><div id="skinGrid" class="skinGrid"></div><p class="small">購買後會直接換上，其他玩家也看得到你的造型。</p></div>
-      <div class="lobbyPane hidden" data-pane="shop">
-        <div class="techGroupTitle">📦 防禦塔裝備盲盒</div>
-        <div id="chestGrid" class="chestGrid"></div>
-        <div id="chestResult" class="chestResult hidden"></div>
-        <div class="techGroupTitle">🦅 坐騎商店</div>
-        <div id="mountGrid" class="supplyGrid"></div>
-        <div class="techGroupTitle">🎒 開局補給道具</div>
-        <div id="supplyGrid" class="supplyGrid"></div>
-        <p class="small">補給道具會在下一場出征開始時自動生效並消耗。</p>
+      <div class="lobbyPane hidden" data-pane="skins">
+        <div class="shop3dLayout">
+          <div class="shop3dStageWrap">
+            <div class="shop3dStageHead">
+              <span class="shop3dBadge" id="shop3dStatusBadge">✨ 目前裝備預覽</span>
+              <div class="shop3dStageBtns">
+                <button type="button" id="shop3dResetViewBtn" class="shopMiniBtn" title="重置展示台旋轉角度">🔄 重置視角</button>
+                <button type="button" id="shop3dResetWearBtn" class="shopMiniBtn" title="恢復為目前已裝備的外觀">↩ 恢復裝備</button>
+              </div>
+            </div>
+            <div class="shop3dCanvasBox">
+              <canvas id="shop3dCanvas"></canvas>
+              <div class="shop3dDragHint">🖱 拖曳可 360° 旋轉檢視</div>
+            </div>
+            <div class="shop3dFoot" id="shop3dPreviewInfo">點選右側任意造型、坐騎或捏外形即可免費即時試穿</div>
+          </div>
+          <div class="shop3dRight">
+            <div class="shopSubTabs" id="shopSubTabs">
+              <button type="button" class="shopSubTab active" data-sub="skins">🎨 立體造型</button>
+              <button type="button" class="shopSubTab" data-sub="custom">✨ 捏外形</button>
+              <button type="button" class="shopSubTab" data-sub="mounts">🐉 坐騎</button>
+              <button type="button" class="shopSubTab" data-sub="gacha">🎰 輪盤轉蛋</button>
+              <button type="button" class="shopSubTab" data-sub="supply">🎒 補給</button>
+            </div>
+            <div class="shopSubPane" data-subpane="skins">
+              <div id="skinGrid" class="skinGrid3d"></div>
+            </div>
+            <div class="shopSubPane hidden" data-subpane="custom">
+              <div id="customizerRoot" class="customizerRoot"></div>
+              <div class="colorPickWrap customTeamColor">
+                <div class="techGroupTitle">🎨 專屬玩家隊伍色（防禦塔底座）</div>
+                <div id="playerColorRow" class="playerColorRow"></div>
+              </div>
+            </div>
+            <div class="shopSubPane hidden" data-subpane="mounts">
+              <div id="mountGrid" class="mountGrid3d"></div>
+            </div>
+            <div class="shopSubPane hidden" data-subpane="gacha">
+              <div class="techGroupTitle">🎰 CS 開箱輪盤轉蛋（防禦塔裝備）</div>
+              <div id="chestGrid" class="chestGrid"></div>
+              <div id="chestResult" class="chestResult hidden"></div>
+            </div>
+            <div class="shopSubPane hidden" data-subpane="supply">
+              <div class="techGroupTitle">🎒 開局補給道具</div>
+              <div id="supplyGrid" class="supplyGrid"></div>
+              <p class="small">補給道具會在下一場出征開始時自動生效並消耗。</p>
+            </div>
+          </div>
+        </div>
       </div>
+      <div class="lobbyPane hidden" data-pane="shop"></div>
       <div class="lobbyPane hidden" data-pane="mail">
         <div class="mailHead">
           <span class="gearSecTitle">📬 系統郵件箱</span>
@@ -385,10 +425,59 @@
     <input id="chatInput" type="text" maxlength="120" autocomplete="off" placeholder="輸入聊天內容，按 Enter 送出 / Esc 取消" />
   </div>
 </div>
-<script type="module" src="/tower-branch-models.js?v=20261222c"></script>
-<script type="module" src="/mount-models.js?v=20261222c"></script>
-<script type="module" src="/crop-models.js?v=20261222c"></script>
-<script type="module" src="/game.js?v=20261222c"></script>
-<script type="module" src="/codex.js?v=20261222c"></script>
+<!-- CS 開箱感橫向輪盤轉蛋 Modal -->
+<div id="gachaModal" class="gachaOverlay hidden">
+  <div class="gachaCard">
+    <div class="gachaHead">
+      <h2 id="gachaTitle">🎰 輪盤開箱</h2>
+      <span class="gachaSub">橫向跑馬燈減速停在中央發光指針的獎品</span>
+    </div>
+    <div id="gachaViewport" class="gachaViewport">
+      <div class="gachaPointerTop">▼</div>
+      <div class="gachaPointerLine"></div>
+      <div class="gachaPointerBot">▲</div>
+      <div id="gachaTrack" class="gachaTrack"></div>
+    </div>
+    <div id="gachaResult" class="gachaResult hidden"></div>
+    <div class="gachaActions">
+      <button type="button" id="gachaSkipBtn" class="gachaSkipBtn">⏭ 跳過演出</button>
+      <button type="button" id="gachaSpotBtn" class="gachaSpotBtn hidden">✨ 觀看破光特寫</button>
+      <button type="button" id="gachaCloseBtn" class="gachaCloseBtn hidden">✅ 確認收下</button>
+    </div>
+  </div>
+</div>
+
+<!-- 高稀有裝備「神秘預告＋破光爆開特寫」Modal -->
+<div id="lootSpotlightModal" class="spotOverlay hidden">
+  <div class="spotFlash"></div>
+  <div class="spotBeam"></div>
+  <div id="spotParticles" class="spotParticles"></div>
+  <div class="spotStage">
+    <div class="spotChargeBox">
+      <div class="spotOrb">
+        <div class="spotOrbRing"></div>
+        <div class="spotOrbCore">❓</div>
+      </div>
+      <div id="spotChargeText" class="spotChargeText">✨ 感應到高稀有裝備能量…</div>
+      <button type="button" id="spotSkipBtn" class="spotSkipBtn">⏭ 立即破光</button>
+    </div>
+    <div class="spotRevealBox">
+      <div id="spotBadge" class="spotBadge">✨ 神話降臨 ✨</div>
+      <div class="spotCard">
+        <div id="spotIco" class="spotIco">⚙️</div>
+        <div id="spotRarity" class="spotRarity">【神話】</div>
+        <div id="spotName" class="spotName">防禦塔裝備</div>
+        <div id="spotStats" class="spotStats"></div>
+      </div>
+      <button type="button" id="spotNextBtn" class="spotNextBtn">✨ 收下裝備</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/tower-branch-models.js?v=20261222d"></script>
+<script type="module" src="/mount-models.js?v=20261222d"></script>
+<script type="module" src="/crop-models.js?v=20261222d"></script>
+<script type="module" src="/game.js?v=20261222d"></script>
+<script type="module" src="/codex.js?v=20261222d"></script>
 </body>
 </html>

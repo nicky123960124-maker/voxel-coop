@@ -402,8 +402,87 @@ const SFX = {
   hurt(t) { tone({ type: 'sawtooth', freq: 260, t, dur: 0.18, vol: 0.2, slideTo: 110 }); noise({ t, dur: 0.1, vol: 0.15, freq: 800 }); },
   coreHit(t) { tone({ type: 'sine', freq: 90, t, dur: 0.4, vol: 0.5, slideTo: 40 }); tone({ type: 'triangle', freq: 1400, t, dur: 0.5, vol: 0.1, slideTo: 900 }); noise({ t, dur: 0.2, vol: 0.2, freq: 1500, slideTo: 200 }); },
   preview(t) { [0, 4, 7, 12].forEach((s, i) => tone({ type: 'triangle', freq: midi(72 + s), t: t + i * 0.09, dur: 0.35, vol: 0.22 })); },
+  // ---------- 3D 櫥窗商店 / 捏外形 / CS 輪盤轉蛋 / 高稀有破光特寫 專屬音效 ----------
+  uiClick(t, o) {
+    const pitch = (o && o.pitch) || 1;
+    tone({ type: 'triangle', freq: 680 * pitch, t, dur: 0.055, vol: 0.14, slideTo: 920 * pitch });
+    tone({ type: 'sine', freq: 1320 * pitch, t: t + 0.01, dur: 0.04, vol: 0.06 });
+  },
+  customApply(t) {
+    [72, 76, 79, 84].forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + i * 0.055, dur: 0.22, vol: 0.15 });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + i * 0.055 + 0.01, dur: 0.16, vol: 0.05 });
+    });
+  },
+  skinEquip(t) {
+    tone({ type: 'sine', freq: 240, t, dur: 0.18, vol: 0.22, slideTo: 580 });
+    noise({ t, dur: 0.14, vol: 0.1, filter: 'bandpass', freq: 1600, slideTo: 3200, q: 1.6 });
+    [76, 81, 88].forEach((n, i) => tone({ type: 'triangle', freq: midi(n), t: t + 0.07 + i * 0.06, dur: 0.24, vol: 0.14 }));
+  },
+  gachaTick(t, o) {
+    const prog = Math.max(0, Math.min(1, Number(o && o.progress) || 0));
+    const f = 620 + prog * 360;
+    tone({ type: 'triangle', freq: f, t, dur: 0.038, vol: 0.17, slideTo: f * 0.65 });
+    tone({ type: 'square', freq: f * 2.1, t, dur: 0.016, vol: 0.055 });
+    noise({ t, dur: 0.02, vol: 0.07, filter: 'highpass', freq: 2800 });
+  },
+  gachaWin(t, o) {
+    const r = (o && o.rarity) || 'uncommon';
+    if (r === 'mythic' || r === 'legendary') {
+      tone({ type: 'sine', freq: 110, t, dur: 0.36, vol: 0.35, slideTo: 55 });
+      noise({ t, dur: 0.28, vol: 0.16, filter: 'bandpass', freq: 2200, slideTo: 4800, q: 1.1 });
+      const seq = r === 'mythic' ? [60, 64, 67, 72, 76, 79, 84, 88] : [60, 64, 67, 72, 76, 79];
+      seq.forEach((n, i) => {
+        tone({ type: 'triangle', freq: midi(n), t: t + 0.04 + i * 0.065, dur: 0.45, vol: 0.16 });
+        tone({ type: 'sine', freq: midi(n + 12), t: t + 0.04 + i * 0.065, dur: 0.35, vol: 0.08 });
+      });
+    } else if (r === 'epic') {
+      [64, 68, 71, 76, 80].forEach((n, i) => {
+        tone({ type: 'triangle', freq: midi(n), t: t + i * 0.06, dur: 0.34, vol: 0.16 });
+        tone({ type: 'sine', freq: midi(n + 12), t: t + i * 0.06, dur: 0.22, vol: 0.07 });
+      });
+    } else {
+      [67, 72, 76].forEach((n, i) => tone({ type: 'triangle', freq: midi(n), t: t + i * 0.065, dur: 0.24, vol: 0.15 }));
+    }
+  },
+  lootCharge(t, o) {
+    const r = (o && o.rarity) || 'epic';
+    const top = r === 'mythic' ? 1180 : r === 'legendary' ? 980 : 820;
+    tone({ type: 'sine', freq: 140, t, dur: 1.25, vol: 0.2, slideTo: top });
+    tone({ type: 'triangle', freq: 210, t: t + 0.08, dur: 1.15, vol: 0.13, slideTo: top * 1.25 });
+    // 漸快心跳鼓聲
+    [0, 0.32, 0.6, 0.82, 1.0, 1.14].forEach((d, i) => {
+      tone({ type: 'sine', freq: 95 + i * 16, t: t + d, dur: 0.11, vol: 0.22 + i * 0.03, slideTo: 42 });
+    });
+    noise({ t: t + 0.15, dur: 1.05, vol: 0.09, filter: 'bandpass', freq: 600, slideTo: 3600, q: 1.8 });
+  },
+  lootBurst(t, o) {
+    const r = (o && o.rarity) || 'epic';
+    // 破光爆開衝擊波
+    tone({ type: 'sine', freq: 145, t, dur: 0.55, vol: 0.44, slideTo: 36 });
+    noise({ t, dur: 0.45, vol: 0.26, filter: 'bandpass', freq: 1800, slideTo: 5200, q: 0.9 });
+    if (r === 'mythic') {
+      [[60, 67, 72], [64, 71, 76], [67, 74, 79], [72, 76, 79, 84]].forEach((ch, k) => {
+        ch.forEach((n) => {
+          tone({ type: 'square', freq: midi(n), t: t + 0.08 + k * 0.15, dur: k === 3 ? 1.15 : 0.24, vol: 0.075 });
+          tone({ type: 'triangle', freq: midi(n), t: t + 0.08 + k * 0.15, dur: k === 3 ? 1.15 : 0.24, vol: 0.12 });
+        });
+      });
+      [84, 88, 91, 96, 100].forEach((n, i) => tone({ type: 'sine', freq: midi(n), t: t + 0.18 + i * 0.06, dur: 0.45, vol: 0.09 }));
+    } else if (r === 'legendary') {
+      [62, 66, 69, 74, 78, 81, 86].forEach((n, i) => {
+        tone({ type: 'triangle', freq: midi(n), t: t + 0.06 + i * 0.065, dur: 0.55, vol: 0.15 });
+        tone({ type: 'sine', freq: midi(n + 12), t: t + 0.06 + i * 0.065, dur: 0.4, vol: 0.07 });
+      });
+    } else {
+      [60, 63, 67, 72, 75, 79].forEach((n, i) => {
+        tone({ type: 'triangle', freq: midi(n), t: t + 0.05 + i * 0.065, dur: 0.42, vol: 0.14 });
+        tone({ type: 'sine', freq: midi(n + 12), t: t + 0.05 + i * 0.065, dur: 0.3, vol: 0.06 });
+      });
+    }
+  },
 };
-const THROTTLE = { towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { gachaTick: 24, uiClick: 30,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

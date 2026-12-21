@@ -13,7 +13,7 @@ import {
   monsterTilesForCount, isAnyMonsterCrystalTile,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
-  sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins,
+  sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins, normalizeAppearance,
   validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, validEquippedMount, techRefundTotal, MAX_WAVE_MOBS,
   blockingTowerTilesOf, LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText,
@@ -52,6 +52,8 @@ const ROUTES = {
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
   '/mount-models.js': ['public/mount-models.js', 'text/javascript; charset=utf-8'],
   '/crop-models.js': ['public/crop-models.js', 'text/javascript; charset=utf-8'],
+  '/avatar-models.js': ['public/avatar-models.js', 'text/javascript; charset=utf-8'],
+  '/shop-3d.js': ['public/shop-3d.js', 'text/javascript; charset=utf-8'],
   '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
@@ -464,7 +466,7 @@ function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
     gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1,
     playerClass: validClass(p.playerClass), classLevels: classLevelsOf(p), classTech: normalizeClassTech(p.classTech), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
-    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
+    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', appearance: normalizeAppearance(p.appearance), moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
     color: playerColorOf(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
 }
 function publicTower(t) {
@@ -543,7 +545,7 @@ function metaPayload(p) {
   const eq = normalizeTowerGearEquipped(p.towerGearEquipped, bag);
   return {
     type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {},
-    skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'],
+    skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], appearance: normalizeAppearance(p.appearance),
     towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
     towerGearBag: bag, towerGearEquipped: eq,
     maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
@@ -2115,6 +2117,8 @@ function guestMeta(p, msg) {
     const oc = playerColorOf(p);
     for (const t of towers) if (t.ownerId === p.id) t.ownerColor = oc;
     broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+  } else if (msg.action === 'appearance') {
+    p.appearance = normalizeAppearance(msg.appearance);
   } else if (msg.action === 'buy_mount' || msg.action === 'equip_mount') {
     const mt = MOUNTS[String(msg.mountId || 'sky_bird')];
     p.ownedMounts = normalizeOwnedMounts(p.ownedMounts);
@@ -3744,6 +3748,7 @@ function profileOut(a) {
     ownedMounts: normalizeOwnedMounts(a.ownedMounts),
     equippedMount: validEquippedMount(a.equippedMount, normalizeOwnedMounts(a.ownedMounts)),
     mailbox: Array.isArray(a.mailbox) ? a.mailbox : [],
+    appearance: normalizeAppearance(a.appearance),
   };
 }
 // set_loadout 嚴格驗證：必須剛好 3 座、不重複、且都是 5 種可選防禦塔之一
@@ -3915,6 +3920,11 @@ async function handleMeta(req, res, kind) {
           outcome = { action: 'color', color: c };
           return { ok: true };
         }
+        if (kind === 'appearance') {
+          meta.appearance = normalizeAppearance(body.appearance);
+          outcome = { action: 'appearance', appearance: meta.appearance };
+          return { ok: true };
+        }
         if (kind === 'buy_mount' || kind === 'equip_mount') {
           const mid = String(body.mountId || 'sky_bird');
           const mt = MOUNTS[mid];
@@ -4013,6 +4023,7 @@ async function handleMeta(req, res, kind) {
       applyTech(q, profile.techTree);
       q.ownedSkins = profile.ownedSkins;
       q.skin = profile.equippedSkin;
+      q.appearance = normalizeAppearance(profile.appearance);
       q.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
       q.towerGearBag = normalizeTowerGearBag(profile.towerGearBag);
       q.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, q.towerGearBag);
@@ -4556,7 +4567,7 @@ function saveRunSnapshot(p) {
     guest: !p.accountKey ? {
       diamonds: p.diamonds || 0, techTree: p.techTree || {}, skin: p.skin, ownedSkins: p.ownedSkins,
       towerLoadout: p.towerLoadout, activeLoadout: p.activeLoadout, towerGearBag: p.towerGearBag, towerGearEquipped: p.towerGearEquipped,
-      clearedStages: p.clearedStages, supplyBuffs: p.supplyBuffs, playerColor: p.playerColor, ownedMounts: p.ownedMounts, equippedMount: p.equippedMount,
+      clearedStages: p.clearedStages, supplyBuffs: p.supplyBuffs, playerColor: p.playerColor, ownedMounts: p.ownedMounts, equippedMount: p.equippedMount, appearance: normalizeAppearance(p.appearance),
     } : null,
   });
 }
@@ -4574,7 +4585,7 @@ function restoreRunSnapshot(p) {
     p.towerLoadout = g.towerLoadout || p.towerLoadout; p.activeLoadout = g.activeLoadout || p.activeLoadout;
     p.towerGearBag = g.towerGearBag || p.towerGearBag; p.towerGearEquipped = g.towerGearEquipped || p.towerGearEquipped;
     p.clearedStages = g.clearedStages || p.clearedStages; p.supplyBuffs = g.supplyBuffs || p.supplyBuffs;
-    p.playerColor = g.playerColor; p.ownedMounts = g.ownedMounts || p.ownedMounts; p.equippedMount = g.equippedMount || '';
+    p.playerColor = g.playerColor; p.ownedMounts = g.ownedMounts || p.ownedMounts; p.equippedMount = g.equippedMount || ''; p.appearance = normalizeAppearance(g.appearance);
     applyTech(p, g.techTree || {});
   }
   p.gold = snap.gold; p.kills = snap.kills; p.damageDealt = snap.damageDealt; p.towerStats = snap.towerStats || {};
@@ -5364,6 +5375,7 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/meta/gear') return handleMeta(req, res, 'gear');
   if (url === '/api/meta/shop') return handleMeta(req, res, 'shop');
   if (url === '/api/meta/color') return handleMeta(req, res, 'color');
+  if (url === '/api/meta/appearance') return handleMeta(req, res, 'appearance');
   if (url === '/api/meta/buy_mount') return handleMeta(req, res, 'buy_mount');
   if (url === '/api/meta/equip_mount') return handleMeta(req, res, 'equip_mount');
   if (url === '/api/meta/reset_tech') return handleMeta(req, res, 'reset_tech');
@@ -5428,7 +5440,7 @@ wss.on('connection', (ws) => {
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
         towerGearBag: guestStarter, towerGearEquipped: normalizeTowerGearEquipped({}, guestStarter), maxHp: 100, chilled: false,
         clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 },
-        playerColor: '', ownedMounts: [], equippedMount: '', mounted: false };
+        playerColor: '', ownedMounts: [], equippedMount: '', mounted: false, appearance: normalizeAppearance({}) };
       applyTech(me, {});
       // 🔁 訪客重連 token：沿用客戶端帶回的 token，沒有就發一組新的
       const rt = typeof msg.reconnectToken === 'string' && /^[a-f0-9]{16,64}$/.test(msg.reconnectToken) ? msg.reconnectToken : crypto.randomBytes(16).toString('hex');
@@ -5461,7 +5473,7 @@ wss.on('connection', (ws) => {
               pending.clearedStages = normalizeClearedStages(profile.clearedStages);
               pending.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
               pending.playerClass = validClass(profile.playerClass);
-              pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount; pending.mailbox = Array.isArray(profile.mailbox) ? profile.mailbox : [];
+              pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount; pending.mailbox = Array.isArray(profile.mailbox) ? profile.mailbox : []; pending.appearance = normalizeAppearance(profile.appearance);
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
               pending.gold = pending.startGold;
@@ -5503,7 +5515,7 @@ wss.on('connection', (ws) => {
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
           reconnectToken: pending.reconnectToken, runRestored: restored || undefined,
-          playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '' });
+          playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '', appearance: normalizeAppearance(pending.appearance) });
         if (pending.accountKey || restored) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點；訪客重連也同步還原的大廳資料
         if (restored) {
           send(ws, invPayload(pending));

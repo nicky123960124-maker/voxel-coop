@@ -6,6 +6,7 @@ import {
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
   RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
+  APPEARANCE_HAIR_STYLES, APPEARANCE_FACES, APPEARANCE_HEADWEAR, APPEARANCE_SKIN_TONES, APPEARANCE_HAIR_COLORS, APPEARANCE_SHIRT_COLORS, APPEARANCE_PANTS_COLORS, DEFAULT_APPEARANCE, normalizeAppearance,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText, computeGearSynergies, computeAuraStats, applyAuraToStats, nextGearRarity, checkFusion,
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, TARGET_PRIORITY_PERKS, isGearAllowedOnTower,
@@ -20,6 +21,8 @@ import {
 } from '/shared/world.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
+import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
+import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
 
 // ---------------- DOM ----------------
 const $ = (id) => document.getElementById(id);
@@ -1093,7 +1096,10 @@ function glowVoxel(w, h, d, color, x, y, z, intensity = 0.9) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: intensity }));
   m.position.set(x, y, z); return m;
 }
-function buildPlayerMesh(p, skinId) {
+function buildPlayerMesh(p, skinId, appearance) {
+  applyAvatarLook(p, skinId, appearance !== undefined ? appearance : p.appearance);
+}
+function _legacyBuildPlayerMeshUnused(p, skinId) {
   skinId = validSkin(skinId);
   if (p.skinId === skinId) return;
   p.skinId = skinId;
@@ -1199,6 +1205,7 @@ function setAvatarClass(p, cls) {
 function refreshWeaponModels(p) { if (p) setWeaponVisible(p, p.weapon); }
 
 function animatePlayer(p, moving, dt) {
+  animateAvatarEffects(p, dt, performance.now() * 0.001);
   p.anim += dt * (moving ? 11 : 2);
   const s = moving ? Math.sin(p.anim) * 0.7 : 0;
   p.parts.legL.rotation.x = s; p.parts.legR.rotation.x = -s;
@@ -3875,7 +3882,7 @@ function handle(m) {
       applyMeta({ towerGearBag: m.towerGearBag, towerGearEquipped: m.towerGearEquipped, clearedStages: m.clearedStages, supplyBuffs: m.supplyBuffs });
       applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
       if (m.soldiers) syncSoldiers(m.soldiers);
-      if (self && self.skin) buildPlayerMesh(avatar, self.skin);
+      if (self) buildPlayerMesh(avatar, self.skin || meta.skin, self.appearance || meta.appearance);
       audio.preloadBossBgm();
       syncBossMusic(false);
       updateRecordHud();
@@ -3913,11 +3920,11 @@ function handle(m) {
           if (p.moveSpeedMult) me.speedMult = p.moveSpeedMult;
           if (p.diamonds !== undefined && p.diamonds !== meta.diamonds) { meta.diamonds = p.diamonds; updateDiamondUI(); }
           setFrostChill(!!p.chilled);
-          if (avatar && p.skin) buildPlayerMesh(avatar, p.skin);
+          if (avatar && (p.skin || p.appearance)) buildPlayerMesh(avatar, p.skin || meta.skin, p.appearance || meta.appearance);
           if (p.hp !== undefined && me.dead <= 0) me.hp = p.hp;
         }
         const rr = remotes.get(p.id);
-        if (rr && p.skin) buildPlayerMesh(rr.avatar, p.skin);
+        if (rr && (p.skin || p.appearance)) buildPlayerMesh(rr.avatar, p.skin || rr.avatar.skinId, p.appearance || rr.avatar.appearance);
         if (rr) { if (p.playerClass) setAvatarClass(rr.avatar, p.playerClass); setWeaponVisible(rr.avatar, p.weapon); rr.weapon = rr.avatar.weapon; }
       }
       if (m.lootDrops) syncLoot(m.lootDrops);
@@ -4200,7 +4207,7 @@ function handle(m) {
     case 'hunter_bonus': showToast('🏆 寶藏獵人發動！豐收額外獲得 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
     case 'wargod_buff': { if (inspectTowerId) renderTowerInspector(); break; }
     case 'core_max_changed': { if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; updateHud(); } break; }
-    case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; audio.playSfx('lootPickup', { level: 3 }); } if (lobbyOpen) renderLobby(); break;
+    case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; openGachaRoulette({ chestId: m.result.chestId, gear: m.result.gear, autoDismantled: m.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } }); } if (lobbyOpen) renderLobby(); break;
     case 'gear_fused': if (m.result) { lastFuseResult = m.result; } break;
     case 'gear_reforged': if (m.result) showMsg('🎲 重鑄成功！變成「' + ((GEAR_TEMPLATES[m.result.to] || {}).name || m.result.to) + '」'); break;
     case 'stage_cards': if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages); if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
@@ -4836,6 +4843,7 @@ function upsertRemote(p) {
   let r = remotes.get(p.id);
   if (!r) {
     r = { id: p.id, name: p.name || '玩家', account: !!p.account, color: p.color || '', avatar: makePlayer(p.name, p.id, false), target: new THREE.Vector3(p.x, p.y, p.z), yaw: p.yaw, weapon: p.weapon, moving: false };
+    buildPlayerMesh(r.avatar, p.skin || 'default', p.appearance);
     setAvatarClass(r.avatar, p.playerClass); setWeaponVisible(r.avatar, p.weapon);
     r.avatar.group.position.set(p.x, Math.max(p.y, heightAt(p.x, p.z)), p.z);
     remotes.set(p.id, r);
@@ -4962,7 +4970,7 @@ helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
 // ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
-const meta = { playerColor: '', ownedMounts: [], equippedMount: '', mailbox: [], diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
+const meta = { playerColor: '', ownedMounts: [], equippedMount: '', mailbox: [], diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], appearance: normalizeAppearance({}), towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
 let selectedGearTower = 'mg';
 let gearBagOnlyTower = true; // 鐵匠鋪裝備庫：預設只顯示目前選取的塔可用的裝備（本塔專屬＋舊版通用）
 let convertingLegacyGearId = null;
@@ -4983,6 +4991,7 @@ function applyMeta(m) {
   if (m.techTree) meta.techTree = m.techTree || {};
   if (m.ownedSkins) meta.ownedSkins = m.ownedSkins;
   if (m.skin) meta.skin = validSkin(m.skin);
+  if (m.appearance) meta.appearance = normalizeAppearance(m.appearance);
   if (m.towerLoadout) meta.towerLoadout = normalizeLoadout(m.towerLoadout, hub.cleared);
   if (m.activeLoadout) meta.activeLoadout = normalizeLoadout(m.activeLoadout, hub.cleared);
   else if (!hasJoined && m.towerLoadout) meta.activeLoadout = normalizeLoadout(m.towerLoadout, hub.cleared);
@@ -4992,7 +5001,7 @@ function applyMeta(m) {
   if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
   if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
   if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs);
-  if (avatar && m.skin) buildPlayerMesh(avatar, meta.skin);
+  if (avatar && (m.skin || m.appearance)) buildPlayerMesh(avatar, meta.skin, meta.appearance);
   updateDiamondUI();
 }
 function setFrostChill(on) {
@@ -5058,11 +5067,92 @@ function skinPreviewSvg(id) {
   }
   return s + '</svg>';
 }
+let shopSubTab = 'skins';
+let previewSkinId = null;
+let previewMountId = '';
+let customDraft = null;
+const SKIN_RARITY_META = {
+  common:    { label: '普通', color: '#94a3b8' },
+  rare:      { label: '稀有', color: '#60a5fa' },
+  epic:      { label: '史詩', color: '#c084fc' },
+  legendary: { label: '傳說', color: '#facc15' },
+  mythic:    { label: '神話', color: '#f43f5e' },
+};
+function setShopSubTab(sub) {
+  shopSubTab = sub;
+  for (const b of document.querySelectorAll('#shopSubTabs .shopSubTab')) b.classList.toggle('active', b.dataset.sub === sub);
+  for (const p of document.querySelectorAll('.shopSubPane')) p.classList.toggle('hidden', p.dataset.subpane !== sub);
+  if (sub === 'custom') {
+    previewSkinId = 'default';
+    previewMountId = '';
+    if (!customDraft) customDraft = normalizeAppearance(meta.appearance);
+    renderCustomizerPane();
+  } else if (sub === 'mounts') {
+    previewMountId = previewMountId || meta.equippedMount || 'sky_bird';
+  } else if (sub === 'skins') {
+    previewMountId = '';
+  }
+  syncShopTurntable();
+}
+function syncShopTurntable() {
+  const cv = $('shop3dCanvas');
+  if (!cv) return;
+  const activeSkin = previewSkinId || validSkin(meta.skin);
+  const activeAp = customDraft || normalizeAppearance(meta.appearance);
+  const activeMount = previewMountId || '';
+  shopTurntable.mountCanvas(cv);
+  shopTurntable.setPreview({ skinId: activeSkin, appearance: activeAp, mountId: activeMount });
+  const badge = $('shop3dStatusBadge');
+  const info = $('shop3dPreviewInfo');
+  const sk = SKINS[activeSkin] || SKINS.default;
+  const ownedSkins = meta.ownedSkins || ['default'];
+  const isTrySkin = activeSkin !== validSkin(meta.skin);
+  const mt = activeMount ? MOUNTS[activeMount] : null;
+  if (badge) {
+    if (shopSubTab === 'custom') badge.textContent = '✨ 捏外形即時預覽（免費）';
+    else if (mt) badge.textContent = '🐉 試騎預覽：' + mt.name;
+    else if (isTrySkin) badge.textContent = ownedSkins.includes(activeSkin) ? '👗 預覽已擁有造型' : '✨ 免費試穿未擁有造型';
+    else badge.textContent = '✅ 目前裝備中：' + sk.name;
+  }
+  if (info) {
+    if (mt) info.textContent = mt.icon + ' ' + mt.name + ' · ' + mt.desc;
+    else if (shopSubTab === 'custom') info.textContent = '自由調整髮型、五官、配色與頭飾，完全免費並即時同步給隊友！';
+    else info.textContent = sk.name + '：' + sk.desc;
+  }
+}
+function renderCustomizerPane() {
+  const root = $('customizerRoot');
+  if (!root) return;
+  if (!customDraft) customDraft = normalizeAppearance(meta.appearance);
+  const d = customDraft;
+  const pills = (field, list) => list.map((it) => '<button type="button" class="custPill' + (d[field] === it.id ? ' active' : '') + '" data-custfield="' + field + '" data-custval="' + it.id + '">' + esc(it.name) + '</button>').join('');
+  const swatches = (field, list) => list.map((hex) => '<button type="button" class="custSwatch' + (d[field].toLowerCase() === hex.toLowerCase() ? ' active' : '') + '" data-custfield="' + field + '" data-custval="' + hex + '" style="background:' + hex + '" title="' + hex + '"></button>').join('');
+  root.innerHTML = ''
+    + '<div class="custActions"><button type="button" class="custSaveBtn" id="custSaveBtn"' + (lobbyBusy ? ' disabled' : '') + '>💾 儲存並套用外觀（免費）</button><button type="button" class="custRandBtn" id="custRandBtn">🎲 隨機搭配</button></div>'
+    + '<div class="custSection"><div class="custLabel"><span>💇 髮型</span><span>免費</span></div><div class="custPills">' + pills('hairStyle', APPEARANCE_HAIR_STYLES) + '</div></div>'
+    + '<div class="custSection"><div class="custLabel"><span>😊 五官表情</span></div><div class="custPills">' + pills('face', APPEARANCE_FACES) + '</div></div>'
+    + '<div class="custSection"><div class="custLabel"><span>👑 頭飾</span></div><div class="custPills">' + pills('headwear', APPEARANCE_HEADWEAR) + '</div></div>'
+    + '<div class="custSection"><div class="custLabel"><span>🎨 膚色</span></div><div class="custSwatches">' + swatches('skinTone', APPEARANCE_SKIN_TONES) + '</div></div>'
+    + '<div class="custSection"><div class="custLabel"><span>🖌️ 髮色</span></div><div class="custSwatches">' + swatches('hairColor', APPEARANCE_HAIR_COLORS) + '</div></div>'
+    + '<div class="custSection"><div class="custLabel"><span>👕 上衣顏色（探險家造型）</span></div><div class="custSwatches">' + swatches('shirtColor', APPEARANCE_SHIRT_COLORS) + '</div></div>'
+    + '<div class="custSection"><div class="custLabel"><span>👖 褲子顏色（探險家造型）</span></div><div class="custSwatches">' + swatches('pantsColor', APPEARANCE_PANTS_COLORS) + '</div></div>';
+}
 function setLobbyTab(t) {
   lobbyTab = t;
+  const isShopTab = t === 'skins' || t === 'shop';
   for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.classList.toggle('active', b.dataset.tab === t);
-  for (const p of lobbyEl.querySelectorAll('.lobbyPane')) p.classList.toggle('hidden', p.dataset.pane !== t);
+  for (const p of lobbyEl.querySelectorAll('.lobbyPane')) {
+    const show = isShopTab ? p.dataset.pane === 'skins' : p.dataset.pane === t;
+    p.classList.toggle('hidden', !show);
+  }
   if (t === 'class') renderLobbyClassPane();
+  if (isShopTab) {
+    if (t === 'shop') setShopSubTab('gacha');
+    else setShopSubTab(shopSubTab === 'gacha' || shopSubTab === 'supply' ? 'skins' : shopSubTab);
+    requestAnimationFrame(() => { shopTurntable.resize(); syncShopTurntable(); });
+  } else {
+    shopTurntable.stop();
+  }
   $('lobbyErr').textContent = '';
 }
 for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click', () => setLobbyTab(b.dataset.tab));
@@ -5152,17 +5242,26 @@ function renderLobby() {
   renderPlayerColorRow();
   renderMountShop();
   const owned = meta.ownedSkins || ['default'];
+  const curPrev = previewSkinId || validSkin(meta.skin);
   $('skinGrid').innerHTML = SKIN_IDS.map((id) => {
     const s = SKINS[id];
+    const rm = SKIN_RARITY_META[s.rarity || 'common'] || SKIN_RARITY_META.common;
     const has = owned.includes(id);
     const eq = validSkin(meta.skin) === id;
-    let btn;
-    if (eq) btn = '<button type="button" class="skinBtn" disabled>✔ 使用中</button>';
-    else if (has) btn = '<button type="button" class="skinBtn equip" data-skin="' + id + '" data-skinact="equip"' + (lobbyBusy ? ' disabled' : '') + '>換上</button>';
-    else btn = '<button type="button" class="skinBtn" data-skin="' + id + '" data-skinact="buy"' + ((meta.diamonds || 0) < s.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎 ' + s.cost + '</button>';
-    return '<div class="skinCard' + (eq ? ' equipped' : '') + '" data-skincard="' + id + '">' + (eq ? '<span class="eqTag2">使用中</span>' : '') + skinPreviewSvg(id)
-      + '<b>' + esc(s.name) + '</b><div class="skinDesc">' + esc(s.desc) + '</div>' + btn + '</div>';
+    const prev = curPrev === id;
+    let actBtn;
+    if (eq) actBtn = '<button type="button" class="skBtnEq" disabled>✔ 使用中</button>';
+    else if (has) actBtn = '<button type="button" class="skBtnEq" data-skin="' + id + '" data-skinact="equip"' + (lobbyBusy ? ' disabled' : '') + '>換上</button>';
+    else actBtn = '<button type="button" class="skBtnBuy" data-skin="' + id + '" data-skinact="buy"' + ((meta.diamonds || 0) < s.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎' + s.cost + '</button>';
+    return '<div class="skinCard3d rar-' + (s.rarity || 'common') + (eq ? ' equipped' : '') + (prev ? ' previewing' : '') + '" data-tryskin="' + id + '">'
+      + '<div class="skTopRow"><span class="skRarTag" style="color:' + rm.color + '">' + rm.label + '</span>' + (eq ? '<span class="skEqBadge">裝備中</span>' : (has ? '<span class="skEqBadge">已擁有</span>' : '')) + '</div>'
+      + '<div class="skTitle">' + esc(s.name) + '</div>'
+      + '<div class="skDesc">' + esc(s.desc) + '</div>'
+      + '<div class="skActRow"><button type="button" class="skBtnTry" data-tryskin="' + id + '">👁 試穿</button>' + actBtn + '</div>'
+      + '</div>';
   }).join('');
+  renderCustomizerPane();
+  if (lobbyOpen && (lobbyTab === 'skins' || lobbyTab === 'shop')) syncShopTurntable();
 }
 function items0Rarity() {
   const bag = normalizeTowerGearBag(meta.towerGearBag);
@@ -5219,7 +5318,7 @@ function renderMountShop() {
       : has
         ? '<button type="button" data-equipmount="' + mt.id + '"' + (lobbyBusy ? ' disabled' : '') + '>裝備此坐騎</button>'
         : '<button type="button" data-buymount="' + mt.id + '"' + (dia < mt.cost || lobbyBusy ? ' disabled' : '') + '>購買 💎 ' + mt.cost + '</button>';
-    return '<div class="supplyCard mountCard' + (eq ? ' on' : '') + '" data-mountcard="' + mt.id + '"><div class="cIco">' + mt.icon + '</div><b>' + esc(mt.name) + ' · ' + mt.cost + '💎</b><small>' + esc(mt.desc) + '</small>' + btn + '</div>';
+    return '<div class="supplyCard mountCard' + (eq ? ' on' : '') + (previewMountId === mt.id ? ' previewing' : '') + '" data-trymount="' + mt.id + '"><div class="cIco">' + mt.icon + '</div><b>' + esc(mt.name) + ' · ' + mt.cost + '💎</b><small>' + esc(mt.desc) + '</small><div class="skActRow"><button type="button" class="skBtnTry" data-trymount="' + mt.id + '">👁 試騎</button>' + btn + '</div></div>';
   }).join('');
 }
 // ---------- 🌌 大廳永久科技樹：方案 A 放射星盤（星座連線） ----------
@@ -5656,6 +5755,7 @@ function openLobby(opts = {}) {
   lobbyEl.classList.remove('hidden');
   joinEl.classList.add('hidden');
   if (lobbyFromGame) { hudEl.classList.add('hidden'); clearHeldButtons(); keysClear(); if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } if (invOpen) toggleInventory(false); closeSettings(); }
+  if (opts.tab === 'skins' || opts.tab === 'shop') lobbyStation = 'shop';
   setLobbyTab(opts.tab || 'home');
   renderLobby();
   refreshLobbyProfile();
@@ -5666,6 +5766,7 @@ function closeLobbyToGame() {
   lobbyPostGame = false;
   lobbyBannerText = '';
   lobbyEl.classList.add('hidden');
+  shopTurntable.stop();
   hudEl.classList.remove('hidden');
   if (wasPost) {
     if (gs.over) send({ type: 'restart' });
@@ -5701,7 +5802,7 @@ async function lobbyAction(kind, payload) {
       try { d = await r.json(); } catch {}
       if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
       if (!d.ok) $('lobbyErr').textContent = d.error || '無法完成，請稍後再試';
-      else audio.playSfx(kind === 'skin' ? 'lootPickup' : 'socketCore', { level: 3 });
+      else audio.playSfx(kind === 'skin' ? 'skinEquip' : (kind === 'appearance' ? 'customApply' : 'socketCore'), { level: 3 });
       if (d.ok && d.result && d.result.action === 'fuse') lastFuseResult = d.result;
     } else if (kind === 'loadout') {
       meta.towerLoadout = normalizeLoadout(payload.loadout, hub.cleared);
@@ -5711,8 +5812,13 @@ async function lobbyAction(kind, payload) {
         await new Promise((res) => setTimeout(res, 120));
       }
       audio.playSfx('placeTower');
-    } else if ((kind === 'color' || kind === 'buy_mount' || kind === 'equip_mount' || kind === 'reset_tech') && hasJoined && ws && ws.readyState === 1) {
-      send({ type: 'guest_meta', action: kind, color: payload.color, mountId: payload.mountId });
+    } else if ((kind === 'color' || kind === 'appearance' || kind === 'buy_mount' || kind === 'equip_mount' || kind === 'reset_tech') && hasJoined && ws && ws.readyState === 1) {
+      if (kind === 'appearance') {
+        meta.appearance = normalizeAppearance(payload.appearance);
+        if (avatar) buildPlayerMesh(avatar, meta.skin, meta.appearance);
+        audio.playSfx('customApply');
+      }
+      send({ type: 'guest_meta', action: kind, color: payload.color, mountId: payload.mountId, appearance: payload.appearance });
       await new Promise((res) => setTimeout(res, 200));
     } else if (kind === 'gear' && hasJoined && ws && ws.readyState === 1) {
       send({ type: 'guest_meta', action: 'gear', gear: payload });
@@ -7358,7 +7464,12 @@ function updateStageResult() {
   $('srAuto').textContent = left > 0 ? left + ' 秒後自動返回主城安全島' : '正在返回主城安全島…';
   if (el.classList.contains('hidden')) {
     if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
-    el.classList.remove('hidden');
+    const mine = res.kind === 'victory' ? ((res.rewards || []).find((r) => r.id === me.id) || (res.rewards || [])[0]) : null;
+    if (mine && mine.gear && (mine.gear.rarity === 'epic' || mine.gear.rarity === 'legendary' || mine.gear.rarity === 'mythic')) {
+      openLootSpotlight([mine.gear], () => el.classList.remove('hidden'));
+    } else {
+      el.classList.remove('hidden');
+    }
   }
 }
 $('srReturnBtn').addEventListener('click', () => send({ type: 'return_hub' }));
@@ -7693,7 +7804,12 @@ async function hubShopAction(payload) {
       try { d = await r.json(); } catch {}
       if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
       if (!d.ok) $('lobbyErr').textContent = d.error || '無法完成，請稍後再試';
-      else { if (d.result && d.result.action === 'chest') { lastChestResult = d.result; audio.playSfx('lootPickup', { level: 3 }); } else audio.playSfx('socketCore', { level: 3 }); }
+      else {
+        if (d.result && d.result.action === 'chest') {
+          lastChestResult = d.result;
+          openGachaRoulette({ chestId: d.result.chestId, gear: d.result.gear, autoDismantled: d.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } });
+        } else audio.playSfx('socketCore', { level: 3 });
+      }
     } else if (hasJoined && ws && ws.readyState === 1) {
       send({ type: 'guest_meta', action: 'shop', shop: payload });
       await new Promise((res) => setTimeout(res, 200));
@@ -7716,6 +7832,69 @@ lobbyEl.addEventListener('click', (e) => {
   if (ch) { hubShopAction({ action: 'chest', chestId: ch.dataset.chest }); return; }
   const sp = e.target.closest('button[data-supply]');
   if (sp) { hubShopAction({ action: 'supply', supplyId: sp.dataset.supply }); return; }
+  const subBtn = e.target.closest('.shopSubTab[data-sub]');
+  if (subBtn) { audio.playSfx('uiClick'); setShopSubTab(subBtn.dataset.sub); return; }
+  if (e.target.closest('#shop3dResetViewBtn')) { audio.playSfx('uiClick'); shopTurntable.resetView(); return; }
+  if (e.target.closest('#shop3dResetWearBtn')) {
+    audio.playSfx('uiClick');
+    previewSkinId = validSkin(meta.skin);
+    previewMountId = '';
+    customDraft = normalizeAppearance(meta.appearance);
+    renderLobby();
+    syncShopTurntable();
+    return;
+  }
+  const cf = e.target.closest('[data-custfield]');
+  if (cf) {
+    audio.playSfx('uiClick', { pitch: 1.08 });
+    if (!customDraft) customDraft = normalizeAppearance(meta.appearance);
+    customDraft[cf.dataset.custfield] = cf.dataset.custval;
+    previewSkinId = 'default';
+    renderCustomizerPane();
+    syncShopTurntable();
+    return;
+  }
+  if (e.target.closest('#custRandBtn')) {
+    audio.playSfx('uiClick', { pitch: 1.2 });
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    customDraft = normalizeAppearance({
+      hairStyle: pick(APPEARANCE_HAIR_STYLES).id,
+      hairColor: pick(APPEARANCE_HAIR_COLORS),
+      face: pick(APPEARANCE_FACES).id,
+      skinTone: pick(APPEARANCE_SKIN_TONES),
+      shirtColor: pick(APPEARANCE_SHIRT_COLORS),
+      pantsColor: pick(APPEARANCE_PANTS_COLORS),
+      headwear: pick(APPEARANCE_HEADWEAR).id,
+    });
+    previewSkinId = 'default';
+    renderCustomizerPane();
+    syncShopTurntable();
+    return;
+  }
+  if (e.target.closest('#custSaveBtn')) {
+    const ap = normalizeAppearance(customDraft || meta.appearance);
+    meta.appearance = ap;
+    if (avatar) buildPlayerMesh(avatar, meta.skin, ap);
+    lobbyAction('appearance', { appearance: ap });
+    return;
+  }
+  const trySk = e.target.closest('[data-tryskin]');
+  if (trySk && !e.target.closest('button[data-skin]')) {
+    audio.playSfx('uiClick');
+    previewSkinId = trySk.dataset.tryskin;
+    previewMountId = '';
+    renderLobby();
+    syncShopTurntable();
+    return;
+  }
+  const tryMt = e.target.closest('[data-trymount]');
+  if (tryMt && !e.target.closest('button[data-buymount]') && !e.target.closest('button[data-equipmount]')) {
+    audio.playSfx('uiClick');
+    previewMountId = tryMt.dataset.trymount;
+    renderLobby();
+    syncShopTurntable();
+    return;
+  }
   const stg = e.target.closest('button[data-stage]');
   if (stg) {
     send({ type: 'select_stage', stage: stg.dataset.stage });
@@ -8112,7 +8291,8 @@ $('tradeBagSearch')?.addEventListener('input', (e) => {
 });
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
-if (params.get('debug') === '1') window.__voxelTest = { getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+initShopOverlays();
+if (params.get('debug') === '1') window.__voxelTest = { shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------
@@ -8716,10 +8896,13 @@ function handleCropMessages(m) {
       harvestBurstFx();
       if (m.by === me.id) audio.playSfx('harvestBurst'); else audio.playSfx('lootPickup', { level: 4 });
       return true;
-    case 'harvest_result':
+    case 'harvest_result': {
       applyCropInfo(m);
-      showHarvestModal(m);
+      const gearList = (m.gears || []).map((x) => x && (x.gear || x)).filter(Boolean);
+      const shownSpot = openLootSpotlight(gearList, () => showHarvestModal(m));
+      if (!shownSpot) showHarvestModal(m);
       return true;
+    }
     case 'harvest_rejected': showMsg(m.reason); return true;
     case 'harvest_return_update':
     case 'harvest_return_votes':

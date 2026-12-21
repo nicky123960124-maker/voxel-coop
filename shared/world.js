@@ -1842,3 +1842,31 @@ export const AURA_COMBO_BONUS = 0.40;
 export function getCombosForTower(towerType) {
   return TOWER_COMBOS.filter((c) => c.towers.includes(towerType));
 }
+
+// ---------- 三職業武器系統（劍士／盾兵／工程師）＋敲擊升級錘 ----------
+export const CLASS_IDS = ['swordsman', 'shieldbearer', 'engineer'];
+export const DEFAULT_CLASS = 'swordsman';
+export const CLASS_MAX_LEVEL = 5;
+export const CLASS_DEFS = {
+  swordsman: { id: 'swordsman', name: '劍士', icon: '🗡️', weapon: '能量巨劍', color: '#f87171', skill: '斬殺揮砍',
+    desc: '左鍵揮砍前方近中距離敵人，造成高額百分比最大血量傷害（Boss／菁英折減）。' },
+  shieldbearer: { id: 'shieldbearer', name: '盾兵', icon: '🛡️', weapon: '能量巨盾', color: '#fbbf24', skill: '震盪盾擊',
+    desc: '左鍵釋放堅壁力場，暫時定身周圍怪物（Boss 時間減半）。' },
+  engineer: { id: 'engineer', name: '工程師', icon: '🔧', weapon: '超頻脈衝扳手', color: '#22d3ee', skill: '超頻脈衝',
+    desc: '左鍵釋放超頻脈衝，加速周圍防禦塔攻速（同塔重複施放只刷新時間）。' },
+};
+export const validClass = (c) => (CLASS_IDS.includes(c) ? c : DEFAULT_CLASS);
+// 職業技能各等級數值（Lv.1 → Lv.5，關卡內用金幣升級）
+export function classSkillStats(cls, level) {
+  const lv = Math.max(1, Math.min(CLASS_MAX_LEVEL, Math.round(Number(level) || 1)));
+  const k = lv - 1;
+  if (cls === 'shieldbearer') return { level: lv, cd: +(7 - 0.3 * k).toFixed(2), radius: +(5.5 + 0.4 * k).toFixed(2), root: +(2.5 + 0.4 * k).toFixed(2), rootBoss: +(1.25 + 0.2 * k).toFixed(2) };
+  if (cls === 'engineer') return { level: lv, cd: +(8 - 0.3 * k).toFixed(2), radius: +(6.5 + 0.4 * k).toFixed(2), haste: +(0.5 + 0.1 * k).toFixed(2), duration: +(5 + 0.6 * k).toFixed(2) };
+  return { level: lv, cd: +(2.0 - 0.08 * k).toFixed(2), range: +(4.8 + 0.35 * k).toFixed(2), pct: +(0.18 + 0.02 * k).toFixed(3), pctBoss: +(0.035 + 0.004 * k).toFixed(3) };
+}
+// 升級到下一級所需金幣（Lv1→2 … Lv4→5）
+export const CLASS_UPGRADE_COSTS = [150, 250, 400, 600];
+export function classUpgradeCost(level) {
+  const lv = Math.max(1, Math.round(Number(level) || 1));
+  return lv >= CLASS_MAX_LEVEL ? 0 : CLASS_UPGRADE_COSTS[lv - 1];
+}

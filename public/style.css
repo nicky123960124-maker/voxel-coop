@@ -1657,3 +1657,38 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   .ppTowersGrid { grid-template-columns: 1fr; }
   .tradeOfferGrid { grid-template-columns: 1fr; }
 }
+
+/* ---------- 三職業武器系統＋敲擊升級錘 ---------- */
+.classPanel { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: flex-end; padding-right: 3vw; background: linear-gradient(90deg, rgba(2, 6, 23, 0.55), rgba(2, 6, 23, 0.15)); }
+.classPanel.upgradeMode { justify-content: center; padding-left: 0; }
+#classPanel .classCard { width: min(720px, 46vw); } #classPanel:not(.upgradeMode) .clsPrevCanvas { width: 140px; height: 94px; }
+.classPanel.hidden { display: none; }
+.classCard { width: min(980px, 94vw); max-height: 90vh; overflow: auto; background: linear-gradient(160deg, #0f172a, #1e293b); border: 2px solid #38bdf8; border-radius: 14px; padding: 16px 20px; color: #e2e8f0; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.classHead { display: flex; align-items: center; gap: 12px; }
+.classHead h2 { margin: 0; flex: 1; font-size: 24px; }
+.clsGold { font-weight: bold; color: #fde047; font-size: 18px; }
+.clsClose { background: #334155; color: #fff; border: 0; border-radius: 8px; font-size: 18px; padding: 4px 10px; cursor: pointer; }
+.clsHint { color: #cbd5e1; margin: 8px 0 12px; }
+.clsGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 760px) { .clsGrid { grid-template-columns: 1fr; } }
+.clsCard { background: rgba(15, 23, 42, 0.85); border: 2px solid #334155; border-top: 5px solid var(--cc, #38bdf8); border-radius: 12px; padding: 12px; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.clsCard.sel { border-color: var(--cc, #38bdf8); box-shadow: 0 0 0 2px var(--cc, #38bdf8), 0 0 22px color-mix(in srgb, var(--cc, #38bdf8) 50%, transparent); }
+.clsCard h3 { margin: 0; font-size: 22px; color: var(--cc, #fff); }
+.clsCard h3 small { font-size: 12px; color: #e2e8f0; }
+.clsIco { font-size: 34px; line-height: 1; }
+.clsWpn { font-size: 13px; color: #fde68a; }
+.clsCard p { margin: 0; font-size: 13px; color: #cbd5e1; min-height: 36px; }
+.clsCard ul { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; text-align: left; }
+.clsCard li { padding: 2px 6px; border-bottom: 1px dashed rgba(148,163,184,.25); }
+.clsNext { font-size: 12px; color: #86efac; text-align: left; }
+.clsPrev { display: flex; justify-content: center; }
+.clsPrevCanvas { width: 180px; height: 120px; background: radial-gradient(circle, rgba(56,189,248,.18), rgba(15,23,42,0)); border-radius: 8px; }
+.clsBtn { margin-top: auto; padding: 8px 10px; border-radius: 8px; border: 0; font-weight: bold; font-size: 15px; cursor: pointer; background: var(--cc, #38bdf8); color: #0f172a; }
+.clsBtn.up { background: #22c55e; color: #052e16; }
+.clsBtn:disabled { background: #475569; color: #cbd5e1; cursor: default; }
+#hubClassBtn { position: fixed; left: 50%; top: 92px; transform: translateX(-50%); z-index: 30; padding: 8px 16px; border-radius: 999px; border: 2px solid #fbbf24; background: rgba(15,23,42,.85); color: #fde68a; font-weight: bold; font-size: 16px; cursor: pointer; }
+#hubClassBtn.hidden { display: none; }
+.slotCd { position: absolute; left: 0; right: 0; bottom: 0; top: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.slotCd i { position: absolute; left: 0; right: 0; top: 0; height: 0; background: rgba(2, 6, 23, 0.62); display: block; }
+.classSlot { position: relative; }
+.clsSlotIco { font-size: 26px; line-height: 30px; display: inline-block; }

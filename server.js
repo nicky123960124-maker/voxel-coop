@@ -27,6 +27,7 @@ import {
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
   TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
+  CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
 } from './shared/world.js';
 import * as db from './db.js';
 
@@ -165,7 +166,8 @@ function publicMob(m) {
 }
 function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
-    gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
+    gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1,
+    playerClass: validClass(p.playerClass), classLevels: classLevelsOf(p), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
     color: playerColorOf(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
 }
@@ -178,7 +180,7 @@ function publicTower(t) {
     branch: t.branch || null,
     targetPriority: t.targetPriority || 'default',
     gears,
-    stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted,
+    stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, overclock: (t.overclockLeft || 0) > 0 || undefined,
     damage: r2(towerDamage(t)), paidCost: t.paidCost,
     aura: auraBuffs.get(t.id) || undefined,
     auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null) : undefined,
@@ -429,6 +431,7 @@ function recomputePath() {
   }
 }
 function placeMob(m, facingDir = 1) {
+  if (m.debugStill) { m.x = m.debugX; m.z = m.debugZ; return; }
   const pt = pointAtProgress(m.progress, m.islandId || 0);
   m.x = pt.x + -pt.dz * m.lane;
   m.z = pt.z + pt.dx * m.lane;
@@ -551,7 +554,7 @@ function bossSkillEvent(m, skill, extra = {}) {
 }
 function bossTick(sdt) {
   // 砲台被震地麻痺的計時
-  for (const t of towers) if (t.stunLeft > 0) t.stunLeft = Math.max(0, t.stunLeft - sdt);
+  for (const t of towers) { if (t.stunLeft > 0) t.stunLeft = Math.max(0, t.stunLeft - sdt); if (t.overclockLeft > 0) { t.overclockLeft = Math.max(0, t.overclockLeft - sdt); if (t.overclockLeft <= 0) t.overclockHaste = 0; } }
   const bosses = mobs.filter((m) => m.boss);
   // 極寒領主：寒霜光環（被麻痺的塔也一起標記）
   const frosts = bosses.filter((m) => m.kind === 'boss_frost');
@@ -986,7 +989,7 @@ function recordTowerDamage(by, amount) {
   st.total += n;
   if (n > st.maxHit) st.maxHit = n;
 }
-function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
+function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
   const _tsBefore = (m.hp || 0) + (m.shield || 0);
   dmg = Math.max(1, Math.round(dmg));
@@ -998,7 +1001,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null) {
     if (m.staticLeft > 0 && typeof by === 'string' && by.startsWith('tower:') && towerById.get(by.slice(6))?.type === 'tesla') vuln = Math.max(vuln, 0.2);
     if (vuln > 0) dmg = dmg * (1 + vuln);
   }
-  if (m.armor > 0) {
+  if (m.armor > 0 && !trueDmg) {
     const effArmor = (m.chillLeft > 0 || m.freezeLeft > 0 || m.markLeft > 0 || m.armorBreakLeft > 0) ? m.armor * 0.5 : m.armor;
     dmg = dmg * (1 - effArmor);
   }
@@ -1127,11 +1130,11 @@ function equipWeapon(p, msg) {
   if (it.slot === 'melee') { p.inventory.push(p.equippedBlade); p.equippedBlade = it; }
   else { p.inventory.push(p.equippedGun); p.equippedGun = it; }
   send(p.ws, invPayload(p));
-  broadcast({ type: 'player_equip', id: p.id, gunType: p.equippedGun.weaponType, gunLevel: p.equippedGun.level, bladeLevel: p.equippedBlade.level, item: it });
+  broadcast({ type: 'player_equip', id: p.id, gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1, item: it });
 }
 // 在防禦塔詳情介面 [E] 中用強化鎚升級指定防禦塔等級
-function upgradeTower(p, msg) {
-  const reject = (reason) => send(p.ws, { type: 'upgrade_rejected', reason });
+function upgradeTower(p, msg, onReject = null) {
+  const reject = (reason) => { if (onReject) onReject(reason); send(p.ws, { type: 'upgrade_rejected', reason }); };
   if (game.gameover) return reject('遊戲已結束');
   const maxDist = SOCKET_RANGE + 3.5;
   const t = msg.towerId ? towers.find((tw) => tw.id === msg.towerId) : null;
@@ -1159,6 +1162,125 @@ function upgradeTower(p, msg) {
   if (t.type === 'barracks') syncBarracksSoldiers(t);
   send(p.ws, invPayload(p));
   broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), towers: towers.map(publicTower) });
+}
+
+
+// ==================== 三職業武器系統（劍士／盾兵／工程師）＋敲擊升級錘 ====================
+// 職業：主城（大廳）自由選擇，出征進入關卡後鎖定；技能等級每場從 Lv.1 開始，關卡內用金幣升級。
+const classLocked = () => game.phase === 'combat' || game.phase === 'victory' || game.phase === 'gameover';
+function classLevelsOf(p) {
+  const src = (p && p.classLevels) || {};
+  const out = {};
+  for (const c of CLASS_IDS) out[c] = Math.max(1, Math.min(CLASS_MAX_LEVEL, Math.round(Number(src[c]) || 1)));
+  return out;
+}
+const activeClassOf = (p) => validClass(classLocked() && p.lockedClass ? p.lockedClass : p.playerClass);
+function classStatePayload(p) {
+  const cls = activeClassOf(p);
+  const levels = classLevelsOf(p);
+  const now = Date.now();
+  const cdLeft = {};
+  for (const c of CLASS_IDS) cdLeft[c] = Math.max(0, Math.round(((p.classCdUntil && p.classCdUntil[c]) || 0) - now));
+  return { type: 'class_state', id: p.id, playerClass: cls, chosenClass: validClass(p.playerClass), locked: classLocked(), levels, cdLeft, gold: Math.floor(p.gold || 0) };
+}
+function broadcastClassState() { for (const p of players.values()) send(p.ws, classStatePayload(p)); }
+function selectClass(p, msg) {
+  const cls = CLASS_IDS.includes(msg.cls) ? msg.cls : null;
+  if (!cls) return send(p.ws, { type: 'class_rejected', reason: '未知的職業' });
+  if (classLocked()) { send(p.ws, classStatePayload(p)); return send(p.ws, { type: 'class_rejected', reason: '已進入關卡，本場職業分工已鎖定，回到主城後才能更換職業' }); }
+  p.playerClass = cls;
+  scheduleSave(p, 300);
+  broadcast({ type: 'player_class', id: p.id, playerClass: cls });
+  send(p.ws, classStatePayload(p));
+}
+function upgradeClassSkill(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'class_upgrade_rejected', reason });
+  if (game.phase !== 'combat') return reject('職業技能強化只能在關卡戰鬥中使用金幣升級');
+  const cls = CLASS_IDS.includes(msg.cls) ? msg.cls : activeClassOf(p);
+  p.classLevels = classLevelsOf(p);
+  const lv = p.classLevels[cls];
+  if (lv >= CLASS_MAX_LEVEL) return reject('此職業技能已達最高等級 Lv.' + CLASS_MAX_LEVEL);
+  const cost = classUpgradeCost(lv);
+  if ((p.gold || 0) < cost) return reject('金幣不足，升級需要 ' + cost + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
+  p.gold -= cost;
+  p.classLevels[cls] = lv + 1;
+  send(p.ws, invPayload(p));
+  send(p.ws, classStatePayload(p));
+  send(p.ws, { type: 'class_skill_upgraded', cls, level: lv + 1, cost });
+}
+const overclockFactor = (t) => ((t.overclockLeft || 0) > 0 ? 1 + (t.overclockHaste || 0.5) : 1);
+function useClassSkill(p, dir) {
+  if (game.phase !== 'combat' || game.gameover) return;
+  const cls = activeClassOf(p);
+  const lv = classLevelsOf(p)[cls];
+  const st = classSkillStats(cls, lv);
+  const now = Date.now();
+  p.classCdUntil = p.classCdUntil || {};
+  const until = p.classCdUntil[cls] || 0;
+  if (now < until - 60) { send(p.ws, { type: 'class_cd', cls, left: until - now }); return; }
+  p.classCdUntil[cls] = now + Math.round(st.cd * 1000);
+  const flat = dir ? norm({ x: dir.x, y: 0, z: dir.z }) : { x: -Math.sin(p.yaw || 0), z: -Math.cos(p.yaw || 0) };
+  if (cls === 'swordsman') {
+    const hits = [];
+    for (const m of [...mobs]) {
+      if (m._dead) continue;
+      const dx = m.x - p.x, dz = m.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > st.range + mobRadius(m) * 0.5) continue;
+      if (Math.abs(m.y - p.y) > 4) continue;
+      const dot = dist < 0.6 ? 1 : (dx * flat.x + dz * flat.z) / dist;
+      if (dot < Math.cos((150 * Math.PI) / 180 / 2)) continue; // 前方 150° 扇形＋貼身周圍
+      const elite = isEliteOrBoss(m) || isHeavyMob(m.kind);
+      const pct = elite ? st.pctBoss : st.pct;
+      const dmg = Math.max(1, Math.round((m.maxHp || m.hp || 1) * pct));
+      damageMob(p.id, m, dmg, elite, 0, 'class_slash', true);
+      hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), pct: Math.round(pct * 1000) / 10, elite });
+    }
+    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), dir: { x: r2(flat.x), z: r2(flat.z) }, range: st.range, hits, cd: st.cd });
+  } else if (cls === 'shieldbearer') {
+    const rooted = [];
+    for (const m of mobs) {
+      if (m._dead) continue;
+      if (Math.hypot(m.x - p.x, m.z - p.z) > st.radius + mobRadius(m) * 0.5) continue;
+      const dur = (m.boss || isEliteOrBoss(m)) ? st.rootBoss : st.root;
+      m.rootLeft = Math.max(m.rootLeft || 0, dur);
+      m.shieldRootLeft = Math.max(m.shieldRootLeft || 0, dur);
+      rooted.push(m.id);
+    }
+    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: st.radius, rooted, root: st.root, cd: st.cd });
+  } else {
+    const buffed = [];
+    for (const t of towers) {
+      if (Math.hypot(t.x - p.x, t.z - p.z) > st.radius) continue;
+      // 同一座塔重複吃 buff：只刷新持續時間，加成取較高者，不無限疊加
+      t.overclockHaste = (t.overclockLeft || 0) > 0 ? Math.max(t.overclockHaste || 0, st.haste) : st.haste;
+      t.overclockLeft = st.duration;
+      buffed.push(t.id);
+    }
+    broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: st.radius, towers: buffed, haste: st.haste, duration: st.duration, cd: st.cd });
+    broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) });
+  }
+  send(p.ws, classStatePayload(p));
+}
+// 敲擊升級錘：對準防禦塔敲擊直接升級（沿用原本升級規則：優先消耗強化鎚，否則 120G）
+function hammerHit(p, msg) {
+  const reject = (reason, extra = {}) => send(p.ws, { type: 'hammer_result', ok: false, towerId: msg.towerId || null, reason, ...extra });
+  if (game.phase !== 'combat') return reject('只能在關卡中使用升級錘');
+  if (game.gameover) return reject('遊戲已結束');
+  const t = msg.towerId ? towers.find((tw) => tw.id === msg.towerId) : null;
+  if (!t) return reject('請對準防禦塔敲擊');
+  if (Math.hypot(p.x - t.x, p.z - t.z) > SOCKET_RANGE + 3.5) return reject('離防禦塔太遠，請靠近後再敲');
+  if ((t.level || 1) >= TOWER_MAX_LEVEL) return reject('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL, { maxed: true });
+  if ((t.level || 1) === TOWER_BRANCH_LEVEL && !t.branch && TOWER_BRANCHES[t.type] && TOWER_BRANCHES[t.type].a && TOWER_BRANCHES[t.type].b) {
+    return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 升級分支', { branchNeeded: true });
+  }
+  const before = t.level || 1;
+  let reason = '';
+  // 借用 upgradeTower 的完整規則；攔截它的拒絕原因轉成敲擊結果
+  const origSend = null;
+  upgradeTower(p, { towerId: t.id }, (r) => { reason = r; });
+  if ((t.level || 1) > before) send(p.ws, { type: 'hammer_result', ok: true, towerId: t.id, level: t.level });
+  else reject(reason || '無法升級');
 }
 
 // ---------- 防禦塔升級分支（Lv5 二選一） ----------
@@ -2383,7 +2505,7 @@ function towerTick(dt, now) {
     const by = 'tower:' + t.id;
 
     if (t.type === 'spikes') {
-      t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
+      t.cd -= (t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt) * overclockFactor(t);
       if (t.cd > 0) continue;
       const inRange = mobs.filter((m) => !(m.charmedLeft > 0) && !m.flying && Math.hypot(m.x - t.x, m.z - t.z) <= st.range);
       if (inRange.length >= 2 && hasTr(st, 'spike_shock')) {
@@ -2503,7 +2625,7 @@ function towerTick(dt, now) {
       if (!target || m.progress > target.progress) { target = m; bestD = d; }
     }
     if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
-    t.cd -= t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt;
+    t.cd -= (t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt) * overclockFactor(t);
     if (!target || t.cd > 0) continue;
     let shotCd = (t.auraHasteLeft || 0) > 0 ? Math.max(0.05, +(st.cooldown / 1.12).toFixed(3)) : st.cooldown;
     // 🔫 機槍塔專屬三件套變化（classic 過熱連射 / varA 鎮壓風暴 / varB 曳光齊射 / hybrid 全彈壓制）
@@ -3524,7 +3646,7 @@ async function savePlayer(p) {
   p.bestKills = Math.max(p.bestKills || 0, p.kills || 0);
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -4004,6 +4126,8 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; }
+  for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; }
   const prevPhase = game.phase;
   initWorld();
   resetPlayersForNewRun();
@@ -4015,6 +4139,7 @@ function returnToHub(reason = '') {
     savePlayer(p);
   }
   broadcast({ type: 'hub_returned', reason, prevPhase, ...gameInfo() });
+  broadcastClassState();
 }
 
 function selectStage(p, msg) {
@@ -4046,6 +4171,8 @@ function cancelLaunch(p) {
 
 // 倒數結束：進入關卡戰鬥，怪物島升起，套用開局補給
 function beginStageCombat() {
+  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = validClass(p.playerClass); }
+  broadcastClassState();
   const id = game.launchStage;
   const st = STAGES[id] || STAGES.endless;
   const carryLandmarkSeed = game.landmarkSeed;
@@ -4545,7 +4672,7 @@ wss.on('connection', (ws) => {
       const id = nextId++;
       const s = SPAWNS[(id - 1) % SPAWNS.length];
       const guestStarter = [makeStarterTowerGear()];
-      me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'rifle', hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
+      me = { id, name, ws, x: s[0], z: s[1], y: FLOOR_Y, yaw: -Math.PI / 2, weapon: 'class', playerClass: DEFAULT_CLASS, classLevels: { swordsman: 1, shieldbearer: 1, engineer: 1 }, classCdUntil: {}, hp: 100, kills: 0, gold: START_GOLD, lastShot: 0, lastMelee: 0,
         inventory: [], equippedGun: makeLootItem('weapon', 1, 'rifle'), equippedBlade: makeLootItem('weapon', 1, 'blade'),
         damageDealt: 0, towerStats: {}, accountKey: null, bestWave: 0, bestKills: 0, bestDamage: 0, saveTimer: null, joining: true,
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
@@ -4580,6 +4707,7 @@ wss.on('connection', (ws) => {
               pending.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, pending.towerGearBag);
               pending.clearedStages = normalizeClearedStages(profile.clearedStages);
               pending.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
+              pending.playerClass = validClass(profile.playerClass);
               pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount; pending.mailbox = Array.isArray(profile.mailbox) ? profile.mailbox : [];
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
@@ -4622,6 +4750,8 @@ wss.on('connection', (ws) => {
           playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '' });
         if (pending.accountKey) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點
         if (pending.loginGiftDelivered) send(ws, { type: 'mail_received', title: '🎁 登入福利：50,000 鑽石' });
+        if (classLocked() && !pending.lockedClass) pending.lockedClass = validClass(pending.playerClass);
+        send(ws, classStatePayload(pending));
         broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
       })();
       return;
@@ -4636,8 +4766,7 @@ wss.on('connection', (ws) => {
       const trialOk = game.stage === 'sky_islands' && game.phase === 'combat' && (me.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) > 0;
       me.mounted = msg.mounted === true && (ownMount || trialOk);
       if (me.mounted) me.y = Math.max(FLOOR_Y - 4, Math.min(FLOOR_Y + 16, me.y));
-      if (msg.weapon === 'blade') me.weapon = 'blade';
-      else if (['rifle', 'shotgun', 'sniper', 'gun'].includes(msg.weapon)) me.weapon = me.equippedGun.weaponType;
+      me.weapon = msg.weapon === 'hammer' ? 'hammer' : 'class';
       return;
     }
     if (msg.type === 'respawn') { me.hp = me.maxHp || 100; return; }
@@ -4754,6 +4883,23 @@ wss.on('connection', (ws) => {
       send(me.ws, { type: 'debug_towers', auraVersion, towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, x: t.x, z: t.z, ownerId: t.ownerId, stats: towerStatsOf(t), aura: auraBuffs.get(t.id) || null })) });
       return;
     }
+    if (DEBUG && msg.type === 'debug_spawn_mob') {
+      const kind = MOB_TYPES[msg.kind] ? msg.kind : 'slime';
+      const before = new Set(mobs.map((q) => q.id));
+      if (msg.kind === 'boss') spawnBoss(Number(msg.wave) || 10); else spawnMob(kind, Number(msg.wave) || 1);
+      const nm = mobs.find((q) => !before.has(q.id));
+      if (nm && Number.isFinite(msg.x) && Number.isFinite(msg.z)) { nm.x = msg.x; nm.z = msg.z; nm.debugX = msg.x; nm.debugZ = msg.z; if (msg.still) { nm.debugStill = true; nm.speed = 0; } }
+      if (nm && msg.hp) { nm.hp = nm.maxHp = Number(msg.hp); }
+      send(me.ws, { type: 'debug_spawned', mob: nm ? { id: nm.id, kind: nm.kind, hp: nm.hp, maxHp: nm.maxHp, x: nm.x, z: nm.z } : null });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_class_info') {
+      send(me.ws, { type: 'debug_class_info', playerClass: activeClassOf(me), chosenClass: me.playerClass, locked: classLocked(), levels: classLevelsOf(me), gold: me.gold, phase: game.phase,
+        mobs: mobs.map((q) => ({ id: q.id, kind: q.kind, boss: !!q.boss, hp: q.hp, maxHp: q.maxHp, x: q.x, z: q.z, rootLeft: q.rootLeft || 0 })),
+        towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, branch: t.branch || null, x: t.x, z: t.z, cd: t.cd, overclockLeft: t.overclockLeft || 0, overclockHaste: t.overclockHaste || 0 })) });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_set_tower') { const t = towers.find((tw) => tw.id === msg.towerId); if (t) { if (msg.level) t.level = msg.level; if (msg.branch !== undefined) t.branch = msg.branch; broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) }); } return; }
     if (DEBUG && msg.type === 'debug_state') { send(ws, { type: 'debug_state', tickStats: { count: tickStats.count, avgMs: tickStats.count ? +(tickStats.sumMs / tickStats.count).toFixed(3) : 0, maxMs: +tickStats.maxMs.toFixed(3) }, unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink, allIslandsConnected: allIslandsConnected(), islands: publicIslands(), spawners: game.activeSpawners.map((sp) => ({ wave: sp.wave, left: sp.queue.length })), mobs: mobs.map((m) => ({ id: m.id, wave: m.wave, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, slow: m.slowLeft || 0, freeze: m.freezeLeft || 0 })), towers: towers.map(publicTower), bosses: mobs.filter((m) => m.boss).map((m) => ({ id: m.id, islandId: m.islandId || 0, kind: m.kind, hp: m.hp, maxHp: m.maxHp, shield: m.shield, shieldMax: m.shieldMax, shieldUsed: m.shieldUsed, skillCd: m.skillCd, wave: m.wave, tier: m.tier, progress: m.progress })), drops: lootDrops.map(publicDrop), waveQuotas: [...waveDropQuota.entries()], gameSpeed: game.gameSpeed, endlessWave: game.endlessWave, inventories: [...players.values()].map((p) => ({ id: p.id, name: p.name, gold: p.gold, inv: p.inventory, gun: p.equippedGun, blade: p.equippedBlade, dmg: p.damageDealt, account: p.accountKey })) }); return; }
     if (msg.type === 'remove_tile') { removeTile(me, msg); return; }
     if (msg.type === 'remove_tower') { removeTower(me, msg); return; }
@@ -4762,23 +4908,16 @@ wss.on('connection', (ws) => {
     if (msg.type === 'next_wave') { callNextWave(me); return; }
     if (msg.type === 'continue_after_island') { continueAfterIsland(me); return; }
 
-    if (msg.type === 'shoot' || msg.type === 'melee') {
-      const origin = vec(msg.origin), dir0 = vec(msg.dir);
-      if (!origin || !dir0 || me.hp <= 0) return;
-      const dir = norm(dir0);
-      const now = Date.now();
-      if (msg.type === 'shoot') {
-        const gcd = (WEAPON_DEFS[me.equippedGun.weaponType] || WEAPON_DEFS.rifle).fireCd * 1000;
-        // 射速節流：完整冷卻的 90%（容忍少量網路抖動，但擋掉瞬間雙發；原本 70%）
-        if (now - me.lastShot < Math.max(80, gcd * 0.9)) return;
-        me.lastShot = now;
-        handleShot(me, origin, dir);
-      } else {
-        if (now - me.lastMelee < 250) return;
-        me.lastMelee = now;
-        handleMelee(me, origin, dir);
-      }
+    if (msg.type === 'shoot' || msg.type === 'melee' || msg.type === 'class_skill') {
+      // 舊槍械／光劍已移除：任何攻擊鍵都視為「職業技能」（快捷鍵 1）
+      if (me.hp <= 0) return;
+      const dir0 = vec(msg.dir);
+      useClassSkill(me, dir0 ? norm(dir0) : null);
+      return;
     }
+    if (msg.type === 'hammer_hit') { hammerHit(me, msg); return; }
+    if (msg.type === 'select_class') { selectClass(me, msg); return; }
+    if (msg.type === 'upgrade_class_skill') { upgradeClassSkill(me, msg); return; }
     } catch (err) {
       console.error('[ws] message handler error:', msg && msg.type, err);
     }

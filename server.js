@@ -3252,12 +3252,14 @@ async function handleAuth(req, res, mode) {
       if (acc) return json(res, 409, { ok: false, error: '這個帳號已經有人用了，請改用「登入」或換個名字' });
       const created = await db.createAccount(key, name, db.hashPassword(pw));
       if (!created) return json(res, 409, { ok: false, error: '這個帳號已經有人用了' });
-      return json(res, 200, { ok: true, registered: true, token: db.signToken(key), profile: profileOut(created) });
+      const giftNew = await ensureLoginGiftMail(key);
+      return json(res, 200, { ok: true, registered: true, token: db.signToken(key), profile: profileOut(giftNew.profile || created), loginGift: giftNew.delivered });
     }
     // login
     if (!acc) return json(res, 404, { ok: false, error: '找不到這個帳號，請先按「註冊新帳號」' });
     if (!db.verifyPassword(pw, acc.passwordHash)) return json(res, 401, { ok: false, error: '密碼錯誤' });
-    return json(res, 200, { ok: true, registered: false, token: db.signToken(key), profile: profileOut(acc) });
+    const giftLogin = await ensureLoginGiftMail(key);
+    return json(res, 200, { ok: true, registered: false, token: db.signToken(key), profile: profileOut(giftLogin.profile || acc), loginGift: giftLogin.delivered });
   } catch (e) {
     console.error('[auth] error:', e.message);
     return json(res, 500, { ok: false, error: '伺服器資料庫暫時無法使用，請稍後再試或用訪客模式' });
@@ -3270,12 +3272,51 @@ async function handleProfile(req, res) {
   try {
     const online = [...players.values()].find((q) => q.accountKey === key);
     if (online && !online.metaBusy) await savePlayer(online); // 大廳顯示最新鑽石
-    const acc = await db.getAccount(key);
+    let acc = await db.getAccount(key);
     if (!acc) return json(res, 404, { ok: false, error: '找不到帳號' });
-    return json(res, 200, { ok: true, token: auth.replace(/^Bearer\s+/i, ''), profile: profileOut(acc) });
+    const giftProf = await ensureLoginGiftMail(key); // 記住登入的自動登入也算登入
+    if (giftProf.profile) acc = { ...giftProf.profile, passwordHash: acc.passwordHash };
+    return json(res, 200, { ok: true, token: auth.replace(/^Bearer\s+/i, ''), profile: profileOut(acc), loginGift: giftProf.delivered });
   } catch { return json(res, 500, { ok: false, error: '資料庫暫時無法使用' }); }
 }
 
+
+// ---------- 登入福利郵件：每個帳號第一次登入時自動寄一封 50,000 鑽石（每帳號限一次） ----------
+const LOGIN_GIFT_MAIL_ID = 'welcome_50k_diamonds_20261221';
+const LOGIN_GIFT_DIAMONDS = 50000;
+// 以帳號存檔中的 mail_grants（已發放活動 ID 清單）防重，而不是看信箱裡還有沒有這封信；
+// 即使玩家領完或信件被移除，重登也不會再補發。回傳 { delivered, profile }。
+async function ensureLoginGiftMail(key) {
+  if (!key) return { delivered: false, profile: null };
+  try {
+    let delivered = false;
+    const r = await serializeMeta(key, () => db.updateMeta(key, (meta) => {
+      const grants = Array.isArray(meta.mailGrants) ? meta.mailGrants : [];
+      if (grants.includes(LOGIN_GIFT_MAIL_ID)) return { ok: true };
+      const box = Array.isArray(meta.mailbox) ? meta.mailbox : [];
+      if (!box.some((m) => m && m.id === LOGIN_GIFT_MAIL_ID)) {
+        box.unshift({
+          id: LOGIN_GIFT_MAIL_ID,
+          title: '🎁 登入福利：50,000 鑽石',
+          body: '歡迎來到方塊小島！這是送給你的 50,000 鑽石登入福利，點下方「領取獎品」即可入帳。每個帳號限領一次。',
+          from: '系統',
+          createdAt: new Date().toISOString(),
+          claimed: false,
+          rewards: { diamonds: LOGIN_GIFT_DIAMONDS },
+        });
+        delivered = true;
+      }
+      meta.mailbox = box;
+      meta.mailGrants = [...grants, LOGIN_GIFT_MAIL_ID];
+      return { ok: true };
+    }));
+    if (!r || !r.ok) return { delivered: false, profile: null };
+    return { delivered, profile: r.profile || null };
+  } catch (e) {
+    console.error('[mail] login gift failed:', e.message);
+    return { delivered: false, profile: null };
+  }
+}
 // 大廳：科技樹升級 / 造型購買與裝備（用登入權杖驗證）
 const metaChains = new Map(); // 同一帳號的請求排隊
 function serializeMeta(key, fn) {
@@ -3969,8 +4010,11 @@ wss.on('connection', (ws) => {
         if (msg.token && !key) send(ws, { type: 'auth_expired' });
         if (key) {
           try {
-            const acc = await db.getAccount(key);
+            let acc = await db.getAccount(key);
             if (acc) {
+              const giftJoin = await ensureLoginGiftMail(key);
+              if (giftJoin.profile) acc = { ...giftJoin.profile, passwordHash: acc.passwordHash };
+              pending.loginGiftDelivered = giftJoin.delivered;
               profile = profileOut(acc);
               pending.accountKey = key; pending.name = cleanName(acc.username) || name;
               pending.bestWave = profile.bestWave; pending.bestKills = profile.bestKills; pending.bestDamage = profile.bestDamage;
@@ -4025,6 +4069,8 @@ wss.on('connection', (ws) => {
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
           playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '' });
+        if (pending.accountKey) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點
+        if (pending.loginGiftDelivered) send(ws, { type: 'mail_received', title: '🎁 登入福利：50,000 鑽石' });
         broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
       })();
       return;

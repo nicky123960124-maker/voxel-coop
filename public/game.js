@@ -7972,8 +7972,15 @@ function applyCropInfo(c) {
   cropState.beanMilestone = c.beanMilestone || 0;
   cropState.endlessEnded = !!c.endlessEnded;
   cropState.harvestClaims = c.harvestClaims || {};
+  if (Array.isArray(c.harvestReturnVotes)) {
+    cropState.returnVotes = c.harvestReturnVotes;
+    cropState.returnVoteNames = c.harvestReturnVoteNames || [];
+    cropState.returnTotal = c.harvestReturnTotal || 0;
+    cropState.returnWaiting = c.harvestReturnWaiting || [];
+  }
   syncCropVisual();
   updateHarvestBanner();
+  if (!$('harvestModal').classList.contains('hidden')) updateHarvestVoteUi();
 }
 function ensureCropRoot() {
   if (cropRoot || !window.CropModels) return;
@@ -8045,22 +8052,38 @@ function updateCropPrompt() {
   if (cropRoot && cropRoot.visible && me.id && nearCropClient() && !seedPanelOpen && $('harvestModal').classList.contains('hidden')) {
     if (!cropState.seedId && hub.phase === 'combat') txt = '🌱 按 [E] 種下難度種子';
     else if (cropState.seedId && hub.phase === 'harvest' && !cropClaimedByMe()) txt = cropState.endlessEnded ? '🫘 按 [E] 收成無盡魔豆樹獎勵' : '🎉 按 [E] 收成你的豐收獎勵！';
+    else if (cropState.seedId && hub.phase === 'harvest' && cropClaimedByMe()) txt = '🏠 按 [E] 重新打開豐收結算視窗，按同意返回主城';
     else if (cropState.seedId && hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) txt = '🫘 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收獎勵';
   }
   if (txt !== cropPromptSig) { cropPromptSig = txt; el.textContent = txt; el.classList.toggle('hidden', !txt); }
+}
+function harvestVoteSummary() {
+  const votes = cropState.returnVotes || [];
+  const total = cropState.returnTotal || 0;
+  return { n: votes.length, total, mine: votes.includes(me.id) };
 }
 function updateHarvestBanner() {
   const el = $('harvestBanner');
   if (!el) return;
   let txt = '';
+  let clickable = false;
   if (hub.phase === 'harvest' && cropState.seedId) {
-    if (cropState.endlessEnded) txt = cropClaimedByMe() ? '🫘 無盡挑戰結束！收成完畢，可按「返回主城」' : '🫘 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！';
-    else txt = cropClaimedByMe() ? '🌾 已收成豐收獎勵！可按開獎視窗的「返回主城安全島」' : '🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！';
-  } else if (hub.phase === 'combat' && !cropState.seedId && hub.stage) {
-    txt = '';
+    const v = harvestVoteSummary();
+    const tree = cropState.endlessEnded ? '魔豆樹' : '大樹';
+    if (cropClaimedByMe()) {
+      if (v.total > 1) txt = v.mine
+        ? '🌾 ' + v.n + '/' + v.total + ' 位玩家已同意返回主城，等待其他玩家…'
+        : '🌾 已收成豐收獎勵！' + (v.n > 0 ? v.n + '/' + v.total + ' 位玩家已同意返回主城，' : '') + '請打開結算視窗按「同意返回主城」（點這裡或靠近' + tree + '按 [E]）';
+      else txt = '🌾 已收成豐收獎勵！點這裡或靠近' + tree + '按 [E] 打開結算視窗返回主城';
+      clickable = true;
+    } else {
+      txt = cropState.endlessEnded ? '🫘 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！' : '🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！';
+      if (v.total > 1 && v.n > 0) txt += '　🌾 ' + v.n + '/' + v.total + ' 位玩家已同意返回主城，領完' + tree + '獎勵後請按同意';
+    }
   }
   if (el.textContent !== txt) el.textContent = txt;
   el.classList.toggle('hidden', !txt);
+  el.classList.toggle('hvClickable', clickable);
 }
 let cropClock = 0;
 function updateCrop(dt, t) {
@@ -8230,11 +8253,36 @@ function showHarvestModal(m) {
     if (k < 1) hvCountAnim = requestAnimationFrame(step);
   };
   step();
-  $('hvWait').textContent = '';
   $('hvContinueBtn').classList.toggle('hidden', !(m.kind === 'endless' && hub.phase === 'combat'));
+  updateHarvestVoteUi();
+}
+function updateHarvestVoteUi() {
+  const btn = $('hvReturnBtn'), wait = $('hvWait');
+  if (!btn || !wait) return;
+  const endlessMid = hub.phase !== 'harvest';
+  btn.classList.remove('hidden');
+  if (endlessMid) { btn.textContent = '🏠 返回主城安全島'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
+  const v = harvestVoteSummary();
+  const total = Math.max(1, v.total || 1);
+  btn.classList.toggle('hvAgreed', v.mine && total > 1);
+  if (total <= 1) { btn.textContent = '🏠 返回主城安全島'; wait.textContent = ''; return; }
+  if (v.mine) btn.textContent = '✅ 已同意返回主城（' + v.n + ' / ' + total + '），等待其他玩家…';
+  else btn.textContent = '🏠 同意返回主城（' + v.n + ' / ' + total + '）';
+  const agreed = (cropState.returnVoteNames || []).map((n) => '✅ ' + n);
+  const waiting = (cropState.returnWaiting || []).map((w) => (w.claimed ? '⏳ ' : '🎁 未領獎 ') + w.name);
+  let t = '';
+  if (agreed.length) t += '已同意：' + agreed.join('、');
+  if (waiting.length) t += (t ? '　' : '') + '等待：' + waiting.join('、');
+  if (v.mine) t += (t ? '\n' : '') + '（再按一次可取消同意）全員同意後才會一起返回主城初始點';
+  else t += (t ? '\n' : '') + '所有人都按「同意返回主城」後，才會一起返回主城初始點';
+  wait.textContent = t;
 }
 function hideHarvestModal() { $('harvestModal').classList.add('hidden'); }
 $('hvReturnBtn').addEventListener('click', () => send({ type: 'return_hub' }));
+if ($('harvestBanner')) $('harvestBanner').addEventListener('click', () => {
+  if (hub.phase !== 'harvest' || !cropClaimedByMe()) return;
+  send({ type: 'harvest_reopen' });
+});
 $('hvContinueBtn').addEventListener('click', () => hideHarvestModal());
 
 function handleCropMessages(m) {
@@ -8269,8 +8317,14 @@ function handleCropMessages(m) {
       return true;
     case 'harvest_rejected': showMsg(m.reason); return true;
     case 'harvest_return_update':
-      $('hvWait').textContent = '⏳ ' + (m.byName || '玩家') + ' 想返回主城（' + m.votes + '/' + m.need + '），等全員收成或全員按下返回即可回城';
-      showMsg('🏠 ' + (m.byName || '玩家') + ' 想返回主城（' + m.votes + '/' + m.need + '）');
+    case 'harvest_return_votes':
+      applyCropInfo(m);
+      updateHarvestVoteUi();
+      updateHarvestBanner();
+      if (m.type === 'harvest_return_votes' && m.byName && hub.phase === 'harvest') {
+        const v = harvestVoteSummary();
+        showMsg('🏠 ' + m.byName + (m.cancelled ? ' 取消了同意返回主城' : ' 同意返回主城') + '（' + v.n + '/' + v.total + '）');
+      }
       return true;
   }
   return false;

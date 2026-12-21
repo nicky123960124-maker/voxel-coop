@@ -99,7 +99,7 @@ const game = {
   result: null, resultLeft: 0, retreatVotes: new Set(),
   // 🌱 難度種子 / 作物成長 / 豐收
   seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
-  harvestClaims: new Map(), harvestReturns: new Set(),
+  harvestClaims: new Map(), harvestReturnVotes: new Set(), // 🏠 豐收後返回主城：全員同意制
 };
 function initWorld() {
   const t = createInitialTiles();
@@ -120,7 +120,7 @@ function initWorld() {
   game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
   game.seedId = null; game.seedBy = ''; game.cropStage = 0; game.beanMilestone = 0; game.beanBloomUntilWave = 0; game.endlessEnded = false;
-  game.harvestClaims = new Map(); game.harvestReturns = new Set();
+  game.harvestClaims = new Map(); game.harvestReturnVotes = new Set();
   game.monsterTiles = new Set();
   game.difficulty = null;
 }
@@ -4556,12 +4556,12 @@ function cropInfo() {
   const claims = {};
   for (const p of players.values()) {
     const c = game.harvestClaims.get(cropKey(p));
-    claims[p.id] = isBeanRun() ? (c ? [...c] : []) : !!(c && c.done);
+    claims[p.id] = isBeanRun() ? (c && c.done ? [...c.done] : []) : !!(c && c.done);
   }
   return {
     seedId: game.seedId, seedBy: game.seedBy || '', seedName: s ? s.name : '', seedIcon: s ? s.icon : '', seedDiff: s ? s.diff : '',
     seedHpMult: s ? s.hpMult : 1, cropStage: game.cropStage || 0, beanMilestone: game.beanMilestone || 0,
-    endlessEnded: !!game.endlessEnded, harvestClaims: claims, harvestReturns: [...game.harvestReturns],
+    endlessEnded: !!game.endlessEnded, harvestClaims: claims, ...harvestVoteInfo(),
   };
 }
 function refreshCropStage(reason = '') {
@@ -4612,16 +4612,18 @@ function harvestCrop(p) {
   const key = cropKey(p);
   if (game.phase === 'harvest' && !game.endlessEnded) {
     const c = game.harvestClaims.get(key);
-    if (c && c.done) return reject('你已經收成過這次的豐收獎勵了！');
+    if (c && c.done) { if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
     const diamonds = harvestDiamondsFor(game.stage, game.seedId);
     const { gears, autoTotal } = grantHarvestGears(p, seedGearCount(game.seedId), 0);
     p.diamonds = (p.diamonds || 0) + diamonds;
-    game.harvestClaims.set(key, { done: true });
+    const claimRec = { done: true };
+    game.harvestClaims.set(key, claimRec);
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
     const online = onlinePlayers();
     const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
     const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo() };
+    claimRec.result = { ...payload };
     send(p.ws, { type: 'harvest_result', ...payload });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, ...cropInfo() });
     for (const q of players.values()) savePlayer(q);
@@ -4629,12 +4631,14 @@ function harvestCrop(p) {
   }
   if (isBeanRun() && (game.phase === 'combat' || (game.phase === 'harvest' && game.endlessEnded))) {
     const reached = beanMilestonesReached();
-    const claimed = game.harvestClaims.get(key) || new Set();
+    const prevRec = game.harvestClaims.get(key);
+    const claimed = (prevRec && prevRec.done) || new Set();
     const pending = [];
     for (let k = 1; k <= reached; k++) if (!claimed.has(k * BEAN_MILESTONE)) pending.push(k * BEAN_MILESTONE);
     const endBonus = game.endlessEnded && !claimed.has(-1);
     if (!pending.length && !endBonus) {
       if (reached <= 0 && !game.endlessEnded) return reject('無盡魔豆樹每撐過 5 波（第 5、10、15… 波）開花時才能收成階段豐收獎');
+      if (game.phase === 'harvest' && prevRec && prevRec.result) return send(p.ws, { type: 'harvest_result', ...prevRec.result, reopen: true, ...cropInfo() });
       return reject('你已經領取過目前所有的魔豆樹階段豐收獎勵了！');
     }
     let diamonds = 0; const gears = []; let autoTotal = 0;
@@ -4651,11 +4655,14 @@ function harvestCrop(p) {
       if (!pending.length && w >= 3) { const r = grantHarvestGears(p, 1, w); gears.push(...r.gears); autoTotal += r.autoTotal; }
       claimed.add(-1);
     }
-    game.harvestClaims.set(key, claimed);
+    const beanRec = { done: claimed };
+    game.harvestClaims.set(key, beanRec);
     p.diamonds = (p.diamonds || 0) + diamonds;
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
-    send(p.ws, { type: 'harvest_result', kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal, ...cropInfo() });
+    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal };
+    beanRec.result = beanPayload;
+    send(p.ws, { type: 'harvest_result', ...beanPayload, ...cropInfo() });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', ...cropInfo() });
     savePlayer(p);
     return;
@@ -4671,18 +4678,52 @@ function cropInteract(p, msg) {
   }
   return harvestCrop(p);
 }
+// 🏠 豐收後返回主城：全員同意制
+function harvestClaimedBy(p) {
+  const c = game.harvestClaims.get(cropKey(p));
+  if (!c) return false;
+  if (isBeanRun()) return !!(c.done && c.done.has && c.done.has(-1));
+  return !!c.done;
+}
+function harvestVoteInfo() {
+  const online = onlinePlayers();
+  const ids = new Set(online.map((q) => q.id));
+  for (const id of [...game.harvestReturnVotes]) if (!ids.has(id)) game.harvestReturnVotes.delete(id);
+  const voters = online.filter((q) => game.harvestReturnVotes.has(q.id));
+  return {
+    harvestReturns: voters.map((q) => q.id),
+    harvestReturnVotes: voters.map((q) => q.id),
+    harvestReturnVoteNames: voters.map((q) => q.name),
+    harvestReturnTotal: online.length,
+    harvestReturnWaiting: online.filter((q) => !game.harvestReturnVotes.has(q.id)).map((q) => ({ id: q.id, name: q.name, claimed: harvestClaimedBy(q) })),
+  };
+}
+function broadcastHarvestVotes(byName = '', cancelled = false) {
+  broadcast({ type: 'harvest_return_votes', byName, cancelled, ...harvestVoteInfo(), ...cropInfo() });
+}
+function checkHarvestReturnAll() {
+  if (game.phase !== 'harvest') return false;
+  const online = onlinePlayers();
+  if (online.length > 0 && online.every((q) => game.harvestReturnVotes.has(q.id))) { returnToHub('harvest'); return true; }
+  return false;
+}
 function harvestReturn(p) {
   if (game.phase !== 'harvest') return;
-  const online = onlinePlayers();
-  if (online.length <= 1) { returnToHub('harvest'); return; }
-  game.harvestReturns.add(p.id);
-  const allClaimed = online.every((q) => {
-    const c = game.harvestClaims.get(cropKey(q));
-    return isBeanRun() ? !!c : !!(c && c.done);
-  });
-  const returned = online.filter((q) => game.harvestReturns.has(q.id));
-  if (allClaimed || returned.length >= online.length) { returnToHub('harvest'); return; }
-  broadcast({ type: 'harvest_return_update', votes: returned.length, need: online.length, byName: p.name, ...cropInfo() });
+  if (!harvestClaimedBy(p)) {
+    send(p.ws, { type: 'harvest_rejected', reason: (isBeanRun() ? '🫘 請先到中央魔豆樹按 [E] 收成你的獎勵' : '🌾 請先到中央大樹按 [E] 領取你的豐收獎勵') + '，再按同意返回主城' });
+    return;
+  }
+  let cancelled = false;
+  if (game.harvestReturnVotes.has(p.id)) { game.harvestReturnVotes.delete(p.id); cancelled = true; }
+  else game.harvestReturnVotes.add(p.id);
+  if (checkHarvestReturnAll()) return;
+  broadcastHarvestVotes(p.name, cancelled);
+}
+function harvestReopen(p) {
+  if (game.phase !== 'harvest') return;
+  const c = game.harvestClaims.get(cropKey(p));
+  if (!harvestClaimedBy(p) || !c || !c.result) return send(p.ws, { type: 'harvest_rejected', reason: '請靠近中央大樹按 [E] 先領取你的豐收獎勵' });
+  send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() });
 }
 
 function stageVictory() {
@@ -4691,7 +4732,7 @@ function stageVictory() {
   game.phase = 'harvest'; // 🌱 過關後留在關卡，等玩家到中央作物按 E 親手收成
   game.crystalState = 'shattered';
   mobs = []; game.activeSpawners = []; game.nextWaveIn = 0;
-  game.harvestClaims = new Map(); game.harvestReturns = new Set();
+  game.harvestClaims = new Map(); game.harvestReturnVotes = new Set();
   const clearedNow = st.id;
   const nextId = nextStageOf(clearedNow);
   const perPlayer = [];
@@ -4718,7 +4759,7 @@ function stageGameOver() {
   if (isBeanRun() && game.seedId) {
     // 🌱 無盡模式結束：留在關卡讓玩家去魔豆樹收成
     game.phase = 'harvest'; game.endlessEnded = true;
-    game.harvestReturns = new Set();
+    game.harvestReturnVotes = new Set();
     game.cropStage = computeCropStage();
     game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true };
     game.resultLeft = 0;
@@ -5261,7 +5302,8 @@ wss.on('connection', (ws) => {
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; returnToHub('restart'); } return; }
     if (msg.type === 'select_stage') { selectStage(me, msg); return; }
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
-    if (msg.type === 'return_hub') { requestReturnHub(me); return; }
+    if (msg.type === 'return_hub' || msg.type === 'harvest_return') { requestReturnHub(me); return; }
+    if (msg.type === 'harvest_reopen') { harvestReopen(me); return; }
     if (msg.type === 'stage_cards') { sendStageCards(me); return; }
     if (msg.type === 'inspect_player') { handleInspectPlayer(me, msg); return; }
     if (msg.type === 'trade_request') { handleTradeRequest(me, msg); return; }
@@ -5405,12 +5447,17 @@ wss.on('connection', (ws) => {
     if (me.accountKey) savePlayer(me);
     players.delete(me.id);
     game.retreatVotes.delete(me.id);
+    game.harvestReturnVotes.delete(me.id);
     if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
     broadcast({ type: 'player_leave', id: me.id });
     // 多人撤退投票中有人離線：剩下的人都同意就回城
     if (game.phase === 'combat' && game.retreatVotes.size) {
       const online = onlinePlayers();
       if (online.length && online.every((q) => game.retreatVotes.has(q.id))) returnToHub('retreat');
+    }
+    // 豐收返回同意中有人離線：剩下的人都同意就一起回城
+    if (game.phase === 'harvest') {
+      if (!checkHarvestReturnAll() && onlinePlayers().length) broadcastHarvestVotes(me.name, false);
     }
   });
   ws.on('error', () => {});

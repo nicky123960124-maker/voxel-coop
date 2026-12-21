@@ -168,7 +168,7 @@ function towerListHtml() {
 }
 function mobListHtml() {
   const mkBtn = (m) => '<button type="button" class="cxItem' + (m.kind === selMob ? ' sel' : '') + '" data-cxmob="' + m.kind + '">'
-    + '<span class="cxItemIco">' + mobSvg(m.kind) + '</span><span class="cxItemTxt"><b>' + esc(m.name) + '</b><small>' + esc(m.region) + (m.flying ? ' · 🪽' : '') + '</small></span></button>';
+    + '<span class="cxItemIco">' + mobSvg(m.kind) + '</span><span class="cxItemTxt"><b>' + esc(m.name) + '</b><small>' + esc(m.region) + (m.flying ? ' · 🕊️' : '') + '</small></span></button>';
   const base = MOBS.filter((m) => m.group === 'base').map(mkBtn).join('');
   const regional = MOBS.filter((m) => m.group === 'regional').map(mkBtn).join('');
   const boss = Object.values(BOSS_DEFS).map((b) => '<button type="button" class="cxItem boss' + (b.kind === selMob ? ' sel' : '') + '" data-cxmob="' + b.kind + '">'
@@ -256,7 +256,7 @@ function mobDetailHtml(kind) {
     if (m.burnImmune) extraStats.push(['元素免疫', '🔥 免疫燃燒']);
     return '<div class="cxDHead"><div class="cxDIco mob">' + mobSvg(m.kind) + '</div><div class="cxDTitle"><h2>' + esc(m.name) + '</h2>'
       + '<div class="cxBadges"><span class="cxBadge region" style="--rc:' + (m.regionColor || '#38bdf8') + '">' + esc(m.region) + '</span>'
-      + '<span class="cxBadge' + (m.flying ? ' fly' : '') + '">' + (m.flying ? '🪽 飛行怪' : '🚶 地面怪') + '</span>'
+      + '<span class="cxBadge' + (m.flying ? ' fly' : '') + '">' + (m.flying ? '🕊️ 飛行怪' : '🚶 地面怪') + '</span>'
       + (m.group === 'regional' ? '<span class="cxBadge gold">✨ 地區專屬</span>' : '<span class="cxBadge">基礎怪物</span>') + '</div></div></div>'
       + '<p class="cxDesc">' + esc(m.trait) + '</p>'
       + '<div class="cxStats"><div class="cxStat"><span>基礎血量</span><b>' + m.hp + '</b></div><div class="cxStat"><span>移動速度</span><b>' + m.speed + '</b></div>'

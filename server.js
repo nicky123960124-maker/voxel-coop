@@ -2981,7 +2981,7 @@ function towerTick(dt, now) {
       const effRange = (flyingPick && m.flying) ? st.range * 1.15 : st.range;
       if (!st.globalRange && d > effRange) continue;
       if (flyingPick) {
-        // 🪽 優先攻擊飛行中敵人；若射程內沒有飛行怪則自動退回最前面，不會停火
+        // 🕊️ 優先攻擊飛行中敵人；若射程內沒有飛行怪則自動退回最前面，不會停火
         if (!target || (!!m.flying && !target.flying) || (!!m.flying === !!target.flying && m.progress > target.progress)) { target = m; bestD = d; }
         continue;
       }

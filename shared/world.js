@@ -415,7 +415,7 @@ export const GEAR_TEMPLATES = {
   barracks_fortress: { id: 'barracks_fortress', trait: 'bar_shockwave', towerType: 'barracks', name: '震地戰靴', icon: '🥾', desc: '【士兵塔專屬】玩法：士兵每第 4 次攻擊震擊周圍 2.5 格敵人並減速 1.2 秒（士兵血量 +18%）', soldierHpPct: 0.18 },
   spikes_venom: { id: 'spikes_venom', trait: 'spike_corrode', towerType: 'spikes', name: '腐蝕毒液槽', icon: '🧪', desc: '【地刺專屬】玩法：被刺中的敵人護甲腐蝕 3.5 秒，受到所有塔傷害 +14%（傷害 +6%）', dmgPct: 0.06 },
   spikes_tesla_pad: { id: 'spikes_tesla_pad', trait: 'spike_shock', towerType: 'spikes', name: '高壓感應板', icon: '⚡', desc: '【地刺專屬】玩法：同時刺中 2 名以上敵人時釋放電弧，額外造成 40% 範圍傷害（觸發頻率 +8%）', ratePct: 0.08 },
-  sniper_ricochet: { id: 'sniper_ricochet', trait: 'sniper_bounce', towerType: 'sniper', name: '折射鏡片', icon: '🪞', desc: '【狙擊雷射塔專屬】玩法：雷射擊殺目標後折射到 7 格內血量最高的敵人（70% 傷害）（射程 +6%）', rangePct: 0.06 },
+  sniper_ricochet: { id: 'sniper_ricochet', trait: 'sniper_bounce', towerType: 'sniper', name: '折射鏡片', icon: '💎', desc: '【狙擊雷射塔專屬】玩法：雷射擊殺目標後折射到 7 格內血量最高的敵人（70% 傷害）（射程 +6%）', rangePct: 0.06 },
   sniper_capacitor: { id: 'sniper_capacitor', trait: 'sniper_charge', towerType: 'sniper', name: '蓄能電容', icon: '🔋', desc: '【狙擊雷射塔專屬】玩法：超過 2.5 秒未開火後，下一發雷射傷害 +55% 並必暴擊（暴傷 +20%）', critDmg: 0.20 },
   aura_echo: { id: 'aura_echo', trait: 'aura_crit_share', towerType: 'aura', name: '暴擊共鳴核', icon: '💫', desc: '【光環輔助塔專屬】玩法：光環內的塔暴擊時，周圍友軍塔傷害暫時 +10%（覆蓋半徑 +8%）', rangePct: 0.08 },
   aura_prism: { id: 'aura_prism', trait: 'aura_range_boost', towerType: 'aura', name: '遠距折射陣', icon: '📡', desc: '【光環輔助塔專屬】玩法：為光環內所有友軍塔額外提供 +15% 射程增益（攻速增益 +6%）', ratePct: 0.06 },
@@ -425,7 +425,7 @@ export const GEAR_TEMPLATES = {
   sky_emp: { id: 'sky_emp', trait: 'sky_emp', towerType: 'sky_cannon', name: '高空電磁彈', icon: '📡', desc: '【天空砲專屬】玩法：爆炸對飛行怪額外造成 1.4 秒麻痺減速（傷害 +8%）', dmgPct: 0.08 },
   flame_oil: { id: 'flame_oil', trait: 'flame_oil_pool', towerType: 'flamethrower', name: '焦油噴灑器', icon: '🛢️', desc: '【噴火槍專屬】玩法：噴火在路徑留下 3 秒燃燒焦油，踩上敵人持續灼燒並減速（射程 +6%）', rangePct: 0.06 },
   flame_ash: { id: 'flame_ash', trait: 'flame_ash_burst', towerType: 'flamethrower', name: '餘燼爆燃罐', icon: '🎇', desc: '【噴火槍專屬】玩法：敵人被點燃滿 2 秒後觸發餘燼爆燃（造成 65% 傷害）（傷害 +8%）', dmgPct: 0.08 },
-  charm_mirror: { id: 'charm_mirror', trait: 'charm_split', towerType: 'charm', name: '幻象折鏡', icon: '🪞', desc: '【迷惑塔專屬】玩法：魅惑成功時有 30% 機率同時魅惑 3 格內另一名普通敵人（射程 +8%）', rangePct: 0.08 },
+  charm_mirror: { id: 'charm_mirror', trait: 'charm_split', towerType: 'charm', name: '幻象折鏡', icon: '🔮', desc: '【迷惑塔專屬】玩法：魅惑成功時有 30% 機率同時魅惑 3 格內另一名普通敵人（射程 +8%）', rangePct: 0.08 },
   charm_curse: { id: 'charm_curse', trait: 'charm_detonate', towerType: 'charm', name: '心碎咒印', icon: '💔', desc: '【迷惑塔專屬】玩法：被魅惑敵人結束或陣亡時引爆心靈衝擊（半徑 2.8 格、110% 傷害）（攻速 +8%）', ratePct: 0.08 },
     // === 舊版通用裝備（絕版保留，確保既有玩家已持有/已裝備資料 0 遺失）===
   split_prism: {
@@ -556,7 +556,7 @@ export const TOWER_EXCLUSIVE_SET_VARIANTS = {
   },
   charm: {
     classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.charm, variant: 'classic', tag: '原版 3 件' },
-    varA:    { icon: '🪞', variant: 'varA', tag: '含幻象折鏡', title: '群體叛亂', desc: '雙重魅惑機率提升至 60%，且被魅惑敵人周圍 2.8 格怪物減速 1.5 秒' },
+    varA:    { icon: '🔮', variant: 'varA', tag: '含幻象折鏡', title: '群體叛亂', desc: '雙重魅惑機率提升至 60%，且被魅惑敵人周圍 2.8 格怪物減速 1.5 秒' },
     varB:    { icon: '💔', variant: 'varB', tag: '含心碎咒印', title: '心碎連鎖', desc: '魅惑結束爆發擴大至 3.2 格（120% 傷害），魅惑期間目標受到所有塔傷害 +18%' },
     hybrid:  { icon: '💜', variant: 'hybrid', tag: '折鏡＋咒印融合', title: '鏡像詛咒', desc: '保留被魅惑敵人擋怪能力（最多擋住 3 隻普通怪，不擋 Boss），且其攻擊周圍敵人時附加 15% 易傷咒印（2.5 秒）' },
   },
@@ -1404,7 +1404,7 @@ export const EXCLUSIVE_PAIR_SYNERGIES = {
   ],
   sniper: [
     { id: 'pair_sniper_hunter', items: ['sniper_scope', 'sniper_prism'], icon: '🎯', name: '貫穿標記', desc: '穿透命中的後方敵人也會一併被標記易傷' },
-    { id: 'pair_sniper_domino', items: ['sniper_prism', 'sniper_ricochet'], icon: '🪞', name: '骨牌折射', desc: '折射雷射對殘血敵人造成 +35% 處決傷害' },
+    { id: 'pair_sniper_domino', items: ['sniper_prism', 'sniper_ricochet'], icon: '💎', name: '骨牌折射', desc: '折射雷射對殘血敵人造成 +35% 處決傷害' },
     { id: 'pair_sniper_overdrive', items: ['sniper_scope', 'sniper_capacitor'], icon: '⚡', name: '蓄能鎖定', desc: '蓄能首發命中目標時易傷標記時間加倍至 8 秒' },
   ],
   aura: [
@@ -1430,7 +1430,7 @@ export const EXCLUSIVE_PAIR_SYNERGIES = {
   charm: [
     { id: 'pair_charm_legion', items: ['charm_crown', 'charm_hypno'], icon: '👑', name: '狂亂支配', desc: '被魅惑隊友攻擊力 +30%，魅惑時間再 +0.8 秒' },
     { id: 'pair_charm_vamp', items: ['charm_siphon', 'charm_curse'], icon: '💜', name: '噬魂咒印', desc: '心靈衝擊命中敵人時為附近魅惑隊友回復 8% 最大生命' },
-    { id: 'pair_charm_horde', items: ['charm_crown', 'charm_mirror'], icon: '🪞', name: '幻象叛變', desc: '雙重魅惑觸發機率提升至 48%' },
+    { id: 'pair_charm_horde', items: ['charm_crown', 'charm_mirror'], icon: '🔮', name: '幻象叛變', desc: '雙重魅惑觸發機率提升至 48%' },
   ],
 };
 
@@ -1718,7 +1718,7 @@ export const TARGET_PRIORITIES = [
   { id: 'default',   label: '預設',     icon: '🎯', desc: '均衡模式：標準索敵與穩定射擊' },
   { id: 'first',     label: '最前面',   icon: '🏃', desc: '攔截壓制：優先最前敵人，過半路徑命中施加 0.9 秒緩速' },
   { id: 'strongest', label: '血量最高', icon: '💪', desc: '破甲標記：優先高血量目標，命中附加 3 秒破甲與全隊 +12% 暴擊率' },
-  { id: 'flying',    label: '飛行中',   icon: '🪽', desc: '防空擊墜：對空射程 +15%，命中飛行怪氣流減速並彈跳另一名飛行怪' },
+  { id: 'flying',    label: '飛行中',   icon: '🕊️', desc: '防空擊墜：對空射程 +15%，命中飛行怪氣流減速並彈跳另一名飛行怪' },
 ];
 export const TOWER_NO_ANTI_AIR = new Set(['spikes', 'barracks', 'aura']);
 export function isValidTargetPriority(v) {

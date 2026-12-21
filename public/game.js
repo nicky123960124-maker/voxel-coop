@@ -980,18 +980,30 @@ function makeClassWeapon(kind) {
     glowBox(g, 0.09, 0.065, 0.14, 0, 0, 1.6, 0xff6b4a, 0.62);
     g.scale.set(0.56, 0.56, 0.56);
   } else if (kind === 'shieldbearer') {
-    // 🛡️ 能量巨盾：厚重金邊鳶盾＋藍色能量核心＋十字能量紋
-    g.add(voxel(0.1, 0.1, 0.22, 0x78350f, 0, 0, -0.05));
-    g.add(voxel(0.86, 1.0, 0.1, 0xf59e0b, 0, 0.05, 0.2));
-    g.add(voxel(0.74, 0.88, 0.12, 0x1d4ed8, 0, 0.06, 0.21));
-    g.add(voxel(0.6, 0.42, 0.13, 0x1e3a8a, 0, -0.2, 0.215));
-    g.add(voxel(0.62, 0.1, 0.08, 0xfbbf24, 0, 0.5, 0.25));
-    g.add(voxel(0.3, 0.26, 0.12, 0xf59e0b, 0, -0.52, 0.2));
-    g.add(voxel(0.16, 0.18, 0.13, 0xfbbf24, 0, -0.7, 0.2));
-    glowBox(g, 0.08, 0.78, 0.04, 0, 0.06, 0.285, 0x67e8f9, 1.0);
-    glowBox(g, 0.62, 0.08, 0.04, 0, 0.12, 0.285, 0x67e8f9, 1.0);
-    glowBox(g, 0.22, 0.22, 0.08, 0, 0.12, 0.3, 0xe0f2fe, 1.3);
-    for (const [x, y] of [[-0.33, 0.44], [0.33, 0.44], [-0.33, -0.3], [0.33, -0.3]]) glowBox(g, 0.07, 0.07, 0.05, x, y, 0.27, 0xfde68a, 0.7);
+    // 🛡️ 能量巨盾：背面握把(-Z)＋厚重金邊背板＋藍色盾面＋發光青色十字正面(+Z)，每層嚴格錯開 Z 避免破圖
+    // 背面握把與支架（z ∈ [-0.055, +0.08]）
+    g.add(voxel(0.08, 0.26, 0.07, 0x78350f, 0, 0, -0.02));
+    g.add(voxel(0.08, 0.06, 0.10, 0x57260b, 0, 0.11, 0.03));
+    g.add(voxel(0.08, 0.06, 0.10, 0x57260b, 0, -0.11, 0.03));
+    // 金色外框背板（z ∈ [0.08, 0.16]，Y 區間首尾相接無重疊）
+    g.add(voxel(0.84, 0.88, 0.08, 0xf59e0b, 0, 0.08, 0.12));
+    g.add(voxel(0.56, 0.22, 0.08, 0xf59e0b, 0, -0.47, 0.12));
+    g.add(voxel(0.26, 0.16, 0.08, 0xf59e0b, 0, -0.66, 0.12));
+    // 頂部金飾眉條（z ∈ [0.16, 0.22]）
+    g.add(voxel(0.64, 0.10, 0.06, 0xfbbf24, 0, 0.50, 0.19));
+    // 藍色內盾面（z ∈ [0.16, 0.21]，嚴格位於金背板前方且 Y 不重疊）
+    g.add(voxel(0.70, 0.74, 0.05, 0x1d4ed8, 0, 0.07, 0.185));
+    g.add(voxel(0.44, 0.18, 0.05, 0x1e3a8a, 0, -0.39, 0.185));
+    g.add(voxel(0.18, 0.12, 0.05, 0x1e3a8a, 0, -0.54, 0.185));
+    // 正面發光青色十字紋章（z ∈ [0.2105, 0.2455]，左右橫臂避開豎臂避免共面）
+    glowBox(g, 0.09, 0.76, 0.035, 0, 0.04, 0.228, 0x67e8f9, 1.0);
+    glowBox(g, 0.24, 0.09, 0.035, -0.165, 0.12, 0.228, 0x67e8f9, 1.0);
+    glowBox(g, 0.24, 0.09, 0.035, 0.165, 0.12, 0.228, 0x67e8f9, 1.0);
+    // 中央高亮能量核心（z ∈ [0.2455, 0.2905]）
+    glowBox(g, 0.20, 0.20, 0.045, 0, 0.12, 0.268, 0xe0f2fe, 1.25);
+    // 四角金鉚釘（z ∈ [0.21, 0.25]）
+    for (const [x, y] of [[-0.29, 0.37], [0.29, 0.37], [-0.29, -0.24], [0.29, -0.24]]) glowBox(g, 0.07, 0.07, 0.04, x, y, 0.23, 0xfde68a, 0.7);
+    g.scale.set(0.72, 0.72, 0.72);
   } else if (kind === 'engineer') {
     // 🔧 超頻脈衝扳手：金屬長柄＋能量線圈＋開口鉗頭＋青色脈衝核心
     g.add(voxel(0.12, 0.12, 0.14, 0x0e7490, 0, 0, -0.3));
@@ -1046,7 +1058,7 @@ function makePlayer(name, id, isLocal = false) {
   for (const k of [...CLASS_IDS, 'hammer']) {
     weapons[k] = makeClassWeapon(k);
     weapons[k].position.set(0, -0.55, 0.15);
-    if (k === 'shieldbearer') { weapons[k].position.set(0, -0.5, 0.05); weapons[k].rotation.x = -Math.PI / 2; }
+    if (k === 'shieldbearer') { weapons[k].position.set(-0.08, -0.60, -0.14); weapons[k].rotation.set(Math.PI / 2 - 0.18, 0, 0); }
     parts.armR.add(weapons[k]);
   }
   const label = makeCapsuleLabel(name); label.position.y = 2.2; label.scale.set(1.5, 0.47, 1); g.add(label);
@@ -1186,15 +1198,19 @@ function animatePlayer(p, moving, dt) {
     p.parts.armL.rotation.x = -s * 0.8; p.parts.armL.rotation.z = 0;
     p.parts.armR.rotation.x = -1.35 + Math.sin(p.swing * Math.PI) * 1.5;
     p.parts.armR.rotation.y = 0;
+    p.parts.armR.position.z = 0;
   } else if (p.playerClass === 'shieldbearer') {
-    // 🛡️ 盾兵：左手扶盾，盾擊時向前推出
-    p.parts.armL.rotation.x = -1.2 - Math.sin(p.swing * Math.PI) * 0.4; p.parts.armL.rotation.z = -0.3;
-    p.parts.armR.rotation.x = -1.25 - Math.sin(p.swing * Math.PI) * 0.55;
-    p.parts.armR.rotation.y = 0;
+    // 🛡️ 盾兵：自然舉盾護胸、正面朝外，盾擊時穩步向前推出不穿模
+    const bash = Math.sin(p.swing * Math.PI);
+    p.parts.armL.rotation.x = -0.45 - s * 0.45; p.parts.armL.rotation.z = 0.08;
+    p.parts.armR.rotation.x = -1.35 - bash * 0.25;
+    p.parts.armR.rotation.y = -0.18 + bash * 0.12;
+    p.parts.armR.position.z = bash * 0.22;
   } else {
     p.parts.armL.rotation.x = -s * 0.8; p.parts.armL.rotation.z = 0;
     p.parts.armR.rotation.x = -0.9 - Math.sin(p.swing * Math.PI) * 1.2;
     p.parts.armR.rotation.y = p.swing > 0 ? Math.sin(p.swing * Math.PI) * 1.2 * (p.playerClass === 'engineer' ? 0.5 : 1) : 0;
+    p.parts.armR.position.z = 0;
   }
 }
 
@@ -3513,7 +3529,7 @@ function classPreviewCanvas(cls) {
     w.rotation.set(cls === 'shieldbearer' ? 0 : -0.25, cls === 'shieldbearer' ? 0 : 0.9, cls === 'shieldbearer' ? 0 : -0.9);
     sc.add(w);
     const cam = new THREE.PerspectiveCamera(38, 180 / 120, 0.1, 50);
-    cam.position.set(cls === 'shieldbearer' ? 0 : 0.2, cls === 'shieldbearer' ? 0.1 : 0.6, cls === 'shieldbearer' ? 3.1 : 3.4);
+    cam.position.set(cls === 'shieldbearer' ? 0 : 0.2, cls === 'shieldbearer' ? 0.05 : 0.6, cls === 'shieldbearer' ? 2.3 : 3.4);
     cam.lookAt(0, 0, cls === 'shieldbearer' ? 0.2 : 0.55);
     previewRenderer.render(sc, cam);
     c.getContext('2d').drawImage(previewRenderer.domElement, 0, 0);

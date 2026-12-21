@@ -2234,92 +2234,27 @@ const MOUNT_SPEED_MULT = 1.45;
 let mounted = false;
 let myTrialFlight = 0;
 function currentMountDef() { return MOUNTS[meta.equippedMount] || MOUNTS.sky_bird; }
+// 🐎 坐騎模型改由 public/mount-models.js 模組建構（window.MountModels）；模組尚未載入時退回簡易方塊
 function makeBirdMount(mountId = 'sky_bird') {
+  const MM = window.MountModels;
+  if (MM && MM.buildMount) return MM.buildMount(mountId);
   const g = new THREE.Group();
-  let wingL = null, wingR = null, flames = [];
-  if (mountId === 'frost_dragon') {
-    // 🐉 冰霜幼龍：冰藍龍身、雙角、長尾、冰晶巨翼
-    g.add(voxel(0.76, 0.5, 1.35, 0x0284c7, 0, 0, 0));
-    g.add(voxel(0.56, 0.48, 0.62, 0x38bdf8, 0, 0.36, 0.78));
-    g.add(voxel(0.1, 0.32, 0.1, 0xe0f2fe, -0.2, 0.68, 0.68));
-    g.add(voxel(0.1, 0.32, 0.1, 0xe0f2fe, 0.2, 0.68, 0.68));
-    g.add(voxel(0.08, 0.08, 0.04, 0x67e8f9, -0.18, 0.42, 1.1));
-    g.add(voxel(0.08, 0.08, 0.04, 0x67e8f9, 0.18, 0.42, 1.1));
-    g.add(voxel(0.28, 0.22, 1.05, 0x0369a1, 0, -0.02, -1.05));
-    g.add(voxel(0.62, 0.1, 0.72, 0xbae6fd, 0, 0.28, -0.05));
-    wingL = new THREE.Group(); wingL.position.set(-0.36, 0.18, 0.05);
-    wingL.add(voxel(1.35, 0.09, 0.85, 0x7dd3fc, -0.68, 0, 0));
-    wingL.add(voxel(0.65, 0.07, 0.55, 0xe0f2fe, -1.55, 0.04, -0.14));
-    wingR = new THREE.Group(); wingR.position.set(0.36, 0.18, 0.05);
-    wingR.add(voxel(1.35, 0.09, 0.85, 0x7dd3fc, 0.68, 0, 0));
-    wingR.add(voxel(0.65, 0.07, 0.55, 0xe0f2fe, 1.55, 0.04, -0.14));
-    g.add(wingL, wingR);
-  } else if (mountId === 'mech_jet') {
-    // 🚀 噴射飛行器：體素滑板＋雙側推進引擎＋橘藍尾焰
-    g.add(voxel(0.95, 0.18, 1.35, 0x475569, 0, 0.05, 0));
-    g.add(voxel(0.68, 0.1, 0.95, 0x38bdf8, 0, 0.16, 0.05));
-    g.add(voxel(0.34, 0.34, 0.88, 0x94a3b8, -0.58, 0.12, -0.15));
-    g.add(voxel(0.34, 0.34, 0.88, 0x94a3b8, 0.58, 0.12, -0.15));
-    const fL = voxel(0.24, 0.24, 0.55, 0xf97316, -0.58, 0.12, -0.82);
-    const fR = voxel(0.24, 0.24, 0.55, 0xf97316, 0.58, 0.12, -0.82);
-    g.add(fL, fR); flames.push(fL, fR);
-  } else if (mountId === 'phoenix') {
-    // 🔥 烈焰鳳凰：金紅羽身、鳳冠、三道長尾羽、巨型烈焰翼
-    g.add(voxel(0.75, 0.48, 1.25, 0xdc2626, 0, 0, 0));
-    g.add(voxel(0.52, 0.46, 0.52, 0xf97316, 0, 0.36, 0.72));
-    g.add(voxel(0.16, 0.12, 0.32, 0xfef08a, 0, 0.32, 1.08));
-    g.add(voxel(0.12, 0.36, 0.32, 0xfacc15, 0, 0.68, 0.68)); // 鳳冠
-    g.add(voxel(0.2, 0.08, 1.25, 0xfacc15, 0, 0.06, -1.1));
-    g.add(voxel(0.16, 0.07, 1.05, 0xf97316, -0.28, 0.02, -0.95));
-    g.add(voxel(0.16, 0.07, 1.05, 0xf97316, 0.28, 0.02, -0.95));
-    g.add(voxel(0.62, 0.1, 0.72, 0xfef08a, 0, 0.28, -0.05));
-    wingL = new THREE.Group(); wingL.position.set(-0.35, 0.16, 0.05);
-    wingL.add(voxel(1.4, 0.09, 0.85, 0xf97316, -0.7, 0, 0));
-    wingL.add(voxel(0.75, 0.07, 0.6, 0xfacc15, -1.65, 0.05, -0.1));
-    wingR = new THREE.Group(); wingR.position.set(0.35, 0.16, 0.05);
-    wingR.add(voxel(1.4, 0.09, 0.85, 0xf97316, 0.7, 0, 0));
-    wingR.add(voxel(0.75, 0.07, 0.6, 0xfacc15, 1.65, 0.05, -0.1));
-    g.add(wingL, wingR);
-  } else {
-    // 🦅 蒼穹飛鳥
-    g.add(voxel(0.7, 0.45, 1.1, 0x38bdf8, 0, 0, 0));
-    g.add(voxel(0.5, 0.45, 0.45, 0x7dd3fc, 0, 0.32, 0.62));
-    g.add(voxel(0.16, 0.12, 0.3, 0xfbbf24, 0, 0.28, 0.98));
-    g.add(voxel(0.07, 0.07, 0.04, 0x111827, -0.16, 0.38, 0.84));
-    g.add(voxel(0.07, 0.07, 0.04, 0x111827, 0.16, 0.38, 0.84));
-    g.add(voxel(0.55, 0.08, 0.5, 0x0ea5e9, 0, 0.02, -0.75));
-    g.add(voxel(0.6, 0.1, 0.7, 0xfde68a, 0, 0.26, -0.05));
-    wingL = new THREE.Group(); wingL.position.set(-0.32, 0.12, 0);
-    wingL.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, -0.55, 0, 0));
-    wingL.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, -1.25, 0, -0.08));
-    wingR = new THREE.Group(); wingR.position.set(0.32, 0.12, 0);
-    wingR.add(voxel(1.1, 0.08, 0.7, 0xe0f2fe, 0.55, 0, 0));
-    wingR.add(voxel(0.5, 0.06, 0.45, 0xbae6fd, 1.25, 0, -0.08));
-    g.add(wingL, wingR);
-  }
-  g.position.y = -0.35;
-  g.visible = false;
-  return { group: g, wingL, wingR, flames, mountId, phase: Math.random() * 6 };
+  g.add(voxel(0.7, 0.45, 1.1, 0x38bdf8, 0, 0, 0));
+  g.position.y = -0.35; g.visible = false;
+  return { group: g, mountId, phase: 0 };
 }
 function ensureMountMesh(av, mountId) {
   const id = MOUNTS[mountId] ? mountId : 'sky_bird';
   if (av.bird && av.bird.mountId === id) return av.bird;
-  if (av.bird) av.group.remove(av.bird.group);
+  if (av.bird) { av.group.remove(av.bird.group); disposeObject3D(av.bird.group); }
   av.bird = makeBirdMount(id);
   av.group.add(av.bird.group);
   return av.bird;
 }
 function animateBird(bird, dt, flying) {
   if (!bird || !bird.group.visible) return;
-  bird.phase += dt * (flying ? 14 : 6);
-  if (bird.wingL && bird.wingR) {
-    const a = Math.sin(bird.phase) * (flying ? 0.55 : 0.25);
-    bird.wingL.rotation.z = -a; bird.wingR.rotation.z = a;
-  }
-  if (bird.flames && bird.flames.length) {
-    const s = 0.8 + Math.sin(bird.phase * 2.2) * 0.35;
-    for (const fl of bird.flames) fl.scale.z = s;
-  }
+  const MM = window.MountModels;
+  if (MM && MM.animateMount && bird.anim) MM.animateMount(bird, dt, flying);
 }
 function trialFlightLeft() { const v = myTrialFlight; return typeof v === 'number' ? v : 0; }
 function hasMount() { return (normalizeOwnedMounts(meta.ownedMounts).length > 0 && !!meta.equippedMount) || trialFlightLeft() > 0; }

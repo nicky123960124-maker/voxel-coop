@@ -1692,6 +1692,9 @@ export const MOUNTS = {
   frost_dragon: { id: 'frost_dragon', name: '冰霜幼龍',   icon: '🐉', cost: 600,  speedMult: 1.65, flyHeight: 4.4, desc: '冰晶雙翼高速巡場，按 Z 召喚飛行（飛速 ×1.65）' },
   mech_jet:     { id: 'mech_jet',     name: '噴射飛行器', icon: '🚀', cost: 900,  speedMult: 1.85, flyHeight: 4.8, desc: '雙引擎體素噴射背包，高速靈活機動（飛速 ×1.85）' },
   phoenix:      { id: 'phoenix',      name: '烈焰鳳凰',   icon: '🔥', cost: 1500, speedMult: 2.05, flyHeight: 5.4, desc: '金紅神鳥高空俯瞰全島，頂級飛速（飛速 ×2.05）' },
+  storm_wolf:   { id: 'storm_wolf',   name: '雷霆機甲戰狼', icon: '🐺', cost: 1800, speedMult: 2.15, flyHeight: 5.6, desc: '鋼鐵裝甲機械狼，電光鬃毛與背部推進器奔馳天際（飛速 ×2.15）' },
+  star_bike:    { id: 'star_bike',    name: '浮空星艦摩托', icon: '🛸', cost: 2200, speedMult: 2.25, flyHeight: 5.8, desc: '反重力懸浮機車，離子尾流極速穿梭（飛速 ×2.25）' },
+  void_dragon:  { id: 'void_dragon',  name: '虛空星界龍',  icon: '🌌', cost: 2800, speedMult: 2.35, flyHeight: 6.0, desc: '深紫色星辰巨龍，環繞星環與星屑，傳說級極速（飛速 ×2.35）' },
 };
 export const normalizeOwnedMounts = (list) => (Array.isArray(list) ? [...new Set(list.filter((id) => typeof id === 'string' && MOUNTS[id]))] : []);
 export const validEquippedMount = (id, owned) => (typeof id === 'string' && MOUNTS[id] && (owned || []).includes(id) ? id : '');

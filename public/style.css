@@ -648,6 +648,10 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .tiUpgradeBtn:hover:not(:disabled) { filter: brightness(1.08); }
 .tiUpgradeBtn:disabled { background: rgba(51, 65, 85, .75); border-color: rgba(148, 163, 184, .35); box-shadow: none; color: #cbd5e1; cursor: not-allowed; }
 .tiUpgradeBtn:disabled small { color: #94a3b8; }
+.tiUpgradeBtn.tiUpgradeLocked { background: repeating-linear-gradient(135deg, rgba(51, 65, 85, .92) 0 10px, rgba(71, 85, 105, .92) 10px 20px); border: 2px dashed #fbbf24; box-shadow: 0 0 0 2px rgba(251, 191, 36, .18); color: #fde68a; cursor: not-allowed; }
+.tiUpgradeBtn.tiUpgradeLocked small { color: #fcd34d; }
+@keyframes tiBranchNudge { 0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); } 30% { box-shadow: 0 0 0 4px rgba(250, 204, 21, .75); } 60% { box-shadow: 0 0 0 2px rgba(250, 204, 21, .35); } }
+.tiBranchPick.tiBranchNudge { animation: tiBranchNudge 1.2s ease-out 1; border-radius: 12px; }
 .tiRemoveBtn { flex: 0.9; padding: 11px 12px; border-radius: 11px; font: 800 13.5px inherit; cursor: pointer; color: #fecaca;
   background: rgba(185, 28, 28, .35); border: 2px solid rgba(248, 113, 113, .6); }
 .tiRemoveBtn:hover { background: rgba(220, 38, 38, .75); color: #fff; }

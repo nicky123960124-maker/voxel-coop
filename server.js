@@ -1136,6 +1136,10 @@ function upgradeTower(p, msg) {
   if (!t) return reject('找不到這座防禦塔');
   if (Math.hypot(p.x - t.x, p.z - t.z) > maxDist) return reject('離防禦塔太遠，請靠近後再強化');
   if ((t.level || 1) >= TOWER_MAX_LEVEL) return reject('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL);
+  // Lv5 有升級分支的塔種：必須先選定五級分支，才能繼續升級到 Lv6（拒絕時不扣強化鎚／金幣）
+  if ((t.level || 1) === TOWER_BRANCH_LEVEL && !t.branch && TOWER_BRANCHES[t.type] && TOWER_BRANCHES[t.type].a && TOWER_BRANCHES[t.type].b) {
+    return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級到 Lv.' + (TOWER_BRANCH_LEVEL + 1));
+  }
   const hi = p.inventory.findIndex((it) => it.kind === 'hammer');
   const GOLD_UPGRADE_COST = 120;
   let paidGold = 0;
@@ -3281,9 +3285,21 @@ async function handleProfile(req, res) {
 }
 
 
-// ---------- 登入福利郵件：每個帳號第一次登入時自動寄一封 50,000 鑽石（每帳號限一次） ----------
-const LOGIN_GIFT_MAIL_ID = 'welcome_50k_diamonds_20261221';
-const LOGIN_GIFT_DIAMONDS = 50000;
+// ---------- 登入福利郵件：每個帳號登入時自動檢查並補發尚未領發過的活動郵件（每封每帳號限一次） ----------
+const LOGIN_GIFT_MAILS = [
+  {
+    id: 'welcome_50k_diamonds_20261221',
+    title: '🎁 登入福利：50,000 鑽石',
+    body: '歡迎來到方塊小島！這是送給你的 50,000 鑽石登入福利，點下方「領取獎品」即可入帳。每個帳號限領一次。',
+    rewards: { diamonds: 50000 },
+  },
+  {
+    id: 'bonus_50k_diamonds_20261221_2',
+    title: '🎁 全服加碼：50,000 鑽石',
+    body: '感謝大家遊玩方塊小島！這是額外加碼發放的 50,000 鑽石福利，點下方「領取獎品」即可入帳。每個帳號限領一次。',
+    rewards: { diamonds: 50000 },
+  },
+];
 // 以帳號存檔中的 mail_grants（已發放活動 ID 清單）防重，而不是看信箱裡還有沒有這封信；
 // 即使玩家領完或信件被移除，重登也不會再補發。回傳 { delivered, profile }。
 async function ensureLoginGiftMail(key) {
@@ -3291,23 +3307,29 @@ async function ensureLoginGiftMail(key) {
   try {
     let delivered = false;
     const r = await serializeMeta(key, () => db.updateMeta(key, (meta) => {
-      const grants = Array.isArray(meta.mailGrants) ? meta.mailGrants : [];
-      if (grants.includes(LOGIN_GIFT_MAIL_ID)) return { ok: true };
-      const box = Array.isArray(meta.mailbox) ? meta.mailbox : [];
-      if (!box.some((m) => m && m.id === LOGIN_GIFT_MAIL_ID)) {
-        box.unshift({
-          id: LOGIN_GIFT_MAIL_ID,
-          title: '🎁 登入福利：50,000 鑽石',
-          body: '歡迎來到方塊小島！這是送給你的 50,000 鑽石登入福利，點下方「領取獎品」即可入帳。每個帳號限領一次。',
-          from: '系統',
-          createdAt: new Date().toISOString(),
-          claimed: false,
-          rewards: { diamonds: LOGIN_GIFT_DIAMONDS },
-        });
-        delivered = true;
+      const grants = Array.isArray(meta.mailGrants) ? [...meta.mailGrants] : [];
+      const box = Array.isArray(meta.mailbox) ? [...meta.mailbox] : [];
+      let changed = false;
+      for (const gift of LOGIN_GIFT_MAILS) {
+        if (grants.includes(gift.id)) continue;
+        if (!box.some((m) => m && m.id === gift.id)) {
+          box.unshift({
+            id: gift.id,
+            title: gift.title,
+            body: gift.body,
+            from: '系統',
+            createdAt: new Date().toISOString(),
+            claimed: false,
+            rewards: { ...gift.rewards },
+          });
+          delivered = true;
+        }
+        grants.push(gift.id);
+        changed = true;
       }
+      if (!changed) return { ok: true };
       meta.mailbox = box;
-      meta.mailGrants = [...grants, LOGIN_GIFT_MAIL_ID];
+      meta.mailGrants = grants;
       return { ok: true };
     }));
     if (!r || !r.ok) return { delivered: false, profile: null };

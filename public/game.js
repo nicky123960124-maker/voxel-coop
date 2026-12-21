@@ -1035,18 +1035,44 @@ function animatePlayer(p, moving, dt) {
   }
 }
 
-const hpBarBgGeo = new THREE.PlaneGeometry(1.1, 0.14);
-const hpBarFgGeo = new THREE.PlaneGeometry(1.04, 0.09);
-const hpBarBgMat = new THREE.MeshBasicMaterial({ color: 0x222222, depthTest: false }); hpBarBgMat.userData.shared = true;
-sharedGeos.add(hpBarBgGeo); sharedGeos.add(hpBarFgGeo);
+// 怪物頭頂血條：加寬加厚、深色底＋亮色外框、永遠畫在最上層（不受模型／地形遮擋），滿血時也清楚可見
+const HPBAR_W = 1.5, HPBAR_H = 0.26;          // 深色底框尺寸
+const HPBAR_FILL_W = 1.38, HPBAR_FILL_H = 0.16; // 血量填充尺寸
+const hpBarFrameGeo = new THREE.PlaneGeometry(HPBAR_W + 0.12, HPBAR_H + 0.12);
+const hpBarBgGeo = new THREE.PlaneGeometry(HPBAR_W, HPBAR_H);
+const hpBarFgGeo = new THREE.PlaneGeometry(HPBAR_FILL_W, HPBAR_FILL_H);
+const hpBarShGeo = new THREE.PlaneGeometry(HPBAR_FILL_W, 0.06);
+const hpBarFrameMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, depthTest: false, transparent: true, depthWrite: false, fog: false, toneMapped: false }); hpBarFrameMat.userData.shared = true;
+const hpBarBgMat = new THREE.MeshBasicMaterial({ color: 0x05070d, depthTest: false, transparent: true, depthWrite: false, fog: false, toneMapped: false }); hpBarBgMat.userData.shared = true;
+sharedGeos.add(hpBarFrameGeo); sharedGeos.add(hpBarBgGeo); sharedGeos.add(hpBarFgGeo); sharedGeos.add(hpBarShGeo);
+const hpBarMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
 function makeHpBar() {
   const g = new THREE.Group();
+  const frame = new THREE.Mesh(hpBarFrameGeo, hpBarFrameMat);
   const bg = new THREE.Mesh(hpBarBgGeo, hpBarBgMat);
-  const fg = new THREE.Mesh(hpBarFgGeo, new THREE.MeshBasicMaterial({ color: 0x4caf50, depthTest: false }));
-  fg.position.z = 0.001;
-  g.add(bg, fg);
+  const fg = new THREE.Mesh(hpBarFgGeo, hpBarMat(0x4ade80));
+  const sh = new THREE.Mesh(hpBarShGeo, hpBarMat(0x7dd3fc));
+  frame.renderOrder = 990; bg.renderOrder = 991; fg.renderOrder = 992; sh.renderOrder = 993;
+  bg.position.z = 0.001; fg.position.z = 0.002; sh.position.z = 0.003;
+  sh.position.y = HPBAR_H / 2 + 0.075;
+  sh.visible = false;
+  g.add(frame, bg, fg, sh);
   g.userData.fg = fg;
+  g.userData.sh = sh;
   return g;
+}
+// 更新血條：ratio 血量比例；color 填充色；shieldRatio 護盾比例（>0 時在血條上方顯示藍色護盾條）
+const _hpBarParentQ = new THREE.Quaternion();
+function updateHpBar(bar, ratio, color, shieldRatio = 0) {
+  const fg = bar.userData.fg, sh = bar.userData.sh;
+  const r = Math.max(0, Math.min(1, ratio));
+  fg.scale.x = Math.max(0.0001, r); fg.position.x = -(1 - r) * HPBAR_FILL_W / 2;
+  fg.material.color.setHex(color);
+  if (sh) {
+    const sr = Math.max(0, Math.min(1, shieldRatio || 0));
+    sh.visible = sr > 0;
+    sh.scale.x = Math.max(0.0001, sr); sh.position.x = -(1 - sr) * HPBAR_FILL_W / 2;
+  }
 }
 
 // ---------- 每 10 波元素領主 Boss：模型 / 特效 / 頂部血條 ----------
@@ -1237,7 +1263,7 @@ function makeMob(m) {
   let shieldDome = null;
   if (m.boss) {
     const extra = makeBossModel(m, g);
-    const bar = makeHpBar(); bar.position.y = 5.6; bar.scale.set(2.2, 1.6, 1); g.add(bar);
+    const bar = makeHpBar(); bar.position.y = 5.9; bar.scale.set(2.3, 1.5, 1); g.add(bar);
     const emissiveMats = [];
     g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
     scene.add(g);
@@ -1412,8 +1438,8 @@ function makeMob(m) {
     g.add(voxel(0.22, 0.36, 0.24, 0x4a3520, 0.16, 0.18, 0));
     g.add(voxel(0.08, 0.1, 0.72, 0xcbd5e1, 0.46, 0.76, 0.34));
   }
-  const barY = m.kind === 'slime' ? 1.55 : (m.kind === 'golem' || m.kind === 'ice_titan' || m.kind === 'obsidian_knight') ? 2.85 : 2.1;
-  const bar = makeHpBar(); bar.position.y = barY; g.add(bar);
+  const barY = m.kind === 'slime' ? 1.7 : (m.kind === 'golem' || m.kind === 'ice_titan' || m.kind === 'obsidian_knight') ? 3.0 : 2.25;
+  const bar = makeHpBar(); bar.position.y = barY; bar.scale.set(1.08, 1.08, 1); g.add(bar);
   const emissiveMats = [];
   g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
   scene.add(g);
@@ -3699,10 +3725,9 @@ function upsertMob(m) {
   if (mv.boss && mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0;
   if (mv.shieldDome) mv.shieldDome.visible = mv.shield > 0;
   mv.group.visible = m.alive;
-  const fg = mv.bar.userData.fg;
   const ratio = Math.max(0, m.hp / m.maxHp);
-  fg.scale.x = ratio; fg.position.x = -(1 - ratio) * 0.52;
-  fg.material.color.setHex(mv.charmed ? 0xf472b6 : mv.slowed ? 0x4fc3f7 : ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xffb300 : 0xe53935);
+  const shRatio = mv.shieldMax > 0 && mv.shield > 0 ? mv.shield / mv.shieldMax : 0;
+  updateHpBar(mv.bar, ratio, mv.charmed ? 0xe879f9 : mv.slowed ? 0x38bdf8 : ratio > 0.5 ? 0x4ade80 : ratio > 0.25 ? 0xfacc15 : 0xef4444, shRatio);
   return mv;
 }
 
@@ -4821,7 +4846,9 @@ function tick() {
         mv.lastTint = tint;
         for (const mat of mv.emissiveMats) mat.emissive.setHex(tint);
       }
-      mv.bar.quaternion.copy(camera.quaternion);
+      // 血條永遠正面朝向鏡頭：抵銷怪物本身的轉向（否則怪物側身時血條會被看成一條細線甚至看不到）
+      mv.group.getWorldQuaternion(_hpBarParentQ).invert();
+      mv.bar.quaternion.copy(_hpBarParentQ).multiply(camera.quaternion);
     }
 
     hudAcc += dt;
@@ -5152,8 +5179,12 @@ function renderTowerInspector() {
     }
   }
 
+  // Lv5 有分支的塔：未選五級分支前鎖定升級到 Lv6
+  const brPairUp = TOWER_BRANCHES[tv.type];
+  const branchLocked = !maxed && tv.level === TOWER_BRANCH_LEVEL && !tv.branch && !!brPairUp && !!brPairUp.a && !!brPairUp.b;
   let upSub = '';
-  if (maxed) upSub = '已達最高等級 Lv.' + TOWER_MAX_LEVEL;
+  if (branchLocked) upSub = '⭐ 請先在「⚔️ 戰鬥設定」分頁選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 升級分支（' + brPairUp.a.icon + ' ' + brPairUp.a.name + ' ／ ' + brPairUp.b.icon + ' ' + brPairUp.b.name + '），選好後即可升級';
+  else if (maxed) upSub = '已達最高等級 Lv.' + TOWER_MAX_LEVEL;
   else if (!hc) upSub = '沒有強化鎚：本次改花 💰120G 升級（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < 120 ? '，金幣不足' : '');
   else {
     const previews = tv.type === 'barracks'
@@ -5298,7 +5329,9 @@ function renderTowerInspector() {
     })()
     + '</div>'
     + '<div class="tiFoot"><div class="tiActions">'
-    + '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>'
+    + (branchLocked
+      ? '<button type="button" class="tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" aria-disabled="true">🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支<small>' + esc(upSub) + '</small></button>'
+      : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>')
 
     + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
     + '</div>'
@@ -5316,6 +5349,12 @@ if (inspectorEl) {
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
+    else if (b.dataset.ti === 'upgrade_locked') {
+      inspectorTab = 'combat'; renderTowerInspector();
+      const pick = inspectorEl.querySelector('.tiBranchPick');
+      if (pick) { pick.scrollIntoView({ block: 'center', behavior: 'smooth' }); pick.classList.remove('tiBranchNudge'); void pick.offsetWidth; pick.classList.add('tiBranchNudge'); }
+      showMsg('🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級到 Lv.' + (TOWER_BRANCH_LEVEL + 1));
+    }
     else if (b.dataset.ti === 'branch' && b.dataset.branch) { pendingBranchPick = { towerId: inspectTowerId, branch: b.dataset.branch }; renderTowerInspector(); }
     else if (b.dataset.ti === 'branch_confirm' && b.dataset.branch) {
       const pend = pendingBranchPick;

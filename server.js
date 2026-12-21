@@ -30,10 +30,16 @@ import {
   createRuinsLayout, createStormLayout, createGraveyardLayout, isStormWave, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS,
   STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, MUTATORS, MUTATOR_IDS, MUTATOR_VOTE_SEC, rollMutatorChoices, publicMutator, featuredDropText,
   BUILD_BOUNDS, CORE_TILE, TOWER_IGNORES_PILLAR_LOS, pillarBounds, pillarTileSet, isTileOccupiedByPillar, isBlockedByPillar, rayHitPillar, resolvePillarCollision,
-  CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
+  CLASS_IDS, DEFAULT_CLASS, CLASS_DEFS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
 } from './shared/world.js';
 import * as db from './db.js';
+import {
+  MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MEDALS, ACHIEVEMENTS,
+  masteryLevelFromExp, masteryDamageBonus, masteryFrameTier,
+  normalizeCareerStats, normalizeMastery, normalizeAchievements,
+  computeUnlockedMedals, normalizePinnedMedals, evaluateAchievements,
+} from './shared/progression.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -65,6 +71,8 @@ const ROUTES = {
   '/bgm_hell.mp3': ['public/bgm_hell.mp3', 'audio/mpeg'],
   '/bgm_lobby.mp3': ['public/bgm_lobby.mp3', 'audio/mpeg'],
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],
+  '/shared/progression.js': ['shared/progression.js', 'text/javascript; charset=utf-8'],
+  '/profile-ui.js': ['public/profile-ui.js', 'text/javascript; charset=utf-8'],
 };
 
 const players = new Map();
@@ -467,7 +475,7 @@ function publicPlayer(p) {
     gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1,
     playerClass: validClass(p.playerClass), classLevels: classLevelsOf(p), classTech: normalizeClassTech(p.classTech), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', appearance: normalizeAppearance(p.appearance), moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
-    color: playerColorOf(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
+    color: playerColorOf(p), pinnedMedals: playerPinnedMedals(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
 }
 function publicTower(t) {
   const gears = Array.isArray(t.gears) ? t.gears : [];
@@ -494,8 +502,14 @@ function recomputeAuras() { auraBuffs = computeAuraBuffs(towers); auraVersion++;
 function towerStatsOf(t) {
   const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland, t.branch || null);
   const b = auraBuffs.get(t.id);
-  const out = b ? applyAuraToStats(st, b) : st;
-  return (t.warGodUntil || 0) > Date.now() ? applyWarGodToStats(out) : out;
+  let out = b ? applyAuraToStats(st, b) : st;
+  if ((t.warGodUntil || 0) > Date.now()) out = applyWarGodToStats(out);
+  const mlv = Math.max(1, Math.floor(Number(t.masteryLv) || 1));
+  if (mlv > 1) {
+    const mMult = 1 + masteryDamageBonus(mlv);
+    out = { ...out, damage: +(out.damage * mMult).toFixed(2) };
+  }
+  return out;
 }
 const techOf = (p) => computeTechBonuses(p && p.techTree);
 function preferredLoadoutFor(by) {
@@ -531,18 +545,111 @@ function towerLockedReason(p, type) {
 function towerDamage(t) { return towerStatsOf(t).damage; }
 function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, gold: p.gold, diamonds: p.diamonds || 0 }; }
 // 科技樹加成套用到玩家（大廳升級後也會即時套用）
+function playerClassMasteryLevel(p) {
+  const m = normalizeMastery(p && p.mastery);
+  const cid = validClass(p && p.playerClass);
+  return masteryLevelFromExp(m.classes[cid] || 0);
+}
+function playerTowerMasteryLevel(p, towerType) {
+  const m = normalizeMastery(p && p.mastery);
+  return masteryLevelFromExp(m.towers[towerType] || 0);
+}
+function playerUnlockedMedals(p) {
+  return computeUnlockedMedals(p && p.achievements, p && p.mastery);
+}
+function playerPinnedMedals(p) {
+  return normalizePinnedMedals(p && p.pinnedMedals, playerUnlockedMedals(p));
+}
+function ensurePlayerProgression(p) {
+  p.careerStats = normalizeCareerStats(p.careerStats);
+  p.mastery = normalizeMastery(p.mastery);
+  p.achievements = normalizeAchievements(p.achievements);
+  p.pinnedMedals = normalizePinnedMedals(p.pinnedMedals, computeUnlockedMedals(p.achievements, p.mastery));
+}
+function checkAndAwardAchievements(p, opts = {}) {
+  if (!p) return null;
+  ensurePlayerProgression(p);
+  const ev = evaluateAchievements({
+    careerStats: p.careerStats,
+    mastery: p.mastery,
+    achievements: p.achievements,
+    bestWave: Math.max(p.bestWave || 0, game.endlessWave || 0),
+    bestKills: Math.max(p.bestKills || 0, p.kills || 0),
+    clearedStages: p.clearedStages,
+    ownedSkins: p.ownedSkins,
+    towerGearBag: p.towerGearBag,
+  });
+  p.careerStats = ev.careerStats;
+  p.achievements = ev.achievements;
+  if (ev.diamondGain > 0) p.diamonds = Math.max(0, Math.round((p.diamonds || 0) + ev.diamondGain));
+  if (ev.newlyUnlocked.length || ev.newMedals.length) {
+    scheduleSave(p, 400);
+    if (!opts.silent && p.ws) {
+      send(p.ws, {
+        type: 'achievement_unlocked',
+        items: ev.newlyUnlocked,
+        newMedals: ev.newMedals,
+        diamondGain: ev.diamondGain,
+        diamonds: p.diamonds || 0,
+        achievements: p.achievements,
+        unlockedMedals: ev.unlockedMedals,
+        careerStats: p.careerStats,
+      });
+      send(p.ws, metaPayload(p));
+    }
+  }
+  return ev;
+}
+function grantMasteryExp(p, kind, key, amount) {
+  if (!p || !(amount > 0)) return null;
+  ensurePlayerProgression(p);
+  const bucket = kind === 'class' ? p.mastery.classes : p.mastery.towers;
+  if (bucket[key] === undefined) return null;
+  const prevExp = bucket[key] || 0;
+  const prevLv = masteryLevelFromExp(prevExp);
+  bucket[key] = prevExp + Math.round(amount);
+  const nextLv = masteryLevelFromExp(bucket[key]);
+  if (nextLv > prevLv) {
+    if (kind === 'class') applyTech(p, p.techTree);
+    else {
+      let ch = false;
+      for (const t of towers) {
+        if (t.ownerId === p.id && t.type === key) { t.masteryLv = nextLv; ch = true; }
+      }
+      if (ch) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+    }
+    const label = kind === 'class' ? (CLASS_DEFS[key]?.name || key) : (TOWER_DEFS[key]?.name || key);
+    const frameTier = masteryFrameTier(nextLv);
+    const unlockedMedal = nextLv >= 20 && prevLv < 20 ? 'medal_mastery_20' : nextLv >= 10 && prevLv < 10 ? 'medal_mastery_10' : nextLv >= 5 && prevLv < 5 ? 'medal_mastery_5' : null;
+    if (p.ws) {
+      send(p.ws, {
+        type: 'mastery_levelup',
+        kind, key, name: label, level: nextLv, prevLevel: prevLv,
+        frameTier, dmgBonus: masteryDamageBonus(nextLv), unlockedMedal,
+        mastery: p.mastery, unlockedMedals: playerUnlockedMedals(p),
+      });
+    }
+    checkAndAwardAchievements(p);
+    scheduleSave(p, 500);
+    return { leveledUp: true, prevLv, nextLv };
+  }
+  return { leveledUp: false, prevLv, nextLv };
+}
 function applyTech(p, tree) {
   p.techTree = tree && typeof tree === 'object' ? tree : {};
   const b = techBonuses(p.techTree);
   const oldMax = p.maxHp || 100;
-  p.maxHp = b.maxHp; p.dmgMult = b.dmgMult; p.speedMult = b.speedMult; p.startGold = b.startGold; p.luckMult = b.luckMult;
+  const clsBonus = 1 + masteryDamageBonus(playerClassMasteryLevel(p));
+  p.maxHp = b.maxHp; p.dmgMult = +(b.dmgMult * clsBonus).toFixed(4); p.speedMult = b.speedMult; p.startGold = b.startGold; p.luckMult = b.luckMult;
   if (p.maxHp > oldMax && p.hp > 0) p.hp += p.maxHp - oldMax;
   if (p.hp > p.maxHp) p.hp = p.maxHp;
 }
 function playerColorOf(p) { return resolvePlayerColor(p && p.playerColor, (p && (p.accountKey || p.name)) || ''); }
 function metaPayload(p) {
+  ensurePlayerProgression(p);
   const bag = normalizeTowerGearBag(p.towerGearBag);
   const eq = normalizeTowerGearEquipped(p.towerGearEquipped, bag);
+  const unlockedMedals = playerUnlockedMedals(p);
   return {
     type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {},
     skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], appearance: normalizeAppearance(p.appearance),
@@ -552,10 +659,12 @@ function metaPayload(p) {
     clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
     playerColor: playerColorOf(p), ownedMounts: normalizeOwnedMounts(p.ownedMounts), equippedMount: validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)),
     mailbox: Array.isArray(p.mailbox) ? p.mailbox : [],
+    careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery,
+    unlockedMedals, pinnedMedals: normalizePinnedMedals(p.pinnedMedals, unlockedMedals),
   };
 }
 function damageBoard() {
-  const list = [...players.values()].map((p) => ({ id: p.id, name: p.name, damage: Math.round(p.damageDealt || 0), kills: p.kills }));
+  const list = [...players.values()].map((p) => ({ id: p.id, name: p.name, damage: Math.round(p.damageDealt || 0), kills: p.kills, pinnedMedals: playerPinnedMedals(p) }));
   list.sort((a, b) => b.damage - a.damage || b.kills - a.kills);
   return { damageBoard: list, totalDamage: list.reduce((a, b) => a + b.damage, 0) };
 }
@@ -1101,6 +1210,14 @@ function callNextWave(p) {
 function endlessWaveCleared() {
   if (game.phase !== 'combat') return;
   const w = game.endlessWave;
+  for (const p of players.values()) {
+    ensurePlayerProgression(p);
+    p.careerStats.wavesCleared += 1;
+    p.bestWave = Math.max(p.bestWave || 0, w);
+    grantMasteryExp(p, 'class', validClass(p.playerClass), 25);
+    for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantMasteryExp(p, 'tower', tk, 15);
+    checkAndAwardAchievements(p);
+  }
   if (isBeanRun() && game.seedId && w >= BEAN_MILESTONE && w % BEAN_MILESTONE === 0 && w > (game.beanMilestone || 0)) {
     game.beanMilestone = w;
     game.beanBloomUntilWave = w + 2;
@@ -1291,6 +1408,13 @@ function recordTowerDamage(by, amount) {
   const st = owner.towerStats[t.type] || (owner.towerStats[t.type] = { total: 0, maxHit: 0 });
   st.total += n;
   if (n > st.maxHit) st.maxHit = n;
+  if (!owner._towerExpBuf) owner._towerExpBuf = {};
+  owner._towerExpBuf[t.type] = (owner._towerExpBuf[t.type] || 0) + n;
+  if (owner._towerExpBuf[t.type] >= 150) {
+    const expGain = Math.min(20, Math.floor(owner._towerExpBuf[t.type] / 150));
+    owner._towerExpBuf[t.type] -= expGain * 150;
+    grantMasteryExp(owner, 'tower', t.type, expGain);
+  }
 }
 function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
@@ -1501,6 +1625,7 @@ function selectClass(p, msg) {
   if (!cls) return send(p.ws, { type: 'class_rejected', reason: '未知的職業' });
   if (classLocked()) { send(p.ws, classStatePayload(p)); return send(p.ws, { type: 'class_rejected', reason: '已進入關卡，本場職業分工已鎖定，回到主城後才能更換職業' }); }
   p.playerClass = cls;
+  applyTech(p, p.techTree);
   scheduleSave(p, 300);
   broadcast({ type: 'player_class', id: p.id, playerClass: cls });
   send(p.ws, classStatePayload(p));
@@ -1787,8 +1912,23 @@ function killMob(m, by) {
   // 擊殺賞金：不管是玩家或任何玩家的塔擊殺，房內所有在線玩家都各自套用自己的賞金科技獲得賞金；擊殺數（塔擊殺）記給建塔者
   const towerKill = typeof by === 'string' && by.startsWith('tower:');
   const towerOwner = towerKill ? creditPlayer(by) : null;
-  if (killer) killer.kills++;
-  else if (towerOwner && players.get(towerOwner.id) === towerOwner) towerOwner.kills++;
+  if (killer) {
+    killer.kills++;
+    ensurePlayerProgression(killer);
+    killer.careerStats.totalKills += 1;
+    if (m.boss) killer.careerStats.bossKills += 1;
+    grantMasteryExp(killer, 'class', validClass(killer.playerClass), m.boss ? 35 : 6);
+    checkAndAwardAchievements(killer);
+  } else if (towerOwner && players.get(towerOwner.id) === towerOwner) {
+    towerOwner.kills++;
+    ensurePlayerProgression(towerOwner);
+    towerOwner.careerStats.totalKills += 1;
+    if (m.boss) towerOwner.careerStats.bossKills += 1;
+    const killTower = towerById.get(Number(by.slice(6)));
+    if (killTower && killTower.type) grantMasteryExp(towerOwner, 'tower', killTower.type, m.boss ? 40 : 8);
+    grantMasteryExp(towerOwner, 'class', validClass(towerOwner.playerClass), m.boss ? 20 : 3);
+    checkAndAwardAchievements(towerOwner);
+  }
   let bountyShown = m.gold;
   for (const p of players.values()) {
     const bp = techOf(p).bountyPct || 0;
@@ -2446,7 +2586,11 @@ function placeTower(p, msg) {
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const onHighland = game.highlandTiles.has(tKey);
-  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'default', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree) };
+  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'default', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type) };
+  ensurePlayerProgression(p);
+  p.careerStats.towersBuilt += 1;
+  grantMasteryExp(p, 'tower', type, 12);
+  checkAndAwardAchievements(p);
   towers.push(t); towerById.set(t.id, t);
   recomputeAuras();
   if (type === 'barracks') syncBarracksSoldiers(t);
@@ -3749,6 +3893,11 @@ function profileOut(a) {
     equippedMount: validEquippedMount(a.equippedMount, normalizeOwnedMounts(a.ownedMounts)),
     mailbox: Array.isArray(a.mailbox) ? a.mailbox : [],
     appearance: normalizeAppearance(a.appearance),
+    careerStats: normalizeCareerStats(a.careerStats),
+    achievements: normalizeAchievements(a.achievements),
+    mastery: normalizeMastery(a.mastery),
+    unlockedMedals: computeUnlockedMedals(a.achievements, a.mastery),
+    pinnedMedals: normalizePinnedMedals(a.pinnedMedals, computeUnlockedMedals(a.achievements, a.mastery)),
   };
 }
 // set_loadout 嚴格驗證：必須剛好 3 座、不重複、且都是 5 種可選防禦塔之一
@@ -3925,6 +4074,12 @@ async function handleMeta(req, res, kind) {
           outcome = { action: 'appearance', appearance: meta.appearance };
           return { ok: true };
         }
+        if (kind === 'medals') {
+          const unlocked = computeUnlockedMedals(meta.achievements, meta.mastery);
+          meta.pinnedMedals = normalizePinnedMedals(body.pinnedMedals, unlocked);
+          outcome = { action: 'medals', pinnedMedals: meta.pinnedMedals };
+          return { ok: true };
+        }
         if (kind === 'buy_mount' || kind === 'equip_mount') {
           const mid = String(body.mountId || 'sky_bird');
           const mt = MOUNTS[mid];
@@ -4024,6 +4179,11 @@ async function handleMeta(req, res, kind) {
       q.ownedSkins = profile.ownedSkins;
       q.skin = profile.equippedSkin;
       q.appearance = normalizeAppearance(profile.appearance);
+      q.careerStats = normalizeCareerStats(profile.careerStats);
+      q.achievements = normalizeAchievements(profile.achievements);
+      q.mastery = normalizeMastery(profile.mastery);
+      q.pinnedMedals = normalizePinnedMedals(profile.pinnedMedals, computeUnlockedMedals(q.achievements, q.mastery));
+      checkAndAwardAchievements(q);
       q.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
       q.towerGearBag = normalizeTowerGearBag(profile.towerGearBag);
       q.towerGearEquipped = normalizeTowerGearEquipped(profile.towerGearEquipped, q.towerGearBag);
@@ -4069,7 +4229,8 @@ async function savePlayer(p) {
   p.bestKills = Math.max(p.bestKills || 0, p.kills || 0);
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) });
+    ensurePlayerProgression(p);
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -4155,24 +4316,33 @@ function cancelAllTrades(reason) {
 }
 
 function handleInspectPlayer(me, msg) {
-  if (game.phase !== 'hub') return send(me.ws, { type: 'trade_error', reason: '僅能在主城安全島查看玩家資料' });
-  const target = players.get(Number(msg.targetId));
-  if (!target || target.id === me.id) return send(me.ws, { type: 'trade_error', reason: '找不到該玩家或已離開' });
-  if (Math.hypot(target.x - me.x, target.z - me.z) > 5.5) return send(me.ws, { type: 'trade_error', reason: '距離太遠，請靠近該玩家再按 E' });
+  const isSelf = !!msg.self || Number(msg.targetId) === me.id || !msg.targetId;
+  const target = isSelf ? me : players.get(Number(msg.targetId));
+  if (!isSelf) {
+    if (game.phase !== 'hub') return send(me.ws, { type: 'trade_error', reason: '僅能在主城安全島查看其他玩家資料' });
+    if (!target) return send(me.ws, { type: 'trade_error', reason: '找不到該玩家或已離開' });
+    if (Math.hypot(target.x - me.x, target.z - me.z) > 6.5) return send(me.ws, { type: 'trade_error', reason: '距離太遠，請靠近該玩家再按 E' });
+  }
+  ensurePlayerProgression(target);
+  checkAndAwardAchievements(target, { silent: !isSelf });
 
   const cleared = normalizeClearedStages(target.clearedStages);
   const loadout = normalizeLoadout(target.towerLoadout, cleared);
   const bag = normalizeTowerGearBag(target.towerGearBag);
   const eq = normalizeTowerGearEquipped(target.towerGearEquipped, bag);
   const byId = new Map(bag.map((g) => [g.id, g]));
+  const unlockedMedals = playerUnlockedMedals(target);
+  const pinnedMedals = normalizePinnedMedals(target.pinnedMedals, unlockedMedals);
 
   const towersInfo = loadout.map((tk) => ({
     type: tk,
+    masteryLv: playerTowerMasteryLevel(target, tk),
     gears: (eq[tk] || []).map((id) => byId.get(id)).filter(Boolean),
   }));
 
   let tradeDisabledReason = '';
-  if (!me.accountKey) tradeDisabledReason = '需登入正式帳號才能交易';
+  if (isSelf) tradeDisabledReason = '';
+  else if (!me.accountKey) tradeDisabledReason = '需登入正式帳號才能交易';
   else if (!target.accountKey) tradeDisabledReason = '對方為訪客身分，需登入正式帳號才能交易';
   else if (findPlayerActiveTrade(me.id)) tradeDisabledReason = '你目前正在另一筆交易中';
   else if (findPlayerActiveTrade(target.id)) tradeDisabledReason = '對方目前正在交易中';
@@ -4183,12 +4353,25 @@ function handleInspectPlayer(me, msg) {
       id: target.id,
       name: target.name,
       account: !!target.accountKey,
+      isSelf,
       color: playerColorOf(target),
+      skin: target.skin || 'default',
+      appearance: normalizeAppearance(target.appearance),
+      playerClass: validClass(target.playerClass),
       bestWave: target.bestWave || 0,
+      bestKills: target.bestKills || 0,
+      bestDamage: target.bestDamage || 0,
       clearedStages: cleared,
       towerLoadout: loadout,
       towers: towersInfo,
-      canTrade: !tradeDisabledReason,
+      careerStats: target.careerStats,
+      achievements: target.achievements,
+      mastery: target.mastery,
+      unlockedMedals,
+      pinnedMedals,
+      ownedSkinsCount: Array.isArray(target.ownedSkins) ? target.ownedSkins.length : 1,
+      gearBagCount: bag.length,
+      canTrade: !isSelf && !tradeDisabledReason,
       tradeDisabledReason,
     },
   });
@@ -4537,6 +4720,9 @@ function grantGear(p, gear) {
   let autoDismantled = 0;
   if (p.towerGearBag.length < TOWER_GEAR_MAX_BAG) p.towerGearBag.push(gear);
   else { autoDismantled = gearDismantleValue(gear); p.diamonds = (p.diamonds || 0) + autoDismantled; }
+  p.careerStats = normalizeCareerStats(p.careerStats);
+  p.careerStats.gearsCollected += 1;
+  if (gear.rarity === 'mythic') p.careerStats.mythicFound += 1;
   return { gear, autoDismantled };
 }
 
@@ -4988,11 +5174,17 @@ function stageVictory() {
     const before = normalizeClearedStages(p.clearedStages);
     const firstClear = !before.includes(clearedNow);
     p.clearedStages = normalizeClearedStages([...before, clearedNow]);
+    ensurePlayerProgression(p);
+    p.careerStats.gamesCleared += 1;
+    if (game.mutator) p.careerStats.mutatorClears += 1;
+    grantMasteryExp(p, 'class', validClass(p.playerClass), 80);
+    for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantMasteryExp(p, 'tower', tk, 50);
+    checkAndAwardAchievements(p);
     // 🌱 通關鑽石與防禦塔裝備改為玩家走到成熟作物按 E 收成時才發放
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
     sendStageCards(p);
-    perPlayer.push({ id: p.id, name: p.name, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal') });
+    perPlayer.push({ id: p.id, name: p.name, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), pinnedMedals: playerPinnedMedals(p) });
   }
   const unlockedNow = nextId && perPlayer.length ? nextId : null;
   game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), nextStage: unlockedNow, rewards: perPlayer };
@@ -5055,6 +5247,10 @@ function mutateShop(meta, body) {
     meta.diamonds -= c.cost;
     const gear = rollChestGear(c.id, normalizeLoadout(meta.towerLoadout, meta.clearedStages));
     const g = grantGear(meta, gear);
+    meta.careerStats = normalizeCareerStats(meta.careerStats);
+    meta.careerStats.gachaOpens += 1;
+    meta.careerStats.gearsCollected += 1;
+    if (gear && gear.rarity === 'mythic') meta.careerStats.mythicFound += 1;
     return { ok: true, outcome: { action: 'chest', chestId: c.id, chestName: c.name, gear, autoDismantled: g.autoDismantled, cost: c.cost } };
   }
   if (act === 'supply') {
@@ -5376,6 +5572,7 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/meta/shop') return handleMeta(req, res, 'shop');
   if (url === '/api/meta/color') return handleMeta(req, res, 'color');
   if (url === '/api/meta/appearance') return handleMeta(req, res, 'appearance');
+  if (url === '/api/meta/medals') return handleMeta(req, res, 'medals');
   if (url === '/api/meta/buy_mount') return handleMeta(req, res, 'buy_mount');
   if (url === '/api/meta/equip_mount') return handleMeta(req, res, 'equip_mount');
   if (url === '/api/meta/reset_tech') return handleMeta(req, res, 'reset_tech');
@@ -5440,7 +5637,8 @@ wss.on('connection', (ws) => {
         diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT],
         towerGearBag: guestStarter, towerGearEquipped: normalizeTowerGearEquipped({}, guestStarter), maxHp: 100, chilled: false,
         clearedStages: [], supplyBuffs: { hammer: 0, gold: 0 },
-        playerColor: '', ownedMounts: [], equippedMount: '', mounted: false, appearance: normalizeAppearance({}) };
+        playerColor: '', ownedMounts: [], equippedMount: '', mounted: false, appearance: normalizeAppearance({}),
+        careerStats: normalizeCareerStats({}), achievements: {}, mastery: normalizeMastery({}), pinnedMedals: [] };
       applyTech(me, {});
       // 🔁 訪客重連 token：沿用客戶端帶回的 token，沒有就發一組新的
       const rt = typeof msg.reconnectToken === 'string' && /^[a-f0-9]{16,64}$/.test(msg.reconnectToken) ? msg.reconnectToken : crypto.randomBytes(16).toString('hex');
@@ -5474,6 +5672,8 @@ wss.on('connection', (ws) => {
               pending.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
               pending.playerClass = validClass(profile.playerClass);
               pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount; pending.mailbox = Array.isArray(profile.mailbox) ? profile.mailbox : []; pending.appearance = normalizeAppearance(profile.appearance);
+              pending.careerStats = normalizeCareerStats(profile.careerStats); pending.achievements = normalizeAchievements(profile.achievements); pending.mastery = normalizeMastery(profile.mastery); pending.pinnedMedals = normalizePinnedMedals(profile.pinnedMedals, computeUnlockedMedals(pending.achievements, pending.mastery));
+              checkAndAwardAchievements(pending, { silent: true });
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
               pending.gold = pending.startGold;
@@ -5515,6 +5715,7 @@ wss.on('connection', (ws) => {
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
           reconnectToken: pending.reconnectToken, runRestored: restored || undefined,
+          careerStats: pending.careerStats, achievements: pending.achievements, mastery: pending.mastery, unlockedMedals: playerUnlockedMedals(pending), pinnedMedals: playerPinnedMedals(pending),
           playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '', appearance: normalizeAppearance(pending.appearance) });
         if (pending.accountKey || restored) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點；訪客重連也同步還原的大廳資料
         if (restored) {
@@ -5571,6 +5772,36 @@ wss.on('connection', (ws) => {
     if (msg.type === 'harvest_reopen') { harvestReopen(me); return; }
     if (msg.type === 'stage_cards') { sendStageCards(me); return; }
     if (msg.type === 'inspect_player') { handleInspectPlayer(me, msg); return; }
+    if (msg.type === 'pin_medals') {
+      ensurePlayerProgression(me);
+      const unlocked = playerUnlockedMedals(me);
+      me.pinnedMedals = normalizePinnedMedals(msg.pinnedMedals, unlocked);
+      scheduleSave(me, 200);
+      send(me.ws, metaPayload(me));
+      broadcast({ type: 'player_medals_updated', id: me.id, pinnedMedals: me.pinnedMedals });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_progression') {
+      ensurePlayerProgression(me);
+      if (msg.addKills) me.careerStats.totalKills += Number(msg.addKills) || 0;
+      if (msg.addBossKills) me.careerStats.bossKills += Number(msg.addBossKills) || 0;
+      if (msg.addTowers) me.careerStats.towersBuilt += Number(msg.addTowers) || 0;
+      if (msg.addGacha) me.careerStats.gachaOpens += Number(msg.addGacha) || 0;
+      if (msg.addMutatorClear) me.careerStats.mutatorClears += Number(msg.addMutatorClear) || 0;
+      if (msg.addMythic) me.careerStats.mythicFound += Number(msg.addMythic) || 0;
+      if (msg.bestWave) me.bestWave = Math.max(me.bestWave || 0, Number(msg.bestWave) || 0);
+      if (msg.classExp && msg.classKey) grantMasteryExp(me, 'class', msg.classKey, Number(msg.classExp));
+      if (msg.towerExp && msg.towerKey) grantMasteryExp(me, 'tower', msg.towerKey, Number(msg.towerExp));
+      const ev = checkAndAwardAchievements(me);
+      if (Array.isArray(msg.pinMedals)) {
+        me.pinnedMedals = normalizePinnedMedals(msg.pinMedals, playerUnlockedMedals(me));
+        broadcast({ type: 'player_medals_updated', id: me.id, pinnedMedals: me.pinnedMedals });
+      }
+      scheduleSave(me, 100);
+      send(me.ws, metaPayload(me));
+      send(me.ws, { type: 'debug_progression_res', dmgMult: me.dmgMult, towerMasteryLv: msg.towerKey ? playerTowerMasteryLevel(me, msg.towerKey) : 1, ev, pinnedMedals: playerPinnedMedals(me), unlockedMedals: playerUnlockedMedals(me), diamonds: me.diamonds || 0, careerStats: me.careerStats, mastery: me.mastery, achievements: me.achievements });
+      return;
+    }
     if (msg.type === 'trade_request') { handleTradeRequest(me, msg); return; }
     if (msg.type === 'trade_invite_reply') { handleTradeInviteReply(me, msg); return; }
     if (msg.type === 'trade_update_offer') { handleTradeUpdateOffer(me, msg); return; }

@@ -23,6 +23,7 @@ import audio from '/audio.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
+import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 
 // ---------------- DOM ----------------
 const $ = (id) => document.getElementById(id);
@@ -4151,6 +4152,41 @@ function handle(m) {
       openPlayerProfile(m.profile);
       break;
     }
+    case 'achievement_unlocked': {
+      if (Array.isArray(m.items)) {
+        for (const it of m.items) showAchievementBanner(it);
+      }
+      if (m.diamonds !== undefined) { me.diamonds = m.diamonds; updateHud(); }
+      if (playerProfileOpen && inspectedProfile && inspectedProfile.isSelf) {
+        updateOpenProfileData({
+          achievements: m.achievements || inspectedProfile.achievements,
+          unlockedMedals: m.unlockedMedals || inspectedProfile.unlockedMedals,
+          careerStats: m.careerStats || inspectedProfile.careerStats,
+        });
+      }
+      break;
+    }
+    case 'mastery_levelup': {
+      showMasteryBanner(m);
+      if (playerProfileOpen && inspectedProfile && inspectedProfile.isSelf) {
+        updateOpenProfileData({
+          mastery: m.mastery || inspectedProfile.mastery,
+          unlockedMedals: m.unlockedMedals || inspectedProfile.unlockedMedals,
+        });
+      }
+      break;
+    }
+    case 'player_medals_updated': {
+      const r = remotes.get(m.id);
+      if (r) {
+        r.pinnedMedals = Array.isArray(m.pinnedMedals) ? m.pinnedMedals : [];
+        applyPlayerColorTag(r.avatar, r.color, r.pinnedMedals);
+      }
+      if (m.id === me.id && playerProfileOpen && inspectedProfile && inspectedProfile.isSelf) {
+        updateOpenProfileData({ pinnedMedals: Array.isArray(m.pinnedMedals) ? m.pinnedMedals : [] });
+      }
+      break;
+    }
     case 'trade_invite_sent': {
       showToast('🤝 已向 ' + (m.toName || '對方') + ' 發送交易邀請（' + (m.timeoutSec || 30) + ' 秒內有效）', 3.5);
       break;
@@ -4828,13 +4864,17 @@ function handleMobDied(m) {
   if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
 }
 
-// 玩家顏色點綴：名牌文字用玩家顏色
-function applyPlayerColorTag(av, color) {
-  const hex = validPlayerColor(color);
-  if (!av || !hex || av.colorTag === hex) return;
+// 玩家顏色點綴＋釘選 3 枚代表勳章：名牌文字用玩家顏色
+function applyPlayerColorTag(av, color, pinnedMedals = null) {
+  const hex = validPlayerColor(color) || av?.colorTag || '#ffffff';
+  const medalTxt = formatPinnedMedalsText(pinnedMedals);
+  const sig = hex + '|' + medalTxt;
+  if (!av || av.colorTagSig === sig) return;
   av.colorTag = hex;
+  av.colorTagSig = sig;
   const old = av.label;
-  const lb = makeCapsuleLabel(av.name, hex);
+  const labelText = medalTxt ? (medalTxt + ' ' + av.name) : av.name;
+  const lb = makeCapsuleLabel(labelText, hex);
   lb.position.copy(old.position); lb.scale.copy(old.scale); lb.visible = old.visible;
   av.group.remove(old); disposeSprite(old);
   av.group.add(lb); av.label = lb;
@@ -4860,7 +4900,8 @@ function upsertRemote(p) {
   if (p.mounted) { const b = ensureMountMesh(r.avatar, p.mountId || 'sky_bird'); b.group.visible = true; }
   else if (r.avatar.bird) r.avatar.bird.group.visible = false;
   r.mounted = !!p.mounted;
-  applyPlayerColorTag(r.avatar, p.color);
+  if (Array.isArray(p.pinnedMedals)) r.pinnedMedals = p.pinnedMedals;
+  applyPlayerColorTag(r.avatar, p.color, r.pinnedMedals);
   return r;
 }
 
@@ -6089,7 +6130,7 @@ function updateDmgBoard(m) {
   if (m.gameSpeed !== undefined && m.gameSpeed !== gameSpeed) { gameSpeed = m.gameSpeed; updateSpeedBtn(); }
   else if (m.gameSpeed !== undefined) gameSpeed = m.gameSpeed;
   if (!m.damageBoard) return;
-  const html = m.damageBoard.slice(0, 6).map((r, i) => '<div class="dmgRow' + (r.id === me.id ? ' me' : '') + '"><span>#' + (i + 1) + ' ' + esc(r.name) + '</span><b>' + Number(r.damage || 0).toLocaleString() + '</b></div>').join('');
+  const html = m.damageBoard.slice(0, 6).map((r, i) => '<div class="dmgRow' + (r.id === me.id ? ' me' : '') + '"><span>#' + (i + 1) + ' ' + esc(r.name) + formatPinnedMedalsHtml(r.pinnedMedals) + '</span><b>' + Number(r.damage || 0).toLocaleString() + '</b></div>').join('');
   if (html === _lastDmgHtml) return;
   _lastDmgHtml = html;
   $('dmgTotal').textContent = Number(m.totalDamage || 0).toLocaleString();
@@ -7451,6 +7492,9 @@ function updateStageResult() {
       const mine = (res.rewards || []).find((r) => r.id === me.id) || (res.rewards || [])[0];
       let body = '<div class="srReward"><span>🎁 通關寶箱：</span>' + (mine && mine.gear ? gearLine(mine.gear) : '—') + (mine && mine.autoDismantled ? '<small>（倉庫已滿，自動分解 +' + mine.autoDismantled + '💎）</small>' : '') + '</div>';
       body += '<div class="srReward"><span>通關獎勵</span><span class="srDia">💎 +' + (res.diamonds || 0) + '</span></div>';
+      if (Array.isArray(res.rewards) && res.rewards.length) {
+        body += '<div class="srPlayers">' + res.rewards.map((rw) => '<div class="dmgRow' + (rw.id === me.id ? ' me' : '') + '"><span>' + esc(rw.name || '玩家') + formatPinnedMedalsHtml(rw.pinnedMedals) + '</span><b>💎 +' + (rw.diamonds || 0) + '</b></div>').join('') + '</div>';
+      }
       if (res.nextStage && STAGES[res.nextStage]) body += '<div class="srUnlock">🔓 已解鎖下一關：' + STAGES[res.nextStage].icon + ' ' + STAGES[res.nextStage].name + '</div>';
       else if (res.stage === 'hell') body += '<div class="srUnlock">👑 恭喜通關全部主題關卡！可以挑戰 🌌 無盡模式</div>';
       body += '<p class="small">裝備與鑽石已永久存入帳號，回主城後可到鐵匠鋪整理。</p>';
@@ -7942,6 +7986,12 @@ function requestInspectPlayer(targetId) {
   send({ type: 'inspect_player', targetId });
 }
 
+function requestMyProfile(tab = 'overview') {
+  if (!me.id) return;
+  setProfileTab(tab);
+  send({ type: 'inspect_player', self: true });
+}
+
 function openPlayerProfile(profile) {
   if (!profile) return;
   inspectedProfile = profile;
@@ -7950,72 +8000,13 @@ function openPlayerProfile(profile) {
   keysClear();
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
   promptEl.classList.add('hidden');
-  renderPlayerProfile();
-  $('playerProfileModal')?.classList.remove('hidden');
+  showProfileModal(profile);
 }
 
 function closePlayerProfile() {
   playerProfileOpen = false;
   inspectedProfile = null;
-  $('playerProfileModal')?.classList.add('hidden');
-}
-
-function gearShortStats(g, towerKey) {
-  const gs = computeGearStats(g, towerKey || (GEAR_TEMPLATES[g.templateId]?.onlyTower) || 'mg');
-  return (gs.tags || []).slice(0, 2).join(' · ') || '防禦塔裝備';
-}
-
-function renderPlayerProfile() {
-  const p = inspectedProfile;
-  if (!p) return;
-  if ($('ppColorDot')) $('ppColorDot').style.background = p.color || '#38bdf8';
-  if ($('ppName')) $('ppName').textContent = p.name || '玩家';
-  const roleEl = $('ppRoleBadge');
-  if (roleEl) {
-    roleEl.textContent = p.account ? '正式帳號' : '訪客';
-    roleEl.className = 'ppRoleBadge' + (p.account ? '' : ' guest');
-  }
-  const cleared = Array.isArray(p.clearedStages) ? p.clearedStages : [];
-  if ($('ppClearedCount')) $('ppClearedCount').textContent = cleared.length + ' / ' + STAGE_IDS.length + ' 關';
-  if ($('ppBestWave')) $('ppBestWave').textContent = '第 ' + (p.bestWave || 0) + ' 波';
-
-  const stagesEl = $('ppStagesList');
-  if (stagesEl) {
-    if (cleared.length) {
-      stagesEl.innerHTML = cleared.map((sid) => {
-        const st = STAGES[sid];
-        return '<span class="ppStageChip">' + (st ? esc((st.icon || '') + ' ' + st.short) : esc(sid)) + '</span>';
-      }).join('');
-    } else {
-      stagesEl.innerHTML = '<span class="ppStageChip empty">尚未通關任何主題關卡</span>';
-    }
-  }
-
-  const gridEl = $('ppTowersGrid');
-  if (gridEl) {
-    const list = Array.isArray(p.towers) ? p.towers : [];
-    gridEl.innerHTML = list.map((t, idx) => {
-      const def = TOWER_DEFS[t.type] || { name: t.type, icon: 'mg' };
-      const gears = Array.isArray(t.gears) ? t.gears : [];
-      const gearsHtml = gears.length ? gears.map((g) => {
-        const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
-        const tpl = GEAR_TEMPLATES[g.templateId] || {};
-        return '<div class="ppGearRow" style="border-left-color:' + r.color + '">'
-          + '<div class="ppGearRowName" style="color:' + r.color + '"><span>' + (tpl.icon || '⚙') + '</span><span>' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
-          + '<div class="ppGearRowStat">' + esc(gearShortStats(g, t.type)) + '</div>'
-          + '</div>';
-      }).join('') : '<div class="ppGearEmpty">尚未裝備塔裝備</div>';
-      return '<div class="ppTowerCard">'
-        + '<div class="ppTowerHead">' + icon(def.icon) + '<span>' + esc(def.name) + '</span><span class="ppTowerSlotTag">槽位 ' + (idx + 1) + '</span></div>'
-        + '<div class="ppTowerGears">' + gearsHtml + '</div>'
-        + '</div>';
-    }).join('');
-  }
-
-  const tradeBtn = $('ppTradeBtn');
-  const hintEl = $('ppTradeHint');
-  if (tradeBtn) tradeBtn.disabled = !p.canTrade;
-  if (hintEl) hintEl.textContent = p.canTrade ? '' : ('🔒 ' + (p.tradeDisabledReason || '目前無法發起交易'));
+  hideProfileModal();
 }
 
 function showTradeInviteBanner(m) {
@@ -8240,14 +8231,34 @@ function sendMyTradeDiamonds(val) {
   send({ type: 'trade_update_offer', tradeId: tradeState.tradeId, diamonds: n });
 }
 
-// 綁定玩家資料卡 / 邀請橫幅 / 交易介面事件
-$('ppCloseBtn')?.addEventListener('click', closePlayerProfile);
-$('ppDismissBtn')?.addEventListener('click', closePlayerProfile);
-$('ppTradeBtn')?.addEventListener('click', () => {
-  if (!inspectedProfile || !inspectedProfile.canTrade) return;
-  send({ type: 'trade_request', targetId: inspectedProfile.id });
-  closePlayerProfile();
+// 綁定 3D 個人資料版面 / 邀請橫幅 / 交易介面事件
+initProfileUI({
+  onPinMedals: (pinnedMedals) => {
+    send({ type: 'pin_medals', pinnedMedals });
+  },
+  onTrade: (targetId) => {
+    send({ type: 'trade_request', targetId });
+    closePlayerProfile();
+  },
+  onClose: closePlayerProfile,
 });
+$('hudProfileBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); requestMyProfile('overview'); });
+$('openMyProfileBtn')?.addEventListener('click', () => {
+  audio.playSfx('uiClick');
+  if (settingsOpen) toggleSettings(false);
+  requestMyProfile('overview');
+});
+if (params.get('debug') === '1') {
+  window.__voxelProfile = {
+    openSelf: (tab = 'overview') => requestMyProfile(tab),
+    setTab: (tab) => { setProfileTab(tab); if (inspectedProfile) showProfileModal(inspectedProfile, tab); },
+    showBanner: (item) => showAchievementBanner(item),
+    showMastery: (info) => showMasteryBanner(info),
+    pinMedals: (ids) => send({ type: 'pin_medals', pinnedMedals: ids }),
+    sendRaw: (obj) => send(obj),
+    playSfx: (name, opts) => audio.playSfx(name, opts),
+  };
+}
 
 $('tradeInvAcceptBtn')?.addEventListener('click', () => {
   if (!pendingTradeInvite) return;

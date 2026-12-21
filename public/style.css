@@ -2493,3 +2493,399 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   0% { opacity: 0; transform: scale(0.72); }
   100% { opacity: 1; transform: scale(1); }
 }
+
+
+/* ==================== 👤 3D 個人資料、熟練度等級、成就與勳章牆 ==================== */
+.hudProfileBtn {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(168, 85, 247, 0.25));
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  color: #e0f2fe;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s, background 0.15s;
+}
+.hudProfileBtn:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.42), rgba(168, 85, 247, 0.42));
+}
+
+.ppCardWide {
+  width: min(1020px, 95vw) !important;
+  max-width: 1020px !important;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px !important;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.97), rgba(10, 15, 30, 0.98)) !important;
+  border: 1px solid rgba(56, 189, 248, 0.42) !important;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65), 0 0 28px rgba(56, 189, 248, 0.16);
+}
+.ppFrameBadge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid #64748b;
+  background: rgba(15, 23, 42, 0.7);
+  margin-left: 4px;
+}
+.ppTabs {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  padding-bottom: 10px;
+}
+.ppTab {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ppTab:hover { border-color: rgba(56, 189, 248, 0.55); color: #fff; }
+.ppTab.active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(99, 102, 241, 0.35));
+  border-color: #38bdf8;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+}
+.ppBodyContent {
+  flex: 1;
+  overflow-y: auto;
+  padding-right: 4px;
+  min-height: 360px;
+}
+
+/* 總覽頁 */
+.ppOverviewGrid {
+  display: grid;
+  grid-template-columns: 290px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.ppLeftCol { display: flex; flex-direction: column; gap: 10px; }
+.pp3dStage {
+  position: relative;
+  height: 240px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 35%, rgba(30, 58, 138, 0.52), rgba(15, 23, 42, 0.92));
+  border: 2px solid rgba(56, 189, 248, 0.4);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pp3dStage.tier-silver { border-color: #cbd5e1; box-shadow: 0 0 18px rgba(203, 213, 225, 0.35); }
+.pp3dStage.tier-gold   { border-color: #fbbf24; box-shadow: 0 0 22px rgba(251, 191, 36, 0.45); }
+.pp3dStage.tier-mythic { border-color: #e879f9; box-shadow: 0 0 26px rgba(232, 121, 249, 0.55), inset 0 0 20px rgba(251, 191, 36, 0.2); }
+.pp3dStage canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+.pp3dStage canvas:active { cursor: grabbing; }
+.pp3dHint {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  padding: 2px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ppIdentityRow { display: flex; gap: 6px; flex-wrap: wrap; }
+.ppIdPill {
+  flex: 1;
+  text-align: center;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+.ppPinBox {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 10px;
+}
+.ppPinTitle {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ppLinkBtn {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ppPinSlots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ppPinSlot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.55);
+  text-align: center;
+}
+.ppPinSlot.filled { border-style: solid; background: rgba(15, 23, 42, 0.88); }
+.ppPinSlot .ppPinIco { font-size: 20px; line-height: 1.1; }
+.ppPinSlot small { font-size: 10px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 82px; }
+
+.ppRightCol { display: flex; flex-direction: column; gap: 10px; }
+.ppStatGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.ppStatTile {
+  background: rgba(30, 41, 59, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ppStatTile small { font-size: 11px; color: #94a3b8; }
+.ppStatTile b { font-size: 15px; color: #f8fafc; }
+
+.ppMiniMasteryGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ppMiniMastery {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid #64748b;
+}
+.ppMiniIco { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ppMiniIco svg { width: 24px; height: 24px; }
+.ppMiniInfo { display: flex; flex-direction: column; min-width: 0; }
+.ppMiniInfo b { font-size: 12px; color: #f1f5f9; }
+.ppMiniInfo span { font-size: 11px; color: #94a3b8; }
+.ppTowerHead { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ppTowerHead span { white-space: nowrap; }
+.ppTowerLvTag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.75);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+/* 熟練度分頁 */
+.ppMasteryNote {
+  font-size: 12px;
+  color: #cbd5e1;
+  background: rgba(30, 58, 138, 0.25);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+}
+.ppMasteryGrid { display: grid; gap: 8px; margin-bottom: 12px; }
+.ppMasteryGrid.cols3 { grid-template-columns: repeat(3, 1fr); }
+.ppMasteryGrid.cols4 { grid-template-columns: repeat(4, 1fr); }
+.ppMasteryCard {
+  background: rgba(15, 23, 42, 0.82);
+  border: 1.5px solid #475569;
+  border-radius: 11px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ppMasteryCard.tier-silver { box-shadow: 0 0 12px rgba(203, 213, 225, 0.28); }
+.ppMasteryCard.tier-gold   { box-shadow: 0 0 15px rgba(251, 191, 36, 0.36); }
+.ppMasteryCard.tier-mythic { box-shadow: 0 0 18px rgba(232, 121, 249, 0.48), inset 0 0 10px rgba(251, 191, 36, 0.16); }
+.ppMcHead { display: flex; align-items: center; gap: 8px; }
+.ppMcIco { font-size: 20px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ppMcIco svg { width: 22px; height: 22px; }
+.ppMcTitle { display: flex; flex-direction: column; min-width: 0; }
+.ppMcTitle b { font-size: 13px; color: #f8fafc; }
+.ppMcTitle small { font-size: 10px; font-weight: 700; }
+.ppMcLv { margin-left: auto; font-size: 14px; font-weight: 900; }
+.ppMcBar { height: 6px; background: rgba(51, 65, 85, 0.8); border-radius: 999px; overflow: hidden; }
+.ppMcFill { height: 100%; border-radius: 999px; transition: width 0.25s; }
+.ppMcFoot { display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; }
+.ppMcBonus { color: #4ade80; }
+
+/* 成就與勳章牆 */
+.ppMedalWall {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.ppMedalCard {
+  position: relative;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(71, 85, 105, 0.55);
+  border-radius: 9px;
+  padding: 6px 5px;
+  text-align: center;
+  transition: transform 0.14s, box-shadow 0.14s;
+}
+.ppMedalCard.locked { opacity: 0.48; filter: grayscale(0.65); }
+.ppMedalCard.unlocked { background: rgba(30, 41, 59, 0.85); }
+.ppMedalCard.clickable { cursor: pointer; }
+.ppMedalCard.clickable:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(56, 189, 248, 0.25); }
+.ppMedalCard.pinned { box-shadow: 0 0 14px rgba(251, 191, 36, 0.42); background: rgba(51, 38, 15, 0.55); }
+.ppPinBadge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  background: #f59e0b;
+  color: #0f172a;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+.ppMedalIco { font-size: 20px; margin-bottom: 2px; line-height: 1.1; }
+.ppMedalName { font-size: 11px; font-weight: 800; margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ppMedalDesc { font-size: 9px; color: #94a3b8; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.ppAchHeadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ppAchCats { display: flex; gap: 5px; flex-wrap: wrap; }
+.ppCatBtn {
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ppCatBtn.active { background: rgba(251, 191, 36, 0.22); border-color: #fbbf24; color: #fde68a; }
+
+.ppAchList { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.ppAchCard {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.ppAchCard.done {
+  border-color: rgba(251, 191, 36, 0.58);
+  background: linear-gradient(135deg, rgba(66, 32, 6, 0.45), rgba(15, 23, 42, 0.85));
+}
+.ppAchIco { font-size: 24px; line-height: 1; flex-shrink: 0; margin-top: 2px; }
+.ppAchMain { flex: 1; min-width: 0; }
+.ppAchTop { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
+.ppAchTop b { font-size: 13px; color: #f8fafc; }
+.ppAchDoneTag { font-size: 11px; font-weight: 800; color: #fbbf24; }
+.ppAchProgTxt { font-size: 11px; color: #94a3b8; font-weight: 700; }
+.ppAchDesc { font-size: 11px; color: #cbd5e1; margin-bottom: 5px; }
+.ppAchBar { height: 5px; background: rgba(51, 65, 85, 0.85); border-radius: 999px; overflow: hidden; margin-bottom: 5px; }
+.ppAchFill { height: 100%; background: linear-gradient(90deg, #38bdf8, #fbbf24); border-radius: 999px; }
+.ppAchRew { display: flex; gap: 6px; flex-wrap: wrap; }
+.ppRewPill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+}
+.ppRewPill.dia { border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc; }
+.ppRewPill.medal { border-color: rgba(251, 191, 36, 0.5); color: #fde68a; }
+
+/* 行內代表勳章（傷害榜／結算榜） */
+.pmInline { display: inline-flex; gap: 2px; margin-left: 4px; vertical-align: middle; }
+.pmChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 5px;
+  border: 1px solid #fbbf24;
+  background: rgba(15, 23, 42, 0.8);
+}
+
+/* 頂部金色成就解鎖橫幅 & 熟練度升級提示 */
+.achToastHost {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.achBanner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 360px;
+  max-width: 540px;
+  padding: 11px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(30, 20, 6, 0.96), rgba(15, 23, 42, 0.96));
+  border: 2px solid #fbbf24;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 24px rgba(251, 191, 36, 0.45);
+  color: #f8fafc;
+  opacity: 0;
+  transform: translateY(-28px) scale(0.95);
+  transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+.achBanner.show { opacity: 1; transform: translateY(0) scale(1); }
+.achBanner.mastery {
+  background: linear-gradient(135deg, rgba(23, 18, 48, 0.96), rgba(15, 23, 42, 0.96));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 22px rgba(192, 132, 252, 0.4);
+}
+.achBannerIco { font-size: 30px; line-height: 1; flex-shrink: 0; }
+.achBannerText { flex: 1; min-width: 0; }
+.achBannerKicker { font-size: 11px; font-weight: 800; color: #fbbf24; letter-spacing: 0.06em; }
+.achBannerTitle { font-size: 15px; font-weight: 900; color: #fff; margin: 1px 0; }
+.achBannerSub { font-size: 11px; color: #cbd5e1; }
+.achBannerRew { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; flex-shrink: 0; }
+.achRewDia, .achRewMedal {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.achRewDia { background: rgba(14, 165, 233, 0.25); border: 1px solid #38bdf8; color: #7dd3fc; }
+.achRewMedal { background: rgba(251, 191, 36, 0.22); border: 1px solid #fbbf24; color: #fde68a; }

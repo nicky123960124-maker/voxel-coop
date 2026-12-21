@@ -8,6 +8,10 @@ import {
   normalizeTowerGearBag, normalizeTowerGearEquipped,
   normalizeClearedStages, normalizeSupplyBuffs, normalizeAppearance,
 } from './shared/world.js';
+import {
+  normalizeCareerStats, normalizeAchievements, normalizeMastery,
+  computeUnlockedMedals, normalizePinnedMedals,
+} from './shared/progression.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
@@ -57,7 +61,11 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS mailbox JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS mail_grants JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS player_class TEXT NOT NULL DEFAULT 'swordsman',
-        ADD COLUMN IF NOT EXISTS appearance JSONB NOT NULL DEFAULT '{}'::jsonb`);
+        ADD COLUMN IF NOT EXISTS appearance JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS career_stats JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS achievements JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS mastery JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS pinned_medals JSONB NOT NULL DEFAULT '[]'::jsonb`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -133,6 +141,11 @@ function rowToProfile(r) {
     mailGrants: Array.isArray(parseJsonField(r.mail_grants, [])) ? parseJsonField(r.mail_grants, []) : [],
     playerClass: typeof r.player_class === 'string' && r.player_class ? r.player_class : 'swordsman',
     appearance: normalizeAppearance(parseJsonField(r.appearance, {})),
+    careerStats: normalizeCareerStats(parseJsonField(r.career_stats, {})),
+    achievements: normalizeAchievements(parseJsonField(r.achievements, {})),
+    mastery: normalizeMastery(parseJsonField(r.mastery, {})),
+    unlockedMedals: computeUnlockedMedals(parseJsonField(r.achievements, {}), parseJsonField(r.mastery, {})),
+    pinnedMedals: normalizePinnedMedals(parseJsonField(r.pinned_medals, []), computeUnlockedMedals(parseJsonField(r.achievements, {}), parseJsonField(r.mastery, {}))),
   };
 }
 
@@ -175,19 +188,24 @@ export async function createAccount(key, displayName, passwordHash) {
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
     cleared_stages: [], supply_buffs: {},
     player_color: '', owned_mounts: [], equipped_mount: '', appearance: normalizeAppearance({}),
+    career_stats: normalizeCareerStats({}), achievements: {}, mastery: normalizeMastery({}), pinned_medals: [],
   };
   await saveJson();
   return rowToProfile(db[key]);
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined }) {
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
   const normEq = hasGear ? normalizeTowerGearEquipped(towerGearEquipped || {}, normBag) : null;
   const hasCleared = Array.isArray(clearedStages);
   const hasSupply = supplyBuffs !== undefined && supplyBuffs !== null;
+  const hasCareer = careerStats !== undefined && careerStats !== null;
+  const hasAch = achievements !== undefined && achievements !== null;
+  const hasMastery = mastery !== undefined && mastery !== null;
+  const hasPinned = Array.isArray(pinnedMedals);
   if (mode === 'postgres') {
     await pool.query(
       `UPDATE players SET
@@ -199,6 +217,10 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         cleared_stages = CASE WHEN $13::boolean THEN $14::jsonb ELSE cleared_stages END,
         supply_buffs = CASE WHEN $15::boolean THEN $16::jsonb ELSE supply_buffs END,
         player_class = CASE WHEN $17::boolean THEN $18::text ELSE player_class END,
+        career_stats = CASE WHEN $19::boolean THEN $20::jsonb ELSE career_stats END,
+        achievements = CASE WHEN $21::boolean THEN $22::jsonb ELSE achievements END,
+        mastery = CASE WHEN $23::boolean THEN $24::jsonb ELSE mastery END,
+        pinned_medals = CASE WHEN $25::boolean THEN $26::jsonb ELSE pinned_medals END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -210,6 +232,10 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasGear, hasGear ? JSON.stringify(normBag) : '[]', hasGear ? JSON.stringify(normEq) : '{}',
         hasCleared, JSON.stringify(hasCleared ? normalizeClearedStages(clearedStages) : []), hasSupply, JSON.stringify(hasSupply ? normalizeSupplyBuffs(supplyBuffs) : {}),
         typeof playerClass === 'string' && !!playerClass, typeof playerClass === 'string' ? playerClass : 'swordsman',
+        hasCareer, JSON.stringify(hasCareer ? normalizeCareerStats(careerStats) : {}),
+        hasAch, JSON.stringify(hasAch ? normalizeAchievements(achievements) : {}),
+        hasMastery, JSON.stringify(hasMastery ? normalizeMastery(mastery) : {}),
+        hasPinned, JSON.stringify(hasPinned ? normalizePinnedMedals(pinnedMedals) : []),
       ]);
     return;
   }
@@ -225,6 +251,10 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasCleared) r.cleared_stages = normalizeClearedStages(clearedStages);
   if (hasSupply) r.supply_buffs = normalizeSupplyBuffs(supplyBuffs);
   if (typeof playerClass === 'string' && playerClass) r.player_class = playerClass;
+  if (hasCareer) r.career_stats = normalizeCareerStats(careerStats);
+  if (hasAch) r.achievements = normalizeAchievements(achievements);
+  if (hasMastery) r.mastery = normalizeMastery(mastery);
+  if (hasPinned) r.pinned_medals = normalizePinnedMedals(pinnedMedals, computeUnlockedMedals(r.achievements, r.mastery));
   await saveJson();
 }
 
@@ -253,6 +283,12 @@ export async function updateMeta(key, mutator) {
         mailbox: Array.isArray(prof.mailbox) ? prof.mailbox.map((m) => ({ ...m })) : [],
         mailGrants: Array.isArray(prof.mailGrants) ? [...prof.mailGrants] : [],
         appearance: normalizeAppearance(prof.appearance),
+        careerStats: normalizeCareerStats(prof.careerStats),
+        achievements: normalizeAchievements(prof.achievements),
+        mastery: normalizeMastery(prof.mastery),
+        pinnedMedals: normalizePinnedMedals(prof.pinnedMedals, prof.unlockedMedals),
+        bestWave: prof.bestWave || 0,
+        bestKills: prof.bestKills || 0,
       };
       const ptRefund = applyPtRefund(meta);
       const r = mutator(meta) || { ok: true };
@@ -266,8 +302,11 @@ export async function updateMeta(key, mutator) {
       }
       meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
       meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
+      const normAch = normalizeAchievements(meta.achievements);
+      const normMas = normalizeMastery(meta.mastery);
+      const normPinned = normalizePinnedMedals(meta.pinnedMedals, computeUnlockedMedals(normAch, normMas));
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, updated_at = NOW() WHERE username = $1 RETURNING *',
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, career_stats = $17, achievements = $18, mastery = $19, pinned_medals = $20, updated_at = NOW() WHERE username = $1 RETURNING *',
         [
           key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
           JSON.stringify(meta.ownedSkins), meta.equippedSkin,
@@ -278,6 +317,10 @@ export async function updateMeta(key, mutator) {
           JSON.stringify(Array.isArray(meta.mailbox) ? meta.mailbox.slice(0, 50) : []),
           JSON.stringify(Array.isArray(meta.mailGrants) ? meta.mailGrants : []),
           JSON.stringify(normalizeAppearance(meta.appearance)),
+          JSON.stringify(normalizeCareerStats(meta.careerStats)),
+          JSON.stringify(normAch),
+          JSON.stringify(normMas),
+          JSON.stringify(normPinned),
         ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
@@ -306,6 +349,12 @@ export async function updateMeta(key, mutator) {
     mailbox: Array.isArray(prof.mailbox) ? prof.mailbox.map((m) => ({ ...m })) : [],
     mailGrants: Array.isArray(prof.mailGrants) ? [...prof.mailGrants] : [],
     appearance: normalizeAppearance(prof.appearance),
+    careerStats: normalizeCareerStats(prof.careerStats),
+    achievements: normalizeAchievements(prof.achievements),
+    mastery: normalizeMastery(prof.mastery),
+    pinnedMedals: normalizePinnedMedals(prof.pinnedMedals, prof.unlockedMedals),
+    bestWave: prof.bestWave || 0,
+    bestKills: prof.bestKills || 0,
   };
   const ptRefund = applyPtRefund(meta);
   const r = mutator(meta) || { ok: true };
@@ -328,6 +377,10 @@ export async function updateMeta(key, mutator) {
   row.mailbox = Array.isArray(meta.mailbox) ? meta.mailbox.slice(0, 50) : [];
   row.mail_grants = Array.isArray(meta.mailGrants) ? meta.mailGrants : [];
   row.appearance = normalizeAppearance(meta.appearance);
+  row.career_stats = normalizeCareerStats(meta.careerStats);
+  row.achievements = normalizeAchievements(meta.achievements);
+  row.mastery = normalizeMastery(meta.mastery);
+  row.pinned_medals = normalizePinnedMedals(meta.pinnedMedals, computeUnlockedMedals(row.achievements, row.mastery));
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };
 }

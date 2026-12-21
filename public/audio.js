@@ -481,8 +481,45 @@ const SFX = {
       });
     }
   },
+  // 🏆 成就解鎖：金色號角四連和弦＋閃耀鈴音
+  achieveUnlock(t) {
+    tone({ type: 'sine', freq: 130.8, t, dur: 0.45, vol: 0.28, slideTo: 98 });
+    noise({ t, dur: 0.22, vol: 0.11, filter: 'bandpass', freq: 2400, slideTo: 4800, q: 1.4 });
+    [[60, 64, 67], [65, 69, 72], [67, 71, 74], [72, 76, 79, 84]].forEach((ch, k) => {
+      const dt = 0.03 + k * 0.11;
+      const dur = k === 3 ? 0.85 : 0.2;
+      ch.forEach((n) => {
+        tone({ type: 'triangle', freq: midi(n), t: t + dt, dur, vol: 0.13 });
+        tone({ type: 'sawtooth', freq: midi(n), t: t + dt, dur: dur * 0.8, vol: 0.045 });
+      });
+    });
+    [84, 88, 91, 96].forEach((n, i) => {
+      tone({ type: 'sine', freq: midi(n), t: t + 0.32 + i * 0.055, dur: 0.38, vol: 0.08 });
+    });
+  },
+  // 🏅 勳章配戴：金屬清脆扣合聲＋明亮泛音
+  medalEquip(t) {
+    noise({ t, dur: 0.045, vol: 0.14, filter: 'bandpass', freq: 4200, q: 3.2 });
+    tone({ type: 'triangle', freq: 1480, t, dur: 0.09, vol: 0.16, slideTo: 1860 });
+    tone({ type: 'sine', freq: 2349, t: t + 0.035, dur: 0.24, vol: 0.13 });
+    tone({ type: 'sine', freq: 3136, t: t + 0.07, dur: 0.28, vol: 0.08 });
+  },
+  // ⭐ 熟練度升級：上行和弦（Lv.5/10/20 里程碑更華麗）
+  masteryLevelUp(t, o) {
+    const lv = Math.max(2, Number(o && o.level) || 2);
+    const milestone = lv >= 20 ? 3 : lv >= 10 ? 2 : lv >= 5 ? 1 : 0;
+    const notes = milestone >= 2 ? [62, 66, 69, 74, 78, 81, 86] : [60, 64, 67, 72, 76];
+    tone({ type: 'sine', freq: 146.8, t, dur: 0.35, vol: 0.24, slideTo: 110 });
+    notes.forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + i * 0.065, dur: 0.34 + milestone * 0.1, vol: 0.15 });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + i * 0.065, dur: 0.26, vol: 0.075 });
+    });
+    if (milestone >= 1) {
+      noise({ t: t + 0.18, dur: 0.28, vol: 0.1, filter: 'bandpass', freq: 2800, slideTo: 5200, q: 1.5 });
+    }
+  },
 };
-const THROTTLE = { gachaTick: 24, uiClick: 30,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

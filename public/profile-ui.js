@@ -1,0 +1,642 @@
+// ==================== 👤 3D 個人資料版面 + 成就／勳章／熟練度等級 UI ====================
+import * as THREE from 'three';
+import {
+  SKINS, CLASS_DEFS, CLASS_IDS, TOWER_DEFS, LOADOUT_TOWERS, STAGES, STAGE_IDS,
+  GEAR_RARITIES, GEAR_TEMPLATES, computeGearStats, normalizeAppearance, validSkin,
+} from '/shared/world.js';
+import {
+  MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MASTERY_FRAME_META,
+  MEDALS, MEDAL_IDS, MEDAL_RARITIES, ACHIEVEMENTS,
+  masteryProgressInfo, maxMasteryLevelOf, masteryFrameTier,
+  normalizeCareerStats, normalizeMastery, normalizeAchievements,
+  computeUnlockedMedals, normalizePinnedMedals, buildEvalContext,
+} from '/shared/progression.js';
+import { createShowcaseAvatar, applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
+import { icon } from '/icons.js';
+import audio from '/audio.js';
+
+const $ = (id) => document.getElementById(id);
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// 供傷害榜／結算榜使用的代表勳章 HTML
+export function formatPinnedMedalsHtml(pinnedIds) {
+  const list = Array.isArray(pinnedIds) ? pinnedIds.slice(0, MAX_PINNED_MEDALS) : [];
+  if (!list.length) return '';
+  return '<span class="pmInline">' + list.map((id) => {
+    const m = MEDALS[id];
+    if (!m) return '';
+    const rar = MEDAL_RARITIES[m.rarity] || MEDAL_RARITIES.rare;
+    return '<span class="pmChip" title="' + esc(m.name + '：' + m.desc) + '" style="border-color:' + rar.color + '">' + m.icon + '</span>';
+  }).join('') + '</span>';
+}
+
+export function formatPinnedMedalsText(pinnedIds) {
+  const list = Array.isArray(pinnedIds) ? pinnedIds.slice(0, MAX_PINNED_MEDALS) : [];
+  return list.map((id) => (MEDALS[id] ? MEDALS[id].icon : '')).filter(Boolean).join('');
+}
+
+// =========================================================================
+// 1. 3D 個人資料角色旋轉展示台（復用 avatar-models.js）
+// =========================================================================
+class ProfileTurntable {
+  constructor() {
+    this.canvas = null;
+    this.renderer = null;
+    this.scene = null;
+    this.camera = null;
+    this.stageRoot = null;
+    this.avatar = null;
+    this.ringMesh = null;
+    this.running = false;
+    this.rafId = 0;
+    this.lastTs = 0;
+    this.elapsed = 0;
+    this.yaw = 0.35;
+    this.dragging = false;
+    this.lastX = 0;
+    this.autoSpin = true;
+    this.skinId = 'default';
+    this.appearance = normalizeAppearance({});
+    this.frameTier = 'none';
+  }
+
+  mountCanvas(canvas) {
+    if (!canvas) return;
+    if (this.canvas === canvas && this.renderer) {
+      this.resize();
+      this.start();
+      return;
+    }
+    this.dispose();
+    this.canvas = canvas;
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.18;
+    } catch (e) {
+      console.warn('[profile-ui] WebGL init failed:', e);
+      return;
+    }
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+    this.camera.position.set(0, 1.82, 4.75);
+    this.camera.lookAt(0, 1.12, 0);
+
+    this.scene.add(new THREE.AmbientLight(0xdbeafe, 1.0));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.28);
+    keyLight.position.set(3.2, 5.2, 4.2);
+    this.scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.9);
+    rimLight.position.set(-4.0, 3.0, -3.5);
+    this.scene.add(rimLight);
+    const warmLight = new THREE.PointLight(0xfbbf24, 0.7, 9);
+    warmLight.position.set(2.0, 1.2, 2.5);
+    this.scene.add(warmLight);
+
+    this.stageRoot = new THREE.Group();
+    this.scene.add(this.stageRoot);
+
+    const ped = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.32, 1.5, 0.22, 32),
+      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    );
+    ped.position.y = -0.11;
+    this.stageRoot.add(ped);
+
+    const topPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.22, 0.04, 32),
+      new THREE.MeshLambertMaterial({ color: 0x0f172a, emissive: 0x1e3a8a, emissiveIntensity: 0.45 })
+    );
+    topPlate.position.y = 0.01;
+    this.stageRoot.add(topPlate);
+
+    this.ringMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1.22, 0.036, 10, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 })
+    );
+    this.ringMesh.rotation.x = Math.PI / 2;
+    this.ringMesh.position.y = 0.038;
+    this.stageRoot.add(this.ringMesh);
+
+    this.avatar = createShowcaseAvatar(this.skinId, this.appearance);
+    this.avatar.group.position.set(0, 0.03, 0);
+    this.stageRoot.add(this.avatar.group);
+
+    this._onDown = (e) => {
+      this.dragging = true;
+      this.autoSpin = false;
+      this.lastX = e.clientX ?? (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+    };
+    this._onMove = (e) => {
+      if (!this.dragging) return;
+      const x = e.clientX ?? (e.touches && e.touches[0] ? e.touches[0].clientX : this.lastX);
+      const dx = x - this.lastX;
+      this.lastX = x;
+      this.yaw += dx * 0.012;
+    };
+    this._onUp = () => { this.dragging = false; };
+    canvas.addEventListener('pointerdown', this._onDown);
+    window.addEventListener('pointermove', this._onMove);
+    window.addEventListener('pointerup', this._onUp);
+
+    this.resize();
+    this.applyLook(this.skinId, this.appearance, this.frameTier);
+    this.start();
+  }
+
+  applyLook(skinId, appearance, frameTier = 'none') {
+    this.skinId = validSkin(skinId || 'default');
+    this.appearance = normalizeAppearance(appearance || {});
+    this.frameTier = frameTier || 'none';
+    if (this.avatar) applyAvatarLook(this.avatar, this.skinId, this.appearance);
+    if (this.ringMesh) {
+      const col = this.frameTier === 'mythic' ? 0xe879f9 : this.frameTier === 'gold' ? 0xfbbf24 : this.frameTier === 'silver' ? 0xcbd5e1 : 0x38bdf8;
+      this.ringMesh.material.color.setHex(col);
+    }
+  }
+
+  resize() {
+    if (!this.canvas || !this.renderer || !this.camera) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(180, Math.round(rect.width || 280));
+    const h = Math.max(200, Math.round(rect.height || 300));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  start() {
+    if (this.running || !this.renderer) return;
+    this.running = true;
+    this.lastTs = performance.now();
+    const tick = (now) => {
+      if (!this.running) return;
+      this.rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
+      this.lastTs = now;
+      this.elapsed += dt;
+      if (this.autoSpin && !this.dragging) this.yaw += dt * 0.45;
+      if (this.stageRoot) this.stageRoot.rotation.y = this.yaw;
+      if (this.avatar) {
+        this.avatar.group.position.y = 0.03 + Math.sin(this.elapsed * 2.1) * 0.03;
+        animateAvatarEffects(this.avatar, dt, this.elapsed);
+      }
+      this.renderer.render(this.scene, this.camera);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  stop() {
+    this.running = false;
+    if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+  }
+
+  dispose() {
+    this.stop();
+    if (this.canvas && this._onDown) {
+      this.canvas.removeEventListener('pointerdown', this._onDown);
+      window.removeEventListener('pointermove', this._onMove);
+      window.removeEventListener('pointerup', this._onUp);
+    }
+    if (this.renderer) { try { this.renderer.dispose(); } catch {} this.renderer = null; }
+    this.canvas = null;
+  }
+}
+
+const turntable = new ProfileTurntable();
+
+// =========================================================================
+// 2. 個人資料面板控制器（總覽 / 熟練度等級 / 成就與勳章牆）
+// =========================================================================
+let activeProfile = null;
+let activeTab = 'overview';
+let activeAchCat = 'all';
+let onPinMedalsCallback = null;
+let onTradeCallback = null;
+let onCloseCallback = null;
+
+function gearShortStats(g, towerKey) {
+  const gs = computeGearStats(g, towerKey || (GEAR_TEMPLATES[g.templateId]?.onlyTower) || 'mg');
+  return (gs.tags || []).slice(0, 2).join(' · ') || '防禦塔裝備';
+}
+
+export function initProfileUI({ onPinMedals, onTrade, onClose } = {}) {
+  onPinMedalsCallback = onPinMedals || null;
+  onTradeCallback = onTrade || null;
+  onCloseCallback = onClose || null;
+
+  const modal = $('playerProfileModal');
+  if (!modal) return;
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) { if (onCloseCallback) onCloseCallback(); return; }
+    const tabBtn = e.target.closest('[data-pptab]');
+    if (tabBtn) {
+      activeTab = tabBtn.dataset.pptab || 'overview';
+      audio.playSfx('uiClick');
+      renderActiveProfile();
+      return;
+    }
+    const catBtn = e.target.closest('[data-achcat]');
+    if (catBtn) {
+      activeAchCat = catBtn.dataset.achcat || 'all';
+      audio.playSfx('uiClick');
+      renderActiveProfile();
+      return;
+    }
+    const medalCard = e.target.closest('[data-medal-id]');
+    if (medalCard && activeProfile && activeProfile.isSelf) {
+      const mid = medalCard.dataset.medalId;
+      const unlocked = new Set(activeProfile.unlockedMedals || []);
+      if (!unlocked.has(mid)) return;
+      const cur = Array.isArray(activeProfile.pinnedMedals) ? [...activeProfile.pinnedMedals] : [];
+      const idx = cur.indexOf(mid);
+      if (idx >= 0) {
+        cur.splice(idx, 1);
+      } else {
+        if (cur.length >= MAX_PINNED_MEDALS) cur.shift();
+        cur.push(mid);
+      }
+      activeProfile.pinnedMedals = cur;
+      audio.playSfx('medalEquip');
+      renderActiveProfile();
+      if (onPinMedalsCallback) onPinMedalsCallback(cur);
+      return;
+    }
+  });
+
+  $('ppCloseBtn')?.addEventListener('click', () => { if (onCloseCallback) onCloseCallback(); });
+  $('ppDismissBtn')?.addEventListener('click', () => { if (onCloseCallback) onCloseCallback(); });
+  $('ppTradeBtn')?.addEventListener('click', () => {
+    if (activeProfile && activeProfile.canTrade && onTradeCallback) onTradeCallback(activeProfile.id);
+  });
+}
+
+export function setProfileTab(tab) {
+  if (tab === 'overview' || tab === 'mastery' || tab === 'achievements') activeTab = tab;
+}
+
+export function showProfileModal(profile, initialTab = null) {
+  if (!profile) return;
+  activeProfile = { ...profile };
+  if (initialTab) setProfileTab(initialTab);
+  else if (!activeProfile.isSelf && activeTab === 'achievements') activeTab = 'overview';
+  renderActiveProfile();
+  $('playerProfileModal')?.classList.remove('hidden');
+  if (activeTab === 'overview') {
+    const cv = $('pp3dCanvas');
+    if (cv) {
+      const mxLv = maxMasteryLevelOf(activeProfile.mastery);
+      turntable.mountCanvas(cv);
+      turntable.applyLook(activeProfile.skin || 'default', activeProfile.appearance, masteryFrameTier(mxLv));
+    }
+  } else {
+    turntable.stop();
+  }
+}
+
+export function updateOpenProfileData(patch) {
+  if (!activeProfile) return;
+  activeProfile = { ...activeProfile, ...patch };
+  if (!$('playerProfileModal')?.classList.contains('hidden')) {
+    renderActiveProfile();
+  }
+}
+
+export function hideProfileModal() {
+  turntable.stop();
+  activeProfile = null;
+  $('playerProfileModal')?.classList.add('hidden');
+}
+
+function renderActiveProfile() {
+  const p = activeProfile;
+  if (!p) return;
+
+  const career = normalizeCareerStats(p.careerStats);
+  const mastery = normalizeMastery(p.mastery);
+  const achMap = normalizeAchievements(p.achievements);
+  const unlockedMedals = Array.isArray(p.unlockedMedals) ? p.unlockedMedals : computeUnlockedMedals(achMap, mastery);
+  const pinnedMedals = normalizePinnedMedals(p.pinnedMedals, unlockedMedals);
+  const cleared = Array.isArray(p.clearedStages) ? p.clearedStages : [];
+  const mxMasteryLv = maxMasteryLevelOf(mastery);
+  const mxFrame = MASTERY_FRAME_META[masteryFrameTier(mxMasteryLv)] || MASTERY_FRAME_META.none;
+  const achCount = Object.keys(achMap).length;
+
+  // Header
+  if ($('ppColorDot')) $('ppColorDot').style.background = p.color || '#38bdf8';
+  if ($('ppName')) $('ppName').textContent = (p.name || '玩家') + (p.isSelf ? '（我的個人資料）' : '');
+  const roleEl = $('ppRoleBadge');
+  if (roleEl) {
+    roleEl.textContent = p.account ? '正式帳號' : '訪客';
+    roleEl.className = 'ppRoleBadge' + (p.account ? '' : ' guest');
+  }
+  const frameBadge = $('ppFrameBadge');
+  if (frameBadge) {
+    frameBadge.textContent = '⭐ 最高熟練 Lv.' + mxMasteryLv + ' · ' + mxFrame.name;
+    frameBadge.style.borderColor = mxFrame.color;
+    frameBadge.style.color = mxFrame.color;
+  }
+
+  // Tabs active state
+  document.querySelectorAll('#playerProfileModal [data-pptab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.pptab === activeTab);
+  });
+
+  const bodyEl = $('ppBodyContent');
+  if (!bodyEl) return;
+
+  if (activeTab === 'overview') {
+    const clsDef = CLASS_DEFS[p.playerClass] || CLASS_DEFS.swordsman;
+    const clsProg = masteryProgressInfo(mastery.classes[clsDef.id] || 0);
+    const skinDef = SKINS[validSkin(p.skin || 'default')] || SKINS.default;
+
+    // 釘選 3 枚代表勳章槽位
+    const pinnedSlotsHtml = [0, 1, 2].map((i) => {
+      const mid = pinnedMedals[i];
+      const m = mid ? MEDALS[mid] : null;
+      if (!m) return '<div class="ppPinSlot empty"><span>＋</span><small>未釘選</small></div>';
+      const rar = MEDAL_RARITIES[m.rarity] || MEDAL_RARITIES.rare;
+      return '<div class="ppPinSlot filled" style="border-color:' + rar.color + ';box-shadow:0 0 12px ' + rar.color + '44" title="' + esc(m.desc) + '">'
+        + '<span class="ppPinIco">' + m.icon + '</span>'
+        + '<small style="color:' + rar.color + '">' + esc(m.name) + '</small>'
+        + '</div>';
+    }).join('');
+
+    // Top 3 防禦塔熟練度摘要
+    const topTowers = LOADOUT_TOWERS
+      .map((tk) => ({ tk, info: masteryProgressInfo(mastery.towers[tk] || 0) }))
+      .sort((a, b) => b.info.exp - a.info.exp)
+      .slice(0, 3);
+    const topTowersHtml = topTowers.map(({ tk, info }) => {
+      const def = TOWER_DEFS[tk] || { name: tk, icon: 'turret' };
+      const fm = MASTERY_FRAME_META[info.frameTier] || MASTERY_FRAME_META.none;
+      return '<div class="ppMiniMastery tier-' + info.frameTier + '" style="border-color:' + fm.color + '">'
+        + '<span class="ppMiniIco">' + icon(def.icon) + '</span>'
+        + '<div class="ppMiniInfo"><b>' + esc(def.name) + '</b><span>Lv.' + info.level + ' · 傷害 +' + Math.round(info.dmgBonus * 1000) / 10 + '%</span></div>'
+        + '</div>';
+    }).join('');
+
+    // 攜帶防禦塔與裝備
+    const list = Array.isArray(p.towers) ? p.towers : [];
+    const towersGridHtml = list.map((t, idx) => {
+      const def = TOWER_DEFS[t.type] || { name: t.type, icon: 'turret' };
+      const tLv = t.masteryLv || masteryProgressInfo(mastery.towers[t.type] || 0).level;
+      const fm = MASTERY_FRAME_META[masteryFrameTier(tLv)] || MASTERY_FRAME_META.none;
+      const gears = Array.isArray(t.gears) ? t.gears : [];
+      const gearsHtml = gears.length ? gears.map((g) => {
+        const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+        const tpl = GEAR_TEMPLATES[g.templateId] || {};
+        return '<div class="ppGearRow" style="border-left-color:' + r.color + '">'
+          + '<div class="ppGearRowName" style="color:' + r.color + '"><span>' + (tpl.icon || '⚙') + '</span><span>' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
+          + '<div class="ppGearRowStat">' + esc(gearShortStats(g, t.type)) + '</div>'
+          + '</div>';
+      }).join('') : '<div class="ppGearEmpty">尚未裝備塔裝備</div>';
+      return '<div class="ppTowerCard" style="border-color:' + fm.color + '66">'
+        + '<div class="ppTowerHead">' + icon(def.icon) + '<span>' + esc(def.name) + '</span><span class="ppTowerLvTag" style="color:' + fm.color + '">Lv.' + tLv + '</span></div>'
+        + '<div class="ppTowerGears">' + gearsHtml + '</div>'
+        + '</div>';
+    }).join('');
+
+    bodyEl.innerHTML =
+      '<div class="ppOverviewGrid">'
+      + '<div class="ppLeftCol">'
+        + '<div class="pp3dStage tier-' + masteryFrameTier(mxMasteryLv) + '">'
+          + '<canvas id="pp3dCanvas" width="280" height="290"></canvas>'
+          + '<div class="pp3dHint">🖱️ 左右拖曳可 360° 旋轉角色</div>'
+        + '</div>'
+        + '<div class="ppIdentityRow">'
+          + '<span class="ppIdPill">' + clsDef.icon + ' ' + esc(clsDef.name) + ' Lv.' + clsProg.level + '</span>'
+          + '<span class="ppIdPill">✨ ' + esc(skinDef.name) + '</span>'
+        + '</div>'
+        + '<div class="ppPinBox">'
+          + '<div class="ppPinTitle">🏅 代表勳章（顯示於名牌與結算榜）' + (p.isSelf ? ' <button type="button" class="ppLinkBtn" data-pptab="achievements">更換</button>' : '') + '</div>'
+          + '<div class="ppPinSlots">' + pinnedSlotsHtml + '</div>'
+        + '</div>'
+      + '</div>'
+      + '<div class="ppRightCol">'
+        + '<div class="ppStatGrid">'
+          + '<div class="ppStatTile"><small>⚔️ 生涯總擊殺</small><b>' + career.totalKills.toLocaleString() + '</b></div>'
+          + '<div class="ppStatTile"><small>🏆 通關關卡</small><b>' + cleared.length + ' / ' + (STAGE_IDS.length - 1) + '</b></div>'
+          + '<div class="ppStatTile"><small>🌊 無盡最高波</small><b>第 ' + (p.bestWave || 0) + ' 波</b></div>'
+          + '<div class="ppStatTile"><small>🎖️ 成就／勳章</small><b>' + achCount + '/' + ACHIEVEMENTS.length + ' · ' + unlockedMedals.length + '枚</b></div>'
+        + '</div>'
+        + '<div class="ppSecTitle">⭐ 主力防禦塔熟練度摘要</div>'
+        + '<div class="ppMiniMasteryGrid">' + topTowersHtml + '</div>'
+        + '<div class="ppSecTitle">🗼 目前攜帶防禦塔與裝備（3 座）</div>'
+        + '<div class="ppTowersGrid">' + towersGridHtml + '</div>'
+      + '</div>'
+      + '</div>';
+
+    // 掛載 3D 預覽
+    const cv = $('pp3dCanvas');
+    if (cv) {
+      turntable.mountCanvas(cv);
+      turntable.applyLook(p.skin || 'default', p.appearance, masteryFrameTier(mxMasteryLv));
+    }
+  } else if (activeTab === 'mastery') {
+    turntable.stop();
+    const classCards = CLASS_IDS.map((cid) => {
+      const def = CLASS_DEFS[cid];
+      const info = masteryProgressInfo(mastery.classes[cid] || 0);
+      const fm = MASTERY_FRAME_META[info.frameTier] || MASTERY_FRAME_META.none;
+      const pct = Math.round(info.pct * 100);
+      return '<div class="ppMasteryCard tier-' + info.frameTier + '" style="border-color:' + fm.color + '">'
+        + '<div class="ppMcHead">'
+          + '<span class="ppMcIco">' + def.icon + '</span>'
+          + '<div class="ppMcTitle"><b>' + esc(def.name) + '</b><small style="color:' + fm.color + '">' + fm.name + '</small></div>'
+          + '<span class="ppMcLv" style="color:' + fm.color + '">Lv.' + info.level + '</span>'
+        + '</div>'
+        + '<div class="ppMcBar"><div class="ppMcFill" style="width:' + pct + '%;background:' + fm.color + '"></div></div>'
+        + '<div class="ppMcFoot">'
+          + '<span>' + (info.isMax ? 'MAX 滿級' : ('EXP ' + info.inLevel + ' / ' + info.need)) + '</span>'
+          + '<b class="ppMcBonus">傷害 +' + Math.round(info.dmgBonus * 1000) / 10 + '%</b>'
+        + '</div>'
+        + '</div>';
+    }).join('');
+
+    const towerCards = LOADOUT_TOWERS.map((tk) => {
+      const def = TOWER_DEFS[tk] || { name: tk, icon: 'turret' };
+      const info = masteryProgressInfo(mastery.towers[tk] || 0);
+      const fm = MASTERY_FRAME_META[info.frameTier] || MASTERY_FRAME_META.none;
+      const pct = Math.round(info.pct * 100);
+      return '<div class="ppMasteryCard compact tier-' + info.frameTier + '" style="border-color:' + fm.color + '">'
+        + '<div class="ppMcHead">'
+          + '<span class="ppMcIco">' + icon(def.icon) + '</span>'
+          + '<div class="ppMcTitle"><b>' + esc(def.name) + '</b><small style="color:' + fm.color + '">' + fm.name + '</small></div>'
+          + '<span class="ppMcLv" style="color:' + fm.color + '">Lv.' + info.level + '</span>'
+        + '</div>'
+        + '<div class="ppMcBar"><div class="ppMcFill" style="width:' + pct + '%;background:' + fm.color + '"></div></div>'
+        + '<div class="ppMcFoot">'
+          + '<span>' + (info.isMax ? 'MAX' : (info.inLevel + '/' + info.need)) + '</span>'
+          + '<b class="ppMcBonus">+' + Math.round(info.dmgBonus * 1000) / 10 + '%</b>'
+        + '</div>'
+        + '</div>';
+    }).join('');
+
+    bodyEl.innerHTML =
+      '<div class="ppMasteryNote">💡 實戰擊殺、建塔輸出與通關皆會累積熟練度 EXP（每級傷害 +1.5%，溫和不破壞平衡）；達 <b>Lv.5 銀輝</b>／<b>Lv.10 耀金</b>／<b>Lv.20 神話紫金</b> 解鎖發光外框與限定勳章！</div>'
+      + '<div class="ppSecTitle">🎭 職業熟練度（3 職業）</div>'
+      + '<div class="ppMasteryGrid cols3">' + classCards + '</div>'
+      + '<div class="ppSecTitle">🗼 防禦塔熟練度（11 座防禦塔）</div>'
+      + '<div class="ppMasteryGrid cols4">' + towerCards + '</div>';
+  } else {
+    // achievements & medals wall
+    turntable.stop();
+    const unlockedSet = new Set(unlockedMedals);
+    const pinnedSet = new Set(pinnedMedals);
+    const evalCtx = buildEvalContext({
+      careerStats: career,
+      mastery,
+      bestWave: p.bestWave || 0,
+      bestKills: p.bestKills || 0,
+      clearedStages: cleared,
+      ownedSkins: new Array(Math.max(1, Number(p.ownedSkinsCount) || 1)).fill('x'),
+      towerGearBag: new Array(Math.max(0, Number(p.gearBagCount) || 0)).fill({}),
+    });
+
+    const medalsHtml = MEDAL_IDS.map((mid) => {
+      const m = MEDALS[mid];
+      const isUnl = unlockedSet.has(mid);
+      const isPin = pinnedSet.has(mid);
+      const rar = MEDAL_RARITIES[m.rarity] || MEDAL_RARITIES.rare;
+      return '<div class="ppMedalCard' + (isUnl ? ' unlocked' : ' locked') + (isPin ? ' pinned' : '') + (p.isSelf && isUnl ? ' clickable' : '') + '"'
+        + ' data-medal-id="' + mid + '" style="' + (isUnl ? ('border-color:' + rar.color) : '') + '" title="' + esc(m.desc) + '">'
+        + (isPin ? '<span class="ppPinBadge">📌 已釘選</span>' : '')
+        + '<div class="ppMedalIco">' + m.icon + '</div>'
+        + '<div class="ppMedalName" style="color:' + (isUnl ? rar.color : '#64748b') + '">' + esc(m.name) + '</div>'
+        + '<div class="ppMedalDesc">' + esc(m.desc) + '</div>'
+        + '</div>';
+    }).join('');
+
+    const cats = [
+      { id: 'all', label: '全部 (' + achCount + '/' + ACHIEVEMENTS.length + ')' },
+      { id: 'combat', label: '⚔️ 戰鬥生涯' },
+      { id: 'stage', label: '🗺️ 關卡專精' },
+      { id: 'collect', label: '🎁 收藏轉蛋' },
+      { id: 'mastery', label: '⭐ 熟練與隱藏' },
+    ];
+    const filtered = ACHIEVEMENTS.filter((a) => {
+      if (activeAchCat === 'all') return true;
+      if (activeAchCat === 'mastery') return a.cat === 'mastery' || a.cat === 'hidden';
+      return a.cat === activeAchCat;
+    });
+
+    const achHtml = filtered.map((a) => {
+      const done = !!achMap[a.id];
+      const curVal = Math.min(a.target, Math.max(0, Number(a.progress(evalCtx)) || 0));
+      const pct = done ? 100 : Math.round((curVal / Math.max(1, a.target)) * 100);
+      const isHiddenLocked = !!a.hidden && !done;
+      const medalObj = a.medal ? MEDALS[a.medal] : null;
+      return '<div class="ppAchCard' + (done ? ' done' : '') + '">'
+        + '<div class="ppAchIco">' + (isHiddenLocked ? '❓' : a.icon) + '</div>'
+        + '<div class="ppAchMain">'
+          + '<div class="ppAchTop"><b>' + esc(isHiddenLocked ? '隱藏挑戰成就' : a.name) + '</b>'
+            + (done ? '<span class="ppAchDoneTag">✔ 已達成</span>' : '<span class="ppAchProgTxt">' + curVal + ' / ' + a.target + '</span>')
+          + '</div>'
+          + '<div class="ppAchDesc">' + esc(isHiddenLocked ? '達成特殊隱藏條件後自動揭曉！' : a.desc) + '</div>'
+          + '<div class="ppAchBar"><div class="ppAchFill" style="width:' + pct + '%"></div></div>'
+          + '<div class="ppAchRew">'
+            + (a.rewardDia ? '<span class="ppRewPill dia">💎 +' + a.rewardDia + '</span>' : '')
+            + (medalObj ? '<span class="ppRewPill medal">' + medalObj.icon + ' ' + esc(medalObj.name) + '</span>' : '')
+          + '</div>'
+        + '</div>'
+        + '</div>';
+    }).join('');
+
+    bodyEl.innerHTML =
+      '<div class="ppSecTitle">🏅 勳章收藏牆（已解鎖 ' + unlockedMedals.length + ' / ' + MEDAL_IDS.length + ' · ' + (p.isSelf ? '點擊已解鎖勳章可釘選／取消，最多 3 枚' : '對方已收藏的勳章') + '）</div>'
+      + '<div class="ppMedalWall">' + medalsHtml + '</div>'
+      + '<div class="ppAchHeadRow">'
+        + '<div class="ppSecTitle" style="margin:0">🏆 生涯與隱藏成就（' + achCount + ' / ' + ACHIEVEMENTS.length + '）</div>'
+        + '<div class="ppAchCats">' + cats.map((c) => '<button type="button" class="ppCatBtn' + (activeAchCat === c.id ? ' active' : '') + '" data-achcat="' + c.id + '">' + c.label + '</button>').join('') + '</div>'
+      + '</div>'
+      + '<div class="ppAchList">' + achHtml + '</div>';
+  }
+
+  // Footer trade button
+  const tradeBtn = $('ppTradeBtn');
+  const hintEl = $('ppTradeHint');
+  if (tradeBtn) {
+    tradeBtn.classList.toggle('hidden', !!p.isSelf);
+    tradeBtn.disabled = !p.canTrade;
+  }
+  if (hintEl) {
+    hintEl.textContent = p.isSelf ? '💡 熟練度與成就進度會自動同步保存' : (p.canTrade ? '' : ('🔒 ' + (p.tradeDisabledReason || '目前無法發起交易')));
+  }
+}
+
+// =========================================================================
+// 3. 頂部金色成就解鎖橫幅 & 熟練度升級提示
+// =========================================================================
+const toastQueue = [];
+let toastActive = false;
+
+export function showAchievementBanner(item) {
+  if (!item) return;
+  toastQueue.push({ kind: 'achievement', item });
+  pumpToastQueue();
+}
+
+export function showMasteryBanner(info) {
+  if (!info) return;
+  toastQueue.push({ kind: 'mastery', item: info });
+  pumpToastQueue();
+}
+
+function pumpToastQueue() {
+  if (toastActive || !toastQueue.length) return;
+  const host = $('achToastHost');
+  if (!host) { toastQueue.length = 0; return; }
+  toastActive = true;
+  const next = toastQueue.shift();
+  const el = document.createElement('div');
+
+  if (next.kind === 'achievement') {
+    const a = next.item;
+    const medalObj = a.medal && MEDALS[a.medal] ? MEDALS[a.medal] : null;
+    el.className = 'achBanner gold';
+    el.innerHTML =
+      '<div class="achBannerGlow"></div>'
+      + '<div class="achBannerIco">' + (a.icon || '🏆') + '</div>'
+      + '<div class="achBannerText">'
+        + '<div class="achBannerKicker">🏆 成就解鎖！' + (a.hidden ? ' · 隱藏挑戰' : '') + '</div>'
+        + '<div class="achBannerTitle">' + esc(a.name || '新成就') + '</div>'
+        + '<div class="achBannerSub">' + esc(a.desc || '') + '</div>'
+      + '</div>'
+      + '<div class="achBannerRew">'
+        + (a.rewardDia ? '<span class="achRewDia">💎 +' + a.rewardDia + '</span>' : '')
+        + (medalObj ? '<span class="achRewMedal">' + medalObj.icon + ' ' + esc(medalObj.name) + '</span>' : '')
+      + '</div>';
+    audio.playSfx('achieveUnlock');
+  } else {
+    const m = next.item;
+    const fm = MASTERY_FRAME_META[m.frameTier] || MASTERY_FRAME_META.none;
+    el.className = 'achBanner mastery tier-' + (m.frameTier || 'none');
+    el.style.borderColor = fm.color;
+    el.innerHTML =
+      '<div class="achBannerIco">⭐</div>'
+      + '<div class="achBannerText">'
+        + '<div class="achBannerKicker" style="color:' + fm.color + '">⭐ 熟練度升級！</div>'
+        + '<div class="achBannerTitle">' + esc(m.name || '') + ' 提升至 Lv.' + (m.level || 2) + '</div>'
+        + '<div class="achBannerSub">永久傷害加成 +' + Math.round((m.dmgBonus || 0) * 1000) / 10 + '%' + (m.unlockedMedal && MEDALS[m.unlockedMedal] ? (' · 解鎖勳章 ' + MEDALS[m.unlockedMedal].icon + MEDALS[m.unlockedMedal].name) : '') + '</div>'
+      + '</div>';
+    audio.playSfx('masteryLevelUp', { level: m.level || 2 });
+  }
+
+  host.innerHTML = '';
+  host.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      toastActive = false;
+      pumpToastQueue();
+    }, 360);
+  }, 4200);
+}

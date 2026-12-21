@@ -44,7 +44,7 @@ export const TOWER_DEFS = {
   tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 19.5, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
   sky_cannon: { key: 'sky_cannon', name: '天空砲', icon: 'skyCannonTower', cost: 260, range: 999, globalRange: true, cooldown: 2.4, damage: 42, splash: 3.4, desc: '全地圖高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸（對飛行怪 +35% 傷害；砲彈依距離有 0.35～2 秒飛行時間）' },
   flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
-  charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）' },
+  charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）；被魅惑的敵人每秒流失 6% 最大生命，魅惑結束後 6 秒內免疫魅惑' },
 };
 export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm'];
 export const LOADOUT_SIZE = 3; // 11 選 3：一次帶 3 座防禦塔上陣
@@ -333,7 +333,7 @@ export const GEAR_TRAIT_DESC = {
   flame_ignite: '對燃燒中的敵人傷害 +20%',
   charm_long: '魅惑時間 +1.2 秒',
   charm_rage: '被魅惑的隊友攻擊速度 +35%',
-  charm_drain: '被魅惑的隊友每次攻擊回復自身 6% 最大生命',
+  charm_drain: '被魅惑的隊友每次攻擊回復自身 2% 最大生命',
   // --- 新增 22 件專屬裝備玩法特效（每塔 5 件，5 選 3）---
   mg_pin: '連續命中同一目標 3 發後將其壓制減速 1.2 秒',
   mg_mark: '每第 3 發射出曳光彈，標記目標 3 秒使其受到所有塔傷害 +10%',
@@ -403,7 +403,7 @@ export const GEAR_TEMPLATES = {
   // 11. 迷惑塔（三件套 B：被迷惑的敵人會擋住其他怪物，讓其他怪物停下來攻擊它）
   charm_crown: { id: 'charm_crown', trait: 'charm_long', towerType: 'charm', name: '支配王冠', icon: '👑', desc: '【迷惑塔專屬】延長魅惑時間並擴大射程 +12%、對 Boss 處決 +18%（湊齊三件套：被迷惑敵人化為路障吸引圍攻）；玩法：魅惑時間 +1.2 秒', rangePct: 0.12, execBonus: 0.18 },
   charm_hypno: { id: 'charm_hypno', trait: 'charm_rage', towerType: 'charm', name: '催眠水晶', icon: '🌀', desc: '【迷惑塔專屬】施法頻率 +18%、16% 機率精神凍結目標 1.3 秒；玩法：被魅惑的隊友攻擊速度 +35%', ratePct: 0.18, freezeChance: 0.16, freezeDur: 1.3 },
-  charm_siphon: { id: 'charm_siphon', trait: 'charm_drain', towerType: 'charm', name: '心靈虹吸鏡', icon: '💜', desc: '【迷惑塔專屬】擊殺額外 +5G、20% 機率觸發心靈連鎖跳彈（2 目標）；玩法：被魅惑的隊友每次攻擊回復自身 6% 最大生命', killGold: 5, chainChance: 0.20, chainTargets: 2, chainDmgRatio: 0.55 },
+  charm_siphon: { id: 'charm_siphon', trait: 'charm_drain', towerType: 'charm', name: '心靈虹吸鏡', icon: '💜', desc: '【迷惑塔專屬】擊殺額外 +5G、20% 機率觸發心靈連鎖跳彈（2 目標）；玩法：被魅惑的隊友每次攻擊回復自身 2% 最大生命', killGold: 5, chainChance: 0.20, chainTargets: 2, chainDmgRatio: 0.55 },
   // === 每塔第 4、5 件專屬裝備（每塔共 5 件，5 選 3 配裝＋兩件配合共鳴）===
   mg_suppressor: { id: 'mg_suppressor', trait: 'mg_pin', towerType: 'mg', name: '壓制消音管', icon: '🔇', desc: '【機槍塔專屬】玩法：連續命中同一目標 3 發後將其壓制減速 1.2 秒（攻速 +6%）', ratePct: 0.06 },
   mg_tracer: { id: 'mg_tracer', trait: 'mg_mark', towerType: 'mg', name: '曳光標記彈', icon: '🔆', desc: '【機槍塔專屬】玩法：每第 3 發射出曳光彈，標記目標 3 秒使其受到所有塔傷害 +10%（射程 +8%）', rangePct: 0.08 },
@@ -485,7 +485,7 @@ export const TOWER_EXCLUSIVE_SET_EFFECTS = {
   tesla:        { icon: '⚡', title: '殘留靜電場', desc: '連鎖閃電最後擊中的敵人腳下生成電場（3.5 秒、半徑 3.4 格），持續電擊周圍敵人' },
   sky_cannon:   { icon: '🛰️', title: '全圖防空強化', desc: '對飛行怪物的傷害由 +35% 提升至 +80%（天空砲未湊三件套也能攻擊飛行怪；保留全圖射程）' },
   flamethrower: { icon: '🔥', title: '烈焰擊退', desc: '火焰將敵人沿路徑往後推（普通怪 0.4 格／Boss 0.1 格，同一敵人每 1.2 秒最多被推一次）並減速 1.4 秒，拖慢前進' },
-  charm:        { icon: '💜', title: '魅惑路障', desc: '被迷惑的敵人會擋住其他靠近的怪物，迫使其他怪物停下來攻擊它' },
+  charm:        { icon: '💜', title: '魅惑路障', desc: '被迷惑的敵人會擋住其他靠近的怪物，迫使其他怪物停下來攻擊它（最多擋住 3 隻普通怪，不擋 Boss）' },
 };
 
 // 依實際裝備的 3 件不同專屬裝備組合決定三件套變化：
@@ -558,7 +558,7 @@ export const TOWER_EXCLUSIVE_SET_VARIANTS = {
     classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.charm, variant: 'classic', tag: '原版 3 件' },
     varA:    { icon: '🪞', variant: 'varA', tag: '含幻象折鏡', title: '群體叛亂', desc: '雙重魅惑機率提升至 60%，且被魅惑敵人周圍 2.8 格怪物減速 1.5 秒' },
     varB:    { icon: '💔', variant: 'varB', tag: '含心碎咒印', title: '心碎連鎖', desc: '魅惑結束爆發擴大至 3.2 格（120% 傷害），魅惑期間目標受到所有塔傷害 +18%' },
-    hybrid:  { icon: '💜', variant: 'hybrid', tag: '折鏡＋咒印融合', title: '鏡像詛咒', desc: '保留被魅惑敵人擋怪能力，且其攻擊周圍敵人時附加 15% 易傷咒印（2.5 秒）' },
+    hybrid:  { icon: '💜', variant: 'hybrid', tag: '折鏡＋咒印融合', title: '鏡像詛咒', desc: '保留被魅惑敵人擋怪能力（最多擋住 3 隻普通怪，不擋 Boss），且其攻擊周圍敵人時附加 15% 易傷咒印（2.5 秒）' },
   },
 };
 
@@ -908,7 +908,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     baseEffects.push('🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 ' + skyAntiAirText + ' 傷害・濺射 ' + splash.toFixed(1) + '）');
   }
   if (towerType === 'flamethrower') baseEffects.push('🔥 扇形烈焰＋持續灼燒 ' + burnDmg + '/秒（' + burnDur.toFixed(1) + '秒）');
-  if (towerType === 'charm') baseEffects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）');
+  if (towerType === 'charm') baseEffects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）；被魅惑時每秒流失 6% 最大生命，結束後 6 秒免疫魅惑');
   if (onHighland) baseEffects.push('🏔️ 高地加成：射程 +20%');
   if (branchDef) baseEffects.push(branchDef.icon + ' 升級分支【' + branchDef.name + '】：' + branchDef.desc);
   if (exclusiveSet && exclusiveSetVariant) gearEffects.push('👑 三件套【' + exclusiveSetVariant.title + '】：' + exclusiveSetVariant.desc);
@@ -1429,7 +1429,7 @@ export const EXCLUSIVE_PAIR_SYNERGIES = {
   ],
   charm: [
     { id: 'pair_charm_legion', items: ['charm_crown', 'charm_hypno'], icon: '👑', name: '狂亂支配', desc: '被魅惑隊友攻擊力 +30%，魅惑時間再 +0.8 秒' },
-    { id: 'pair_charm_vamp', items: ['charm_siphon', 'charm_curse'], icon: '💜', name: '噬魂咒印', desc: '心靈衝擊命中敵人時為附近魅惑隊友回復 15% 生命' },
+    { id: 'pair_charm_vamp', items: ['charm_siphon', 'charm_curse'], icon: '💜', name: '噬魂咒印', desc: '心靈衝擊命中敵人時為附近魅惑隊友回復 8% 最大生命' },
     { id: 'pair_charm_horde', items: ['charm_crown', 'charm_mirror'], icon: '🪞', name: '幻象叛變', desc: '雙重魅惑觸發機率提升至 48%' },
   ],
 };

@@ -944,6 +944,8 @@ function fullReset() {
 }
 
 // ---------- combat ----------
+const CHARM_BARRICADE_MAX_BLOCK = 3; // 魅惑路障同時最多擋住的普通怪數
+const CHARM_IMMUNE_SEC = 6.0; // 魅惑結束後的免疫時間（秒）
 const isHeavyMob = (k) => k === 'golem' || k === 'ice_titan' || k === 'obsidian_knight';
 const mobCenter = (m) => ({ x: m.x, y: m.y + (m.boss ? 2.4 : m.flying ? 0.6 : isHeavyMob(m.kind) ? 1.15 : 0.75), z: m.z });
 const mobRadius = (m) => (m.boss ? 2.3 : isHeavyMob(m.kind) ? 1.2 : 0.95);
@@ -1335,7 +1337,7 @@ function killMob(m, by) {
     if (hitAny && vamp) {
       for (const ally of mobs) {
         if (ally !== m && !ally._dead && (ally.charmedLeft || 0) > 0 && Math.hypot(ally.x - m.x, ally.z - m.z) <= 4.5) {
-          ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(1, Math.round(ally.maxHp * 0.15)));
+          ally.hp = Math.min(ally.maxHp, ally.hp + Math.max(1, Math.round(ally.maxHp * 0.08)));
         }
       }
     }
@@ -2471,6 +2473,8 @@ function towerTick(dt, now) {
     let bestD = Infinity;
     for (const m of mobs) {
       if (m.charmedLeft > 0) continue;
+      // 💜 魅惑免疫中的普通怪不會被迷惑塔選為目標（避免浪費射擊）；Boss 不受影響
+      if (t.type === 'charm' && !m.boss && (m.charmImmuneLeft || 0) > 0) continue;
       const d = Math.hypot(m.x - t.x, m.z - t.z);
       const effRange = (flyingPick && m.flying) ? st.range * 1.15 : st.range;
       if (!st.globalRange && d > effRange) continue;
@@ -2587,7 +2591,7 @@ function towerTick(dt, now) {
         applyTowerHit(t, st, target, st.damage * (st.branch === 'a' ? 4 : 3), by, false);
       } else {
         applyTowerHit(t, st, target, st.damage, by, false);
-        if (!target._dead) {
+        if (!target._dead && !((target.charmImmuneLeft || 0) > 0)) {
           const cDur = (st.charmDur || 4.5) + (hasTr(st, 'charm_long') ? 1.2 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.8 : 0);
           target.charmedLeft = cDur;
           target.charmRage = hasTr(st, 'charm_rage') || st.branch === 'a';
@@ -2603,7 +2607,8 @@ function towerTick(dt, now) {
           if (st.exclusiveSetKey === 'hybrid') target.charmCurseOnHit = true;
           const splitChanceCharm = st.exclusiveSetKey === 'varA' ? 0.60 : (hasSyn(st, 'pair_charm_horde') ? 0.48 : 0.30);
           if (hasTr(st, 'charm_split') && Math.random() < splitChanceCharm) {
-            const c2 = nearestOther(target, 3.0);
+            let c2 = null, c2d = Infinity;
+            for (const o of mobs) { if (o === target || o._dead || o.charmedLeft > 0 || (o.charmImmuneLeft || 0) > 0) continue; const dd = Math.hypot(o.x - target.x, o.z - target.z); if (dd <= 3.0 && dd < c2d) { c2d = dd; c2 = o; } }
             if (c2 && !c2.boss) {
               c2.charmedLeft = cDur; c2.charmRage = target.charmRage; c2.charmDrain = target.charmDrain; c2.charmedBy = by;
               c2.charmedDmgMult = target.charmedDmgMult; c2.charmedTaunt = charmTauntOn; c2.charmCurseOnHit = target.charmCurseOnHit;
@@ -3116,6 +3121,7 @@ function statusTick(sdt) {
     if (m._dead) continue;
     if (m.slowLeft > 0) m.slowLeft = Math.max(0, m.slowLeft - sdt);
     for (const k of ['chillLeft', 'markLeft', 'staticLeft', 'bleedLeft', 'electroLeft', 'psychicLeft', 'armorBreakLeft', 'charmVulnLeft']) if (m[k] > 0) m[k] = Math.max(0, m[k] - sdt);
+    if (m.charmImmuneLeft > 0) m.charmImmuneLeft = Math.max(0, m.charmImmuneLeft - sdt);
     if (m.bleedLeft > 0 && !m._dead) {
       m.bleedTick = (m.bleedTick || 0) - sdt;
       if (m.bleedTick <= 0) { m.bleedTick = 0.5; damageMob(m.bleedBy || 'tower', m, Math.max(1, Math.round((m.bleedDmg || 1) * 0.5)), false, 0, 'bleed'); }
@@ -3136,7 +3142,18 @@ function statusTick(sdt) {
     if (m.charmedLeft > 0) {
       if (!hasHostile && queuedCount() === 0) m.charmedLeft = 0;
       else m.charmedLeft = Math.max(0, m.charmedLeft - sdt);
+      // ⚖️ 魅惑期間每秒流失 6% 最大生命（每 0.5 秒扣 3%），避免被魅惑的怪永遠不死；扣死時照常觸發陣亡效果
+      if (m.charmedLeft > 0 && !m._dead) {
+        m._charmDrainAcc = (m._charmDrainAcc || 0) + sdt;
+        while (m._charmDrainAcc >= 0.5 - 1e-9 && !m._dead && m.charmedLeft > 0) {
+          m._charmDrainAcc -= 0.5;
+          damageMob(m.charmedBy || 'tower', m, Math.max(1, Math.round((m.maxHp || 1) * 0.03)), false, 0, 'charm_drain');
+        }
+        if (m._dead) continue;
+      }
       if (m.charmedLeft <= 0) {
+        m._charmDrainAcc = 0;
+        m.charmImmuneLeft = CHARM_IMMUNE_SEC; // ⚖️ 魅惑結束後 6 秒內不能再被魅惑
         const poly = game.islandPolys[m.islandId || 0] || game.poly;
         if (poly) {
           let bestS = 0, bestD = Infinity;
@@ -4212,6 +4229,7 @@ setInterval(() => {
 
   if (!game.gameover) soldierTick(sdt);
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
+  const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   for (const m of [...mobs]) {
     if (m._dead) continue;
     // 💜 被迷惑塔魅惑的敵人：變成友軍回頭追打最近的敵對怪物
@@ -4237,7 +4255,7 @@ setInterval(() => {
             m.charmAtkCd = m.charmRage ? 0.75 / 1.35 : 0.75;
             const cDmg = Math.max(4, Math.round((m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8) * (m.charmedDmgMult || 1)));
             damageMob(m.charmedBy || 'tower', opp, cDmg, false, 0, 'charm');
-            if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.06)));
+            if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.02)));
             emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
           }
         }
@@ -4264,20 +4282,26 @@ setInterval(() => {
 
     // 💜 迷惑塔專屬三件套（11.B）：被迷惑且帶有挑釁路障的敵人可擋住附近怪物，讓其他怪物停下來攻擊它
     m.blockedByCharmed = 0;
-    if (!m.flying && !(m.charmedLeft > 0)) {
+    // ⚖️ 魅惑路障平衡：Boss 不會被路障擋住；每個路障同時最多擋住 3 隻普通怪
+    if (!m.flying && !m.boss && !(m.charmedLeft > 0)) {
       let cBlocker = null, cbd = Infinity;
       for (const cm of mobs) {
         if (cm === m || cm._dead || !(cm.charmedLeft > 0) || !cm.charmedTaunt || cm.flying) continue;
         const cd = Math.hypot(cm.x - m.x, cm.z - m.z);
         if (cd < 2.1 && cd < cbd) { cbd = cd; cBlocker = cm; }
       }
+      if (cBlocker && (charmedBlockCount.get(cBlocker.id) || 0) >= CHARM_BARRICADE_MAX_BLOCK) cBlocker = null;
       if (cBlocker) {
+        charmedBlockCount.set(cBlocker.id, (charmedBlockCount.get(cBlocker.id) || 0) + 1);
         m.blockedByCharmed = cBlocker.id;
         m.yaw = Math.atan2(cBlocker.x - m.x, cBlocker.z - m.z);
         m.charmedHitCd = (m.charmedHitCd || 0) - sdt;
         if (m.charmedHitCd <= 0) {
           m.charmedHitCd = m.boss ? 0.85 : 1.05;
-          const mAtk = m.boss ? 26 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 9 : 6;
+          // ⚖️ 魅惑路障平衡：敵怪攻擊被魅惑路障時改為「基礎傷害」與「路障最大生命百分比」取高者，後期高血量路障也會被打死
+          const baseAtk = m.boss ? 26 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 9 : 6;
+          const atkPct = m.boss ? 0.25 : isHeavyMob(m.kind) ? 0.12 : 0.10;
+          const mAtk = Math.max(baseAtk, Math.round((cBlocker.maxHp || cBlocker.hp || 1) * atkPct));
           damageMob('mob:' + m.id, cBlocker, mAtk, false, 0, 'charm');
         }
       }

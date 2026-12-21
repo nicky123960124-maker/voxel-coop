@@ -1711,9 +1711,41 @@ function makeTower(t) {
   ownerBase.position.y = 0.05; ownerBase.receiveShadow = true; g.add(ownerBase);
   const ownerRing = new THREE.Mesh(new THREE.TorusGeometry(t.type === 'spikes' ? 1.12 : 1.25, 0.07, 6, 28), new THREE.MeshBasicMaterial({ color: 0x8d8f96 }));
   ownerRing.rotation.x = Math.PI / 2; ownerRing.position.y = 0.11; g.add(ownerRing);
-  const tv = { id: t.id, group: g, head, ownerBase, ownerRing, ownerColor: '', type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spinParts, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
+  // ⭐ Lv.5 分支外型：記住原版外觀零件，選分支後隱藏原版、改掛分支專屬模型
+  const origParts = g.children.filter((c) => c !== ring && c !== coreGem && c !== badge && c !== ownerBase && c !== ownerRing);
+  const tv = { origParts, origHead: head, origSpinParts: spinParts, origSpikeGroup: spikeGroup, origFlagMesh: flagMesh, origMuzzles: muzzles, branchModel: null, branchModelKey: null, id: t.id, group: g, head, ownerBase, ownerRing, ownerColor: '', type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spinParts, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
   applyTowerLook(tv, t);
   return tv;
+}
+// ⭐ Lv.5 分支專屬外型：依 tv.branch 切換／還原模型（模型相同時不重建）
+function applyBranchTowerModel(tv) {
+  const TBM = window.TowerBranchModels;
+  const key = (TBM && TBM.hasBranchModel(tv.type, tv.branch)) ? tv.branch : null;
+  if (tv.branchModelKey === key) return;
+  if (tv.branchModel) { tv.group.remove(tv.branchModel.root); disposeObject3D(tv.branchModel.root); tv.branchModel = null; }
+  tv.branchModelKey = key;
+  const built = key ? TBM.buildBranchTowerMesh(tv.type, key) : null;
+  for (const c of tv.origParts || []) c.visible = !built;
+  if (built) {
+    tv.group.add(built.root);
+    tv.branchModel = built;
+    tv.head = built.head;
+    tv.muzzles = built.muzzles;
+    tv.spinParts = built.spinParts;
+    tv.spikeGroup = built.spikeGroup;
+    tv.flagMesh = built.flagMesh;
+    tv.coreGem.visible = false;
+  } else {
+    tv.head = tv.origHead;
+    tv.muzzles = tv.origMuzzles;
+    tv.spinParts = tv.origSpinParts;
+    tv.spikeGroup = tv.origSpikeGroup;
+    tv.flagMesh = tv.origFlagMesh;
+    tv.coreGem.visible = tv.type !== 'spikes';
+  }
+  tv.muzzleIdx = 0;
+  tv.head.rotation.y = tv.head.rotation.y || 0;
+  if (tv.badge) tv.badge.position.y = built ? (built.badgeY || 3.4) : (tv.type === 'spikes' ? 1.35 : 3.1);
 }
 function topGearRarityOf(gears) {
   let best = null;
@@ -1737,7 +1769,7 @@ function setTowerBadge(tv) {
   const col = bDef ? bDef.color : (tv.level >= TOWER_BRANCH_LEVEL && !tv.branch ? '#fde047' : (topR ? topR.color : (tv.level >= 2 ? '#ffe082' : '#f8fafc')));
   const txt = towerBadgeText(tv);
   tv.badge = makeCapsuleLabel(txt, col);
-  tv.badge.position.y = tv.type === 'spikes' ? 1.35 : 3.1;
+  tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : (tv.type === 'spikes' ? 1.35 : 3.1);
   const bw = txt.length > 7 ? 2.15 : ((tv.gears || []).length || bDef || tv.level >= TOWER_BRANCH_LEVEL ? 1.85 : 1.45);
   tv.badge.scale.set(bw, 0.45, 1);
   tv.badge.userData.baseScale = { x: bw, y: 0.45 };
@@ -1776,6 +1808,8 @@ function applyTowerLook(tv, t) {
   const bHex = bDef ? parseInt(bDef.color.slice(1), 16) : null;
   tv.ring.visible = level >= 2 || !!topR || !!bDef;
   tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082)));
+  applyBranchTowerModel(tv);
+  if (tv.badge) tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : (tv.type === 'spikes' ? 1.35 : 3.1);
   if (!prevBranch && branch) burst(tv.group.position.x, tv.group.position.y + 1.8, tv.group.position.z, bHex || 0x38bdf8, 26, 5.5);
   tv.coreGem.material.color.setHex(topR ? topR.hex : (level >= 2 ? 0xffe082 : 0xffffff));
   tv.coreGem.material.emissive.setHex(topR ? topR.hex : (level >= 2 ? 0xffc107 : 0x333333));
@@ -4947,7 +4981,8 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       tv.head.rotation.y += dy * Math.min(1, dt * 8);
       if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
-      if (tv.spinParts && tv.spinParts.length) for (const sp of tv.spinParts) { if (sp.axis === 'z') sp.mesh.rotation.z += dt * sp.speed; else sp.mesh.rotation.y += dt * sp.speed; }
+      if (tv.spinParts && tv.spinParts.length) for (const sp of tv.spinParts) { if (sp.axis === 'z') sp.mesh.rotation.z += dt * sp.speed; else if (sp.axis === 'x') sp.mesh.rotation.x += dt * sp.speed; else sp.mesh.rotation.y += dt * sp.speed; }
+      if (tv.branchModel && window.TowerBranchModels) window.TowerBranchModels.animateBranchTower(tv.branchModel, dt, elapsed);
       if (tv.flagMesh) tv.flagMesh.rotation.y = Math.sin(elapsed * 4) * 0.18;
       if (tv.spikeGroup) {
         tv.spikePop = Math.max(0, (tv.spikePop || 0) - dt * 3.5);

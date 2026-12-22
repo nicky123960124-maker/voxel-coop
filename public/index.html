@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223n" />
-<link rel="stylesheet" href="/codex.css?v=20261223n" />
+<link rel="stylesheet" href="/style.css?v=20261223o" />
+<link rel="stylesheet" href="/codex.css?v=20261223o" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223n", "/audio.js": "/audio.js?v=20261223n", "/icons.js": "/icons.js?v=20261223n", "/avatar-models.js": "/avatar-models.js?v=20261223n", "/shop-3d.js": "/shop-3d.js?v=20261223n", "/shared/progression.js": "/shared/progression.js?v=20261223n", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223n", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223n", "/profile-ui.js": "/profile-ui.js?v=20261223n", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223n", "/stage-intro.js": "/stage-intro.js?v=20261223n", "/soldier-models.js": "/soldier-models.js?v=20261223n" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223o", "/audio.js": "/audio.js?v=20261223o", "/icons.js": "/icons.js?v=20261223o", "/avatar-models.js": "/avatar-models.js?v=20261223o", "/shop-3d.js": "/shop-3d.js?v=20261223o", "/shared/progression.js": "/shared/progression.js?v=20261223o", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223o", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223o", "/profile-ui.js": "/profile-ui.js?v=20261223o", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223o", "/stage-intro.js": "/stage-intro.js?v=20261223o", "/soldier-models.js": "/soldier-models.js?v=20261223o" } }
 </script>
 </head>
 <body>
@@ -208,7 +208,11 @@
   <div class="lobbyCard">
     <div class="lobbyHead">
       <div class="lobbyTitle"><span class="loginEmblem small" data-ico="crystal"></span><div><h1>大廳</h1><small id="lobbyWho">—</small></div></div>
-      <div class="lobbyDia" title="鑽石餘額"><span class="diaIco">💎</span><b id="lobbyDiaText">0</b></div>
+      <div class="lobbyHeadRight">
+        <div class="lobbyGold" id="lobbyGoldBox" title="金幣餘額"><span>🪙</span><b id="lobbyGoldText">0</b></div>
+        <div class="lobbyDia" title="鑽石餘額"><span class="diaIco">💎</span><b id="lobbyDiaText">0</b></div>
+        <button type="button" class="lobbyHeadClose" id="lobbyHeadCloseBtn" title="關閉（Esc）">✕</button>
+      </div>
     </div>
     <div id="lobbyBanner" class="lobbyBanner hidden"></div>
     <div class="lobbyTabs">
@@ -276,8 +280,22 @@
         <div id="tacticalTowerTechRoot" class="tacTowerTechRoot"></div>
       </div>
       <div class="lobbyPane hidden" data-pane="skins">
-        <div class="shop3dLayout">
-          <div class="shop3dStageWrap">
+        <div class="shop3dLayout shopV2" id="shopPanel">
+          <nav class="shopV2Nav" id="shopSubTabs" aria-label="商店分區">
+            <div class="shopV2NavTitle">🛒 商店分區</div>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="bundles"><span class="snIco">🎁</span><span class="snTxt">精選禮包</span><span class="snBadge soon">即將推出</span></button>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="subs"><span class="snIco">👑</span><span class="snTxt">訂閱方案</span><span class="snBadge soon">即將推出</span></button>
+            <div class="shopV2NavSep">外觀與造型</div>
+            <button type="button" class="shopSubTab shopNavBtn active" data-sub="skins"><span class="snIco">🧍</span><span class="snTxt">立體造型</span><span class="snBadge" id="shopNavBadgeSkins"></span></button>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="custom"><span class="snIco">🎨</span><span class="snTxt">捏外形</span><span class="snBadge free">免費</span></button>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="mounts"><span class="snIco">🐎</span><span class="snTxt">坐騎</span><span class="snBadge" id="shopNavBadgeMounts"></span></button>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="weapons"><span class="snIco">⚔️</span><span class="snTxt">武器造型</span><span class="snBadge" id="shopNavBadgeWeapons"></span></button>
+            <div class="shopV2NavSep">抽獎與補給</div>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="gacha"><span class="snIco">🎰</span><span class="snTxt">輪盤轉蛋</span></button>
+            <button type="button" class="shopSubTab shopNavBtn" data-sub="supply"><span class="snIco">🧪</span><span class="snTxt">補給</span><span class="snBadge" id="shopNavBadgeSupply"></span></button>
+            <div class="shopV2NavFoot">按 <b>Esc</b> 關閉商店</div>
+          </nav>
+          <div class="shop3dStageWrap" id="shop3dStageWrap">
             <div class="shop3dStageHead">
               <span class="shop3dBadge" id="shop3dStatusBadge">✨ 目前裝備預覽</span>
               <div class="shop3dStageBtns">
@@ -292,14 +310,11 @@
             <div class="shop3dFoot" id="shop3dPreviewInfo">點選右側任意造型、坐騎或捏外形即可免費即時試穿</div>
           </div>
           <div class="shop3dRight">
-            <div class="shopSubTabs" id="shopSubTabs">
-              <button type="button" class="shopSubTab active" data-sub="skins">🎨 立體造型</button>
-              <button type="button" class="shopSubTab" data-sub="custom">✨ 捏外形</button>
-              <button type="button" class="shopSubTab" data-sub="mounts">🐉 坐騎</button>
-              <button type="button" class="shopSubTab" data-sub="gacha">🎰 輪盤轉蛋</button>
-              <button type="button" class="shopSubTab" data-sub="supply">🎒 補給</button>
-            </div>
+            <div class="shopV2PaneHead" id="shopV2PaneHead"></div>
+            <div class="shopSubPane hidden" data-subpane="bundles"><div id="shopBundleRoot" class="shopPromoRoot"></div></div>
+            <div class="shopSubPane hidden" data-subpane="subs"><div id="shopSubsRoot" class="shopPromoRoot"></div></div>
             <div class="shopSubPane" data-subpane="skins">
+              <div class="shopFilterBar" id="shopSkinFilter"></div>
               <div id="skinGrid" class="skinGrid3d"></div>
             </div>
             <div class="shopSubPane hidden" data-subpane="custom">
@@ -310,7 +325,12 @@
               </div>
             </div>
             <div class="shopSubPane hidden" data-subpane="mounts">
+              <div class="shopFilterBar" id="shopMountFilter"></div>
               <div id="mountGrid" class="mountGrid3d"></div>
+            </div>
+            <div class="shopSubPane hidden" data-subpane="weapons">
+              <div class="shopFilterBar" id="shopWeaponFilter"></div>
+              <div id="shopWeaponGrid" class="shopWeaponGrid"></div>
             </div>
             <div class="shopSubPane hidden" data-subpane="gacha">
               <div class="techGroupTitle">🎰 CS 開箱輪盤轉蛋（防禦塔裝備）</div>
@@ -318,7 +338,8 @@
               <div id="chestResult" class="chestResult hidden"></div>
             </div>
             <div class="shopSubPane hidden" data-subpane="supply">
-              <div class="techGroupTitle">🎒 開局補給道具</div>
+              <div class="techGroupTitle">🧪 開局補給道具</div>
+              <div class="shopFilterBar" id="shopSupplyFilter"></div>
               <div id="supplyGrid" class="supplyGrid"></div>
               <p class="small">補給道具會在下一場出征開始時自動生效並消耗。</p>
             </div>
@@ -561,10 +582,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223n"></script>
-<script type="module" src="/mount-models.js?v=20261223n"></script>
-<script type="module" src="/crop-models.js?v=20261223n"></script>
-<script type="module" src="/game.js?v=20261223n"></script>
-<script type="module" src="/codex.js?v=20261223n"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223o"></script>
+<script type="module" src="/mount-models.js?v=20261223o"></script>
+<script type="module" src="/crop-models.js?v=20261223o"></script>
+<script type="module" src="/game.js?v=20261223o"></script>
+<script type="module" src="/codex.js?v=20261223o"></script>
 </body>
 </html>

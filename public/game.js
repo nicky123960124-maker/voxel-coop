@@ -4229,6 +4229,7 @@ function applyClassProgress(m) {
   if (m.techResult) showMsg(m.techResult.action === 'reset' ? '🌲 已重置職業科技，返還 ' + m.techResult.refunded + ' 點' : '🌲 「' + m.techResult.name + '」提升到 ' + m.techResult.rank + ' 級');
   renderClassUI();
   renderClassMetaOverlay();
+  if (lobbyOpen && shopSubTab === 'weapons') renderShopV2();
 }
 function applyRemoteWeaponSkins(id, skins, cls, single) {
   const r = remotes.get(id);
@@ -6212,6 +6213,7 @@ function updateDiamondUI() {
   const d = meta.diamonds || 0;
   if ($('diamondText')) $('diamondText').textContent = d;
   if ($('lobbyDiaText')) $('lobbyDiaText').textContent = d;
+  updateShopHeader();
 }
 function normalizeClientTowerMeta(raw) {
   if (!raw || typeof raw !== 'object') return meta.towerMeta || {};
@@ -6345,7 +6347,7 @@ function skinPreviewSvg(id) {
   }
   return s + '</svg>';
 }
-let shopSubTab = 'skins';
+let shopSubTab = 'bundles';
 let previewSkinId = null;
 let previewMountId = '';
 let customDraft = null;
@@ -6356,10 +6358,28 @@ const SKIN_RARITY_META = {
   legendary: { label: '傳說', color: '#facc15' },
   mythic:    { label: '神話', color: '#f43f5e' },
 };
+// ---------- 🛒 主城商店 v2：左側 8 大分區導覽 ----------
+const SHOP_SECTIONS = {
+  bundles: { icon: '🎁', name: '精選禮包', desc: '超值組合包預告：立體造型、坐騎與武器造型一次打包' },
+  subs:    { icon: '👑', name: '訂閱方案', desc: '月卡／季卡尊榮訂閱預告：每日鑽石與專屬特權' },
+  skins:   { icon: '🧍', name: '立體造型', desc: '點卡片即可免費試穿，購買後可隨時換上' },
+  custom:  { icon: '🎨', name: '捏外形', desc: '免費自訂髮型、五官、配色與頭飾，即時同步給隊友' },
+  mounts:  { icon: '🐎', name: '坐騎', desc: '飛行坐騎：購買後按 Z 召喚，點卡片可免費試騎' },
+  weapons: { icon: '⚔️', name: '武器造型', desc: '12 款職業武器造型：改變 3D 手持外型與技能特效顏色' },
+  gacha:   { icon: '🎰', name: '輪盤轉蛋', desc: 'CS 開箱輪盤：抽取防禦塔裝備' },
+  supply:  { icon: '🧪', name: '補給', desc: '開局補給道具，下一場出征開始時自動生效' },
+};
+const SHOP_3D_SECTIONS = ['skins', 'custom', 'mounts'];
+const SHOP_SECTION_IDS = Object.keys(SHOP_SECTIONS);
+const shopFilters = { skins: { own: 'all', rarity: 'all' }, mounts: { own: 'all' }, weapons: { own: 'all', cls: 'all' }, supply: { own: 'all' } };
 function setShopSubTab(sub) {
+  if (!SHOP_SECTION_IDS.includes(sub)) sub = 'skins';
   shopSubTab = sub;
   for (const b of document.querySelectorAll('#shopSubTabs .shopSubTab')) b.classList.toggle('active', b.dataset.sub === sub);
   for (const p of document.querySelectorAll('.shopSubPane')) p.classList.toggle('hidden', p.dataset.subpane !== sub);
+  const layout = $('shopPanel');
+  const use3d = SHOP_3D_SECTIONS.includes(sub);
+  if (layout) { layout.classList.toggle('no3d', !use3d); layout.dataset.section = sub; }
   if (sub === 'custom') {
     previewSkinId = 'default';
     previewMountId = '';
@@ -6370,7 +6390,14 @@ function setShopSubTab(sub) {
   } else if (sub === 'skins') {
     previewMountId = '';
   }
-  syncShopTurntable();
+  renderShopV2();
+  if (use3d) {
+    shopTurntable.start && shopTurntable.start();
+    requestAnimationFrame(() => { shopTurntable.resize(); syncShopTurntable(); });
+    setTimeout(() => { if (SHOP_3D_SECTIONS.includes(shopSubTab) && lobbyOpen) { shopTurntable.resize(); syncShopTurntable(); } }, 60);
+  } else {
+    shopTurntable.stop();
+  }
 }
 function syncShopTurntable() {
   const cv = $('shop3dCanvas');
@@ -6427,9 +6454,8 @@ function setLobbyTab(t) {
   if (t === 'class') renderLobbyClassPane();
   if (t === 'tower_tech') renderTacticalTowerTechPane();
   if (isShopTab) {
-    if (t === 'shop') setShopSubTab('gacha');
-    else setShopSubTab(shopSubTab === 'gacha' || shopSubTab === 'supply' ? 'skins' : shopSubTab);
-    requestAnimationFrame(() => { shopTurntable.resize(); syncShopTurntable(); });
+    setShopSubTab(shopSubTab);
+    updateShopHeader();
   } else {
     shopTurntable.stop();
   }
@@ -6560,7 +6586,8 @@ function renderLobby() {
       + '</div>';
   }).join('');
   renderCustomizerPane();
-  if (lobbyOpen && (lobbyTab === 'skins' || lobbyTab === 'shop')) syncShopTurntable();
+  if (lobbyOpen && (lobbyTab === 'skins' || lobbyTab === 'shop') && SHOP_3D_SECTIONS.includes(shopSubTab)) syncShopTurntable();
+  if (lobbyOpen && (lobbyTab === 'skins' || lobbyTab === 'shop')) renderShopV2();
 }
 function items0Rarity() {
   const bag = normalizeTowerGearBag(meta.towerGearBag);
@@ -9349,6 +9376,213 @@ function openChestTenModal(res) {
 function closeChestTenModal() { const m = $('chestTenModal'); if (m) m.classList.add('hidden'); if (lobbyOpen) renderLobby(); }
 // ---------- 商店 ----------
 let lastChestResult = null;
+// ==================== 🛒 主城商店 v2：分區內容、篩選、禮包／訂閱預告、武器造型 ====================
+function updateShopHeader() {
+  const isShop = lobbyStation === 'shop' && lobbyOpen;
+  lobbyEl.classList.toggle('shopStation', isShop);
+  const g = $('lobbyGoldText');
+  if (g) g.textContent = Math.floor(Number(me.gold) || 0).toLocaleString('en-US');
+}
+function shopFilterBtn(sec, key, val, label, cur) {
+  return '<button type="button" class="shopFBtn' + (cur === val ? ' active' : '') + '" data-shopfilter="' + sec + ':' + key + '" data-fval="' + val + '">' + label + '</button>';
+}
+function shopOwnFilterHtml(sec, cur) {
+  return '<span class="shopFGroup"><span class="shopFLbl">持有</span>' + shopFilterBtn(sec, 'own', 'all', '全部', cur) + shopFilterBtn(sec, 'own', 'owned', '已擁有', cur) + shopFilterBtn(sec, 'own', 'unowned', '未擁有', cur) + '</span>';
+}
+function shopEmptyHtml(txt) { return '<div class="shopEmpty">' + txt + '</div>'; }
+
+// ---------- 禮包／訂閱：可擴充設定（enabled 改 true 並填入商品即可開賣） ----------
+const SHOP_BUNDLES_CONFIG = {
+  enabled: false,
+  banner: { title: '🎁 精選禮包', sub: '把最受歡迎的立體造型、坐騎與武器造型組成超值組合，一次收藏！' },
+  items: [
+    { id: 'bundle_starter', name: '新手啟航禮包', tag: '入門推薦', theme: 'sky', price: null, contents: [{ icon: '🧍', text: '立體造型 ×1' }, { icon: '🧪', text: '開局補給 ×2' }, { icon: '💎', text: '鑽石 ×30' }] },
+    { id: 'bundle_warrior', name: '勇者武器典藏', tag: '武器造型', theme: 'rose', price: null, contents: [{ icon: '⚔️', text: '翠玉龍牙劍' }, { icon: '🛡️', text: '薔薇聖盾' }, { icon: '🔧', text: '電漿脈衝扳手' }] },
+    { id: 'bundle_legend', name: '傳說尊榮典藏', tag: '頂級典藏', theme: 'gold', price: null, contents: [{ icon: '🌌', text: '虛空星界龍坐騎' }, { icon: '🧍', text: '神話立體造型' }, { icon: '⚔️', text: '150💎 武器造型 ×1' }] },
+  ],
+};
+const SHOP_SUBS_CONFIG = {
+  enabled: false,
+  banner: { title: '👑 訂閱方案', sub: '月卡／季卡每日領取鑽石，解鎖專屬外觀與便利特權' },
+  plans: [
+    { id: 'sub_month', name: '尊榮月卡', days: 30, theme: 'gold', daily: 10, instant: 60, perks: ['每日登入領取 💎 10', '開通立即獲得 💎 60', '專屬月卡頭像框', '郵件獎勵一鍵領取'] },
+    { id: 'sub_season', name: '至尊季卡', days: 90, theme: 'violet', daily: 12, instant: 200, perks: ['每日登入領取 💎 12', '開通立即獲得 💎 200', '專屬季卡立體造型', '專屬稱號與聊天框'] },
+  ],
+};
+function promoBuyBtn(enabled, label) {
+  return enabled
+    ? '<button type="button" class="promoBuy">' + label + '</button>'
+    : '<button type="button" class="promoBuy soon" disabled title="尚未開放，不會扣除任何鑽石或費用">🔒 即將推出</button>';
+}
+function renderShopBundles() {
+  const root = $('shopBundleRoot');
+  if (!root) return;
+  const cfg = SHOP_BUNDLES_CONFIG;
+  root.innerHTML = '<div class="promoBanner bundle">'
+    + '<div class="promoBannerText"><div class="promoKicker">PREMIUM BUNDLES</div><h2>' + cfg.banner.title + '</h2><p>' + cfg.banner.sub + '</p>'
+    + '<div class="promoSoonPill">🚧 即將推出 · 敬請期待（目前不會開放購買）</div></div>'
+    + '<div class="promoBannerArt" aria-hidden="true"><span>🎁</span><span>⚔️</span><span>🐉</span></div></div>'
+    + '<div class="promoGrid bundleGrid">' + cfg.items.map((b) => '<div class="promoCard theme-' + b.theme + '" data-bundle="' + b.id + '">'
+      + '<div class="promoCardTop"><span class="promoTag">' + esc(b.tag) + '</span><span class="promoSoonTag">即將推出</span></div>'
+      + '<div class="promoCardIco">🎁</div><h3>' + esc(b.name) + '</h3>'
+      + '<ul class="promoList">' + b.contents.map((c) => '<li><span>' + c.icon + '</span>' + esc(c.text) + '</li>').join('') + '</ul>'
+      + '<div class="promoPrice">' + (b.price ? esc(String(b.price)) : '價格待公布') + '</div>'
+      + promoBuyBtn(cfg.enabled && b.price, '購買禮包') + '</div>').join('') + '</div>'
+    + '<p class="promoNote">🎀 標示「可入禮包」的鑽石武器造型未來可直接編入禮包組合；禮包上架前不會扣除任何鑽石。</p>';
+}
+function renderShopSubs() {
+  const root = $('shopSubsRoot');
+  if (!root) return;
+  const cfg = SHOP_SUBS_CONFIG;
+  const days = (n) => Array.from({ length: n }, (_, i) => '<i class="subDay' + (i === 0 ? ' today' : '') + '">' + (i + 1) + '</i>').join('');
+  root.innerHTML = '<div class="promoBanner subs">'
+    + '<div class="promoBannerText"><div class="promoKicker">ROYAL SUBSCRIPTION</div><h2>' + cfg.banner.title + '</h2><p>' + cfg.banner.sub + '</p>'
+    + '<div class="promoSoonPill">🚧 即將推出，敬請期待（不會扣款、不會自動續訂）</div></div>'
+    + '<div class="promoBannerArt" aria-hidden="true"><span>👑</span><span>💎</span><span>📅</span></div></div>'
+    + '<div class="promoGrid subsGrid">' + cfg.plans.map((p) => '<div class="promoCard subCard theme-' + p.theme + '" data-plan="' + p.id + '">'
+      + '<div class="promoCardTop"><span class="promoTag">' + p.days + ' 天</span><span class="promoSoonTag">即將推出</span></div>'
+      + '<h3>' + (p.theme === 'gold' ? '👑 ' : '💠 ') + esc(p.name) + '</h3>'
+      + '<div class="subInstant">開通立即 <b>💎 ' + p.instant + '</b></div>'
+      + '<div class="subDailyTitle">每日領取 <b>💎 ' + p.daily + '</b>（預覽）</div>'
+      + '<div class="subDays" style="--cols:' + (p.days > 30 ? 15 : 10) + '">' + days(p.days > 30 ? 30 : p.days) + (p.days > 30 ? '<i class="subDay more">…</i>' : '') + '</div>'
+      + '<ul class="promoList">' + p.perks.map((t) => '<li><span>✔</span>' + esc(t) + '</li>').join('') + '</ul>'
+      + '<div class="promoPrice">價格待公布</div>'
+      + promoBuyBtn(cfg.enabled, '訂閱') + '</div>').join('') + '</div>'
+    + '<p class="promoNote">🔒 訂閱方案尚未開放，任何按鈕都不會扣款；正式推出時會清楚標示價格與期限。</p>';
+}
+
+// ---------- 武器造型（串接 shared/class-meta.js 的 12 款） ----------
+function renderShopWeapons() {
+  const grid = $('shopWeaponGrid'), bar = $('shopWeaponFilter');
+  if (!grid || !bar) return;
+  const f = shopFilters.weapons;
+  bar.innerHTML = '<span class="shopFGroup"><span class="shopFLbl">職業</span>' + shopFilterBtn('weapons', 'cls', 'all', '全部', f.cls)
+    + CLASS_IDS.map((c) => shopFilterBtn('weapons', 'cls', c, CLASS_DEFS[c].icon + ' ' + CLASS_DEFS[c].name, f.cls)).join('') + '</span>'
+    + shopOwnFilterHtml('weapons', f.own);
+  const dia = meta.diamonds || 0;
+  let html = '', shown = 0;
+  for (const c of CLASS_IDS) {
+    if (f.cls !== 'all' && f.cls !== c) continue;
+    const e = cpEntry(c);
+    for (const s of CLASS_WEAPON_SKINS[c]) {
+      const owned = e.weaponSkins.includes(s.id);
+      if (f.own === 'owned' && !owned) continue;
+      if (f.own === 'unowned' && owned) continue;
+      shown++;
+      const equipped = e.equippedWeaponSkin === s.id;
+      const met = milestoneMet(s, e);
+      let btn;
+      if (equipped) btn = '<button type="button" class="swBtn eq" disabled>✔ 裝備中</button>';
+      else if (owned) btn = '<button type="button" class="swBtn eqp" data-shopwact="equip" data-wcls="' + c + '" data-wsid="' + s.id + '">⚔️ 裝備</button>';
+      else if (s.source === 'milestone') btn = '<button type="button" class="swBtn claim" data-shopwact="claim" data-wcls="' + c + '" data-wsid="' + s.id + '"' + (met ? '' : ' disabled') + '>🎁 ' + (met ? '免費領取' : '尚未達成') + '</button>';
+      else btn = '<button type="button" class="swBtn buy" data-shopwact="buy" data-wcls="' + c + '" data-wsid="' + s.id + '"' + (dia >= s.price ? '' : ' disabled') + '>💎 購買 ' + s.price + '</button>';
+      let how;
+      if (s.source === 'default') how = '職業基礎武器造型';
+      else if (s.source === 'milestone') how = '條件：' + esc(s.milestoneText || '') + '<br><small>目前出征 ' + e.uses + ' 次 · Lv.' + e.level + '</small>';
+      else how = '💎 ' + s.price + ' 鑽石購買';
+      html += '<div class="shopWeaponCard' + (equipped ? ' equipped' : '') + '" data-shopweapon="' + s.id + '" style="--sc:' + s.color + '">'
+        + '<div class="swTop"><span class="swCls" style="--cc:' + CLASS_DEFS[c].color + '">' + CLASS_DEFS[c].icon + ' ' + CLASS_DEFS[c].name + '</span>'
+        + (equipped ? '<span class="swState eq">裝備中</span>' : owned ? '<span class="swState own">已擁有</span>' : '<span class="swState">未擁有</span>') + '</div>'
+        + '<div class="swPrev" data-shopwprev="' + s.id + '" data-shopwcls="' + c + '"></div>'
+        + '<div class="swName" style="color:' + s.color + '">' + esc(s.name) + '</div>'
+        + '<div class="swSrc">' + SRC_LABEL[s.source] + (s.bundleEligible ? ' <span class="swBundle">🎀 可入禮包</span>' : '') + '</div>'
+        + '<div class="swHow">' + how + '</div>'
+        + btn + '</div>';
+    }
+  }
+  grid.innerHTML = shown ? html : shopEmptyHtml('沒有符合篩選條件的武器造型');
+  // 3D 預覽縮圖（每個造型只渲染一次並快取）
+  for (const box of grid.querySelectorAll('[data-shopwprev]')) {
+    const key = box.dataset.shopwcls + ':' + box.dataset.shopwprev;
+    let cv = shopWeaponThumbCache[key];
+    if (!cv) { cv = skinPreviewCanvas(box.dataset.shopwcls, box.dataset.shopwprev, 240, 190); shopWeaponThumbCache[key] = cv; }
+    box.appendChild(cv);
+  }
+}
+const shopWeaponThumbCache = {};
+
+// ---------- 篩選：立體造型／坐騎／補給 ----------
+function applyShopListFilters() {
+  const owned = meta.ownedSkins || ['default'];
+  const sf = shopFilters.skins;
+  const sg = $('skinGrid');
+  if (sg) {
+    let n = 0;
+    for (const card of sg.querySelectorAll('.skinCard3d[data-tryskin]')) {
+      const id = card.dataset.tryskin, s = SKINS[id] || {};
+      const has = owned.includes(id);
+      const okOwn = sf.own === 'all' || (sf.own === 'owned' ? has : !has);
+      const okRar = sf.rarity === 'all' || (s.rarity || 'common') === sf.rarity;
+      const show = okOwn && okRar;
+      card.classList.toggle('shopFiltered', !show);
+      if (show) n++;
+    }
+    let em = sg.querySelector('.shopEmpty');
+    if (!n && !em) sg.insertAdjacentHTML('beforeend', shopEmptyHtml('沒有符合篩選條件的立體造型'));
+    if (n && em) em.remove();
+  }
+  const sb = $('shopSkinFilter');
+  if (sb) sb.innerHTML = '<span class="shopFGroup"><span class="shopFLbl">稀有度</span>' + shopFilterBtn('skins', 'rarity', 'all', '全部', sf.rarity)
+    + Object.entries(SKIN_RARITY_META).map(([k, v]) => shopFilterBtn('skins', 'rarity', k, '<i style="color:' + v.color + '">●</i> ' + v.label, sf.rarity)).join('') + '</span>'
+    + shopOwnFilterHtml('skins', sf.own);
+  const ownedM = normalizeOwnedMounts(meta.ownedMounts);
+  const mf = shopFilters.mounts;
+  const mg = $('mountGrid');
+  if (mg) {
+    let n = 0;
+    for (const card of mg.querySelectorAll('[data-trymount].mountCard')) {
+      const has = ownedM.includes(card.dataset.trymount);
+      const show = mf.own === 'all' || (mf.own === 'owned' ? has : !has);
+      card.classList.toggle('shopFiltered', !show);
+      if (show) n++;
+    }
+    let em = mg.querySelector('.shopEmpty');
+    if (!n && !em) mg.insertAdjacentHTML('beforeend', shopEmptyHtml('沒有符合篩選條件的坐騎'));
+    if (n && em) em.remove();
+  }
+  const mb = $('shopMountFilter');
+  if (mb) mb.innerHTML = shopOwnFilterHtml('mounts', mf.own);
+  const sup = normalizeSupplyBuffs(hub.supply);
+  const uf = shopFilters.supply;
+  const ug = $('supplyGrid');
+  if (ug) {
+    let n = 0;
+    for (const card of ug.querySelectorAll('.supplyCard')) {
+      const btn = card.querySelector('button[data-supply]');
+      if (!btn) continue;
+      const bought = (sup[btn.dataset.supply] || 0) > 0;
+      const show = uf.own === 'all' || (uf.own === 'owned' ? bought : !bought);
+      card.classList.toggle('shopFiltered', !show);
+      if (show) n++;
+    }
+    let em = ug.querySelector('.shopEmpty');
+    if (!n && !em) ug.insertAdjacentHTML('beforeend', shopEmptyHtml('沒有符合篩選條件的補給'));
+    if (n && em) em.remove();
+  }
+  const ub = $('shopSupplyFilter');
+  if (ub) ub.innerHTML = '<span class="shopFGroup"><span class="shopFLbl">預購</span>' + shopFilterBtn('supply', 'own', 'all', '全部', uf.own) + shopFilterBtn('supply', 'own', 'owned', '已預購', uf.own) + shopFilterBtn('supply', 'own', 'unowned', '未預購', uf.own) + '</span>';
+}
+
+function renderShopV2() {
+  if (!$('shopPanel')) return;
+  const sec = SHOP_SECTIONS[shopSubTab] || SHOP_SECTIONS.skins;
+  const head = $('shopV2PaneHead');
+  if (head) head.innerHTML = '<div class="shopV2PaneTitle"><span>' + sec.icon + '</span><b>' + sec.name + '</b></div><div class="shopV2PaneDesc">' + sec.desc + '</div>';
+  renderShopBundles();
+  renderShopSubs();
+  renderShopWeapons();
+  applyShopListFilters();
+  // 導覽徽章
+  const setB = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };
+  setB('shopNavBadgeSkins', (meta.ownedSkins || ['default']).length + '/' + SKIN_IDS.length);
+  setB('shopNavBadgeMounts', normalizeOwnedMounts(meta.ownedMounts).length + '/' + Object.keys(MOUNTS).length);
+  let wo = 0, wt = 0;
+  for (const c of CLASS_IDS) { const e = cpEntry(c); wo += e.weaponSkins.length; wt += CLASS_WEAPON_SKINS[c].length; }
+  setB('shopNavBadgeWeapons', wo + '/' + wt);
+  const sup = normalizeSupplyBuffs(hub.supply);
+  setB('shopNavBadgeSupply', ((sup.hammer || 0) + (sup.gold || 0)) ? '已預購' : '');
+  updateShopHeader();
+}
 function renderShopPane() {
   const cg = $('chestGrid'), sg = $('supplyGrid');
   if (!cg || !sg) return;
@@ -9705,6 +9939,11 @@ lobbyEl.addEventListener('click', (e) => {
   if (sp) { hubShopAction({ action: 'supply', supplyId: sp.dataset.supply }); return; }
   const subBtn = e.target.closest('.shopSubTab[data-sub]');
   if (subBtn) { audio.playSfx('uiClick'); setShopSubTab(subBtn.dataset.sub); return; }
+  const flt = e.target.closest('[data-shopfilter]');
+  if (flt) { audio.playSfx('uiClick'); const [sec, key] = flt.dataset.shopfilter.split(':'); if (shopFilters[sec]) shopFilters[sec][key] = flt.dataset.fval; renderLobby(); return; }
+  const wact = e.target.closest('button[data-shopwact]');
+  if (wact) { if (!wact.disabled) { audio.playSfx('uiClick'); send({ type: 'class_skin_action', action: wact.dataset.shopwact, cls: wact.dataset.wcls, skinId: wact.dataset.wsid }); } return; }
+  if (e.target.closest('#lobbyHeadCloseBtn')) { closeLobbyToGame(); return; }
   if (e.target.closest('#shop3dResetViewBtn')) { audio.playSfx('uiClick'); shopTurntable.resetView(); return; }
   if (e.target.closest('#shop3dResetWearBtn')) {
     audio.playSfx('uiClick');

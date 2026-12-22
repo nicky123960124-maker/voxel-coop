@@ -128,6 +128,72 @@ const game = {
   randomEventCount: 0, goldOresBroken: 0, goldenRunnersKilled: 0,
   lastRandomEventType: null, randomEventCd: 0, waveEventTriggered: false,
 };
+// ---------- 🧑‍🤝‍🧑 多人 60 座防卡死：單人保底名額＋離線可拆＋房主可拆 ----------
+const OFFLINE_DISMANTLE_SEC = Math.max(0, Number(process.env.OFFLINE_DISMANTLE_SEC ?? 30) || 0);
+const TEAMMATE_RESERVE = 15;
+const offlineOwners = new Map(); // ownerId -> { at, name }
+let hostKey = null;
+const hostKeyOf = (p) => runSnapKey(p) || ('id:' + p.id);
+function hostPlayer() {
+  const online = onlinePlayers();
+  if (!online.length) return null;
+  let h = hostKey ? online.find((q) => hostKeyOf(q) === hostKey) : null;
+  if (!h) { h = online[0]; hostKey = hostKeyOf(h); }
+  return h;
+}
+const isHostPlayer = (p) => !!p && hostPlayer() === p;
+function activePlayerCount() { return Math.max(1, onlinePlayers().length); }
+function personalTowerCap() {
+  const n = activePlayerCount();
+  return n >= 2 ? Math.max(TEAMMATE_RESERVE, MAX_TOWERS - (n - 1) * TEAMMATE_RESERVE) : MAX_TOWERS;
+}
+function ownerOfflineLong(ownerId) {
+  if (players.has(ownerId)) return false;
+  const rec = offlineOwners.get(ownerId);
+  return !rec || Date.now() - rec.at >= OFFLINE_DISMANTLE_SEC * 1000;
+}
+function towerRemoveDeniedReason(p, t) {
+  if (!t || t.ownerId === p.id) return null;
+  if (isHostPlayer(p)) return null;
+  if (!players.has(t.ownerId) && ownerOfflineLong(t.ownerId)) return null;
+  if (!players.has(t.ownerId)) return '隊友剛離線，需離線超過 ' + OFFLINE_DISMANTLE_SEC + ' 秒後才能拆除他的防禦塔';
+  return '不能拆除在線隊友的防禦塔（只有房主可以，或等該隊友離線超過 ' + OFFLINE_DISMANTLE_SEC + ' 秒）';
+}
+function coopInfo() {
+  const h = hostPlayer();
+  return {
+    hostId: h ? h.id : null, activePlayers: activePlayerCount(), personalTowerCap: personalTowerCap(),
+    offlineDismantleSec: OFFLINE_DISMANTLE_SEC,
+    offlineOwners: [...offlineOwners.entries()].filter(([id]) => !players.has(id)).map(([id, v]) => ({ id, at: v.at, name: v.name })),
+    serverNow: Date.now(),
+  };
+}
+
+// ---------- 🏆 本局每座防禦塔累積傷害（拆掉的塔仍保留紀錄） ----------
+const towerDamageLog = new Map();
+function snapshotTowerDamage(t) {
+  if (!t) return;
+  const prev = towerDamageLog.get(t.id) || { totalDamage: 0 };
+  const gears = (Array.isArray(t.gears) ? t.gears : []).slice(0, 3).map((g) => {
+    const tpl = GEAR_TEMPLATES[g && g.templateId] || {};
+    return { name: (g && g.name) || tpl.name || g.templateId || '裝備', icon: tpl.icon || '⚙️', rarity: (g && g.rarity) || 'uncommon' };
+  });
+  const br = t.branch ? getTowerBranchDef(t.type, t.branch) : null;
+  towerDamageLog.set(t.id, {
+    id: t.id, type: t.type, name: (TOWER_DEFS[t.type] && TOWER_DEFS[t.type].name) || t.type,
+    ownerId: t.ownerId, ownerName: t.ownerName || '玩家', level: t.level || 1,
+    branch: t.branch || null, branchName: br ? br.name : '', gears, totalDamage: prev.totalDamage || 0, removed: false,
+  });
+}
+function towerMvpList() {
+  for (const t of towers) snapshotTowerDamage(t);
+  const all = [...towerDamageLog.values()];
+  const total = all.reduce((s, r) => s + (r.totalDamage || 0), 0);
+  return all.filter((r) => r.totalDamage > 0).sort((a, b) => b.totalDamage - a.totalDamage).slice(0, 5)
+    .map((r, i) => ({ rank: i + 1, id: r.id, type: r.type, name: r.name, ownerName: r.ownerName, level: r.level, branch: r.branch, branchName: r.branchName, gears: r.gears, damage: Math.round(r.totalDamage), pct: total > 0 ? Math.round((r.totalDamage / total) * 1000) / 10 : 0, removed: !!r.removed }));
+}
+function towerMvpInfo() { return { towerMvp: towerMvpList(), towerDamageTotal: Math.round([...towerDamageLog.values()].reduce((s, r) => s + (r.totalDamage || 0), 0)) }; }
+
 function initWorld() {
   const t = createInitialTiles();
   game.playerTiles = t.playerTiles; game.monsterTiles = t.monsterTiles; game.highlandTiles = new Set(); game.canyonWalls = new Set();
@@ -139,6 +205,7 @@ function initWorld() {
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
   mobs = []; electricFields = []; skyShells = []; burnZones = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
+  towerDamageLog.clear(); offlineOwners.clear();
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0; game.endlessBossKillCount = 0;
   game.gameSpeed = 1;
@@ -704,7 +771,7 @@ function gameInfo() {
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: MAX_TOWERS, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
-    ...earlyWaveInfo(),
+    ...earlyWaveInfo(), ...coopInfo(),
     ...phaseInfo(), ...mapInfo(),
   };
 }
@@ -719,7 +786,7 @@ function lightGameInfo() {
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
     floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA,
-    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...earlyWaveInfo(),
+    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...earlyWaveInfo(), ...coopInfo(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
   };
   if (game.phase === 'launching') { out.launchLeft = launchLeftSec(); out.launchStage = game.launchStage; }
@@ -1613,6 +1680,8 @@ function recordTowerDamage(by, amount) {
   if (!(amount > 0) || typeof by !== 'string' || !by.startsWith('tower:')) return;
   const t = towerById.get(Number(by.slice(6)));
   if (!t || !t.type) return;
+  snapshotTowerDamage(t);
+  towerDamageLog.get(t.id).totalDamage += Math.round(amount);
   const owner = players.get(t.ownerId);
   if (!owner) return;
   if (!owner.towerStats) owner.towerStats = {};
@@ -1716,6 +1785,7 @@ function tryWaveDrop(wave, item, x, z) {
   return spawnLoot(item, x, z);
 }
 function onlinePlayers() { return [...players.values()].filter((p) => p.ws && p.ws.readyState === 1); }
+
 function pickLootTarget(d) {
   const list = onlinePlayers();
   if (!list.length) { d.targetPlayerId = null; return null; }
@@ -2799,10 +2869,16 @@ function removeTower(p, msg) {
   const idx = towers.findIndex((tw) => tw.id === msg.towerId);
   if (idx < 0) return reject('找不到這座砲台（可能已經被拆了）');
   const t = towers[idx];
+  const denied = towerRemoveDeniedReason(p, t);
+  if (denied) return reject(denied);
+  const otherOwner = t.ownerId !== p.id;
+  const byHost = otherOwner && isHostPlayer(p);
+  const ownerWasOffline = otherOwner && !players.has(t.ownerId);
   const isFree = !!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].free);
   const countOfType = towers.filter((tw) => tw.type === t.type && tw.ownerId === t.ownerId).length;
   const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
   const refund = isFree ? 0 : towerRefundGold(base, p.techTree);
+  snapshotTowerDamage(t); towerDamageLog.get(t.id).removed = true;
   towers.splice(idx, 1); towerById.delete(t.id);
   recomputeAuras();
   if (t.type === 'barracks' || t.type === 'summoner') soldiers = soldiers.filter((s) => s.towerId !== t.id);
@@ -2815,7 +2891,13 @@ function removeTower(p, msg) {
   for (let k = 0; k < refundHammers; k++) recv.inventory.push(makeLootItem('hammer', 1));
   if (refundHammers || recv !== p) send(recv.ws, invPayload(recv));
   recomputePath();
-  broadcast({ type: 'tower_removed', towerId: t.id, tower: publicTower(t), by: p.id, name: p.name, refund, refundHammers, towers: towers.map(publicTower), path: game.currentPath });
+  let notice = '';
+  if (otherOwner) {
+    const tn = (TOWER_DEFS[t.type] && TOWER_DEFS[t.type].name) || '防禦塔';
+    if (byHost) notice = '房主拆除了 ' + (t.ownerName || '隊友') + ' 的 ' + tn + '（釋放塔位）';
+    else if (ownerWasOffline) notice = (p.name || '隊友') + ' 拆除了離線隊友 ' + (t.ownerName || '') + ' 的 ' + tn + '（釋放塔位）';
+  }
+  broadcast({ type: 'tower_removed', towerId: t.id, tower: publicTower(t), by: p.id, name: p.name, refund, refundHammers, notice, towers: towers.map(publicTower), path: game.currentPath, ...coopInfo() });
 }
 
 // ---------- towers ----------
@@ -2829,6 +2911,10 @@ function placeTower(p, msg) {
   if (game.gameover) return reject('遊戲已結束');
   // 全隊共用防禦塔上限：任何玩家、任何塔種，滿額一律拒絕（拆塔後立即釋放名額）
   if (towers.length >= MAX_TOWERS) return reject('防禦塔已達全隊上限 ' + MAX_TOWERS + ' 座，請先按 [6] 拆塔騰出空位');
+  if (activePlayerCount() >= 2) {
+    const pCap = personalTowerCap();
+    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('為保留隊友名額，目前單人上限為 ' + pCap + ' 座（全隊上限 ' + MAX_TOWERS + ' 座）');
+  }
   const locked = towerLockedReason(p, type);
   if (locked) return reject(locked);
   const allowed = normalizeLoadout(p.activeLoadout, p.clearedStages);
@@ -5386,6 +5472,7 @@ function restoreRunSnapshot(p) {
       game.harvestClaims.delete('guest:' + oldId);
     }
   }
+  offlineOwners.delete(oldId); offlineOwners.delete(p.id);
   p._runRestored = { oldId, rebound };
   return true;
 }
@@ -5644,7 +5731,7 @@ function harvestCrop(p) {
     send(p.ws, metaPayload(p));
     const online = onlinePlayers();
     const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
-    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo() };
+    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo(), ...towerMvpInfo() };
     claimRec.result = { ...payload };
     send(p.ws, { type: 'harvest_result', ...payload });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, ...cropInfo() });
@@ -5683,7 +5770,7 @@ function harvestCrop(p) {
     p.diamonds = (p.diamonds || 0) + diamonds;
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
-    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal };
+    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
     beanRec.result = beanPayload;
     send(p.ws, { type: 'harvest_result', ...beanPayload, ...cropInfo() });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', ...cropInfo() });
@@ -5776,7 +5863,7 @@ function stageVictory() {
     perPlayer.push({ id: p.id, name: p.name, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), pinnedMedals: playerPinnedMedals(p) });
   }
   const unlockedNow = nextId && perPlayer.length ? nextId : null;
-  game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), nextStage: unlockedNow, rewards: perPlayer };
+  game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), nextStage: unlockedNow, rewards: perPlayer, ...towerMvpInfo() };
   game.resultLeft = 0;
   game.cropStage = 4;
   broadcast({ type: 'stage_victory', result: game.result, ...gameInfo() });
@@ -5790,12 +5877,12 @@ function stageGameOver() {
     game.phase = 'harvest'; game.endlessEnded = true;
     game.harvestReturnVotes = new Set();
     game.cropStage = computeCropStage();
-    game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true };
+    game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true, ...towerMvpInfo() };
     game.resultLeft = 0;
     return;
   }
   game.phase = 'gameover';
-  game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0 };
+  game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, ...towerMvpInfo() };
   game.resultLeft = RESULT_AUTO_RETURN;
 }
 
@@ -6551,6 +6638,7 @@ wss.on('connection', (ws) => {
     cancelPlayerTrades(me.id, '對方已離線，交易已自動取消');
     if (!me.joining) saveRunSnapshot(me); // 🔁 關卡中斷線：暫存本局進度
     if (me.accountKey) savePlayer(me);
+    if (!me.joining && game.phase !== 'hub') offlineOwners.set(me.id, { at: Date.now(), name: me.name });
     players.delete(me.id);
     game.retreatVotes.delete(me.id);
     game.harvestReturnVotes.delete(me.id);

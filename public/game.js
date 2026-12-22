@@ -2949,8 +2949,13 @@ const towerList = () => [...towerViews.values()].map((tv) => ({ id: tv.id, x: tv
 const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoadout, hub.cleared);
 
 // ---------- 🏗️ 全隊防禦塔上限（MAX_TOWERS 座）顯示與防呆 ----------
-const towerCapReached = () => towerViews.size >= MAX_TOWERS;
-const TOWER_CAP_HINT = '防禦塔已達上限 ' + MAX_TOWERS + ' 座，請先按 [6] 拆塔';
+const myTowerCount = () => [...towerViews.values()].filter((tv) => tv.ownerId === me.id).length;
+const coopActivePlayers = () => Math.max(1, gs.activePlayers || (remotes.size + 1));
+const personalCapNow = () => { const n = coopActivePlayers(); return n >= 2 ? Math.max(15, MAX_TOWERS - (n - 1) * 15) : MAX_TOWERS; };
+const personalCapReached = () => coopActivePlayers() >= 2 && myTowerCount() >= personalCapNow();
+const towerCapReached = () => towerViews.size >= MAX_TOWERS || personalCapReached();
+const TOWER_CAP_HINT_TEAM = '防禦塔已達上限 ' + MAX_TOWERS + ' 座，請先按 [6] 拆塔';
+const towerCapHint = () => (towerViews.size < MAX_TOWERS && personalCapReached()) ? ('為保留隊友名額，目前單人上限為 ' + personalCapNow() + ' 座（全隊上限 ' + MAX_TOWERS + ' 座）') : TOWER_CAP_HINT_TEAM;
 function updateTowerCap() {
   const n = towerViews.size, left = Math.max(0, MAX_TOWERS - n);
   const state = left <= 0 ? 'full' : left <= 5 ? 'near' : 'ok';
@@ -2963,7 +2968,13 @@ function updateTowerCap() {
   }
   const cap = $('towerCapInfo');
   if (cap) {
-    const html = '🗼 防禦塔：已有 <b>' + n + '</b> 座｜剩餘 <b>' + left + '</b> 座（上限 ' + MAX_TOWERS + '）' + (state === 'full' ? '　⛔ 已滿，請先按 [6] 拆塔' : state === 'near' ? '　⚠️ 快滿了' : '');
+    let html = '🗼 防禦塔：已有 <b>' + n + '</b> 座｜剩餘 <b>' + left + '</b> 座（上限 ' + MAX_TOWERS + '）';
+    if (coopActivePlayers() >= 2) {
+      const pc = personalCapNow(), mc = myTowerCount();
+      html += '　｜　你 <b>' + mc + '/' + pc + '</b>';
+      if (mc >= pc && state !== 'full') { html += '　⛔ 已達單人上限（保留隊友名額）'; if (state === 'ok') state = 'near'; }
+    }
+    html += (state === 'full' ? '　⛔ 已滿，請先按 [6] 拆塔' : state === 'near' && !html.includes('單人上限') ? '　⚠️ 快滿了' : '');
     if (cap.dataset.sig !== html) { cap.innerHTML = html; cap.dataset.sig = html; }
     cap.classList.toggle('near', state === 'near'); cap.classList.toggle('full', state === 'full');
   }
@@ -3169,7 +3180,7 @@ function updateGhostCore() {
       }
     }
   }
-  if (towerCapReached()) { ghostValid = false; ghostRejectReason = TOWER_CAP_HINT; }
+  if (towerCapReached()) { ghostValid = false; ghostRejectReason = towerCapHint(); }
   if (towerCapReached()) ghostMat.opacity = 0.72; // 滿額時紅色預覽更明顯
   setBuildRejectHint(ghostRejectReason);
   ghostAutoFloor = autoFloor;
@@ -3360,7 +3371,7 @@ function tryPlace(quiet = false) {
     audio.playSfx('placeTile');
     return;
   }
-  if (towerCapReached()) { audio.playSfx('buildReject'); warn(TOWER_CAP_HINT); return; }
+  if (towerCapReached()) { audio.playSfx('buildReject'); warn(towerCapHint()); return; }
   if (!ghostValid) {
     warn(ghostRejectReason || (me.gold < getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）'));
     return;
@@ -4343,6 +4354,10 @@ function applyGame(m) {
   if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
   if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(); }
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
+  if (m.hostId !== undefined) gs.hostId = m.hostId;
+  if (m.activePlayers !== undefined) gs.activePlayers = m.activePlayers;
+  if (m.offlineDismantleSec !== undefined) gs.offlineDismantleSec = m.offlineDismantleSec;
+  if (Array.isArray(m.offlineOwners)) { gs.offlineOwners = m.offlineOwners; gs.offlineSeenAt = performance.now(); gs.offlineServerNow = m.serverNow || Date.now(); }
   if (m.phase !== undefined) applyPhase(m);
   if (m.map) applyMapState(m);
   if (m.difficulty !== undefined) gs.difficulty = m.difficulty;
@@ -4682,6 +4697,7 @@ function handle(m) {
       audio.playSfx('placeTower');
       burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0xff8a65, 12, 3);
       if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.refundHammers ? '，退還強化鎚 ×' + m.refundHammers : ''));
+      else if (m.notice) showMsg('🗑️ ' + m.notice);
       else showMsg((m.name || '隊友') + ' 拆掉了一座' + TOWER_DEFS[m.tower.type].name);
       break;
     }
@@ -7781,7 +7797,7 @@ function renderTowerInspector() {
       : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>')
 
     + multiUpgradeBtnHtml(tv, isMineOwn = tv.ownerId === me.id)
-    + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
+    + towerRemoveBtnHtml(tv, refundGold)
     + '</div>'
     + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p></div>'
     + '</div>';
@@ -7820,7 +7836,31 @@ if (inspectorEl) {
       audio.playSfx('uiClick');
     }
     else if (b.dataset.ti === 'remove') { send({ type: 'remove_tower', towerId: inspectTowerId }); closeTowerInspector(); }
+    else if (b.dataset.ti === 'remove_denied') { audio.playSfx('buildReject'); }
   });
+}
+
+// ---------- 🧑‍🤝‍🧑 隊友防禦塔拆除權限（房主／離線逾時） ----------
+function ownerOfflineElapsedSec(ownerId) {
+  const rec = (gs.offlineOwners || []).find((o) => o.id === ownerId);
+  if (!rec) return Infinity; // 無紀錄視為早已離線
+  return (gs.offlineServerNow - rec.at) / 1000 + (performance.now() - (gs.offlineSeenAt || performance.now())) / 1000;
+}
+function towerRemoveRight(tv) {
+  if (!tv || tv.ownerId === me.id) return { ok: true, mine: true };
+  if (gs.hostId != null && gs.hostId === me.id) return { ok: true, host: true };
+  if (!remotes.has(tv.ownerId)) {
+    const need = gs.offlineDismantleSec ?? 30;
+    if (ownerOfflineElapsedSec(tv.ownerId) >= need) return { ok: true, offline: true };
+    return { ok: false, reason: '隊友剛離線' };
+  }
+  return { ok: false, reason: '在線隊友的塔' };
+}
+function towerRemoveBtnHtml(tv, refundGold) {
+  const r = towerRemoveRight(tv);
+  if (r.mine) return '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>';
+  if (r.ok) return '<button type="button" class="tiRemoveBtn tiRemoveOther" data-ti="remove">🗑️ 拆除隊友防禦塔（' + (r.host ? '房主' : '離線') + '）<br><small>退還 $' + refundGold + 'G</small></button>';
+  return '<button type="button" class="tiRemoveBtn" data-ti="remove_denied" disabled>🔒 不能拆除隊友的塔<br><small>' + (r.reason === '隊友剛離線' ? '隊友離線超過 ' + (gs.offlineDismantleSec ?? 30) + ' 秒後可拆' : '只有房主可拆在線隊友的塔') + '</small></button>';
 }
 
 // ---------- 背包 UI ----------
@@ -8382,7 +8422,7 @@ function updateStageResult() {
   if (!show) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); srSig = ''; return; }
   const res = hub.result;
   const left = Math.ceil(resultLeftNow());
-  const sig = hub.phase + '|' + left + '|' + (res.rewards ? res.rewards.length : 0);
+  const sig = hub.phase + '|' + left + '|' + (res.rewards ? res.rewards.length : 0) + '|' + (res.towerMvp ? res.towerMvp.length : -1);
   if (sig !== srSig) {
     srSig = sig;
     const card = el.querySelector('.stageResultCard');
@@ -8397,12 +8437,14 @@ function updateStageResult() {
       }
       if (res.nextStage && STAGES[res.nextStage]) body += '<div class="srUnlock">🔓 已解鎖下一關：' + STAGES[res.nextStage].icon + ' ' + STAGES[res.nextStage].name + '</div>';
       else if (res.stage === 'hell') body += '<div class="srUnlock">👑 恭喜通關全部主題關卡！可以挑戰 🌌 無盡模式</div>';
+      body += towerMvpHtml(res.towerMvp, res.towerDamageTotal);
       body += '<p class="small">裝備與鑽石已永久存入帳號，回主城後可到鐵匠鋪整理。</p>';
       $('srBody').innerHTML = body;
     } else {
       card.classList.add('defeat');
       $('srTitle').textContent = '💥 核心被摧毀了！';
       $('srBody').innerHTML = '<p>' + (res.icon || '') + ' ' + esc(res.stageName || '') + (res.wave ? ' · 撐到第 ' + res.wave + ' 波' : '') + '</p><p class="small">本局撿到的防禦塔裝備與鑽石都已保存，回主城整備後再挑戰！</p>';
+      $('srBody').innerHTML += towerMvpHtml(res.towerMvp, res.towerDamageTotal);
     }
   }
   $('srAuto').textContent = left > 0 ? left + ' 秒後自動返回主城安全島' : '正在返回主城安全島…';
@@ -9811,7 +9853,7 @@ function showHarvestModal(m) {
   let extra = '';
   if (m.nextStage && STAGES[m.nextStage]) extra = '🔓 已解鎖下一關：' + STAGES[m.nextStage].icon + ' ' + STAGES[m.nextStage].name;
   if (m.kind === 'stage' && m.allClaimed) extra += (extra ? '<br>' : '') + '✅ 全隊都已收成！';
-  $('hvExtra').innerHTML = extra;
+  $('hvExtra').innerHTML = extra + towerMvpHtml(m.towerMvp !== undefined ? m.towerMvp : (hub.result && hub.result.towerMvp), m.towerDamageTotal !== undefined ? m.towerDamageTotal : (hub.result && hub.result.towerDamageTotal));
   const rib = el.querySelector('.hvRibbons');
   const rc = ['#f472b6', '#4ade80', '#38bdf8', '#facc15', '#a78bfa', '#fb923c'];
   rib.innerHTML = Array.from({ length: 26 }, (_, i) => '<i style="left:' + (i * 3.9 + 1) + '%;--c:' + rc[i % rc.length] + ';animation-duration:' + (2.2 + (i % 5) * 0.5) + 's;animation-delay:-' + ((i * 0.37) % 3).toFixed(2) + 's"></i>').join('');
@@ -10562,3 +10604,67 @@ function updatePingMarkers(dt) {
   }
 }
 
+
+// ---------- 🧭 新手開局 3 步引導條 ----------
+const starterGuideEl = document.createElement('div');
+starterGuideEl.id = 'starterGuide';
+starterGuideEl.className = 'hidden';
+document.body.appendChild(starterGuideEl);
+let starterGuideSkipped = false, starterGuideSig = '', starterGuideHideTimer = 0;
+function starterGuideSteps() {
+  const linked = gs.crystalState === 'ready' || gs.crystalState === 'active' || !!gs.allIslandsConnected;
+  return [
+    { done: linked, text: '鋪地板連到怪物水晶' },
+    { done: !!cropState.seedId, text: '種下發芽種子' },
+    { done: towerViews.size >= 1, text: '蓋 1 座防禦塔備戰' },
+  ];
+}
+function updateStarterGuide() {
+  const el = starterGuideEl;
+  if (hub.phase !== 'combat') starterGuideSkipped = false;
+  const inPrep = hub.phase === 'combat' && gs.crystalState !== 'active' && gs.crystalState !== 'shattered' && !(gs.endlessWave >= 1);
+  const show = inPrep && !starterGuideSkipped;
+  if (!show) {
+    if (!el.classList.contains('hidden') && !el.classList.contains('fadeOut')) {
+      el.classList.add('fadeOut');
+      clearTimeout(starterGuideHideTimer);
+      starterGuideHideTimer = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('fadeOut'); }, 450);
+    }
+    return;
+  }
+  clearTimeout(starterGuideHideTimer);
+  el.classList.remove('hidden', 'fadeOut');
+  const steps = starterGuideSteps();
+  const sig = steps.map((s) => (s.done ? 1 : 0)).join('');
+  if (sig !== starterGuideSig) {
+    starterGuideSig = sig;
+    el.innerHTML = '<div class="sgTitle">🧭 開局 3 步 <button type="button" class="sgSkip" title="略過引導">略過</button></div>'
+      + steps.map((s, i) => '<div class="sgStep' + (s.done ? ' done' : '') + '"><span class="sgNo">' + ['①', '②', '③'][i] + '</span><span class="sgTxt">' + s.text + '</span><span class="sgMark">' + (s.done ? '✅' : '○') + '</span></div>').join('');
+  }
+}
+starterGuideEl.addEventListener('click', (e) => {
+  if (e.target.closest('.sgSkip')) { starterGuideSkipped = true; updateStarterGuide(); }
+});
+starterGuideEl.addEventListener('mousedown', (e) => e.stopPropagation());
+setInterval(updateStarterGuide, 300);
+
+// ---------- 🏆 結算：防禦塔輸出 MVP ----------
+function towerMvpHtml(list, total) {
+  const arr = Array.isArray(list) ? list : [];
+  let h = '<div class="mvpBox"><div class="mvpHead">🏆 防禦塔輸出 MVP（Top 5）' + (total > 0 ? '<small>全隊防禦塔總傷害 ' + Math.round(total).toLocaleString() + '</small>' : '') + '</div>';
+  if (!arr.length) return h + '<div class="mvpEmpty">本場沒有防禦塔造成傷害</div></div>';
+  const maxPct = Math.max(1, ...arr.map((r) => r.pct || 0));
+  h += arr.map((r, i) => {
+    const gears = (r.gears || []).map((g) => '<span class="mvpGear" style="--rc:' + ((GEAR_RARITIES[g.rarity] || {}).color || '#cbd5e1') + '">' + (g.icon || '⚙️') + ' ' + esc(g.name || '') + '</span>').join('');
+    return '<div class="mvpRow' + (i === 0 ? ' mvp1' : '') + '">'
+      + '<div class="mvpRank">' + (i === 0 ? '<span class="mvpCrown">👑 MVP</span>' : '#' + (i + 1)) + '</div>'
+      + '<div class="mvpMain"><div class="mvpName"><b>' + esc(r.name || '') + '</b> <span class="mvpLv">Lv.' + (r.level || 1) + '</span>'
+      + (r.branchName ? ' <span class="mvpBranch">⚜️ ' + esc(r.branchName) + '</span>' : '')
+      + ' <span class="mvpOwner">· ' + esc(r.ownerName || '玩家') + (r.removed ? '（已拆除）' : '') + '</span></div>'
+      + '<div class="mvpGears">' + (gears || '<span class="mvpGear none">未裝專屬裝備</span>') + '</div>'
+      + '<div class="mvpBar"><i style="width:' + Math.max(3, Math.round(((r.pct || 0) / maxPct) * 100)) + '%"></i></div></div>'
+      + '<div class="mvpDmg"><b>' + Math.round(r.damage || 0).toLocaleString() + '</b><small>' + (r.pct || 0) + '%</small></div>'
+      + '</div>';
+  }).join('');
+  return h + '</div>';
+}

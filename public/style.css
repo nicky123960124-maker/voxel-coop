@@ -3373,3 +3373,104 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 #tileTip .ttHead b { color: #fff; font-size: 13.5px; letter-spacing: .02em; }
 #tileTip .ttTag { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; color: var(--ttc, #a78bfa); background: color-mix(in srgb, var(--ttc, #a78bfa) 16%, transparent); border: 1px solid color-mix(in srgb, var(--ttc, #a78bfa) 40%, transparent); }
 #tileTip .ttDesc { margin-top: 5px; color: #d1d5db; }
+
+/* ===== 20261222z 🗼 角色與塔場外等級：13 座塔彩色小插畫、未用科技點金框提醒、橫向科技樹 ===== */
+.twIcon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: 12px; box-sizing: border-box;
+  background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--tc) 55%, transparent), color-mix(in srgb, var(--tc) 14%, rgba(8,13,28,.92)) 72%);
+  border: 1.5px solid color-mix(in srgb, var(--tc) 75%, #fff 5%);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--tc) 55%, transparent), inset 0 0 10px color-mix(in srgb, var(--tc) 30%, transparent); }
+.twIcon svg { width: 90%; height: 90%; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
+
+.mlvWrap { gap: 7px; }
+.mlvCard { padding: 6px 12px; }
+.mlvCard h3 { margin-bottom: 2px; }
+.mlvBig { font-size: 22px; }
+.mlvStats { margin-top: 4px; }
+.mlvNext { margin-top: 4px; }
+.mlvCard .mlvHint { margin-top: 2px; }
+.mlvSecHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.mlvSecHead h3 { margin: 0; font-size: 15px; color: #e0f2fe; }
+.mlvUnspentHint { font-size: 11.5px; font-weight: 800; color: #fde68a; padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(251,191,36,.65); background: rgba(120,53,15,.45); box-shadow: 0 0 10px rgba(251,191,36,.25); white-space: nowrap; }
+.mlvUnspentHint b { color: #fff7cc; font-size: 13px; }
+.mlvUnspentHint.none { color: #86efac; border-color: rgba(52,211,153,.45); background: rgba(6,78,59,.3); box-shadow: none; font-weight: 700; }
+.mlvGrid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px 7px; padding-top: 5px; }
+.mlvTower { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 6px 7px 6px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tc, #38bdf8) 38%, rgba(148,163,184,.25));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tc, #38bdf8) 12%, rgba(15,23,42,.85)), rgba(8,13,28,.8)); }
+.mlvTowerHead { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mlvTowerIco { width: 40px; height: 40px; border-radius: 11px; }
+.mlvTowerTitle { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.mlvTowerTitle b { font-size: 13px; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlvTowerLv { font-size: 11px; font-weight: 700; color: #bae6fd; white-space: nowrap; }
+.mlvTowerLv em { font-style: normal; font-size: 13px; font-weight: 900; color: #7dd3fc; }
+.mlvTower .mlvBar { height: 6px; margin: 1px 0 0; border-radius: 4px; }
+.mlvTower .mlvBar > div { background: linear-gradient(90deg, color-mix(in srgb, var(--tc, #38bdf8) 70%, #fff 10%), var(--tc, #818cf8)); border-radius: 4px; }
+.mlvTowerFoot { flex-direction: row; justify-content: space-between; gap: 4px; font-size: 10.5px; }
+.mlvExpLine { color: #94a3b8; }
+.mlvBonusLine b { color: #86efac; }
+.mlvTpRow { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 11px; line-height: 1.2; }
+.mlvTp { color: #cbd5e1; font-weight: 700; white-space: nowrap; }
+.mlvTp b { color: #fde68a; }
+.mlvTp.hot { color: #fef3c7; }
+.mlvTp.hot b { color: #fde047; font-size: 12.5px; text-shadow: 0 0 6px rgba(251,191,36,.7); }
+.mlvTpUsed { font-size: 10px; color: #94a3b8; white-space: nowrap; }
+.mlvTreeBtn { margin-top: 1px; padding: 2px 0; font-size: 11px; border-radius: 8px; }
+.mlvTreeBtn.hot { border-color: #fbbf24; background: linear-gradient(90deg, rgba(146,64,14,.75), rgba(120,53,15,.6)); color: #fffbeb; }
+.mlvTreeDot { display: inline-block; margin-left: 2px; padding: 0 5px; border-radius: 999px; background: #fbbf24; color: #422006; font-weight: 900; font-size: 10px; }
+.mlvTower.hasPts { border: 1.5px solid #fbbf24; box-shadow: 0 0 0 1px rgba(251,191,36,.35), 0 0 16px rgba(251,191,36,.45), inset 0 0 14px rgba(251,191,36,.12); animation: mlvPtsGlow 2.2s ease-in-out infinite; }
+@keyframes mlvPtsGlow { 0%, 100% { box-shadow: 0 0 0 1px rgba(251,191,36,.3), 0 0 12px rgba(251,191,36,.35), inset 0 0 12px rgba(251,191,36,.1); } 50% { box-shadow: 0 0 0 1px rgba(251,191,36,.55), 0 0 22px rgba(251,191,36,.65), inset 0 0 16px rgba(251,191,36,.18); } }
+.mlvPtsBadge { position: absolute; top: -8px; right: -5px; z-index: 3; min-width: 22px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 900; color: #422006; background: linear-gradient(180deg, #fef08a, #f59e0b); border: 1.5px solid #fffbeb; box-shadow: 0 0 10px rgba(251,191,36,.9), 0 2px 4px rgba(0,0,0,.5); pointer-events: none; }
+.mlvTowerSec .mlvHint { margin-top: 5px; }
+
+/* 橫向科技樹 */
+.ttHeadIco { width: 32px; height: 32px; border-radius: 9px; }
+.ttTp.hot { box-shadow: 0 0 10px rgba(251,191,36,.55); }
+.ttCanvas.ttCanvasH { height: 272px !important; }
+.ttCanvasH .rtNode { transform: translate(-50%, -34%); width: 170px; }
+.ttCanvasH .ttTierChipH { position: absolute; top: 7px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 3; padding: 2px 12px; line-height: 1.25; white-space: nowrap; }
+.ttCanvasH .ttTierChipH b { font-size: 12px; }
+.ttCanvasH .ttTierChip3 { left: auto; }
+.ttCanvasH .ttFlowArrow { position: absolute; top: 9px; transform: translateX(-50%); font-size: 12px; color: rgba(165,180,252,.75); z-index: 3; pointer-events: none; }
+.ttCanvasH .ttVsChipH { position: absolute; left: 50%; top: 53.5%; transform: translate(-50%, -50%); margin-top: 0; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; background: rgba(76,5,25,.85); border: 1px solid rgba(251,113,133,.7); z-index: 5; }
+.ttCanvasH .ttLockIco { right: -6px !important; left: auto !important; top: auto !important; bottom: -4px; font-size: 15px !important; filter: none !important; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+.ttCanvasH .rtBranch .ttLockIco { right: -2px !important; left: auto !important; bottom: -2px; top: auto !important; }
+
+/* 20261222z 精簡：1280×720 內 13 座塔一次看完 */
+.mlvCard { padding: 4px 12px 5px; }
+.mlvCard .mlvBig { font-size: 20px; }
+.mlvCard .mlvStats { margin-top: 3px; }
+.mlvCard .mlvStat { padding: 2px 9px; font-size: 12px; }
+.mlvCard .mlvNext { margin-top: 3px; font-size: 12px; }
+.mlvCard .mlvHint { font-size: 10.5px; }
+.mlvGrid { gap: 8px 7px; padding-top: 6px; }
+.mlvTower { gap: 2px; padding: 4px 7px 4px; }
+.mlvTowerIco { width: 34px; height: 34px; border-radius: 9px; }
+.mlvTowerTitle b { font-size: 12.5px; }
+.mlvTower .mlvBar { height: 5px; }
+.mlvTowerFoot, .mlvTpRow { line-height: 1.15; }
+.mlvTreeBtn { padding: 1px 0; line-height: 1.35; }
+.mlvTowerSec .mlvHint { margin-top: 4px; font-size: 10.5px; }
+.mlvSecHead { margin-bottom: 3px; }
+.ttCanvasH .rtNode { transform: translate(-50%, -46%); }
+/* 20261222z 再精簡 */
+.mlvTpRow { margin-top: 1px; }
+.mlvTpRow .mlvTreeBtn { margin: 0; width: auto; padding: 1px 9px; flex: none; }
+.mlvTpUsed { font-size: 10px; color: #94a3b8; margin-left: 2px; }
+.mlvCard { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 12px; row-gap: 3px; }
+.mlvCard h3 { grid-column: 1; margin: 0; white-space: nowrap; }
+.mlvCard .mlvTop { grid-column: 2 / 4; }
+.mlvCard .mlvStats { grid-column: 1 / 3; margin-top: 0; }
+.mlvCard .mlvNext { grid-column: 3; margin-top: 0; text-align: right; white-space: nowrap; }
+.mlvCard .mlvHint { grid-column: 1 / 4; margin-top: 0; }
+.ttRun .ttSummary { padding: 2px 9px; }
+.mlvWrap { gap: 5px; }
+.mlvTowerSec .mlvHint { margin-top: 3px; }
+.ttRun { gap: 3px; }
+.ttCanvas.ttCanvasH { height: 266px !important; }
+.mlvGrid { padding-top: 4px; }
+.mlvGrid { padding-top: 7px; }
+.mlvWrap { gap: 3px; }
+.mlvTowerSec .mlvHint { margin-top: 1px; line-height: 1.3; }
+.ttCanvasH .ttVsChipH { top: 55.5%; }
+.ttCanvasH .ttVsChipH { display: none; }

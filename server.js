@@ -82,6 +82,7 @@ const ROUTES = {
   '/shared/new-mobs.js': ['shared/new-mobs.js', 'text/javascript; charset=utf-8'],
   '/spawner-models.js': ['public/spawner-models.js', 'text/javascript; charset=utf-8'],
   '/profile-ui.js': ['public/profile-ui.js', 'text/javascript; charset=utf-8'],
+  '/tower-tech-ui.js': ['public/tower-tech-ui.js', 'text/javascript; charset=utf-8'],
   '/stage-intro.js': ['public/stage-intro.js', 'text/javascript; charset=utf-8'],
 };
 

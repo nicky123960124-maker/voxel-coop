@@ -554,6 +554,35 @@ const SFX = {
     tone({ type: 'sine', freq: midi(95), t: t + 0.44, dur: 0.5, vol: 0.12 });
     tone({ type: 'sine', freq: midi(88), t: t + 0.44, dur: 0.5, vol: 0.08 });
   },
+  // ☁️ 天空怪物塔甦醒／空軍出擊：清亮風鈴＋上升氣流聲
+  skySpireAwake(t) {
+    noise({ t, dur: 0.9, vol: 0.09, filter: 'bandpass', freq: 900, slideTo: 5200, q: 1.1 });
+    [88, 91, 93, 96, 100].forEach((n, i) => {
+      tone({ type: 'sine', freq: midi(n), t: t + 0.08 + i * 0.11, dur: 0.7, vol: 0.13 });
+      tone({ type: 'triangle', freq: midi(n + 12), t: t + 0.09 + i * 0.11, dur: 0.35, vol: 0.035 });
+    });
+    tone({ type: 'sine', freq: midi(84), t: t + 0.62, dur: 0.9, vol: 0.09 });
+    tone({ type: 'sine', freq: midi(91), t: t + 0.62, dur: 0.9, vol: 0.07 });
+  },
+  // 🔥 熔岩煉獄塔甦醒：低沉火山轟鳴＋岩漿翻滾
+  magmaSpireAwake(t) {
+    tone({ type: 'sawtooth', freq: 70, t, dur: 1.2, vol: 0.2, slideTo: 32 });
+    tone({ type: 'sine', freq: 48, t, dur: 1.3, vol: 0.32, slideTo: 28 });
+    noise({ t, dur: 1.1, vol: 0.2, filter: 'lowpass', freq: 500, slideTo: 120, q: 0.9 });
+    [0.25, 0.5, 0.78].forEach((d, i) => {
+      noise({ t: t + d, dur: 0.18, vol: 0.12, filter: 'bandpass', freq: 300 + i * 120, slideTo: 900, q: 1.5 });
+      tone({ type: 'triangle', freq: 110 - i * 12, t: t + d, dur: 0.22, vol: 0.12, slideTo: 60 });
+    });
+  },
+  // 🌋 熔岩史萊姆分裂／炎爆：黏稠爆裂＋碎石彈跳
+  magmaSplit(t) {
+    noise({ t, dur: 0.22, vol: 0.24, filter: 'lowpass', freq: 1800, slideTo: 300, q: 0.8 });
+    tone({ type: 'square', freq: 220, t, dur: 0.16, vol: 0.12, slideTo: 70 });
+    [0.09, 0.16, 0.24].forEach((d, i) => {
+      tone({ type: 'triangle', freq: 520 - i * 90, t: t + d, dur: 0.1, vol: 0.1, slideTo: 260 - i * 40 });
+      noise({ t: t + d, dur: 0.07, vol: 0.08, filter: 'highpass', freq: 2200, q: 1 });
+    });
+  },
   // 🚨 突發隨機事件：戲劇性降臨警報雙音＋微光上揚
   eventAlert(t) {
     tone({ type: 'triangle', freq: 587.3, t, dur: 0.14, vol: 0.22, slideTo: 659.3 });
@@ -607,7 +636,7 @@ const SFX = {
     tone({ type: 'sawtooth', freq: 130, t: t + 0.085, dur: 0.11, vol: 0.16, slideTo: 95 });
   },
 };
-const THROTTLE = { quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

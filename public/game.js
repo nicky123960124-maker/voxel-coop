@@ -25,6 +25,8 @@ import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
+import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
+import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
 let stageIntro = null;
 
 // ---------------- DOM ----------------
@@ -761,8 +763,9 @@ function makeMonsterIslandLandmark(isl) {
   mg.add(label);
   mg.position.set(M.x, 0, M.z);
   scene.add(mg);
-  const view = { id: isl.id, root: mg, labelText: isl.label + '怪物島', crystalGroup: cg, ring, light, beacon, label, pos: M, connected: isl.id === 0 };
+  const view = { id: isl.id, root: mg, labelText: isl.label + '怪物島', crystalGroup: cg, ring, light, beacon, label, pos: M, connected: isl.id === 0, spawnerKind: 'void', themeModel: null };
   monsterCrystalViews.set(isl.id, view);
+  applySpawnerKindToView(view, spawnerKindForIsland(isl.id));
   if (isl.id === 0) {
     monsterCrystalGroup = cg;
     monsterCrystal = cg;
@@ -772,6 +775,70 @@ function makeMonsterIslandLandmark(isl) {
   return view;
 }
 let crystalLayoutSig = '';
+// ☁️🔥 本局各怪物島的怪物塔類型
+let spawnerKindsCur = ['void', 'void', 'void', 'void'];
+let spawnerAwakeSfxPlayed = '';
+const spawnerKindForIsland = (id) => spawnerKindsCur[id] || 'void';
+function applySpawnerKindToView(view, kind) {
+  kind = SPAWNER_TYPES[kind] ? kind : 'void';
+  if (view.spawnerKind === kind && (kind === 'void' || view.themeModel)) return;
+  view.spawnerKind = kind;
+  if (view.themeModel) { view.root.remove(view.themeModel); disposeObject3D(view.themeModel); view.themeModel = null; }
+  const themed = kind !== 'void';
+  for (const ch of view.root.children) {
+    if (ch === view.beacon || ch === view.label || ch === view.themeModel) continue;
+    if (ch.isMesh) ch.visible = !themed; // 原版黑曜底座與角柱
+  }
+  view.crystalGroup.visible = !themed && gs.crystalState !== 'shattered';
+  view.ring.visible = !themed && gs.crystalState !== 'shattered';
+  view.light.visible = !themed;
+  if (themed) {
+    view.themeModel = buildSpawnerModel(kind, view.pos.y || 0);
+    view.root.add(view.themeModel);
+    burst(view.pos.x, (view.pos.y || 0) + 4, view.pos.z, kind === 'sky' ? 0x7dd3fc : 0xff5722, 26, 7);
+  }
+}
+function applySpawnerKinds(kinds) {
+  if (!Array.isArray(kinds) || !kinds.length) return;
+  const sig = kinds.join(',');
+  if (sig === spawnerKindsCur.join(',')) { for (const v of monsterCrystalViews.values()) applySpawnerKindToView(v, spawnerKindForIsland(v.id)); updateSpawnerHud(); return; }
+  spawnerKindsCur = kinds.slice();
+  for (const v of monsterCrystalViews.values()) applySpawnerKindToView(v, spawnerKindForIsland(v.id));
+  updateSpawnerHud();
+}
+function activeSpawnerKindsClient() {
+  const n = Math.max(1, gs.unlockedIslands || 1);
+  const out = [];
+  for (let i = 0; i < n; i++) if (!out.includes(spawnerKindForIsland(i))) out.push(spawnerKindForIsland(i));
+  return out;
+}
+function spawnerHudText() {
+  if (hubActive()) return '';
+  const ks = activeSpawnerKindsClient();
+  if (ks.length === 1 && ks[0] === 'void') return '';
+  return ' · ' + ks.map((k) => SPAWNER_TYPES[k].icon + ' ' + SPAWNER_TYPES[k].name).join('＋') + (ks.length > 1 ? ' 混戰' : '');
+}
+function updateSpawnerHud() {
+  let el = document.getElementById('spawnerHud');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'spawnerHud';
+    el.style.cssText = 'position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:flex;gap:8px;font-weight:800;font-size:15px;letter-spacing:.5px;';
+    document.body.appendChild(el);
+  }
+  const show = !hubActive() && gameEnteredNow();
+  const ks = activeSpawnerKindsClient();
+  const html = ks.map((k) => { const d = SPAWNER_TYPES[k]; return '<span style="padding:4px 12px;border-radius:999px;background:rgba(10,14,26,.72);border:2px solid ' + d.color + ';color:' + d.color + ';text-shadow:0 1px 2px #000;white-space:nowrap">' + d.icon + ' ' + d.name + '</span>'; }).join('')
+    + (ks.length > 1 ? '<span style="padding:4px 10px;border-radius:999px;background:rgba(120,20,20,.75);border:2px solid #fca5a5;color:#fee2e2;white-space:nowrap">⚔️ 雙塔混戰</span>' : '');
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  el.style.display = 'none'; // 怪物塔類型已直接顯示在上方關卡徽章，避免與突發事件／地形膠囊重疊
+}
+function gameEnteredNow() { const j = document.getElementById('join'); return !!j && j.classList.contains('hidden'); }
+function playSpawnerAwakeSfx() {
+  const ks = activeSpawnerKindsClient();
+  if (ks.includes('sky')) audio.playSfx('skySpireAwake');
+  if (ks.includes('magma')) setTimeout(() => audio.playSfx('magmaSpireAwake'), ks.includes('sky') ? 450 : 0);
+}
 function applyMonsterIslandLayout(islandsList) {
   // 🎲 同步伺服器本局隨機生成的怪物水晶位置
   if (!Array.isArray(islandsList) || !islandsList.length) return;
@@ -872,6 +939,7 @@ function buildLandmarks() {
 }
 function setMonsterCrystalVisible(v) {
   for (const view of monsterCrystalViews.values()) {
+    if (view.themeModel) { view.themeModel.visible = v; view.crystalGroup.visible = false; view.ring.visible = false; continue; }
     view.crystalGroup.visible = v;
     view.ring.visible = v;
     view.light.intensity = v ? 10 : 1;
@@ -1466,7 +1534,7 @@ function updateBossHud() {
   _lastBossHudSig = bSig;
   list.sort((a, b) => (a.wave || 0) - (b.wave || 0));
   bossHud.innerHTML = list.map((b, i) => {
-    const d = BOSS_DEFS[b.kind] || BOSS_DEFS.boss_lava;
+    const d = bossUiDef(b.kind);
     const ratio = Math.max(0, Math.min(1, b.hp / b.maxHp));
     const sh = b.shieldMax > 0 && b.shield > 0;
     return '<div class="bossRow' + (i ? ' mini' : '') + '" style="--bc:' + d.color + '">'
@@ -1501,6 +1569,17 @@ function applyTowerFx(list) {
   }
 }
 
+const NEW_BOSS_UI = { sky_boss_sovereign: { kind: 'sky_boss_sovereign', name: '蒼穹翼皇', icon: '☁️', color: '#7dd3fc', hex: 0x7dd3fc, skill: '翼皇護盾', skillTag: '護盾・召喚雲靈' }, magma_boss_overlord: { kind: 'magma_boss_overlord', name: '煉獄熔岩霸主', icon: '🔥', color: '#fb923c', hex: 0xff5722, skill: '岩漿召喚', skillTag: '召喚火星小鬼・熔核加速' } };
+const bossUiDef = (k) => BOSS_DEFS[k] || NEW_BOSS_UI[k] || BOSS_DEFS.boss_lava;
+const isNewBossKindClient = (k) => k === 'sky_boss_sovereign' || k === 'magma_boss_overlord';
+function makeNewBossModel(m, g) {
+  const extra = { orbit: null, aura: null, dome: null, flames: [] };
+  const res = buildNewMobModel(m, g) || {};
+  extra.dome = res.shieldDome || null;
+  const nt = NEW_MOB_TYPES[m.kind];
+  if (nt && nt.faction === 'sky') { const body = new THREE.Group(); while (g.children.length) body.add(g.children[0]); body.position.y = nt.hover || 0.6; g.add(body); extra.body = body; extra.wingL = body.userData.wingL; extra.wingR = body.userData.wingR; }
+  return extra;
+}
 function makeMob(m) {
   const g = new THREE.Group();
   const emBox = (w, h, d, c, x, y, z, ei = 0.85) => {
@@ -1508,8 +1587,28 @@ function makeMob(m) {
     mesh.scale.set(w, h, d); mesh.position.set(x, y, z); g.add(mesh); return mesh;
   };
   let shieldDome = null;
+  if (NEW_MOB_TYPES[m.kind] && !m.boss) {
+    const res = buildNewMobModel(m, g) || {};
+    shieldDome = res.shieldDome || null;
+    const nt = NEW_MOB_TYPES[m.kind];
+    const hoverY = nt.faction === 'sky' ? (nt.hover || 0.6) : 0;
+    const body = new THREE.Group();
+    while (g.children.length) body.add(g.children[0]);
+    body.position.y = hoverY;
+    g.add(body);
+    if (nt.faction === 'sky') {
+      const sh = new THREE.Mesh(new THREE.CircleGeometry(0.55, 16), new THREE.MeshBasicMaterial({ color: 0x0c4a6e, transparent: true, opacity: 0.22, depthWrite: false }));
+      sh.rotation.x = -Math.PI / 2; sh.position.y = 0.04; sh.scale.set(1.2, 0.8, 1); g.add(sh);
+    }
+    const big = ['sky_cloudwhale', 'sky_stormbird', 'magma_golem', 'magma_warden', 'magma_juggernaut'].includes(m.kind);
+    const bar = makeHpBar(); bar.position.y = (big ? 3.2 : m.kind === 'magma_bit' ? 1.5 : 2.45) + hoverY; bar.scale.set(1.08, 1.08, 1); g.add(bar);
+    const emissiveMats = [];
+    g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
+    scene.add(g);
+    return { group: g, body, hoverY, bar, shieldDome, kind: m.kind, newMob: true, faction: nt.faction, wingL: body.userData.wingL || g.userData.wingL || null, wingR: body.userData.wingR || g.userData.wingR || null, emissiveMats, lastTint: 0, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
+  }
   if (m.boss) {
-    const extra = makeBossModel(m, g);
+    const extra = isNewBossKindClient(m.kind) ? makeNewBossModel(m, g) : makeBossModel(m, g);
     const bar = makeHpBar(); bar.position.y = 5.9; bar.scale.set(2.3, 1.5, 1); g.add(bar);
     const emissiveMats = [];
     g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
@@ -3917,6 +4016,7 @@ function applyGame(m) {
   if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
   if (Array.isArray(m.islands)) gs.islands = m.islands;
   if (Array.isArray(m.islandLayout)) applyMonsterIslandLayout(m.islandLayout);
+  if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds);
   if (m.monsterTiles || m.playerTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
   if (m.paths && typeof m.paths === 'object') setMobPaths(Object.values(m.paths).filter(Boolean));
@@ -4001,6 +4101,8 @@ function updateTopHud() {
   else if (gs.crystalState === 'active') { badge.textContent = '挑戰中（' + dl + '）'; info = '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs; }
   else { badge.textContent = '挑戰成功（' + dl + '）'; info = '怪物水晶已碎裂'; }
   badge.className = 'waveBadge ' + gs.crystalState;
+  if (!hubActive() && badge.textContent && spawnerHudText()) badge.textContent += spawnerHudText();
+  updateSpawnerHud();
   $('crystalInfo').textContent = info;
   // 保持狀態面板位於畫面上方中央，避免在主城時疊在角色與底部互動提示上
   const tcPanel = badge.closest('.top-center');
@@ -4628,7 +4730,7 @@ function handle(m) {
     }
     case 'hit': handleHit(m); break;
     case 'boss_spawn': {
-      const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
+      const d = bossUiDef(m.kind);
       if (m.boss) bossState.set(m.boss.id, m.boss);
       updateBossHud();
       showBossWarning(d, m.wave);
@@ -4639,7 +4741,7 @@ function handle(m) {
       break;
     }
     case 'boss_skill': {
-      const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
+      const d = bossUiDef(m.kind);
       if (m.skill === 'lava_slam') {
         shockRing(m.x, m.y, m.z, 0xff6d00, 0.8, m.radius || 7, 0.9);
         shockRing(m.x, m.y, m.z, 0xffab40, 0.5, m.stunRadius || 8, 1.2);
@@ -4660,7 +4762,7 @@ function handle(m) {
       break;
     }
     case 'boss_defeated': {
-      const d = BOSS_DEFS[m.kind] || BOSS_DEFS.boss_lava;
+      const d = bossUiDef(m.kind);
       bossState.delete(m.bossId);
       setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
@@ -4673,10 +4775,12 @@ function handle(m) {
       break;
     }
     case 'mob_died': handleMobDied(m); break;
+    case 'spawner_fx': handleSpawnerFx(m); break;
+    case 'spawners_changed': if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds); break;
     case 'mob_spawn': {
       const mv = upsertMob(m.mob);
       mv.alive = true; mv.group.visible = true;
-      burst(m.mob.x, m.mob.y + 0.5, m.mob.z, 0xff5252, 8, 3);
+      burst(m.mob.x, m.mob.y + 0.5, m.mob.z, m.mob.faction === 'sky' ? 0xbae6fd : m.mob.faction === 'magma' ? 0xf97316 : 0xff5252, 8, 3);
       break;
     }
     case 'core_damaged': {
@@ -4771,7 +4875,7 @@ function handle(m) {
   }
 }
 
-function mobColor(kind) { if (BOSS_DEFS[kind]) return BOSS_DEFS[kind].hex; return kind === 'goblin' ? 0x6aa84f : kind === 'golem' ? 0x8d8f96 : 0xc026d3; }
+function mobColor(kind) { if (BOSS_DEFS[kind] || NEW_BOSS_UI[kind]) return bossUiDef(kind).hex; return kind === 'goblin' ? 0x6aa84f : kind === 'golem' ? 0x8d8f96 : 0xc026d3; }
 
 function muzzlePos() {
   const f = forwardFlat();
@@ -5112,11 +5216,40 @@ function handleHit(m) {
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit);
   burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
 }
+function handleSpawnerFx(m) {
+  const x = m.x, y = m.y, z = m.z;
+  switch (m.fx) {
+    case 'split': audio.playSfx('magmaSplit'); burst(x, y, z, 0xf97316, 16, 5); voxelBurst(x, y, z, 0x7f1d1d, 6); break;
+    case 'explode': audio.playSfx('magmaSplit'); burst(x, y, z, 0xfbbf24, 30, 9); burst(x, y, z, 0xef4444, 20, 6); addCameraShake(0.25);
+      { const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.7, 28), new THREE.MeshBasicMaterial({ color: 0xfdba74, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.1, z); scene.add(ring); spawnerFxRings.push({ mesh: ring, t: 0, dur: 0.55, max: 4.2 }); }
+      break;
+    case 'sparks': burst(x, y, z, 0xfb923c, 7, 4); break;
+    case 'hound_dash': burst(x, y, z, 0xef4444, 6, 3); break;
+    case 'dodge': burst(x, y, z, 0xe0f2fe, 8, 3); floatText('閃避', x, y + 0.8, z, '#e0f2fe'); break;
+    case 'zephyr': burst(x, y, z, 0xa5f3fc, 12, 4); break;
+    case 'pyro': burst(x, y, z, 0xf97316, 12, 4); break;
+    case 'seraph': burst(x, y, z, 0xfde68a, 12, 3); break;
+    case 'sovereign': burst(x, y, z, 0x7dd3fc, 24, 6); break;
+    case 'overlord': burst(x, y, z, 0xff5722, 26, 7); audio.playSfx('magmaSpireAwake'); break;
+  }
+}
+const spawnerFxRings = [];
+function updateSpawnerFxRings(dt) {
+  for (let i = spawnerFxRings.length - 1; i >= 0; i--) {
+    const r = spawnerFxRings[i]; r.t += dt;
+    const k = Math.min(1, r.t / r.dur);
+    r.mesh.scale.setScalar(1 + k * r.max);
+    r.mesh.material.opacity = 0.85 * (1 - k);
+    if (k >= 1) { scene.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose(); spawnerFxRings.splice(i, 1); }
+  }
+}
 function handleMobDied(m) {
   audio.playSfx('mobDeath');
+  if (m.kind === 'magma_slime') audio.playSfx('magmaSplit');
   const mv = mobViews.get(m.mobId);
   if (mv) { mv.alive = false; mv.group.visible = false; }
-  voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), BOSS_DEFS[m.kind] ? 10 : 6);
+  voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), (BOSS_DEFS[m.kind] || NEW_BOSS_UI[m.kind]) ? 10 : 6);
   floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
   if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
 }
@@ -5178,6 +5311,7 @@ function upsertMob(m) {
   mv.burn = !!m.burning || !!m.burn; mv.poison = !!m.poison;
   mv.charmed = !!m.charmed; mv.attacking = !!m.attacking;
   mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0;
+  if (mv.newMob || (mv.boss && isNewBossKindClient(mv.kind))) { mv.rage = !!m.rage; mv.dash = !!m.dash; mv.hasted = !!m.hasted; }
   if (mv.boss && mv.extra && mv.extra.dome) mv.extra.dome.visible = mv.shield > 0;
   if (mv.shieldDome) mv.shieldDome.visible = mv.shield > 0;
   mv.group.visible = m.alive;
@@ -6542,6 +6676,7 @@ function tick() {
   }
   if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; const baseY = hubActive() ? CORE_POS.y + 1.65 : CORE_POS.y + 3.0; coreCrystal.position.y = baseY + Math.sin(elapsed * 2) * (hubActive() ? 0.08 : 0.2); coreRing.rotation.z += dt * 0.8; }
   for (const view of monsterCrystalViews.values()) {
+    if (view.themeModel) { if (view.themeModel.visible && view.root.visible) animateSpawnerModel(view.themeModel, dt, elapsed, gs.crystalState === 'active'); continue; }
     if (!view.crystalGroup.visible) continue;
     const active = gs.crystalState === 'active';
     const spd = active ? 3.2 : gs.crystalState === 'ready' ? 1.6 : 0.7;
@@ -6555,6 +6690,7 @@ function tick() {
     }
   }
   if (_tileBatchDirty) rebuildTileInstanced();
+  if (spawnerFxRings.length) updateSpawnerFxRings(dt);
   if (stageIntro && stageIntro.isActive()) stageIntro.update(dt);
   if (me.id) {
     updateLocal(dt);
@@ -6626,6 +6762,14 @@ function tick() {
       mv.bob += dt * 5;
       if (mv.kind === 'slime' || mv.kind === 'golden_slime') g.scale.set(1 + Math.sin(mv.bob) * 0.06, 1 - Math.sin(mv.bob) * 0.07, 1 + Math.sin(mv.bob) * 0.06);
       if (mv.wingL && mv.wingR) { const wa = Math.sin(mv.bob * 2.4) * 0.55; mv.wingL.rotation.z = -wa; mv.wingR.rotation.z = wa; }
+      if (mv.newMob) {
+        animateNewMob(mv, dt);
+        if (mv.body && mv.hoverY) mv.body.position.y = mv.hoverY + Math.sin(mv.bob * 0.7) * 0.12;
+      }
+      if (mv.boss && mv.extra && mv.extra.body) {
+        animateNewMob({ group: mv.extra.body, bob: mv.bob }, dt);
+        if (mv.extra.wingL && mv.extra.wingR) { const wa = Math.sin(mv.bob * 1.2) * 0.4; mv.extra.wingL.rotation.z = -wa; mv.extra.wingR.rotation.z = wa; }
+      }
       if (mv.boss && mv.extra) {
         const ex = mv.extra;
         if (ex.orbit) { ex.orbit.rotation.y += dt * (mv.kind === 'boss_void' ? 1.6 : 0.9); if (mv.kind === 'boss_frost') ex.orbit.position.y = 4.75 + Math.sin(mv.bob) * 0.12; }
@@ -8620,6 +8764,7 @@ stageIntro = createStageIntro({
   onComplete: () => {
     updateMapHud();
     startPathReveal();
+    playSpawnerAwakeSfx();
   },
 });
 if ($('stageIntroSkipBtn')) {

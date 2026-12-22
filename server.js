@@ -41,6 +41,7 @@ import {
   normalizeCareerStats, normalizeMastery, normalizeAchievements,
   computeUnlockedMedals, normalizePinnedMedals, evaluateAchievements,
 } from './shared/progression.js';
+import { SPAWNER_TYPES, SPAWNER_TYPE_IDS, NEW_MOB_TYPES, isSkyMob, isMagmaMob, isNewMob, isNewBossKind, pickLineageKind } from './shared/new-mobs.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -73,6 +74,8 @@ const ROUTES = {
   '/bgm_lobby.mp3': ['public/bgm_lobby.mp3', 'audio/mpeg'],
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],
   '/shared/progression.js': ['shared/progression.js', 'text/javascript; charset=utf-8'],
+  '/shared/new-mobs.js': ['shared/new-mobs.js', 'text/javascript; charset=utf-8'],
+  '/spawner-models.js': ['public/spawner-models.js', 'text/javascript; charset=utf-8'],
   '/profile-ui.js': ['public/profile-ui.js', 'text/javascript; charset=utf-8'],
   '/stage-intro.js': ['public/stage-intro.js', 'text/javascript; charset=utf-8'],
 };
@@ -485,6 +488,7 @@ function publicMob(m) {
   if (m.rootLeft > 0) o.rooted = true;
   if (m.attackingPlayer) o.attacking = true;
   if (m.flying) o.flying = true;
+  if (m.faction) { o.faction = m.faction; if (m.hasteLeft > 0) o.hasted = true; if (m.rageActive) o.rage = true; if (m.dashLeft > 0) o.dash = true; }
   if (Array.isArray(m.affixes) && m.affixes.length) o.affixes = m.affixes;
   return o;
 }
@@ -691,7 +695,7 @@ function gameInfo() {
     playerTiles: [...game.playerTiles], monsterTiles: [...game.monsterTiles], highlandTiles: [...game.highlandTiles], canyonWalls: [...game.canyonWalls],
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
     allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), paths: game.islandPaths, previewPaths: computePreviewPaths(),
-    crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
+    crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
@@ -706,7 +710,7 @@ function lightGameInfo() {
   const out = {
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
     allIslandsConnected: allIslandsConnected(), islands: lightIslands(),
-    crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
+    crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
     floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA,
@@ -882,6 +886,48 @@ const MOB_TYPES = {
   obsidian_knight: { hp: 90, speed: 1.4, gold: 26, coreDmg: 3, armor: 0.2, burnImmune: true },
   void_wisp: { hp: 44, speed: 2.8, gold: 18, coreDmg: 2, flying: true, shieldPct: 0.25 },
 };
+// ☁️🔥 天空怪物塔／熔岩煉獄塔的 20 種新怪物（含熔岩史萊姆分裂出的小型熔岩渣）
+for (const [nk, nt] of Object.entries(NEW_MOB_TYPES)) {
+  if (nt.boss) continue;
+  MOB_TYPES[nk] = { hp: nt.hp, speed: nt.speed, gold: nt.gold, coreDmg: nt.coreDmg, armor: nt.armor || 0, shieldPct: nt.shieldPct || 0, burnImmune: !!nt.burnImmune, faction: nt.faction, curseImmune: !!nt.curseImmune, slowImmune: !!nt.slowImmune };
+}
+
+// ---------- ☁️🔥 怪物塔類型（每局開局隨機抽出） ----------
+game.spawnerKinds = ['void', 'void', 'void', 'void'];
+let forcedSpawnerKinds = null; // 除錯用：強制指定
+const spawnerKindOf = (islandId) => (game.spawnerKinds && game.spawnerKinds[islandId || 0]) || 'void';
+function rollSpawnerKinds(st) {
+  const kinds = ['void', 'void', 'void', 'void'];
+  if (forcedSpawnerKinds) {
+    for (let i = 0; i < 4; i++) kinds[i] = forcedSpawnerKinds[i] || forcedSpawnerKinds[0] || 'void';
+    game.spawnerKinds = kinds;
+    return;
+  }
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  kinds[0] = pick(SPAWNER_TYPE_IDS);
+  // 高難度／多塔關卡：第 2 座怪物島（地獄第 10 波、無盡 30 波後…）抽不同主題，形成雙塔混戰
+  const multi = !st || st.id === 'endless' || st.id === 'hell' || (st.waves || 0) >= 14 || (st.twoSidesAtWave || 0) > 0;
+  if (multi) {
+    let pool = SPAWNER_TYPE_IDS.filter((k) => k !== kinds[0]);
+    if (kinds[0] === 'void') pool = ['sky', 'magma']; // 混戰時至少出現一座新主題塔
+    kinds[1] = Math.random() < 0.8 ? pick(pool) : kinds[0];
+  } else kinds[1] = pick(SPAWNER_TYPE_IDS);
+  kinds[2] = pick(SPAWNER_TYPE_IDS);
+  kinds[3] = pick(SPAWNER_TYPE_IDS.filter((k) => k !== kinds[2]));
+  game.spawnerKinds = kinds;
+}
+function spawnerKindsInfo() {
+  const n = Math.max(1, game.unlockedIslands || 1);
+  const list = [];
+  for (let i = 0; i < n; i++) list.push(spawnerKindOf(i));
+  return { spawnerKinds: [...(game.spawnerKinds || ['void', 'void', 'void', 'void'])], activeSpawnerKinds: list };
+}
+function lineageForIsland(islandId, kind, wave) {
+  const sk = spawnerKindOf(islandId);
+  if (sk !== 'sky' && sk !== 'magma') return kind;
+  if (NEW_MOB_TYPES[kind]) return kind; // 已是新怪（分裂、召喚）
+  return pickLineageKind(sk, wave);
+}
 function buildQueue(diff) {
   const list = [];
   for (let i = 0; i < diff.mobs; i++) {
@@ -906,7 +952,99 @@ function pickSpawnIslandId(opts) {
   game.spawnIslandCursor = (game.spawnIslandCursor + 1) % 1000000;
   return chosen;
 }
+function initNewMobState(m) {
+  m.skillCd = 2 + Math.random() * 2;
+  m.hasteLeft = 0; m.dashLeft = 0; m.dashCd = 2 + Math.random() * 2; m.dodgeCd = 0; m.rageActive = false;
+  m.shieldRegenCd = 0; m.bossPhase = 0;
+  if (m.kind === 'magma_hound') m.dashCd = 1.5 + Math.random() * 2;
+}
+function newMobSpeedMult(m) {
+  let mult = 1;
+  if (m.hasteLeft > 0) mult *= 1.35;
+  if (m.dashLeft > 0) mult *= m.kind === 'magma_hound' ? 1.8 : 1.6;
+  if (m.rageActive && m.kind === 'magma_juggernaut') mult *= 1.7;
+  if (m.kind === 'magma_boss_overlord') mult *= m.bossPhase >= 2 ? 1.5 : m.bossPhase >= 1 ? 1.25 : 1;
+  if (m.kind === 'sky_valkyrie') {
+    const poly = game.islandPolys[m.islandId || 0] || game.poly;
+    if (poly && poly.total > 0 && m.progress >= poly.total * 0.65) mult *= 1.3;
+  }
+  return mult;
+}
+function spawnChildMob(kind, parent, laneOffset) {
+  const before = new Set(mobs.map((q) => q.id));
+  spawnMob(kind, parent.wave || 1, { noLineage: true, islandId: parent.islandId || 0, progress: Math.max(0, (parent.progress || 0) - 0.4), laneOffset });
+  return mobs.find((q) => !before.has(q.id)) || null;
+}
+function splitMagmaSlime(m) {
+  broadcast({ type: 'spawner_fx', fx: 'split', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.5), z: r2(m.z) });
+  for (const lo of [-0.55, 0.55]) {
+    const c = spawnChildMob('magma_bit', m, lo);
+    if (c) c.fromSplit = true;
+  }
+}
+function tickNewMobs(sdt) {
+  const list = mobs.filter((m) => m.faction && !m._dead);
+  if (!list.length) return;
+  for (const m of list) {
+    if (m.hasteLeft > 0) m.hasteLeft = Math.max(0, m.hasteLeft - sdt);
+    if (m.dashLeft > 0) m.dashLeft = Math.max(0, m.dashLeft - sdt);
+    if (m.dodgeCd > 0) m.dodgeCd = Math.max(0, m.dodgeCd - sdt);
+    m.skillCd = (m.skillCd || 0) - sdt;
+    // 🛡️ 風盾天衛：脫離攻擊 4.5 秒後風盾重新凝聚
+    if (m.kind === 'sky_aegis' && m.shieldMax > 0 && m.shield < m.shieldMax) {
+      m.shieldRegenCd = (m.shieldRegenCd || 0) - sdt;
+      if (m.shieldRegenCd <= 0) m.shield = Math.min(m.shieldMax, m.shield + m.shieldMax * 0.5 * sdt);
+    }
+    if (m.kind === 'magma_juggernaut') m.rageActive = m.hp < m.maxHp * 0.5;
+    if (m.kind === 'magma_hound') {
+      m.dashCd -= sdt;
+      if (m.dashCd <= 0) { m.dashCd = 4; m.dashLeft = 1.2; broadcast({ type: 'spawner_fx', fx: 'hound_dash', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.5), z: r2(m.z) }); }
+    }
+    if ((m.kind === 'sky_zephyr' || m.kind === 'magma_pyro') && m.skillCd <= 0) {
+      m.skillCd = 5;
+      const fac = m.faction;
+      let n = 0;
+      for (const o of list) { if (o !== m && o.faction === fac && !o.boss && Math.hypot(o.x - m.x, o.z - m.z) <= 5) { o.hasteLeft = Math.max(o.hasteLeft || 0, 2.5); n++; } }
+      if (n) broadcast({ type: 'spawner_fx', fx: fac === 'sky' ? 'zephyr' : 'pyro', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) });
+    }
+    if (m.kind === 'sky_seraph' && m.skillCd <= 0) {
+      m.skillCd = 4;
+      let n = 0;
+      for (const o of list) {
+        if (o.faction !== 'sky' || o.boss || Math.hypot(o.x - m.x, o.z - m.z) > 5) continue;
+        if (o.hp < o.maxHp) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.06); n++; }
+        if (o.shieldMax > 0 && o.shield < o.shieldMax) { o.shield = Math.min(o.shieldMax, o.shield + o.shieldMax * 0.2); n++; }
+      }
+      if (n) broadcast({ type: 'spawner_fx', fx: 'seraph', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) });
+    }
+    if (m.kind === 'sky_boss_sovereign' && m.skillCd <= 0) {
+      m.skillCd = 9;
+      m.shieldMax = Math.max(m.shieldMax || 0, Math.round(m.maxHp * 0.12));
+      m.shield = m.shieldMax;
+      for (let i = 0; i < 3; i++) spawnChildMob('sky_wisp', m, (i - 1) * 0.6);
+      bossSkillEvent(m, 'sovereign_shield', {});
+      broadcast({ type: 'spawner_fx', fx: 'sovereign', mobId: m.id, x: r2(m.x), y: r2(m.y + 2.0), z: r2(m.z) });
+    }
+    if (m.kind === 'magma_boss_overlord') {
+      const ratio = m.hp / m.maxHp;
+      const want = ratio <= 0.33 ? 2 : ratio <= 0.66 ? 1 : 0;
+      while ((m.bossPhase || 0) < want) {
+        m.bossPhase = (m.bossPhase || 0) + 1;
+        for (let i = 0; i < 4; i++) spawnChildMob('magma_spark', m, (i - 1.5) * 0.45);
+        bossSkillEvent(m, 'overlord_summon', { phase: m.bossPhase });
+        broadcast({ type: 'spawner_fx', fx: 'overlord', mobId: m.id, x: r2(m.x), y: r2(m.y + 2.0), z: r2(m.z) });
+      }
+      m.rageActive = (m.bossPhase || 0) > 0;
+    }
+  }
+}
+
 function spawnMob(kind, wave, opts = null) {
+  if (!(opts && opts.noLineage) && kind !== 'golden_slime') {
+    const iid = pickSpawnIslandId(opts);
+    kind = lineageForIsland(iid, kind, wave || game.endlessWave || 1);
+    opts = { ...(opts || {}), islandId: iid };
+  }
   const t = MOB_TYPES[kind];
   const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
   const w = wave || game.endlessWave || 1;
@@ -921,12 +1059,15 @@ function spawnMob(kind, wave, opts = null) {
   const airPoly = flying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
   const airDist = flying ? Math.max(1, airPoly ? airPoly.total : Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z)) : 0;
   const shMax = t.shieldPct ? Math.round(hp * t.shieldPct) : 0;
-  const m = { raider: !!(opts && opts.raider) || undefined, id: nextMobId++, kind, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: t.armor || 0, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
+  const m = { raider: !!(opts && opts.raider) || undefined, id: nextMobId++, kind, faction: t.faction || undefined, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: t.armor || 0, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
   if (!flying) placeMob(m);
   else {
     const dx = CORE_POS.x - isl.pos.x, dz = CORE_POS.z - isl.pos.z;
     m.yaw = Math.atan2(dx, dz);
   }
+  if (opts && Number.isFinite(opts.progress)) { m.progress = Math.max(0, opts.progress); if (!flying) placeMob(m); }
+  if (opts && Number.isFinite(opts.laneOffset)) { m.lane = opts.laneOffset; if (!flying) placeMob(m); }
+  if (t.faction) initNewMobState(m);
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
 }
@@ -946,8 +1087,8 @@ function bossHpFor(w, tier) {
 }
 function spawnBoss(w, kindOverride, opts = null) {
   const info = bossForWave(w) || { kind: 'boss_lava', tier: Math.floor((w - 1) / 30) + 1 };
-  const kind = kindOverride && BOSS_DEFS[kindOverride] ? kindOverride : info.kind;
-  const def = BOSS_DEFS[kind];
+  let kind = kindOverride && (BOSS_DEFS[kindOverride] || isNewBossKind(kindOverride)) ? kindOverride : info.kind;
+  let def = BOSS_DEFS[kind] || BOSS_DEFS.boss_lava;
   const tier = info.tier;
   const sdB = stageDef();
   const affixes = opts && Array.isArray(opts.affixes) ? opts.affixes.filter((a) => BOSS_AFFIXES[a]) : [];
@@ -960,19 +1101,28 @@ function spawnBoss(w, kindOverride, opts = null) {
   const effectiveWave = opts && Number.isFinite(opts.hpWave) ? opts.hpWave : w;
   const hpTier = opts && Number.isFinite(opts.hpTier) ? opts.hpTier : tier; // 只影響血量，不改變 Boss 階級與速度
   const hp = Math.round(bossHpFor(effectiveWave, hpTier) * hpMult);
-  const speed = (kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult;
+  const speed = (isNewBossKind(kind) ? NEW_MOB_TYPES[kind].speed : kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult;
   const ids = connectedIslandIds();
   const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
   const islandId = ids.length ? ids[(Math.max(0, Math.floor(w / 10 - 1)) + islandOffset) % ids.length] : 0;
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
+  // ☁️🔥 天空／熔岩怪物塔的 Boss 波改出該塔專屬 Boss（除錯直接指定原版 Boss 時除外）
+  {
+    const skB = spawnerKindOf(islandId);
+    if (isNewBossKind(kindOverride)) kind = kindOverride;
+    else if (!(opts && opts.noLineage) && skB === 'sky') kind = 'sky_boss_sovereign';
+    else if (!(opts && opts.noLineage) && skB === 'magma') kind = 'magma_boss_overlord';
+    if (isNewBossKind(kind)) def = { name: NEW_MOB_TYPES[kind].name };
+  }
   const finalBoss = !!(sdB && isStageRun() && w >= sdB.waves);
   const affixTag = affixes.length ? '【' + affixes.map((a) => BOSS_AFFIXES[a].icon + BOSS_AFFIXES[a].name).join('・') + '】' : '';
   const bossName = affixTag + (finalBoss ? sdB.bossName : def.name);
   const lane = opts && Number.isFinite(opts.laneOffset) ? opts.laneOffset : 0;
   const progress = opts && Number.isFinite(opts.progressOffset) ? opts.progressOffset : 0;
-  const m = { id: nextMobId++, kind, islandId, boss: true, bossName, finalBoss, tier, affixes, progress, lane, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
+  const m = { id: nextMobId++, kind, faction: isNewBossKind(kind) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, progress, lane, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
     shield: 0, shieldMax: 0, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0 };
   placeMob(m);
+  if (m.faction) initNewMobState(m);
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
   broadcast({ type: 'boss_spawn', boss: publicMob(m), wave: w, kind, name: bossName, tier, finalBoss });
@@ -1439,6 +1589,13 @@ function recordTowerDamage(by, amount) {
 }
 function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
+  // 🪽 雲翼滑翔兵：受到傷害時有機率滑翔閃避
+  if (m.kind === 'sky_glider' && !trueDmg && (m.dodgeCd || 0) <= 0 && Math.random() < 0.35) {
+    m.dodgeCd = 2.2; m.dashLeft = Math.max(m.dashLeft || 0, 1.0);
+    emitHit({ mobId: m.id, by, dmg: 0, crit: false, hp: m.hp, fx: 'dodge', x: r2(m.x), y: r2(m.y + 1.6), z: r2(m.z) });
+    broadcast({ type: 'spawner_fx', fx: 'dodge', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) });
+    return 0;
+  }
   const _tsBefore = (m.hp || 0) + (m.shield || 0);
   dmg = Math.max(1, Math.round(dmg));
   // ❄️ 被寒冰減速／凍結的敵人受到所有傷害提高；狙擊／光環標記、靜電也提高受到的傷害（取最高一項）
@@ -1486,6 +1643,9 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   m.hp = Math.max(0, m.hp - dmg);
   if (kb > 0) { m.progress = Math.max(0, m.progress - kb); placeMob(m); }
   emitHit({ mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) });
+  if (m.kind === 'sky_aegis') m.shieldRegenCd = 4.5;
+  if (m.kind === 'sky_glider' && dealt > 0) m.dashLeft = Math.max(m.dashLeft || 0, 0.8);
+  if (m.kind === 'magma_warden' && dealt > 0) broadcast({ type: 'spawner_fx', fx: 'sparks', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.4), z: r2(m.z) });
   if (m.hp <= 0) killMob(m, by);
   recordTowerDamage(by, _tsBefore - ((m.hp || 0) + (m.shield || 0)));
   return dealt;
@@ -1934,6 +2094,8 @@ function appraiseDrop(gear, who) {
 function killMob(m, by) {
   if (!m || m._dead) return;
   m._dead = true;
+  if (m.kind === 'magma_bomber') broadcast({ type: 'spawner_fx', fx: 'explode', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
+  if (m.kind === 'magma_slime') splitMagmaSlime(m);
   const i = mobs.indexOf(m);
   if (i >= 0) mobs.splice(i, 1);
   const killer = typeof by === 'number' ? players.get(by) : null;
@@ -4916,6 +5078,7 @@ function beginStageCombat() {
   game.launchStage = null; game.launchLeft = 0;
   game.unlockedIslands = 1;
   randomizeMonsterCrystals(st); // 🎲 先隨機決定本局怪物水晶位置
+  rollSpawnerKinds(st); // ☁️🔥 每局隨機抽出各怪物島的怪物塔類型
   game.monsterTiles = monsterTilesForCount(1);
   game.difficulty = 'endless'; // 關卡沿用無盡模式的波次系統（自動倒數進下一波）
   game.crystalState = 'dormant';
@@ -5939,10 +6102,25 @@ wss.on('connection', (ws) => {
       send(me.ws, { type: 'debug_towers', auraVersion, towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, x: t.x, z: t.z, ownerId: t.ownerId, stats: towerStatsOf(t), aura: auraBuffs.get(t.id) || null })) });
       return;
     }
+    if (DEBUG && msg.type === 'debug_spawners') {
+      if (Array.isArray(msg.kinds)) { forcedSpawnerKinds = msg.force === false ? null : msg.kinds.map((k) => SPAWNER_TYPE_IDS.includes(k) ? k : 'void'); if (msg.applyNow !== false) { for (let i = 0; i < 4; i++) game.spawnerKinds[i] = forcedSpawnerKinds[i] || forcedSpawnerKinds[0]; } }
+      else if (msg.force === false) forcedSpawnerKinds = null;
+      if (msg.reroll) rollSpawnerKinds(stageDef());
+      broadcast({ type: 'spawners_changed', ...spawnerKindsInfo(), ...gameInfo() });
+      send(me.ws, { type: 'debug_spawners', ...spawnerKindsInfo(), forced: forcedSpawnerKinds });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_newmob') {
+      const mm = mobs.find((q) => q.id === msg.id);
+      if (mm) { if (Number.isFinite(msg.hp)) mm.hp = Math.max(0, Math.min(mm.maxHp, msg.hp)); if (msg.shield !== undefined) mm.shield = msg.shield; if (msg.progress !== undefined) { mm.progress = msg.progress; placeMob(mm); } if (Number.isFinite(msg.slow)) mm.slowLeft = msg.slow; }
+      send(me.ws, { type: 'debug_newmob', curseTiles: game.curseTiles, mobs: mobs.map((q) => ({ id: q.id, kind: q.kind, islandId: q.islandId || 0, faction: q.faction || null, spawner: spawnerKindOf(q.islandId), hp: q.hp, maxHp: q.maxHp, shield: q.shield || 0, shieldMax: q.shieldMax || 0, progress: r2(q.progress), x: r2(q.x), z: r2(q.z), speed: q.speed, rageActive: !!q.rageActive, hasteLeft: r2(q.hasteLeft || 0), dashLeft: r2(q.dashLeft || 0), inCurse: inCurseTile(q.x, q.z), slowLeft: r2(q.slowLeft || 0), boss: !!q.boss, phase: q.bossPhase || 0 })) });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_hurt_mob') { const mm = mobs.find((q) => q.id === msg.id); if (mm) damageMob(me.id, mm, Number(msg.dmg) || 1, false, 0, null, !!msg.trueDmg); send(me.ws, { type: 'debug_hurt_mob', ok: !!mm }); return; }
     if (DEBUG && msg.type === 'debug_spawn_mob') {
       const kind = MOB_TYPES[msg.kind] ? msg.kind : 'slime';
       const before = new Set(mobs.map((q) => q.id));
-      if (msg.kind === 'boss') spawnBoss(Number(msg.wave) || 10); else spawnMob(kind, Number(msg.wave) || 1);
+      if (msg.kind === 'boss' || isNewBossKind(msg.kind)) spawnBoss(Number(msg.wave) || 10, msg.kind === 'boss' ? undefined : msg.kind); else spawnMob(kind, Number(msg.wave) || 1, msg.lineage ? (typeof msg.islandId === 'number' ? { islandId: msg.islandId } : {}) : { noLineage: true });
       const nm = mobs.find((q) => !before.has(q.id));
       if (nm && Number.isFinite(msg.x) && Number.isFinite(msg.z)) { nm.x = msg.x; nm.z = msg.z; nm.debugX = msg.x; nm.debugZ = msg.z; if (msg.still) { nm.debugStill = true; nm.speed = 0; } }
       if (nm && msg.hp) { nm.hp = nm.maxHp = Number(msg.hp); }
@@ -6033,6 +6211,7 @@ setInterval(() => {
   if (!game.gameover) soldierTick(sdt);
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
+  tickNewMobs(sdt);
   for (const m of [...mobs]) {
     if (m._dead) continue;
     // 💜 被迷惑塔魅惑的敵人：地面怪嚴格沿關卡道路 waypoints 移動迎戰，不偏離路面或飄到海上
@@ -6164,7 +6343,8 @@ setInterval(() => {
       }
     }
     let slow = (m.freezeLeft > 0 || m.rootLeft > 0) ? 0 : (m.slowLeft > 0 ? (0.45 + (m.slowResist || 0) * 0.55) : 1);
-    if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z)) slow *= (1 - CURSE_TILE_SLOW);
+    if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z) && !NEW_MOB_TYPES[m.kind]?.curseImmune) slow *= (1 - CURSE_TILE_SLOW);
+    if (m.faction) { if (NEW_MOB_TYPES[m.kind]?.slowImmune && m.slowLeft > 0 && m.freezeLeft <= 0 && m.rootLeft <= 0) slow = 1; slow *= newMobSpeedMult(m); }
     const frenzyMult = (m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1) * ((activeWeatherDef() && activeWeatherDef().speedMult) || 1);
     if (m.isGoldenRunner) {
       m.escapeLeft = (m.escapeLeft || 18) - sdt;
@@ -6202,6 +6382,7 @@ setInterval(() => {
         broadcast({ type: 'golden_runner_escaped', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
         continue;
       }
+      if (m.kind === 'magma_bomber') broadcast({ type: 'spawner_fx', fx: 'explode', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
       game.coreHp = Math.max(0, game.coreHp - m.coreDmg);
       broadcast({ type: 'core_damaged', coreHp: game.coreHp, mobId: m.id, dmg: m.coreDmg });
       if (game.coreHp <= 0 && !game.gameover) {

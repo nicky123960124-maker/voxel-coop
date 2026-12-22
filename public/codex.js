@@ -5,6 +5,7 @@ import {
   TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES,
   TOWER_NO_ANTI_AIR, BOSS_DEFS, BOSS_AFFIXES, STAGES,
 } from '/shared/world.js';
+import { NEW_MOB_TYPES, NEW_MOB_CODEX, SPAWNER_TYPES } from '/shared/new-mobs.js';
 
 // 伺服器 server.js MOB_TYPES 的完整數值
 const MOBS = [
@@ -41,6 +42,16 @@ const MOBS = [
     trait: '漂浮在半空的虛空能量體，無視地面迷宮直飛核心，且進場自帶 25% 虛空護盾，是後期最棘手的空中威脅之一。',
     skills: ['飛行：直接飛向核心，地刺與士兵塔無法攻擊。', '虛空護盾：出生自帶 25% 血量護盾，推薦以天空砲、狙擊塔或雷電塔擊落。'] },
 ];
+
+// ☁️🔥 天空怪物塔／熔岩煉獄塔新怪物（20 種＋熔岩史萊姆分裂出的小型熔岩渣）
+const NEW_MOBS = NEW_MOB_CODEX.map((c) => {
+  const t = NEW_MOB_TYPES[c.kind];
+  const sp = SPAWNER_TYPES[t.faction];
+  return { kind: c.kind, name: t.name, group: t.faction, region: sp.icon + ' ' + sp.name, regionColor: sp.color, flying: false,
+    hover: t.faction === 'sky', boss: !!t.boss, hp: t.boss ? 'Boss 級' : t.hp, speed: t.speed, gold: t.boss ? 'Boss 級' : t.gold, coreDmg: t.coreDmg,
+    armor: t.armor || 0, shieldPct: t.shieldPct || 0, burnImmune: !!t.burnImmune, trait: c.trait, skills: c.skills };
+});
+MOBS.push(...NEW_MOBS);
 
 const BOSSES = {
   boss_lava: { hp: '—', skills: [
@@ -128,7 +139,54 @@ function mobSvg(kind) {
       + '<circle cx="14" cy="46" r="6" fill="#c084fc" stroke="#141a26" stroke-width="1.2"/><circle cx="86" cy="46" r="6" fill="#c084fc" stroke="#141a26" stroke-width="1.2"/>'
       + '<circle cx="50" cy="92" r="5" fill="#a855f7" stroke="#141a26" stroke-width="1.2"/>';
   }
+  if (!b && NEW_MOB_TYPES[kind]) b = newMobSvg(kind, r);
   return '<svg viewBox="0 0 100 100" class="cxSvg" aria-hidden="true">' + b + '</svg>';
+}
+function newMobSvg(kind, r) {
+  const t = NEW_MOB_TYPES[kind];
+  if (t.faction === 'sky') {
+    const big = t.boss || kind === 'sky_cloudwhale' || kind === 'sky_stormbird';
+    const wing = kind === 'sky_cloudwhale' ? '#dbeafe' : kind === 'sky_stormbird' ? '#64748b' : kind === 'sky_seraph' || kind === 'sky_valkyrie' || t.boss ? '#fef3c7' : '#f8fafc';
+    const body = kind === 'sky_stormbird' ? '#475569' : kind === 'sky_cloudwhale' ? '#93c5fd' : kind === 'sky_wisp' ? '#e0f2fe' : '#7dd3fc';
+    let b = '<polygon points="2,34 34,46 34,62 2,58" fill="' + wing + '" stroke="#141a26" stroke-width="1.4"/><polygon points="98,34 66,46 66,62 98,58" fill="' + wing + '" stroke="#141a26" stroke-width="1.4"/>';
+    if (t.boss) b += '<polygon points="6,62 34,64 34,76 8,80" fill="#e0f2fe" stroke="#141a26" stroke-width="1.2"/><polygon points="94,62 66,64 66,76 92,80" fill="#e0f2fe" stroke="#141a26" stroke-width="1.2"/>';
+    b += r(big ? 26 : 32, big ? 30 : 36, big ? 48 : 36, big ? 46 : 38, body);
+    b += r(40, 42, 6, 6, '#0c4a6e') + r(54, 42, 6, 6, '#0c4a6e');
+    b += '<ellipse cx="50" cy="88" rx="26" ry="5" fill="none" stroke="#bae6fd" stroke-width="3"/>';
+    if (kind === 'sky_aegis') b += '<circle cx="50" cy="54" r="40" fill="none" stroke="#7dd3fc" stroke-width="2.5" stroke-dasharray="5 4"/>';
+    if (kind === 'sky_stormbird') b += '<polygon points="70,18 60,36 68,36 60,52 78,30 69,30 76,18" fill="#fde047" stroke="#141a26" stroke-width="1"/>';
+    if (kind === 'sky_seraph' || t.boss) b += '<ellipse cx="50" cy="20" rx="18" ry="5" fill="none" stroke="#facc15" stroke-width="3"/>';
+    if (t.boss) b += r(36, 8, 28, 8, '#facc15') + r(40, 2, 5, 8, '#facc15') + r(55, 2, 5, 8, '#facc15');
+    if (kind === 'sky_cloudwhale') b += r(40, 14, 8, 16, '#e0f2fe') + r(54, 16, 7, 14, '#e0f2fe');
+    return b;
+  }
+  const body = kind === 'magma_golem' || kind === 'magma_warden' || kind === 'magma_pyro' ? '#292524' : kind === 'magma_slime' || kind === 'magma_bit' ? '#7f1d1d' : '#1c1917';
+  let b = '';
+  if (kind === 'magma_slime' || kind === 'magma_bit') {
+    const o = kind === 'magma_bit' ? 12 : 0;
+    b = r(16 + o, 40 + o, 68 - o * 2, 44 - o, '#7f1d1d') + r(30 + o / 2, 50 + o / 2, 40 - o, 22 - o / 2, '#f97316') + r(34 + o / 2, 54 + o / 2, 6, 8, '#fef08a') + r(58 - o / 2, 54 + o / 2, 6, 8, '#fef08a');
+    if (kind === 'magma_slime') b += r(6, 78, 16, 12, '#991b1b') + r(80, 78, 16, 12, '#991b1b');
+    return b;
+  }
+  if (kind === 'magma_hound' || kind === 'magma_drake' || kind === 'magma_juggernaut') {
+    b = r(14, 42, 62, 28, kind === 'magma_drake' ? '#7f1d1d' : '#292524') + r(66, 30, 26, 24, '#1c1917') + r(74, 38, 5, 5, '#fde047') + r(84, 38, 5, 5, '#fde047')
+      + r(20, 70, 10, 18, '#0c0a09') + r(58, 70, 10, 18, '#0c0a09') + r(22, 48, 44, 5, '#ef4444');
+    if (kind === 'magma_drake') b += '<polygon points="20,42 40,10 58,42" fill="#ef4444" stroke="#141a26" stroke-width="1.3"/><polygon points="14,52 2,40 8,62" fill="#fb923c" stroke="#141a26" stroke-width="1.2"/>';
+    if (kind === 'magma_juggernaut') b += '<polygon points="66,30 60,12 76,28" fill="#44403c" stroke="#141a26" stroke-width="1.2"/>' + r(34, 50, 16, 14, '#f97316');
+    if (kind === 'magma_hound') b += '<polygon points="68,30 70,16 78,30" fill="#f97316" stroke="#141a26" stroke-width="1.2"/>';
+    return b;
+  }
+  b = r(28, 36, 44, 40, body) + r(34, 14, 32, 22, '#1c1917') + r(40, 22, 6, 6, '#fde047') + r(54, 22, 6, 6, '#fde047')
+    + r(14, 40, 12, 30, '#292524') + r(74, 40, 12, 30, '#292524') + r(32, 76, 14, 16, '#0c0a09') + r(54, 76, 14, 16, '#0c0a09')
+    + r(46, 44, 8, 22, '#f97316');
+  if (kind === 'magma_spark') b += '<polygon points="42,14 50,0 58,14" fill="#fb923c" stroke="#141a26" stroke-width="1.2"/>';
+  if (kind === 'magma_bomber') b = '<circle cx="50" cy="58" r="26" fill="#292524" stroke="#141a26" stroke-width="1.5"/>' + r(40, 54, 6, 6, '#fde047') + r(56, 54, 6, 6, '#fde047') + '<circle cx="66" cy="24" r="13" fill="#ef4444" stroke="#141a26" stroke-width="1.4"/>' + r(63, 4, 6, 10, '#fbbf24');
+  if (kind === 'magma_pyro') b += r(80, 14, 5, 60, '#292524') + '<circle cx="82" cy="14" r="9" fill="#f97316" stroke="#fde047" stroke-width="2"/>' + r(30, 8, 40, 8, '#1c1917');
+  if (kind === 'magma_golem') b += r(30, 40, 40, 4, '#ef4444') + r(42, 50, 16, 16, '#f97316');
+  if (t.boss) b += '<polygon points="34,16 22,-2 42,12" fill="#44403c" stroke="#141a26" stroke-width="1.2"/><polygon points="66,16 78,-2 58,12" fill="#44403c" stroke="#141a26" stroke-width="1.2"/>'
+    + '<ellipse cx="50" cy="60" rx="46" ry="12" fill="none" stroke="#ff5722" stroke-width="3"/><ellipse cx="50" cy="44" rx="40" ry="9" fill="none" stroke="#fbbf24" stroke-width="2.5"/>';
+  return b;
+
 }
 
 // ---------- 介面 ----------
@@ -154,6 +212,7 @@ document.body.appendChild(btn);
 let tab = 'towers';
 let selTower = LOADOUT_TOWERS[0];
 let selMob = 'slime';
+let mobFilter = 'all';
 let isOpen = false;
 
 const towerName = (k) => (TOWER_DEFS[k] ? TOWER_DEFS[k].name : k);
@@ -173,7 +232,16 @@ function mobListHtml() {
   const regional = MOBS.filter((m) => m.group === 'regional').map(mkBtn).join('');
   const boss = Object.values(BOSS_DEFS).map((b) => '<button type="button" class="cxItem boss' + (b.kind === selMob ? ' sel' : '') + '" data-cxmob="' + b.kind + '">'
     + '<span class="cxItemIco">' + mobSvg(b.kind) + '</span><span class="cxItemTxt"><b>' + esc(b.name) + '</b><small>👹 Boss</small></span></button>').join('');
-  return '<div class="cxGroup">基礎怪物</div>' + base + '<div class="cxGroup">🌍 地區專屬怪物（新增）</div>' + regional + '<div class="cxGroup">Boss（每 10 波）</div>' + boss;
+  const sky = MOBS.filter((m) => m.group === 'sky').map(mkBtn).join('');
+  const magma = MOBS.filter((m) => m.group === 'magma').map(mkBtn).join('');
+  const filters = [['all', '全部'], ['void', '🔮 原版水晶'], ['sky', '☁️ 天空怪物塔'], ['magma', '🔥 熔岩煉獄塔']].map(([k, lab]) =>
+    '<button type="button" class="cxMobFilter' + (mobFilter === k ? ' active' : '') + '" data-cxmf="' + k + '">' + lab + '</button>').join('');
+  let out = '<div class="cxMobFilters" id="codexMobFilters"><span class="cxMobFilterLab">來源怪物塔：</span>' + filters + '</div>';
+  if (mobFilter === 'all' || mobFilter === 'void') out += '<div class="cxGroup">🔮 原版怪物水晶・基礎怪物</div>' + base + '<div class="cxGroup">🌍 地區專屬怪物</div>' + regional + '<div class="cxGroup">Boss（每 10 波）</div>' + boss;
+  if (mobFilter === 'all' || mobFilter === 'sky') out += '<div class="cxGroup cxGroupSky">☁️ 天空怪物塔（10 種新怪物）</div>' + sky;
+  if (mobFilter === 'all' || mobFilter === 'magma') out += '<div class="cxGroup cxGroupMagma">🔥 熔岩煉獄塔（10 種新怪物＋分裂熔岩渣）</div>' + magma;
+  return out;
+
 }
 
 function towerDetailHtml(k) {
@@ -256,8 +324,9 @@ function mobDetailHtml(kind) {
     if (m.burnImmune) extraStats.push(['元素免疫', '🔥 免疫燃燒']);
     return '<div class="cxDHead"><div class="cxDIco mob">' + mobSvg(m.kind) + '</div><div class="cxDTitle"><h2>' + esc(m.name) + '</h2>'
       + '<div class="cxBadges"><span class="cxBadge region" style="--rc:' + (m.regionColor || '#38bdf8') + '">' + esc(m.region) + '</span>'
-      + '<span class="cxBadge' + (m.flying ? ' fly' : '') + '">' + (m.flying ? '🕊️ 飛行怪' : '🚶 地面怪') + '</span>'
-      + (m.group === 'regional' ? '<span class="cxBadge gold">✨ 地區專屬</span>' : '<span class="cxBadge">基礎怪物</span>') + '</div></div></div>'
+      + '<span class="cxBadge' + (m.flying ? ' fly' : '') + '">' + (m.flying ? '🕊️ 飛行怪' : m.hover ? '🪽 懸浮空軍' : '🚶 地面怪') + '</span>'
+      + (m.group === 'sky' || m.group === 'magma' ? '<span class="cxBadge gold">' + (m.boss ? '👹 專屬 Boss' : '🆕 新怪物') + '</span>' : m.group === 'regional' ? '<span class="cxBadge gold">✨ 地區專屬</span>' : '<span class="cxBadge">基礎怪物</span>') + '</div></div></div>'
+      + (m.group === 'sky' || m.group === 'magma' ? '<p class="cxSourceTower">🏰 來源怪物塔：<b>' + esc(m.region) + '</b>' + (m.kind === 'magma_bit' ? '（由熔岩史萊姆分裂）' : '') + '</p>' : '')
       + '<p class="cxDesc">' + esc(m.trait) + '</p>'
       + '<div class="cxStats"><div class="cxStat"><span>基礎血量</span><b>' + m.hp + '</b></div><div class="cxStat"><span>移動速度</span><b>' + m.speed + '</b></div>'
       + '<div class="cxStat"><span>擊殺金幣</span><b>' + m.gold + 'G</b></div><div class="cxStat"><span>核心傷害</span><b>' + m.coreDmg + '</b></div>'
@@ -322,6 +391,7 @@ root.addEventListener('click', (e) => {
   if (t.dataset.cxtab) { tab = t.dataset.cxtab; render(); return; }
   if (t.dataset.cxtower) { selTower = t.dataset.cxtower; render(); return; }
   if (t.dataset.cxmob) { selMob = t.dataset.cxmob; render(); return; }
+  if (t.dataset.cxmf) { mobFilter = t.dataset.cxmf; const first = mobFilter === 'sky' ? 'sky_wisp' : mobFilter === 'magma' ? 'magma_spark' : 'slime'; selMob = first; render(); root.querySelector('#codexList').scrollTop = 0; return; }
 });
 window.addEventListener('keydown', (e) => {
   if (isOpen) {

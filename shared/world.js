@@ -465,16 +465,6 @@ export const GEAR_TEMPLATES = {
   flame_ash: { id: 'flame_ash', trait: 'flame_ash_burst', towerType: 'flamethrower', name: '餘燼爆燃罐', icon: '🎇', desc: '【噴火槍專屬】玩法：敵人被點燃滿 2 秒後觸發餘燼爆燃（造成 65% 傷害）（傷害 +8%）', dmgPct: 0.08 },
   charm_mirror: { id: 'charm_mirror', trait: 'charm_split', towerType: 'charm', name: '幻象折鏡', icon: '🔮', desc: '【迷惑塔專屬】玩法：魅惑成功時有 30% 機率同時魅惑 3 格內另一名普通敵人（射程 +8%）', rangePct: 0.08 },
   charm_curse: { id: 'charm_curse', trait: 'charm_detonate', towerType: 'charm', name: '心碎咒印', icon: '💔', desc: '【迷惑塔專屬】玩法：被魅惑敵人結束或陣亡時引爆心靈衝擊（半徑 2.8 格、110% 傷害）（攻速 +8%）', ratePct: 0.08 },
-  miner_rich: '每次採礦產金 +20%',
-  miner_fast: '採礦速度 +18%',
-  miner_sift: '金礦鄰近時掉落地板建材機率 +25%',
-  miner_scan: '金礦偵測範圍 +1 格',
-  miner_vault: '每次採礦產金 +14%',
-  summon_might: '盟友攻擊力 +20%',
-  summon_guard: '盟友血量 +30%',
-  summon_fast: '召喚速度 +18%',
-  summon_rally: '盟友血量 +15%、攻擊力 +10%',
-  summon_swift: '盟友攻擊力 +12%、召喚速度 +8%',
     // === 12. 挖礦塔 ＆ 13. 召喚塔 專屬裝備（每塔 5 件，與其他塔相同的 5 選 3 配裝規則）===
   miner_diamond_bit: { id: 'miner_diamond_bit', trait: 'miner_rich', towerType: 'miner', name: '金剛石鑽頭', icon: '💎', desc: '【挖礦塔專屬】每次採礦產金 +20%', dmgPct: 0.20 },
   miner_turbo_motor: { id: 'miner_turbo_motor', trait: 'miner_fast', towerType: 'miner', name: '渦輪馬達', icon: '⚙️', desc: '【挖礦塔專屬】採礦速度 +18%（採礦冷卻縮短）', ratePct: 0.18 },
@@ -529,7 +519,7 @@ export const GEAR_TEMPLATES = {
   },
 };
 export const GEAR_TEMPLATE_IDS = Object.keys(GEAR_TEMPLATES);
-export const EXCLUSIVE_GEAR_IDS = GEAR_TEMPLATE_IDS.filter((id) => !GEAR_TEMPLATES[id].legacy);
+export const EXCLUSIVE_GEAR_IDS = GEAR_TEMPLATE_IDS.filter((id) => GEAR_TEMPLATES[id] && typeof GEAR_TEMPLATES[id] === 'object' && !GEAR_TEMPLATES[id].legacy);
 
 // 11 座塔湊齊專屬三件套後的玩法質變效果（非純數值加成）
 export const TOWER_EXCLUSIVE_TEMPLATES = Object.fromEntries(LOADOUT_TOWERS.map((tk) => [tk, EXCLUSIVE_GEAR_IDS.filter((id) => GEAR_TEMPLATES[id].towerType === tk)]));
@@ -1638,6 +1628,41 @@ export const randomTemplate = (preferredTowers = null, stageId = null) => {
 export function rollChestGear(chestId, preferredTowers = null) {
   const c = CHEST_DEFS[chestId] || CHEST_DEFS.fine;
   return makeTowerGear(randomTemplate(preferredTowers), pickRarityByWeights(c.weights), 0);
+}
+// 🎰 十連抽：單價 ×10 打 9 折；保底＝至少 1 件「比該寶箱最低稀有度高一階以上」
+export const CHEST_TEN_COUNT = 10;
+export const CHEST_TEN_DISCOUNT = 0.9;
+export function chestTenCost(chestId) {
+  const c = CHEST_DEFS[chestId];
+  return c ? Math.round(c.cost * CHEST_TEN_COUNT * CHEST_TEN_DISCOUNT) : 0;
+}
+// 精良補給箱（最低精良）→ 至少 1 件史詩以上；史詩秘寶箱（最低史詩）→ 至少 1 件傳說以上
+export const CHEST_TEN_PITY = { fine: 'epic', epic: 'legendary' };
+export function chestTenPityRarity(chestId) {
+  const c = CHEST_DEFS[chestId] || CHEST_DEFS.fine;
+  if (CHEST_TEN_PITY[c.id]) return CHEST_TEN_PITY[c.id];
+  const floor = c.weights.findIndex((w) => w > 0);
+  return GEAR_RARITY_IDS[Math.min(GEAR_RARITY_IDS.length - 1, Math.max(0, floor) + 1)];
+}
+// 伺服器權威十連抽：10 抽照原機率；若無任何一件達到保底階級，第 10 抽改從保底階級以上的權重池抽取，最後洗牌
+export function rollChestTen(chestId, preferredTowers = null, rng = Math.random) {
+  const c = CHEST_DEFS[chestId] || CHEST_DEFS.fine;
+  const pity = chestTenPityRarity(c.id);
+  const pityIdx = GEAR_RARITY_IDS.indexOf(pity);
+  const rankOf = (g) => GEAR_RARITY_IDS.indexOf(g.rarity);
+  const items = [];
+  for (let i = 0; i < CHEST_TEN_COUNT; i++) items.push(makeTowerGear(randomTemplate(preferredTowers), pickRarityByWeights(c.weights), 0));
+  let pityForced = false;
+  if (!items.some((g) => rankOf(g) >= pityIdx)) {
+    const w = c.weights.map((x, i) => (i >= pityIdx ? x : 0));
+    if (!w.some((x) => x > 0)) w[pityIdx] = 1;
+    items[CHEST_TEN_COUNT - 1] = makeTowerGear(randomTemplate(preferredTowers), pickRarityByWeights(w), 0);
+    pityForced = true;
+  }
+  for (let i = items.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [items[i], items[j]] = [items[j], items[i]]; }
+  let mark = 0;
+  items.forEach((g, i) => { if (rankOf(g) > rankOf(items[mark])) mark = i; });
+  return { items, pityForced, markIndex: mark, pityRarity: pity };
 }
 export function rollStageGear(stageId, wave = 1, isBoss = false, preferredTowers = null) {
   const st = STAGES[stageId];

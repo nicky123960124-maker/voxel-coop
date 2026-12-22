@@ -19,7 +19,7 @@ import {
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
-  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, chestTenCost, chestTenPityRarity, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
   TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
@@ -4818,7 +4818,7 @@ function handle(m) {
     case 'hunter_bonus': showToast('🏆 寶藏獵人發動！豐收額外獲得 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
     case 'wargod_buff': { if (inspectTowerId) renderTowerInspector(); break; }
     case 'core_max_changed': { if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; updateHud(); } break; }
-    case 'shop_result': if (m.result && m.result.action === 'chest') { lastChestResult = m.result; openGachaRoulette({ chestId: m.result.chestId, gear: m.result.gear, autoDismantled: m.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } }); } if (lobbyOpen) renderLobby(); break;
+    case 'shop_result': if (m.result && m.result.action === 'chest10') { openChestTenModal(m.result); } else if (m.result && m.result.action === 'chest') { lastChestResult = m.result; openGachaRoulette({ chestId: m.result.chestId, gear: m.result.gear, autoDismantled: m.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } }); } if (lobbyOpen) renderLobby(); break;
     case 'gear_fused': if (m.result) { lastFuseResult = m.result; } break;
     case 'gear_reforged': if (m.result) showMsg('🎲 重鑄成功！變成「' + ((GEAR_TEMPLATES[m.result.to] || {}).name || m.result.to) + '」'); break;
     case 'stage_cards': if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages); if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
@@ -6349,6 +6349,17 @@ function tryUpgradeTechNode(id) {
   if ((meta.diamonds || 0) < cost) { showToast('💎 鑽石不足，需要 💎' + cost, 1.6); return; }
   lobbyAction('upgrade', { nodeId: id });
 }
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#chestTenOkBtn')) { audio.playSfx('uiClick'); closeChestTenModal(); return; }
+  const ag = e.target.closest('#chestTenAgainBtn');
+  if (ag) {
+    if (ag.disabled || !chestTenLast) return;
+    const cid = chestTenLast.chestId;
+    closeChestTenModal();
+    hubShopAction({ action: 'chest', chestId: cid, count: 10 });
+  }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const m = $('chestTenModal'); if (m && !m.classList.contains('hidden')) closeChestTenModal(); } });
 lobbyEl.addEventListener('click', (e) => {
   const nd = e.target.closest('[data-technode]');
   if (nd) selectTechNode(nd.dataset.technode);
@@ -8645,14 +8656,76 @@ function addReforgeButtons() {
   }
 }
 
+// ---------- 🎰 十連抽 2×5 結算彈窗 ----------
+let chestTenLast = null;
+const GEAR_STAT_LABELS = { dmgPct: '傷害', ratePct: '攻速', rangePct: '射程', critChance: '暴擊率', critDmg: '暴擊傷害', execBonus: '處決傷害', splashPct: '範圍', slowPct: '減速', splitChance: '分裂機率', splashBonus: '爆炸範圍', freezeChance: '凍結機率', soldierHpPct: '士兵生命', thornsPct: '反傷', chainChance: '連鎖機率', killGold: '擊殺金幣', otherDmgPct: '友塔傷害', otherRatePct: '友塔攻速' };
+function gearMainStatsText(gear) {
+  const tpl = GEAR_TEMPLATES[gear.templateId] || {};
+  const mult = (GEAR_RARITIES[gear.rarity] || GEAR_RARITIES.uncommon).mult || 1;
+  const out = [];
+  for (const [k, label] of Object.entries(GEAR_STAT_LABELS)) {
+    const v = Number(tpl[k]);
+    if (v > 0) out.push(label + ' +' + Math.round(v * mult * 100) + '%');
+    if (out.length >= 2) break;
+  }
+  return out.join('・') || '專屬玩法特效';
+}
+function openChestTenModal(res) {
+  const modal = $('chestTenModal');
+  if (!modal || !res || !Array.isArray(res.items)) return;
+  chestTenLast = res;
+  const chest = CHEST_DEFS[res.chestId] || {};
+  const pity = GEAR_RARITIES[res.pityRarity] || GEAR_RARITIES.epic;
+  $('chestTenTitle').textContent = (chest.icon || '🎁') + ' ' + (res.chestName || '寶箱') + ' · 十連抽結果';
+  const best = res.items.reduce((a, it) => Math.max(a, (GEAR_RARITIES[it.gear.rarity] || {}).rank || 1), 1);
+  $('chestTenSub').innerHTML = '花費 💎 ' + Number(res.cost || 0).toLocaleString('en-US') + '（9 折）・'
+    + (res.pityForced ? '🛡️ 本次觸發保底：' : '✨ 保底達成：') + '<span style="color:' + pity.color + '">' + pity.name + '</span>以上 ×' + res.items.filter((it) => ((GEAR_RARITIES[it.gear.rarity] || {}).rank || 1) >= pity.rank).length
+    + (best >= 5 ? ' ・ <b class="ctMythicTxt">神話降臨！</b>' : best >= 4 ? ' ・ <b class="ctLegendTxt">傳說降臨！</b>' : '');
+  let refund = 0;
+  $('chestTenGrid').innerHTML = res.items.map((it, i) => {
+    const g = it.gear || {};
+    const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
+    const tpl = GEAR_TEMPLATES[g.templateId] || {};
+    const tdef = tpl.towerType && TOWER_DEFS[tpl.towerType] ? TOWER_DEFS[tpl.towerType] : null;
+    refund += it.autoDismantled || 0;
+    const badge = it.mark === 'pity' ? '<span class="ctBadge pity">🛡️ 保底</span>' : (it.mark === 'highlight' && r.rank >= pity.rank ? '<span class="ctBadge hl">✨ 亮點</span>' : '');
+    return '<div class="ctCard ' + esc(g.rarity || 'uncommon') + (it.mark ? ' marked' : '') + '" style="--rc:' + r.color + ';animation-delay:' + (i * 70) + 'ms">'
+      + badge
+      + '<div class="ctTag">' + esc(r.name) + '</div>'
+      + '<div class="ctIco">' + esc(tpl.icon || '⚙️') + '</div>'
+      + '<div class="ctName">' + esc(tpl.name || g.name || '防禦塔裝備') + '</div>'
+      + '<div class="ctTower">' + (tdef ? esc(tdef.name) + '專屬' : '通用裝備') + '</div>'
+      + '<div class="ctStat">' + esc(gearMainStatsText(g)) + '</div>'
+      + (it.autoDismantled ? '<div class="ctDis">倉庫已滿・分解 +' + it.autoDismantled + '💎</div>' : '<div class="ctDis ok">已入裝備庫</div>')
+      + '</div>';
+  }).join('');
+  $('chestTenFoot').textContent = refund ? '倉庫已滿，部分裝備自動分解共返還 +' + refund + '💎' : '10 件裝備已全部收入防禦塔裝備庫';
+  const again = $('chestTenAgainBtn');
+  const ten = chestTenCost(res.chestId);
+  const dia = meta.diamonds || 0;
+  again.textContent = '🎰 再抽十連 💎' + ten.toLocaleString('en-US') + '（9折）';
+  again.disabled = dia < ten;
+  again.title = dia < ten ? '鑽石不足（十連抽需要 ' + ten + '💎）' : '';
+  modal.classList.remove('hidden');
+  try { audio.playSfx(best >= 4 ? 'gachaWin' : 'socketCore', { rarity: best >= 5 ? 'mythic' : best >= 4 ? 'legendary' : 'epic', level: 3 }); } catch {}
+}
+function closeChestTenModal() { const m = $('chestTenModal'); if (m) m.classList.add('hidden'); if (lobbyOpen) renderLobby(); }
 // ---------- 商店 ----------
 let lastChestResult = null;
 function renderShopPane() {
   const cg = $('chestGrid'), sg = $('supplyGrid');
   if (!cg || !sg) return;
   const dia = meta.diamonds || 0;
-  cg.innerHTML = Object.values(CHEST_DEFS).map((c) => '<div class="chestCard ' + c.id + '"><div class="cIco">' + c.icon + '</div><b>' + esc(c.name) + '</b><small>' + esc(c.desc) + '</small>'
-    + '<button type="button" data-chest="' + c.id + '"' + (dia < c.cost || lobbyBusy ? ' disabled' : '') + '>開啟 💎 ' + c.cost + '</button></div>').join('');
+  cg.innerHTML = Object.values(CHEST_DEFS).map((c) => {
+    const ten = chestTenCost(c.id);
+    const pity = GEAR_RARITIES[chestTenPityRarity(c.id)] || GEAR_RARITIES.epic;
+    return '<div class="chestCard ' + c.id + '"><div class="cIco">' + c.icon + '</div><b>' + esc(c.name) + '</b><small>' + esc(c.desc) + '</small>'
+      + '<div class="chestBtns"><button type="button" data-chest="' + c.id + '"' + (dia < c.cost || lobbyBusy ? ' disabled' : '') + ' title="' + (dia < c.cost ? '鑽石不足（需要 ' + c.cost + '💎）' : '單抽') + '">單抽 💎 ' + c.cost + '</button>'
+      + '<button type="button" class="chestTenBtn" data-chest10="' + c.id + '"' + (dia < ten || lobbyBusy ? ' disabled' : '') + ' title="' + (dia < ten ? '鑽石不足（十連抽需要 ' + ten + '💎）' : '十連抽打 9 折') + '">十連抽 💎' + ten.toLocaleString('en-US') + '<em>（9折）</em></button></div>'
+      + '<div class="chestPity" style="--pc:' + pity.color + '">🎁 十連保底：至少 1 件<span style="color:' + pity.color + '">' + pity.name + '</span>以上</div>'
+      + (dia < ten ? '<div class="chestLack">💎 鑽石不足' + (dia < c.cost ? '' : '（十連需 ' + ten + '）') + '</div>' : '')
+      + '</div>';
+  }).join('');
   const sb = normalizeSupplyBuffs(hub.supply);
   sg.innerHTML = Object.values(SUPPLY_DEFS).map((d) => {
     const n = sb[d.id] || 0;
@@ -8959,7 +9032,9 @@ async function hubShopAction(payload) {
       if (d.profile) { lobbyProfile = { ...(lobbyProfile || {}), ...d.profile }; applyMeta(d.profile); }
       if (!d.ok) $('lobbyErr').textContent = d.error || '無法完成，請稍後再試';
       else {
-        if (d.result && d.result.action === 'chest') {
+        if (d.result && d.result.action === 'chest10') {
+          openChestTenModal(d.result);
+        } else if (d.result && d.result.action === 'chest') {
           lastChestResult = d.result;
           openGachaRoulette({ chestId: d.result.chestId, gear: d.result.gear, autoDismantled: d.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } });
         } else audio.playSfx('socketCore', { level: 3 });
@@ -8984,6 +9059,8 @@ lobbyEl.addEventListener('click', (e) => {
   if (rf) { lobbyAction('gear', { action: 'reforge', gearId: rf.dataset.greforge }); return; }
   const ch = e.target.closest('button[data-chest]');
   if (ch) { hubShopAction({ action: 'chest', chestId: ch.dataset.chest }); return; }
+  const ch10 = e.target.closest('button[data-chest10]');
+  if (ch10) { if (!ch10.disabled) hubShopAction({ action: 'chest', chestId: ch10.dataset.chest10, count: 10 }); return; }
   const sp = e.target.closest('button[data-supply]');
   if (sp) { hubShopAction({ action: 'supply', supplyId: sp.dataset.supply }); return; }
   const subBtn = e.target.closest('.shopSubTab[data-sub]');

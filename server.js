@@ -21,7 +21,7 @@ import {
   gearUpgradeCost, gearDismantleValue, makeTowerGear, makeStarterTowerGear, rollTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped, findGearEquippedTower, getEquippedGearsForTower, computeTowerCombatStats,
   STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN, normalizeClearedStages, stageUnlocked, nextStageOf,
-  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
+  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, chestTenCost, rollChestTen, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
   GEAR_TEMPLATE_IDS, EXCLUSIVE_GEAR_IDS, TOWER_EXCLUSIVE_GEARS, isGearAllowedOnTower, GEAR_RARITY_IDS,
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
@@ -2815,7 +2815,9 @@ function guestMeta(p, msg) {
       p.activeLoadout = [...p.towerLoadout];
     }
   } else if (msg.action === 'shop') {
-    const sr = mutateShop(p, msg.shop || msg);
+    const sbody = msg.shop || msg;
+    if (chestReqLocked('guest:' + p.id, sbody)) return send(p.ws, { type: 'meta_rejected', reason: '操作太快了，請稍候再試' });
+    const sr = mutateShop(p, sbody);
     if (!sr.ok) return send(p.ws, { type: 'meta_rejected', reason: sr.error });
     send(p.ws, { type: 'shop_result', result: sr.outcome });
   } else if (msg.action === 'gear') {
@@ -4996,6 +4998,7 @@ async function handleMeta(req, res, kind) {
           return { ok: true };
         }
         if (kind === 'shop') {
+          if (chestReqLocked('acc:' + key, body)) { outcome = '操作太快了，請稍候再試'; return { ok: false, error: outcome }; }
           const sr = mutateShop(meta, body);
           if (!sr.ok) { outcome = sr.error; return { ok: false, error: sr.error }; }
           outcome = sr.outcome;
@@ -6185,6 +6188,17 @@ function phaseTick(dt) {
 }
 
 // ---------- 鐵匠重鑄 / 商店盲盒與補給（登入帳號與訪客共用規則）----------
+// 防連點：同一玩家 600ms 內重複送出的開箱請求直接拒絕（不扣鑽）
+const chestReqAt = new Map();
+function chestReqLocked(k, body) {
+  if (!body || String(body.action || '') !== 'chest') return false;
+  const now = Date.now();
+  const last = chestReqAt.get(k) || 0;
+  if (now - last < 600) return true;
+  chestReqAt.set(k, now);
+  if (chestReqAt.size > 5000) for (const [kk, t] of chestReqAt) if (now - t > 60000) chestReqAt.delete(kk);
+  return false;
+}
 function mutateShop(meta, body) {
   meta.supplyBuffs = normalizeSupplyBuffs(meta.supplyBuffs);
   meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
@@ -6192,6 +6206,9 @@ function mutateShop(meta, body) {
   if (act === 'chest') {
     const c = CHEST_DEFS[String(body.chestId || '')];
     if (!c) return { ok: false, error: '未知的寶箱' };
+    const cnt = body.count === undefined || body.count === null ? 1 : Math.floor(Number(body.count));
+    if (cnt !== 1 && cnt !== 10) return { ok: false, error: '開箱次數只能是 1 或 10' };
+    if (cnt === 10) return openChestTen(meta, c);
     if ((meta.diamonds || 0) < c.cost) return { ok: false, error: '鑽石不足（需要 ' + c.cost + '💎）' };
     meta.diamonds -= c.cost;
     const gear = rollChestGear(c.id, normalizeLoadout(meta.towerLoadout, meta.clearedStages));
@@ -6213,6 +6230,24 @@ function mutateShop(meta, body) {
   }
   return { ok: false, error: '未知的商店操作' };
 }
+// 🎰 十連抽（伺服器權威）：一次扣 9 折總價，發 10 件，保底至少 1 件高一階稀有度
+function openChestTen(meta, c) {
+  const cost = chestTenCost(c.id);
+  if ((meta.diamonds || 0) < cost) return { ok: false, error: '鑽石不足（十連抽需要 ' + cost + '💎）' };
+  meta.diamonds -= cost;
+  const rolled = rollChestTen(c.id, normalizeLoadout(meta.towerLoadout, meta.clearedStages));
+  const items = rolled.items.map((gear, i) => {
+    const g = grantGear(meta, gear);
+    meta.careerStats = normalizeCareerStats(meta.careerStats);
+    meta.careerStats.gearsCollected += 1; // 與單抽相同的生涯統計規則
+    if (gear && gear.rarity === 'mythic') meta.careerStats.mythicFound += 1;
+    return { gear, autoDismantled: g.autoDismantled, mark: i === rolled.markIndex ? (rolled.pityForced ? 'pity' : 'highlight') : null };
+  });
+  meta.careerStats = normalizeCareerStats(meta.careerStats);
+  meta.careerStats.gachaOpens += 10;
+  return { ok: true, outcome: { action: 'chest10', chestId: c.id, chestName: c.name, cost, count: 10, items, pityForced: rolled.pityForced, pityRarity: rolled.pityRarity, markIndex: rolled.markIndex } };
+}
+
 function reforgeGear(meta, body) {
   meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
   const gearId = typeof body.gearId === 'string' ? body.gearId : '';

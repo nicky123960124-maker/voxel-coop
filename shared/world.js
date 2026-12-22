@@ -9,6 +9,11 @@ export const FLYING_MOB_Y = FLOOR_Y + 3.2; // 飛行怪物巡航高度
 export const SKY_CANNON_ANTI_AIR_MULT = 1.35; // 天空砲對飛行怪 +35% 傷害
 export const MOUNT_AIR_COMBAT_MULT = 1.30;    // 騎乘飛行坐騎空戰對飛行怪 +30% 傷害
 export const FLOOR_COST = 0;
+export const FLOOR_START_QUOTA = 28;      // 開局免費地板建材配額
+export const FLOOR_WAVE_BONUS = 8;        // 每清完 1 波自動補充地板建材
+export const FLOOR_ORE_BONUS = 4;         // 擊破隨機金礦石額外掉落地板建材
+export const FLOOR_AIRDROP_BONUS = 5;     // 開啟空投補給箱額外附贈地板建材
+export const FLOOR_MAX_QUOTA = 120;       // 地板建材上限
 export const START_GOLD = 250;
 
 export const CORE_TILE = { gx: 0, gz: 0 };

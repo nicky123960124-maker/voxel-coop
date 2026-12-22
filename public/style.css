@@ -2990,3 +2990,15 @@ body.stageIntroActive #hotbar {
 .stageMap .smCloud.c2 { left: 79%; top: 40%; width: 70px; opacity: .3; }
 .stageMap .smCloud.c3 { left: 62.5%; top: 2%; width: 76px; opacity: .4; }
 .stageMap .smCloud.c2 { display: none; }
+
+/* 🧱 地板建材配額 HUD */
+.floorQuotaRow { margin-top: 4px; gap: 6px; align-items: center; }
+.floorQuotaRow .hudIco { width: 19px; height: 19px; }
+.fqLbl { font-size: 12.5px; color: #cbd5e1; font-weight: 700; }
+.fqVal { font-size: 17px; font-weight: 800; color: #86efac; font-variant-numeric: tabular-nums; letter-spacing: .3px; }
+.fqVal.low { color: #fde047; }
+.fqVal.empty { color: #fca5a5; }
+.fqDelta { font-size: 12px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: rgba(34,197,94,.24); color: #bbf7d0; border: 1px solid rgba(134,239,172,.45); margin-left: 2px; transition: opacity .25s ease, transform .25s ease; }
+.fqDelta.neg { background: rgba(245,158,11,.22); color: #fde68a; border-color: rgba(253,224,71,.4); }
+.bslot .floorCnt { color: #86efac; font-weight: 800; }
+.bslot.poor .floorCnt { color: #fca5a5; background: rgba(80, 0, 0, .6); }

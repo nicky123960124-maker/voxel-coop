@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222i" />
-<link rel="stylesheet" href="/codex.css?v=20261222i" />
+<link rel="stylesheet" href="/style.css?v=20261222j" />
+<link rel="stylesheet" href="/codex.css?v=20261222j" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222i", "/audio.js": "/audio.js?v=20261222i", "/icons.js": "/icons.js?v=20261222i", "/avatar-models.js": "/avatar-models.js?v=20261222i", "/shop-3d.js": "/shop-3d.js?v=20261222i", "/shared/progression.js": "/shared/progression.js?v=20261222i", "/profile-ui.js": "/profile-ui.js?v=20261222i", "/stage-intro.js": "/stage-intro.js?v=20261222i" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222j", "/audio.js": "/audio.js?v=20261222j", "/icons.js": "/icons.js?v=20261222j", "/avatar-models.js": "/avatar-models.js?v=20261222j", "/shop-3d.js": "/shop-3d.js?v=20261222j", "/shared/progression.js": "/shared/progression.js?v=20261222j", "/profile-ui.js": "/profile-ui.js?v=20261222j", "/stage-intro.js": "/stage-intro.js?v=20261222j" } }
 </script>
 </head>
 <body>
@@ -46,6 +46,7 @@
     <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
     <div class="row diaRow" title="鑽石：賣武器或分解防禦塔裝備獲得，可在大廳強化防禦塔裝備、升級科技樹或買造型"><span class="diaIco">💎</span><b id="diamondText" class="dia">0</b></div>
+    <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 28 塊，每波 +8、敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">28</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">劍士</b><span id="ammoText"></span></div>
   </div>
 
@@ -104,8 +105,8 @@
     <button class="slot bslot" type="button" data-slot="1" data-build="ice" title="寒冰塔"><kbd>2</kbd><span class="slotIco" data-ico="frost"></span><span class="slotStat price" data-price="slot1">$140</span></button>
     <button class="slot bslot" type="button" data-slot="2" data-build="cannon" title="加農砲"><kbd>3</kbd><span class="slotIco" data-ico="cannon"></span><span class="slotStat price" data-price="slot2">$190</span></button>
     <span class="hotDiv"></span>
-    <button class="slot bslot" type="button" data-build="floor" title="擴建地板"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat">免費</span></button>
-    <button class="slot bslot" type="button" data-build="remove" title="拆地板"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆地</span></button>
+    <button class="slot bslot" type="button" data-build="floor" title="擴建地板（消耗 1 地板建材，拆掉 100% 退還）"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat floorCnt" id="buildFloorQuota">28塊</span></button>
+    <button class="slot bslot" type="button" data-build="remove" title="拆地板（100% 退還地板建材）"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆+1</span></button>
     <button class="slot bslot" type="button" data-build="removeTower" title="拆砲台（退 70%）"><kbd>6</kbd><span class="slotIco" data-ico="tower_dismantle"></span><span class="slotStat">拆塔</span></button>
     <button class="exitBadge" id="buildExitBtn" type="button" title="離開建造模式 [B]"><kbd>B</kbd>✕</button>
   </div>
@@ -476,10 +477,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222i"></script>
-<script type="module" src="/mount-models.js?v=20261222i"></script>
-<script type="module" src="/crop-models.js?v=20261222i"></script>
-<script type="module" src="/game.js?v=20261222i"></script>
-<script type="module" src="/codex.js?v=20261222i"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222j"></script>
+<script type="module" src="/mount-models.js?v=20261222j"></script>
+<script type="module" src="/crop-models.js?v=20261222j"></script>
+<script type="module" src="/game.js?v=20261222j"></script>
+<script type="module" src="/codex.js?v=20261222j"></script>
 </body>
 </html>

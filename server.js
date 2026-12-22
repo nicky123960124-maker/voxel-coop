@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  WORLD_SEED, FLOOR_Y, FLOOR_COST, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
+  WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
@@ -106,6 +106,7 @@ const game = {
   crystalState: 'dormant', difficulty: null, gameover: false,
   activeSpawners: [], totalMobs: 0,
   coreHp: MAX_CORE_HP, coreMaxHp: MAX_CORE_HP,
+  floorQuota: FLOOR_START_QUOTA, floorQuotaMax: FLOOR_MAX_QUOTA,
   endlessWave: 0, nextWaveIn: 0, endlessBossKillCount: 0,
   gameSpeed: 1,
   // 主城安全島流程：hub → launching（5 秒出征倒數）→ combat → victory / gameover → hub
@@ -132,6 +133,7 @@ function initWorld() {
   game.currentPath = null; game.poly = null;
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
+  game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
   mobs = []; electricFields = []; skyShells = []; burnZones = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0; game.endlessBossKillCount = 0;
@@ -148,6 +150,13 @@ function initWorld() {
   game.difficulty = null;
   resetMonsterIslandPositions();
   game.previewPaths = {};
+}
+function grantFloorQuota(amount) {
+  if (!(amount > 0)) return 0;
+  const before = Math.max(0, Number(game.floorQuota) || 0);
+  const after = Math.min(FLOOR_MAX_QUOTA, before + amount);
+  game.floorQuota = after;
+  return after - before;
 }
 const inHub = () => game.phase === 'hub' || game.phase === 'launching';
 const stageDef = () => STAGES[game.stage] || null;
@@ -684,7 +693,7 @@ function gameInfo() {
     allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), paths: game.islandPaths, previewPaths: computePreviewPaths(),
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
-    coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
+    coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
     ...phaseInfo(), ...mapInfo(),
@@ -700,6 +709,7 @@ function lightGameInfo() {
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
+    floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA,
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
   };
@@ -1240,6 +1250,7 @@ function endlessWaveCleared() {
   if (stRun && isStageRun() && w >= stRun.waves) { stageVictory(); return; }
   const reward = 80 + w * 30;
   for (const p of players.values()) p.gold += reward;
+  const floorBonus = grantFloorQuota(FLOOR_WAVE_BONUS);
   const lvl = w % 3 === 0 ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 2 : 3);
   // 波次通關獎勵與小怪掉落共用每波配額：不再額外多塞武器／強化鎚；本波 20% 允許掉屬性但還沒掉出時，結束時補 1 個屬性 → 每波平均 0.2 個屬性
   let drop = null;
@@ -1265,13 +1276,13 @@ function endlessWaveCleared() {
     game.awaitingIslandLink = true;
     game.nextWaveIn = 0;
     const islandPayload = { id: newIsl.id, dir: newIsl.dir, label: newIsl.label, gx: newIsl.tile.gx, gz: newIsl.tile.gz, x: newIsl.pos.x, z: newIsl.pos.z };
-    broadcast({ type: 'wave_cleared', wave: w, reward, drop, bonusHammer, nextWaveIn: 0, newIsland: islandPayload, ...gameInfo() });
+    broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, drop, bonusHammer, nextWaveIn: 0, newIsland: islandPayload, ...gameInfo() });
     broadcast({ type: 'island_unlocked', island: islandPayload, wave: w, ...gameInfo() });
     return;
   }
 
   game.nextWaveIn = 5;
-  broadcast({ type: 'wave_cleared', wave: w, reward, drop, bonusHammer, nextWaveIn: 5, ...gameInfo() });
+  broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, drop, bonusHammer, nextWaveIn: 5, ...gameInfo() });
 }
 
 function continueAfterIsland(p) {
@@ -1296,23 +1307,22 @@ function removeTile(p, msg) {
   if (game.highlandTiles.has(key)) return reject('高地岩盤不能拆除');
   const tt = towerTileSet();
   if (tt.has(key)) return reject('上面有砲台或陷阱，不能拆除');
+  const blk = blockingTowerTileSet();
+  const curPaths = computeIslandPaths(game.playerTiles, blk);
   const nextTiles = new Set(game.playerTiles); nextTiles.delete(key);
-  const nextPaths = computeIslandPaths(nextTiles, blockingTowerTileSet());
-  if (game.crystalState === 'active') {
-    if (!game.awaitingIslandLink) {
-      // 戰鬥中：所有已解鎖且連通的怪物島都必須維持通路
-      for (const isl of activeIslands()) {
-        if (game.islandPaths[isl.id] && !nextPaths[isl.id]) return reject('戰鬥中不能把怪物路線拆斷');
-      }
-    } else if (game.islandPaths[0] && !nextPaths[0]) {
-      return reject('不能把原先怪物島的路線拆斷');
+  const nextPaths = computeIslandPaths(nextTiles, blk);
+  // 防堵死軟保護：任何已連通的怪物島，不能把最後一條路徑拆斷（尚未連通時則允許自由修正）
+  for (const isl of activeIslands()) {
+    if (curPaths[isl.id] && !nextPaths[isl.id]) {
+      return reject('不能拆斷最後一條連通路線，請先鋪出替代繞路再拆除');
     }
   }
   game.playerTiles.delete(key);
+  const floorRefund = grantFloorQuota(1);
   setAllPaths(nextPaths);
   if (game.crystalState === 'active') remapMobsToPath();
   if (!game.currentPath && (game.crystalState === 'ready' || game.crystalState === 'shattered')) game.crystalState = 'dormant';
-  broadcast({ type: 'tile_removed', gx, gz, by: p.id, playerTiles: [...game.playerTiles], ...lightGameInfo(), path: game.currentPath, paths: game.islandPaths, islands: publicIslands() });
+  broadcast({ type: 'tile_removed', gx, gz, by: p.id, floorRefund, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, playerTiles: [...game.playerTiles], ...lightGameInfo(), path: game.currentPath, paths: game.islandPaths, islands: publicIslands() });
 }
 
 function placeTile(p, msg) {
@@ -1325,10 +1335,12 @@ function placeTile(p, msg) {
   if (game.pillarTiles.has(tkey(gx, gz))) return reject('柱子阻擋，無法在此鋪設地板');
   if (!canPlaceTile(gx, gz, game.playerTiles, game.monsterTiles)) return reject('這裡不能擴建（要接在自己的島或已擴建的地板旁）');
   if (p.gold < FLOOR_COST) return reject('金幣不足');
+  if ((game.floorQuota || 0) < 1) return reject('地板建材不足！清波、敲金礦、開空投或拆舊地板可補充');
   p.gold -= FLOOR_COST;
+  game.floorQuota = Math.max(0, (game.floorQuota || 0) - 1);
   const wasAllConnected = allIslandsConnected();
   game.playerTiles.add(tkey(gx, gz));
-  broadcast({ type: 'tile_placed', gx, gz, by: p.id, gold: p.gold, playerTiles: [...game.playerTiles] });
+  broadcast({ type: 'tile_placed', gx, gz, by: p.id, gold: p.gold, floorDelta: -1, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, playerTiles: [...game.playerTiles] });
   recomputePath();
   if (game.currentPath && game.crystalState === 'dormant') {
     game.crystalState = 'ready';
@@ -2587,6 +2599,7 @@ function placeTower(p, msg) {
   if (autoFloor && game.stage === 'ruins') return reject('雙路古代遺跡只能在路線旁的平台上建造防禦塔');
   if (autoFloor) {
     if (!canPlaceTile(tgx, tgz, game.playerTiles, game.monsterTiles)) return reject('請蓋在地板上或緊鄰小島的空位');
+    if ((game.floorQuota || 0) < 1) return reject('地板建材不足！請先補充建材或蓋在現有地板上');
   } else if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
   const planTiles = autoFloor ? new Set(game.playerTiles).add(tKey) : game.playerTiles;
   const curOcc = new Set();
@@ -2607,8 +2620,9 @@ function placeTower(p, msg) {
     }
   }
   if (autoFloor) {
+    game.floorQuota = Math.max(0, (game.floorQuota || 0) - 1);
     game.playerTiles.add(tKey);
-    broadcast({ type: 'tile_placed', gx: tgx, gz: tgz, by: p.id, gold: p.gold, auto: true, playerTiles: [...game.playerTiles] });
+    broadcast({ type: 'tile_placed', gx: tgx, gz: tgz, by: p.id, gold: p.gold, auto: true, floorDelta: -1, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, playerTiles: [...game.playerTiles] });
   }
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
@@ -5793,7 +5807,8 @@ wss.on('connection', (ws) => {
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
   if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
-  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
+  if (DEBUG && msg.type === 'debug_set_floor_quota') { game.floorQuota = Math.max(0, Math.min(FLOOR_MAX_QUOTA, Math.round(Number(msg.amount) || 0))); broadcast({ type: 'path_updated', ...lightGameInfo() }); return; }
+  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
   if (DEBUG && msg.type === 'debug_trigger_event') { triggerRandomEvent(msg.kind, msg.weather || null); return; }
   if (DEBUG && msg.type === 'debug_force_storm') { game.stormActive = !!msg.active; broadcast({ type: 'storm_event', active: game.stormActive, wave: game.endlessWave, ...mapInfo() }); return; }
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
@@ -6640,7 +6655,8 @@ function damageGoldOre(p, ore, dmg = 1) {
     send(q.ws, invPayload(q));
     if (diaRoll > 0) { send(q.ws, metaPayload(q)); scheduleSave(q, 200); }
   }
-  broadcast({ type: 'gold_ore_broken', id: ore.id, x: r2(ore.x), z: r2(ore.z), gold: goldGain, diamonds: diaRoll, by: p.id, byName: p.name, ...mapInfo() });
+  const floorBonus = grantFloorQuota(FLOOR_ORE_BONUS);
+  broadcast({ type: 'gold_ore_broken', id: ore.id, x: r2(ore.x), z: r2(ore.z), gold: goldGain, diamonds: diaRoll, floorBonus, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, by: p.id, byName: p.name, ...mapInfo() });
   return true;
 }
 function mineGoldOre(p, msg) {
@@ -6712,7 +6728,9 @@ function openAirdropBox(p, msg) {
     rewardText = '空投金庫補給：全隊每人 +' + goldGain + 'G！';
   }
 
-  broadcast({ type: 'airdrop_opened', id: box.id, x: r2(box.x), z: r2(box.z), by: p.id, byName: p.name, rewardKind, rewardText, upgradedTower, gold: goldGain, ...mapInfo() });
+  const floorBonus = grantFloorQuota(FLOOR_AIRDROP_BONUS);
+  if (floorBonus > 0) rewardText += ' · +' + floorBonus + ' 地板建材';
+  broadcast({ type: 'airdrop_opened', id: box.id, x: r2(box.x), z: r2(box.z), by: p.id, byName: p.name, rewardKind, rewardText, upgradedTower, gold: goldGain, floorBonus, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, ...mapInfo() });
 }
 
 // ---- 🌩️ 戰鬥中突發隨機事件排程與觸發 ----

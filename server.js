@@ -28,7 +28,8 @@ import {
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
   TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
   createRuinsLayout, createStormLayout, createGraveyardLayout, isStormWave, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS,
-  STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, MUTATORS, MUTATOR_IDS, MUTATOR_VOTE_SEC, rollMutatorChoices, publicMutator, featuredDropText,
+  STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, featuredDropText,
+  OVERCLOCK_TILE_HASTE, CURSE_TILE_SLOW, CURSE_TILE_VULN, GOLD_ORE_MAX_HP, RANDOM_WEATHER_DEFS, RANDOM_WEATHER_IDS, RANDOM_EVENT_DEFS, RANDOM_EVENT_IDS,
   BUILD_BOUNDS, CORE_TILE, TOWER_IGNORES_PILLAR_LOS, pillarBounds, pillarTileSet, isTileOccupiedByPillar, isBlockedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_DEFS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
@@ -114,10 +115,13 @@ const game = {
   // 🌱 難度種子 / 作物成長 / 豐收
   seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
   harvestClaims: new Map(), harvestReturnVotes: new Set(), // 🏠 豐收後返回主城：全員同意制
-  // 🗺️ 新機制地圖與 🎲 環境詞綴
+  // 🗺️ 新機制地圖、🎲 每局隨機特殊地形格與戰鬥突發隨機事件
   ruinsGate: 'none', ruinsGateCdUntil: 0, ruinsLeftGate: [], ruinsRightGate: [],
   stormRods: [], stormActive: false, lanterns: [],
-  mutatorOffer: null, mutator: null, mutatorTiles: [], mutatorHighlands: [],
+  overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
+  airdrops: [], activeWeather: null, teamBuff: null,
+  randomEventCount: 0, goldOresBroken: 0, goldenRunnersKilled: 0,
+  lastRandomEventType: null, randomEventCd: 0, waveEventTriggered: false,
 };
 function initWorld() {
   const t = createInitialTiles();
@@ -458,6 +462,7 @@ const spawningWaves = () => game.activeSpawners.filter((sp) => sp.queue.length).
 function publicMob(m) {
   const o = { id: m.id, kind: m.kind, x: r2(m.x), y: r2(m.y), z: r2(m.z), yaw: r2(m.yaw), hp: m.hp, maxHp: m.maxHp };
   if (m.islandId) o.islandId = m.islandId;
+  if (m.isGoldenRunner) { o.isGoldenRunner = true; if (m.escapeLeft > 0) o.escapeLeft = +m.escapeLeft.toFixed(1); }
   if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; if (m.finalBoss) o.finalBoss = true; o.wave = m.wave || 0; }
   if (m.boss || m.shieldMax > 0) { o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); }
   if (m.slowLeft > 0) o.slowed = true;
@@ -850,6 +855,7 @@ function placeMob(m, facingDir = 1) {
 // ---------- 怪物水晶挑戰 ----------
 const MOB_TYPES = {
   slime: { hp: 30, speed: 2.2, gold: 6, coreDmg: 1 },
+  golden_slime: { hp: 85, speed: 4.5, gold: 130, coreDmg: 0, isGoldenRunner: true },
   goblin: { hp: 22, speed: 3.8, gold: 7, coreDmg: 1 },
   golem: { hp: 110, speed: 1.3, gold: 18, coreDmg: 3 },
   sky_drone: { hp: 42, speed: 3.0, gold: 14, coreDmg: 1, flying: true },
@@ -893,9 +899,8 @@ function spawnMob(kind, wave, opts = null) {
   const w = wave || game.endlessWave || 1;
   const hpScale = isEndless() ? endlessHpScale(w) : diff.hpScale;
   const sd = stageDef();
-  const mdS = mutatorDef();
-  const hp = Math.round(t.hp * hpScale * (sd ? sd.hpMult : 1) * seedHpMult() * (mdS && mdS.hpMult ? mdS.hpMult : 1));
-  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * (sd ? sd.speedMult : 1) * (mdS && mdS.speedMult ? mdS.speedMult : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
+  const hp = Math.round(t.hp * hpScale * (sd ? sd.hpMult : 1) * seedHpMult());
+  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * (sd ? sd.speedMult : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const islandId = pickSpawnIslandId(opts);
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
@@ -933,12 +938,11 @@ function spawnBoss(w, kindOverride, opts = null) {
   const tier = info.tier;
   const sdB = stageDef();
   const affixes = opts && Array.isArray(opts.affixes) ? opts.affixes.filter((a) => BOSS_AFFIXES[a]) : [];
-  let hpMult = (sdB ? sdB.bossHpMult : 1) * seedHpMult() * ((mutatorDef() && mutatorDef().hpMult) || 1);
+  let hpMult = (sdB ? sdB.bossHpMult : 1) * seedHpMult();
   let spdMult = sdB && sdB.id === 'tundra' ? 1.1 : 1;
   for (const af of affixes) {
     if (BOSS_AFFIXES[af].hpMult) hpMult *= BOSS_AFFIXES[af].hpMult;
     if (BOSS_AFFIXES[af].speedMult) spdMult *= BOSS_AFFIXES[af].speedMult;
-    if (mutatorDef() && mutatorDef().speedMult) spdMult *= mutatorDef().speedMult;
   }
   const effectiveWave = opts && Number.isFinite(opts.hpWave) ? opts.hpWave : w;
   const hpTier = opts && Number.isFinite(opts.hpTier) ? opts.hpTier : tier; // 只影響血量，不改變 Boss 階級與速度
@@ -1176,6 +1180,7 @@ function startEndlessWave(w) {
   game.endlessWave = w;
   updateStormForWave(w);
   refreshCropStage('wave');
+  scheduleWaveRandomEvent(w);
   game.nextWaveIn = 0;
   const q = endlessQueue(w);
   game.activeSpawners = [makeSpawner(w, q, endlessSpawnInterval(w))];
@@ -1200,6 +1205,7 @@ function callNextWave(p) {
   updateStormForWave(w);
   game.nextWaveIn = 0;
   refreshCropStage('wave');
+  scheduleWaveRandomEvent(w);
   const add = endlessQueue(w);
   game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   game.activeSpawners.push(makeSpawner(w, add, endlessSpawnInterval(w)));
@@ -1343,7 +1349,6 @@ function startChallenge(p, msg) {
   electricFields = [];
   if (diff.id === 'endless') { startEndlessWave(1); }
   else { game.endlessWave = 0; game.nextWaveIn = 0; const q = buildQueue(diff); game.activeSpawners = [makeSpawner(0, q, SPAWN_INTERVAL)]; game.totalMobs = q.length; }
-  if (game.mutatorOffer && !game.mutatorOffer.done) resolveMutatorVote('challenge_started');
   game.crystalState = 'active';
   const chSt = STAGES[game.stage];
   broadcast({ type: 'challenge_started', difficulty: diff.id, label: diff.label, stageName: chSt && game.stage !== 'endless' ? chSt.name : '', by: p.id, ...gameInfo() });
@@ -1433,6 +1438,10 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if ((m.shieldVulnLeft || 0) > 0 && (m.shieldVulnMult || 0) > 0) dmg = dmg * (1 + m.shieldVulnMult);
   // 🌙 暗影墓園：走進提燈照明光圈的怪物受到的傷害 +25%
   if (game.lanterns.length && inLanternLight(m.x, m.z)) dmg = dmg * (1 + LANTERN_VULN);
+  // 🔮 詛咒沼澤：怪物經過詛咒地格時受到傷害 +20%
+  if (game.curseTiles.length && inCurseTile(m.x, m.z)) dmg = dmg * (1 + CURSE_TILE_VULN);
+  // 📦 空投補給全隊強化：全場傷害提高
+  if (game.teamBuff && Date.now() < game.teamBuff.expiresAt && game.teamBuff.dmgBonus > 0) dmg = dmg * (1 + game.teamBuff.dmgBonus);
   // ⚡ 工程師「廣域矩陣」：被超頻的防禦塔攻擊力提高
   if (typeof by === 'string' && by.startsWith('tower:')) {
     const ocT = towerById.get(Number(by.slice(6)));
@@ -1583,7 +1592,7 @@ function upgradeTower(p, msg, onReject = null) {
     return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級到 Lv.' + (TOWER_BRANCH_LEVEL + 1));
   }
   const hi = p.inventory.findIndex((it) => it.kind === 'hammer');
-  const GOLD_UPGRADE_COST = mutatorDiscount(120); // 🔨 精打細算 -12%
+  const GOLD_UPGRADE_COST = 120;
   let paidGold = 0;
   if (hi >= 0) {
     p.inventory.splice(hi, 1);
@@ -1691,8 +1700,8 @@ function upgradeClassSkill(p, msg) {
   send(p.ws, classStatePayload(p));
   send(p.ws, { type: 'class_skill_upgraded', cls, level: lv + 1, cost });
 }
-// ⚡ 雷暴避雷柱超頻 +35%、🟨 能量湧泉金色地板 +25%（攻速倍率）
-const mapHasteFactor = (t) => (nearAnyRod(t) ? 1 + STORM_ROD_HASTE : 1) * (onMutatorTile(t) && mutatorDef() && mutatorDef().ratePct ? 1 + mutatorDef().ratePct : 1);
+// ⚡ 雷暴避雷柱超頻 +35%、⚡ 金色超頻格 +30%、💨 順風疾行 +20%、📦 空投全隊強化（攻速倍率）
+const mapHasteFactor = (t) => (nearAnyRod(t) ? 1 + STORM_ROD_HASTE : 1) * (onOverclockTile(t) ? 1 + OVERCLOCK_TILE_HASTE : 1) * (activeWeatherDef()?.hasteBonus ? 1 + activeWeatherDef().hasteBonus : 1) * (game.teamBuff && Date.now() < game.teamBuff.expiresAt && game.teamBuff.hasteBonus ? 1 + game.teamBuff.hasteBonus : 1);
 const overclockFactor = (t) => ((t.overclockLeft || 0) > 0 ? 1 + (t.overclockHaste || 0.5) : 1);
 function useClassSkill(p, dir) {
   if (game.phase !== 'combat' || game.gameover) return;
@@ -1704,7 +1713,7 @@ function useClassSkill(p, dir) {
   p.classCdUntil = p.classCdUntil || {};
   const until = p.classCdUntil[cls] || 0;
   if (now < until - 60) { send(p.ws, { type: 'class_cd', cls, left: until - now }); return; }
-  p.classCdUntil[cls] = now + Math.round(st.cd * 1000 * ((mutatorDef() && mutatorDef().cdMult) || 1));
+  p.classCdUntil[cls] = now + Math.round(st.cd * 1000);
   const flatLen = dir ? Math.hypot(dir.x || 0, dir.z || 0) : 0;
   const flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
   if (cls === 'swordsman') {
@@ -1736,6 +1745,7 @@ function useClassSkill(p, dir) {
     if (hits.length && tb.speedBonus > 0) grantTechSpeed(p, tb.speedBonus, tb.speedDur);
     // 🏆 戰神降臨：職業技能命中敵人時，周圍 7 格內友方防禦塔獲得 3 秒攻速 +15%
     if (hits.length) triggerWarGod(p);
+    hitOresAndAirdropsBySkill(p, slashRange + 1.2, flat, halfAng);
     broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), dir: { x: r2(flat.x), z: r2(flat.z) }, range: slashRange, halfAngle: Math.round(halfAng * 180 / Math.PI), hits, heal, cd: st.cd });
   } else if (cls === 'shieldbearer') {
     const rooted = [];
@@ -1765,6 +1775,7 @@ function useClassSkill(p, dir) {
     }
     // 🏆 戰神降臨：盾擊命中（定身）敵人時觸發
     if (rooted.length) triggerWarGod(p);
+    hitOresAndAirdropsBySkill(p, shieldRadius + 0.8, null, Math.PI);
     broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: shieldRadius, rooted, root: st.root, vuln: tb.vuln || 0, healed, reduce: tb.reduce || 0, shieldDur: tb.shieldDur || 0, cd: st.cd });
   } else {
     const buffed = [];
@@ -1787,6 +1798,7 @@ function useClassSkill(p, dir) {
       send(p.ws, invPayload(p));
     }
     if (tb.speedBonus > 0 && buffed.length) grantTechSpeed(p, tb.speedBonus, tb.speedDur);
+    hitOresAndAirdropsBySkill(p, ocRadius + 0.8, null, Math.PI);
     broadcast({ type: 'class_fx', cls, id: p.id, level: lv, x: r2(p.x), y: r2(p.y), z: r2(p.z), radius: ocRadius, towers: buffed, haste: st.haste, dmgBonus: tb.towerDmg || 0, duration: st.duration, goldGain, cd: st.cd });
     broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) });
   }
@@ -1933,10 +1945,21 @@ function killMob(m, by) {
   let bountyShown = m.gold;
   for (const p of players.values()) {
     const bp = techOf(p).bountyPct || 0;
-    const bm = (mutatorDef() && mutatorDef().bountyMult) || 1;
+    const bm = (activeWeatherDef() && activeWeatherDef().bountyMult) || 1;
     const g = Math.round(m.gold * (1 + bp) * bm);
     p.gold += g;
     if (p === killer) bountyShown = g;
+  }
+  if (m.isGoldenRunner) {
+    game.goldenRunnersKilled = (game.goldenRunnersKilled || 0) + 1;
+    const diaGain = 3;
+    for (const q of players.values()) {
+      q.diamonds = (q.diamonds || 0) + diaGain;
+      send(q.ws, invPayload(q));
+      send(q.ws, metaPayload(q));
+      scheduleSave(q, 200);
+    }
+    broadcast({ type: 'golden_runner_killed', mobId: m.id, gold: bountyShown, diamonds: diaGain, x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z), byName: killer ? killer.name : (towerOwner ? towerOwner.name : '防禦塔') });
   }
   // ❤️ 嗜血回復：角色親自擊殺
   if (killer && !m._noLeech) {
@@ -2548,7 +2571,7 @@ function placeTower(p, msg) {
   if (!allowed.includes(type)) {
     return reject('本次未攜帶「' + def.name + '」，請先在大廳配裝');
   }
-  const cost = mutatorDiscount(getTowerCost(type, towers.filter((tw) => tw.ownerId === p.id))); // 漲價只看自己蓋的同種塔；🔨 精打細算 -12%
+  const cost = getTowerCost(type, towers.filter((tw) => tw.ownerId === p.id)); // 漲價只看自己蓋的同種塔
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
   const others = towers;
   if (!Number.isInteger(x) || !Number.isInteger(z)) return reject('這裡不能建造');
@@ -2697,7 +2720,7 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
   const shatter = !!st.shatterCrit && isSlowedOrFrozen(target);
   const forceCrit = !isSecondary && ((t && t._nextCrit) || (t && t._sniperCharged));
   if (forceCrit && t) { t._nextCrit = false; }
-  const effCritChance = Math.min(0.95, (st.critChance || 0) + ((target.armorBreakLeft || 0) > 0 ? 0.12 : 0) + ((mutatorDef() && mutatorDef().critBonus) || 0));
+  const effCritChance = Math.min(0.95, (st.critChance || 0) + ((target.armorBreakLeft || 0) > 0 ? 0.12 : 0));
   if (forceCrit || shatter || (effCritChance > 0 && Math.random() < effCritChance)) {
     isCrit = true;
     dmg *= st.critMult + (shatter ? 0.35 : 0);
@@ -4939,7 +4962,7 @@ function beginStageCombat() {
     send(p.ws, metaPayload(p));
     savePlayer(p);
   }
-  startMutatorOffer();
+  generateRandomTerrain();
   broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, ...gameInfo() });
 }
 
@@ -5022,8 +5045,7 @@ function grantHarvestGears(p, count, wave, hunterExtra = false) {
     hunterBonus = true;
   }
   // 🗿 巨像試煉：過關豐收額外多給 1 件裝備
-  if (count > 0 && !isBeanRun() && mutatorDef() && mutatorDef().extraGear) count += mutatorDef().extraGear;
-  for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count; i++) {
     const raw = rollHarvestGear(game.stage, game.seedId, p.activeLoadout || p.towerLoadout, wave);
     const gear = appraiseGear(raw, techOf(p).appraiseChance || 0).gear;
     const g = grantGear(p, gear);
@@ -5177,7 +5199,7 @@ function stageVictory() {
     p.clearedStages = normalizeClearedStages([...before, clearedNow]);
     ensurePlayerProgression(p);
     p.careerStats.gamesCleared += 1;
-    if (game.mutator) p.careerStats.mutatorClears += 1;
+    if (game.randomEventCount > 0 || game.goldOresBroken > 0 || game.goldenRunnersKilled > 0) p.careerStats.mutatorClears += 1;
     grantMasteryExp(p, 'class', validClass(p.playerClass), 80);
     for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantMasteryExp(p, 'tower', tk, 50);
     checkAndAwardAchievements(p);
@@ -5763,10 +5785,11 @@ wss.on('connection', (ws) => {
     }
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; returnToHub('restart'); } return; }
   if (msg.type === 'select_stage') { selectStage(me, msg); return; }
-  if (msg.type === 'mutator_vote') { castMutatorVote(me, msg); return; }
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
-  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, mutator: game.mutator, offer: game.mutatorOffer ? { choices: game.mutatorOffer.choices, votes: game.mutatorOffer.votes, done: game.mutatorOffer.done } : null, mutatorTiles: game.mutatorTiles, mutatorHighlands: game.mutatorHighlands, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, haste: mapHasteFactor(t), paidCost: t.paidCost })) }); return; }
-  if (DEBUG && msg.type === 'debug_set_mutator') { if (game.mutatorOffer) { game.mutatorOffer.done = true; if (game.mutatorOffer.timer) clearTimeout(game.mutatorOffer.timer); } if (MUTATORS[msg.id]) applyMutator(msg.id, 'debug'); return; }
+  if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
+  if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
+  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
+  if (DEBUG && msg.type === 'debug_trigger_event') { triggerRandomEvent(msg.kind, msg.weather || null); return; }
   if (DEBUG && msg.type === 'debug_force_storm') { game.stormActive = !!msg.active; broadcast({ type: 'storm_event', active: game.stormActive, wave: game.endlessWave, ...mapInfo() }); return; }
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
     if (msg.type === 'return_hub' || msg.type === 'harvest_return') { requestReturnHub(me); return; }
@@ -6121,7 +6144,17 @@ setInterval(() => {
       }
     }
     let slow = (m.freezeLeft > 0 || m.rootLeft > 0) ? 0 : (m.slowLeft > 0 ? (0.45 + (m.slowResist || 0) * 0.55) : 1);
-    const frenzyMult = m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1;
+    if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z)) slow *= (1 - CURSE_TILE_SLOW);
+    const frenzyMult = (m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1) * ((activeWeatherDef() && activeWeatherDef().speedMult) || 1);
+    if (m.isGoldenRunner) {
+      m.escapeLeft = (m.escapeLeft || 18) - sdt;
+      if (m.escapeLeft <= 0) {
+        m._dead = true;
+        const mi = mobs.indexOf(m); if (mi >= 0) mobs.splice(mi, 1);
+        broadcast({ type: 'golden_runner_escaped', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
+        continue;
+      }
+    }
     if (!m.blockedBySoldier && !m.blockedByPlayer && !m.blockedByCharmed && slow > 0) {
       m.progress += m.speed * slow * frenzyMult * sdt;
       if (m.flying) {
@@ -6145,6 +6178,10 @@ setInterval(() => {
     if (reachedCore) {
       m._dead = true;
       const mi = mobs.indexOf(m); if (mi >= 0) mobs.splice(mi, 1);
+      if (m.isGoldenRunner) {
+        broadcast({ type: 'golden_runner_escaped', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
+        continue;
+      }
       game.coreHp = Math.max(0, game.coreHp - m.coreDmg);
       broadcast({ type: 'core_damaged', coreHp: game.coreHp, mobId: m.id, dmg: m.coreDmg });
       if (game.coreHp <= 0 && !game.gameover) {
@@ -6166,7 +6203,7 @@ setInterval(() => {
     }
   }
 
-  if (!game.gameover) { bossTick(sdt); towerTick(sdt, now); statusTick(sdt); }
+  if (!game.gameover) { bossTick(sdt); towerTick(sdt, now); statusTick(sdt); tickRandomEvents(sdt, now); }
   pickupTick(dt);
   phaseTick(dt);
 
@@ -6177,7 +6214,8 @@ setInterval(() => {
     startEndlessWave(game.endlessWave + 1);
     broadcast({ type: 'wave_started', wave: game.endlessWave, ...gameInfo() });
   }
-  if (game.crystalState === 'active' && isEndless() && !game.awaitingIslandLink && !(game.nextWaveIn > 0) && !wasCountingDown && queuedCount() === 0 && mobs.length === 0 && game.coreHp > 0 && !game.gameover) {
+  const blockingMobsCount = mobs.filter((m) => !m.isGoldenRunner).length;
+  if (game.crystalState === 'active' && isEndless() && !game.awaitingIslandLink && !(game.nextWaveIn > 0) && !wasCountingDown && queuedCount() === 0 && blockingMobsCount === 0 && game.coreHp > 0 && !game.gameover) {
     endlessWaveCleared();
   }
 
@@ -6214,14 +6252,18 @@ setInterval(() => {
 await db.initDb();
 server.listen(PORT, () => console.log('voxel-coop crystal TD server listening on http://localhost:' + PORT));
 
-// ==================== 🗺️ 新機制地圖（雙路古代遺跡／雷暴磁能城／暗影墓園）＋ 🎲 開局 3 選 1 環境詞綴 ====================
+// ==================== 🗺️ 新機制地圖 ＋ 🎲 每局隨機特殊地形格 ＋ 戰鬥突發隨機事件 ====================
+let nextGoldOreId = 1;
+let nextAirdropId = 1;
+
 function resetMapMechanics() {
-  if (game.mutatorOffer && game.mutatorOffer.timer) clearTimeout(game.mutatorOffer.timer);
   game.ruinsGate = 'none'; game.ruinsGateCdUntil = 0; game.ruinsLeftGate = []; game.ruinsRightGate = [];
   game.stormRods = []; game.stormActive = false; game.lanterns = [];
-  game.mutatorOffer = null; game.mutator = null; game.mutatorTiles = []; game.mutatorHighlands = [];
+  game.overclockTiles = []; game.randomHighlands = []; game.curseTiles = []; game.goldOres = [];
+  game.airdrops = []; game.activeWeather = null; game.teamBuff = null;
+  game.randomEventCount = 0; game.goldOresBroken = 0; game.goldenRunnersKilled = 0;
+  game.lastRandomEventType = null; game.randomEventCd = 0; game.waveEventTriggered = false;
 }
-const mutatorDef = () => (game.mutator && MUTATORS[game.mutator]) || null;
 const tileDist = (gx1, gz1, gx2, gz2) => Math.hypot(gx1 - gx2, gz1 - gz2);
 function ruinsGateBlockedTiles() {
   if (game.stage !== 'ruins') return [];
@@ -6229,9 +6271,37 @@ function ruinsGateBlockedTiles() {
   if (game.ruinsGate === 'right') return game.ruinsRightGate;
   return [];
 }
+function activeWeatherDef() {
+  if (!game.activeWeather) return null;
+  if (Date.now() >= game.activeWeather.expiresAt) return null;
+  return RANDOM_WEATHER_DEFS[game.activeWeather.id] || null;
+}
+function publicWeather() {
+  if (!game.activeWeather) return null;
+  const now = Date.now();
+  if (now >= game.activeWeather.expiresAt) return null;
+  const def = RANDOM_WEATHER_DEFS[game.activeWeather.id];
+  if (!def) return null;
+  return {
+    id: def.id, icon: def.icon, name: def.name, desc: def.desc,
+    endsAt: game.activeWeather.expiresAt,
+    leftSec: Math.max(0, Math.ceil((game.activeWeather.expiresAt - now) / 1000)),
+    moveBonus: def.moveBonus || 0,
+  };
+}
+function publicTeamBuff() {
+  if (!game.teamBuff) return null;
+  const now = Date.now();
+  if (now >= game.teamBuff.expiresAt) return null;
+  return {
+    name: game.teamBuff.name,
+    hasteBonus: game.teamBuff.hasteBonus || 0,
+    dmgBonus: game.teamBuff.dmgBonus || 0,
+    endsAt: game.teamBuff.expiresAt,
+    leftSec: Math.max(0, Math.ceil((game.teamBuff.expiresAt - now) / 1000)),
+  };
+}
 function mapInfo() {
-  const md = mutatorDef();
-  const off = game.mutatorOffer;
   return {
     map: {
       ruinsGate: game.stage === 'ruins' ? game.ruinsGate : undefined,
@@ -6240,9 +6310,13 @@ function mapInfo() {
       stormRods: game.stormRods.length ? game.stormRods : undefined,
       stormActive: game.stormRods.length ? !!game.stormActive : undefined,
       lanterns: game.lanterns.length ? game.lanterns : undefined,
-      mutator: md ? publicMutator(md.id) : null,
-      mutatorOffer: off && !off.done ? { choices: off.choices.map(publicMutator), votes: { ...off.votes }, endsAt: off.endsAt, voters: onlinePlayers().length } : null,
-      mutatorTiles: game.mutatorTiles, mutatorHighlands: game.mutatorHighlands,
+      overclockTiles: game.overclockTiles,
+      randomHighlands: game.randomHighlands,
+      curseTiles: game.curseTiles,
+      goldOres: game.goldOres.filter((o) => !o.broken).map((o) => ({ id: o.id, gx: o.gx, gz: o.gz, x: r2(o.x), z: r2(o.z), hp: o.hp, maxHp: o.maxHp })),
+      airdrops: game.airdrops.map((a) => ({ id: a.id, gx: a.gx, gz: a.gz, x: r2(a.x), z: r2(a.z), endsAt: a.expiresAt })),
+      activeWeather: publicWeather(),
+      teamBuff: publicTeamBuff(),
     },
   };
 }
@@ -6290,74 +6364,378 @@ function inLanternLight(x, z) {
   const { gx, gz } = worldToTile(x, z);
   return game.lanterns.some((l) => tileDist(gx, gz, l.gx, l.gz) <= LANTERN_RADIUS + 1e-6);
 }
-function onMutatorTile(t) {
-  if (!game.mutatorTiles.length) return false;
+function onOverclockTile(t) {
+  if (!game.overclockTiles.length) return false;
   const { gx, gz } = worldToTile(t.x, t.z);
-  return game.mutatorTiles.includes(tkey(gx, gz));
+  return game.overclockTiles.includes(tkey(gx, gz));
+}
+function inCurseTile(x, z) {
+  if (!game.curseTiles.length) return false;
+  for (const k of game.curseTiles) {
+    const [gx, gz] = k.split(',').map(Number);
+    const wx = gx * TILE_SIZE, wz = gz * TILE_SIZE;
+    if (Math.hypot(x - wx, z - wz) <= TILE_SIZE * 0.78) return true;
+  }
+  return false;
 }
 
-// ---- 🎲 環境詞綴 ----
-function startMutatorOffer() {
-  if (game.mutatorOffer && game.mutatorOffer.timer) clearTimeout(game.mutatorOffer.timer);
-  const off = { choices: rollMutatorChoices(), votes: {}, endsAt: Date.now() + MUTATOR_VOTE_SEC * 1000, done: false, timer: null };
-  off.timer = setTimeout(() => resolveMutatorVote('timeout'), MUTATOR_VOTE_SEC * 1000 + 50);
-  game.mutatorOffer = off;
-  game.mutator = null;
+// ---- 🎲 每局隨機特殊地形格生成（進圖自動隨地形升起，不阻擋路徑） ----
+function shuffleArr(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
-function castMutatorVote(p, msg) {
-  const off = game.mutatorOffer;
-  const reject = (reason) => send(p.ws, { type: 'mutator_rejected', reason });
-  if (!off || off.done || game.phase !== 'combat') return reject('目前沒有可以選擇的環境詞綴');
-  const id = String(msg.id || '');
-  if (!off.choices.includes(id)) return reject('這個詞綴不在本場選項中');
-  off.votes[p.id] = id;
-  const online = onlinePlayers();
-  broadcastMap();
-  if (online.length <= 1 || online.every((q) => off.votes[q.id])) resolveMutatorVote(online.length <= 1 ? 'solo' : 'all_voted');
+function pathTileKeySet() {
+  const s = new Set();
+  const paths = Object.values(game.islandPaths || {});
+  if (game.currentPath) paths.push(game.currentPath);
+  for (const p of paths) {
+    if (!Array.isArray(p)) continue;
+    for (const pt of p) {
+      const tile = (pt.gx !== undefined && pt.gz !== undefined) ? pt : worldToTile(pt.x, pt.z);
+      s.add(tkey(tile.gx, tile.gz));
+    }
+  }
+  return s;
 }
-function resolveMutatorVote(reason) {
-  const off = game.mutatorOffer;
-  if (!off || off.done) return;
-  off.done = true;
-  if (off.timer) clearTimeout(off.timer);
-  const tally = Object.fromEntries(off.choices.map((c) => [c, 0]));
-  const onlineIds = new Set(onlinePlayers().map((q) => q.id));
-  for (const [pid, id] of Object.entries(off.votes)) if (onlineIds.has(Number(pid)) && tally[id] !== undefined) tally[id]++;
-  let best = off.choices[0];
-  for (const c of off.choices) if (tally[c] > tally[best]) best = c;
-  applyMutator(best, reason, tally);
-}
-function freeTilesForMutator(count, seedOff) {
-  const rng = mulberry32(((game.landmarkSeed || 1) ^ seedOff) >>> 0);
+function generateRandomTerrain() {
+  game.overclockTiles = [];
+  game.randomHighlands = [];
+  game.curseTiles = [];
+  game.goldOres = [];
+
+  const pathSet = pathTileKeySet();
+  const used = new Set();
   const occ = towerTileSet();
-  const cand = [];
-  for (const k of game.playerTiles) {
+  const isReserved = (gx, gz, k) => {
+    if ((gx === 0 && gz === 0) || (Math.abs(gx) <= 1 && Math.abs(gz) <= 1)) return true;
+    if (game.pillarTiles.has(k) || game.canyonWalls.has(k) || occ.has(k)) return true;
+    if (game.stormRods.some((r) => r.gx === gx && r.gz === gz)) return true;
+    if (game.lanterns.some((l) => l.gx === gx && l.gz === gz)) return true;
+    if (game.ruinsLeftGate.includes(k) || game.ruinsRightGate.includes(k)) return true;
+    if (gx >= 12) return true;
+    return false;
+  };
+
+  // 1. 🔮 詛咒沼澤（1～2 格）：優先放在怪物主路徑中段；若為未連橋開闊島，則放在東側怪物進攻走廊
+  const pathCands = [];
+  if (Array.isArray(game.currentPath) && game.currentPath.length > 4) {
+    for (let i = 2; i < game.currentPath.length - 2; i++) {
+      const pt = game.currentPath[i];
+      const tile = (pt.gx !== undefined && pt.gz !== undefined) ? pt : worldToTile(pt.x, pt.z);
+      const k = tkey(tile.gx, tile.gz);
+      if (!game.playerTiles.has(k) || isReserved(tile.gx, tile.gz, k) || game.highlandTiles.has(k)) continue;
+      if (!pathCands.includes(k)) pathCands.push(k);
+    }
+  }
+  if (!pathCands.length) {
+    for (const k of game.playerTiles) {
+      if (game.highlandTiles.has(k)) continue;
+      const [gx, gz] = k.split(',').map(Number);
+      if (isReserved(gx, gz, k)) continue;
+      if (gx >= 2 && Math.abs(gz) <= 2) pathCands.push(k);
+    }
+  }
+  if (!pathCands.length) {
+    for (const k of game.playerTiles) {
+      if (game.highlandTiles.has(k)) continue;
+      const [gx, gz] = k.split(',').map(Number);
+      if (isReserved(gx, gz, k)) continue;
+      pathCands.push(k);
+    }
+  }
+  shuffleArr(pathCands);
+  const curseCount = Math.min(pathCands.length, 1 + (Math.random() < 0.7 ? 1 : 0));
+  for (const k of pathCands) {
+    if (game.curseTiles.length >= curseCount) break;
     const [gx, gz] = k.split(',').map(Number);
-    if ((gx === 0 && gz === 0) || game.highlandTiles.has(k) || game.pillarTiles.has(k) || occ.has(k)) continue;
-    if (Math.abs(gx) <= 1 && Math.abs(gz) <= 1) continue; // 保留中央作物周圍
-    if (game.stormRods.some((r) => r.gx === gx && r.gz === gz) || game.lanterns.some((l) => l.gx === gx && l.gz === gz)) continue;
-    if (game.mutatorTiles.includes(k)) continue;
-    if (gx >= 12) continue;
-    cand.push(k);
+    if (game.curseTiles.some((ck) => { const [cx, cz] = ck.split(',').map(Number); return tileDist(gx, gz, cx, cz) < 2.5; })) continue;
+    game.curseTiles.push(k);
+    used.add(k);
   }
-  for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
-  return cand.slice(0, count);
-}
-function applyMutator(id, reason = '', tally = null) {
-  const md = MUTATORS[id];
-  if (!md) return;
-  game.mutator = id;
-  if (id === 'overclock_tiles') game.mutatorTiles = freeTilesForMutator(3, 0x51f3);
-  if (id === 'highland_surge') {
-    const ks = freeTilesForMutator(4, 0x77a1);
-    for (const k of ks) game.highlandTiles.add(k);
-    game.mutatorHighlands = ks;
+
+  // 收集所有合法「非路徑」可建空地
+  const buildable = [];
+  for (const k of game.playerTiles) {
+    if (used.has(k) || game.highlandTiles.has(k) || pathSet.has(k)) continue;
+    const [gx, gz] = k.split(',').map(Number);
+    if (isReserved(gx, gz, k)) continue;
+    buildable.push(k);
   }
-  if (id === 'fast_start') for (const p of players.values()) { p.gold += md.gold; send(p.ws, invPayload(p)); }
-  broadcast({ type: 'mutator_selected', mutator: publicMutator(id), reason, tally, highlandTiles: [...game.highlandTiles], ...mapInfo() });
+  shuffleArr(buildable);
+
+  const pickSpaced = (pool, count, minDist = 2.0) => {
+    const out = [];
+    for (const k of pool) {
+      if (out.length >= count) break;
+      if (used.has(k)) continue;
+      const [gx, gz] = k.split(',').map(Number);
+      if (out.some((ok) => { const [ox, oz] = ok.split(',').map(Number); return tileDist(gx, gz, ox, oz) < minDist; })) continue;
+      out.push(k);
+      used.add(k);
+    }
+    return out;
+  };
+
+  // 2. ⚡ 金色超頻格（2～3 格）
+  const ocCount = 2 + (Math.random() < 0.6 ? 1 : 0);
+  game.overclockTiles = pickSpaced(buildable, ocCount, 2.2);
+
+  // 3. ⛰️ 天然高地（2～3 格）：不堵死路徑且加入 game.highlandTiles（含路徑安全檢查）
+  const hlCount = 2 + (Math.random() < 0.6 ? 1 : 0);
+  const hadPath = !!game.currentPath;
+  const hlPicked = pickSpaced(buildable, hlCount, 2.2);
+  for (const k of hlPicked) {
+    game.highlandTiles.add(k);
+    if (hadPath && !computeIslandPaths(game.playerTiles, blockingTowerTileSet())[0]) {
+      game.highlandTiles.delete(k);
+      continue;
+    }
+    game.randomHighlands.push(k);
+  }
+
+  // 4. 💎 可擊破金礦石（2～3 座）：散落於島上合法空地
+  const oreCount = 2 + (Math.random() < 0.65 ? 1 : 0);
+  const orePicked = pickSpaced(buildable, oreCount, 2.4);
+  for (const k of orePicked) {
+    const [gx, gz] = k.split(',').map(Number);
+    game.goldOres.push({
+      id: nextGoldOreId++,
+      gx, gz,
+      x: gx * TILE_SIZE,
+      z: gz * TILE_SIZE,
+      hp: GOLD_ORE_MAX_HP,
+      maxHp: GOLD_ORE_MAX_HP,
+      broken: false,
+    });
+  }
 }
-function mutatorDiscount(cost) {
-  const md = mutatorDef();
-  if (!md || !md.discount) return cost;
-  return Math.max(1, Math.floor(cost * (1 - md.discount) + 1e-9));
+
+// ---- 💎 擊破金礦石 ----
+function damageGoldOre(p, ore, dmg = 1) {
+  if (!ore || ore.broken) return false;
+  ore.hp = Math.max(0, ore.hp - dmg);
+  if (ore.hp > 0) {
+    broadcast({ type: 'gold_ore_hit', id: ore.id, hp: ore.hp, maxHp: ore.maxHp, x: r2(ore.x), z: r2(ore.z), by: p.id, ...mapInfo() });
+    return true;
+  }
+  ore.broken = true;
+  game.goldOresBroken = (game.goldOresBroken || 0) + 1;
+  const w = Math.max(1, game.endlessWave || 1);
+  const goldGain = 80 + w * 12;
+  const diaRoll = Math.random() < 0.45 ? 2 : 0;
+  for (const q of players.values()) {
+    q.gold = (q.gold || 0) + goldGain;
+    if (diaRoll > 0) q.diamonds = (q.diamonds || 0) + diaRoll;
+    send(q.ws, invPayload(q));
+    if (diaRoll > 0) { send(q.ws, metaPayload(q)); scheduleSave(q, 200); }
+  }
+  broadcast({ type: 'gold_ore_broken', id: ore.id, x: r2(ore.x), z: r2(ore.z), gold: goldGain, diamonds: diaRoll, by: p.id, byName: p.name, ...mapInfo() });
+  return true;
+}
+function mineGoldOre(p, msg) {
+  if (game.phase !== 'combat' || game.gameover || p.hp <= 0) return;
+  const now = Date.now();
+  if (now < (p._oreCdUntil || 0)) return;
+  const target = msg && msg.id ? game.goldOres.find((o) => !o.broken && o.id === Number(msg.id))
+    : game.goldOres.find((o) => !o.broken && Math.hypot(o.x - p.x, o.z - p.z) <= 5.0);
+  if (!target) return;
+  if (Math.hypot(target.x - p.x, target.z - p.z) > 5.2) return;
+  p._oreCdUntil = now + 320;
+  damageGoldOre(p, target, 1);
+}
+function hitOresAndAirdropsBySkill(p, radius, flatDir, halfAngle) {
+  for (const ore of game.goldOres) {
+    if (ore.broken) continue;
+    const dx = ore.x - p.x, dz = ore.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > radius) continue;
+    if (flatDir && dist >= 0.6) {
+      const dot = (dx * flatDir.x + dz * flatDir.z) / dist;
+      if (dot < Math.cos(halfAngle)) continue;
+    }
+    damageGoldOre(p, ore, 1);
+  }
+  for (const box of [...game.airdrops]) {
+    const dx = box.x - p.x, dz = box.z - p.z;
+    if (Math.hypot(dx, dz) <= radius) openAirdropBox(p, { id: box.id });
+  }
+}
+
+// ---- 📦 空投補給箱開啟 ----
+function openAirdropBox(p, msg) {
+  if (game.phase !== 'combat' || game.gameover || p.hp <= 0) return;
+  const idx = msg && msg.id ? game.airdrops.findIndex((a) => a.id === Number(msg.id))
+    : game.airdrops.findIndex((a) => Math.hypot(a.x - p.x, a.z - p.z) <= 5.2);
+  if (idx < 0) return;
+  const box = game.airdrops[idx];
+  if (Math.hypot(box.x - p.x, box.z - p.z) > 5.5) return;
+  game.airdrops.splice(idx, 1);
+
+  const now = Date.now();
+  const w = Math.max(1, game.endlessWave || 1);
+  const upgradable = towers.filter((t) => (t.level || 1) < TOWER_MAX_LEVEL && !((t.level || 1) === TOWER_BRANCH_LEVEL && !t.branch && TOWER_BRANCHES[t.type]?.a && TOWER_BRANCHES[t.type]?.b));
+  const roll = Math.random();
+  let rewardKind = 'team_buff';
+  let rewardText = '';
+  let upgradedTower = null;
+  let goldGain = 0;
+
+  if (upgradable.length && roll < 0.36) {
+    rewardKind = 'free_upgrade';
+    const t = upgradable[Math.floor(Math.random() * upgradable.length)];
+    t.level = (t.level || 1) + 1;
+    recomputeAuras();
+    if (t.type === 'barracks') syncBarracksSoldiers(t);
+    if (t.type === 'aura') syncAuraBarracks();
+    upgradedTower = { id: t.id, name: TOWER_DEFS[t.type]?.name || t.type, level: t.level };
+    rewardText = '免費升級「' + upgradedTower.name + '」至 Lv.' + t.level + '！';
+    broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) });
+  } else if (roll < 0.72) {
+    rewardKind = 'team_buff';
+    game.teamBuff = { name: '空投超頻強化', hasteBonus: 0.25, dmgBonus: 0.20, expiresAt: now + 20000 };
+    rewardText = '全隊 20 秒超頻強化（塔攻速 +25%・傷害 +20%）！';
+  } else {
+    rewardKind = 'gold_supply';
+    goldGain = 140 + w * 22;
+    for (const q of players.values()) { q.gold = (q.gold || 0) + goldGain; send(q.ws, invPayload(q)); }
+    rewardText = '空投金庫補給：全隊每人 +' + goldGain + 'G！';
+  }
+
+  broadcast({ type: 'airdrop_opened', id: box.id, x: r2(box.x), z: r2(box.z), by: p.id, byName: p.name, rewardKind, rewardText, upgradedTower, gold: goldGain, ...mapInfo() });
+}
+
+// ---- 🌩️ 戰鬥中突發隨機事件排程與觸發 ----
+function scheduleWaveRandomEvent(w) {
+  game.waveEventTriggered = false;
+  game.randomEventCd = w <= 1 ? 3.5 : (4 + Math.random() * 5);
+}
+
+function triggerRandomEvent(forceKind = null, forceWeather = null) {
+  if (game.phase !== 'combat' || game.gameover) return null;
+  let kind = forceKind && RANDOM_EVENT_DEFS[forceKind] ? forceKind : null;
+  if (!kind) {
+    const pool = RANDOM_EVENT_IDS.filter((k) => k !== game.lastRandomEventType);
+    kind = pool[Math.floor(Math.random() * pool.length)] || RANDOM_EVENT_IDS[0];
+  }
+  game.lastRandomEventType = kind;
+  game.randomEventCount = (game.randomEventCount || 0) + 1;
+  const now = Date.now();
+  const w = Math.max(1, game.endlessWave || 1);
+
+  if (kind === 'golden_runner') {
+    const t = MOB_TYPES.golden_slime;
+    const isl = MONSTER_ISLANDS[0];
+    const hp = Math.round(75 + w * 30);
+    const m = {
+      id: nextMobId++, kind: 'golden_slime', isGoldenRunner: true, islandId: 0, flying: false,
+      progress: 0, lane: 0, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2,
+      hp, maxHp: hp, shield: 0, shieldMax: 0, armor: 0, slowResist: 0.35, burnImmune: false,
+      slowLeft: 0, freezeLeft: 0, wave: w, gold: 130 + w * 25, coreDmg: 0, speed: t.speed,
+      hitCd: 0, escapeLeft: 18,
+    };
+    placeMob(m);
+    mobs.push(m);
+    broadcast({ type: 'mob_spawn', mob: publicMob(m) });
+    broadcast({
+      type: 'random_event', kind: 'golden_runner',
+      icon: '💰', title: '突發事件：黃金史萊姆逃跑！',
+      desc: '18 秒內擊殺閃亮黃金史萊姆，爆出大量金幣與 +3 鑽石！',
+      durationSec: 18, mobId: m.id, ...mapInfo(),
+    });
+    return { kind, mobId: m.id };
+  }
+
+  if (kind === 'airdrop') {
+    const occ = towerTileSet();
+    const oreKeys = new Set(game.goldOres.filter((o) => !o.broken).map((o) => tkey(o.gx, o.gz)));
+    const cands = [];
+    for (const k of game.playerTiles) {
+      const [gx, gz] = k.split(',').map(Number);
+      if (Math.abs(gx) <= 1 && Math.abs(gz) <= 1) continue;
+      if (game.highlandTiles.has(k) || game.pillarTiles.has(k) || game.canyonWalls.has(k) || occ.has(k) || oreKeys.has(k)) continue;
+      if (gx > 9 || gx < -6 || Math.abs(gz) > 6) continue;
+      cands.push({ gx, gz });
+    }
+    const pick = cands.length ? cands[Math.floor(Math.random() * cands.length)] : { gx: 2, gz: 0 };
+    const box = { id: nextAirdropId++, gx: pick.gx, gz: pick.gz, x: pick.gx * TILE_SIZE, z: pick.gz * TILE_SIZE, spawnedAt: now, expiresAt: now + 35000 };
+    game.airdrops.push(box);
+    broadcast({
+      type: 'random_event', kind: 'airdrop',
+      icon: '📦', title: '突發事件：天降空投補給箱！',
+      desc: '靠近光柱按 [E] 或用技能開啟，領取全隊強化／免費升塔／金幣補給！',
+      durationSec: 35, airdrop: { id: box.id, gx: box.gx, gz: box.gz, x: r2(box.x), z: r2(box.z) }, ...mapInfo(),
+    });
+    return { kind, airdropId: box.id };
+  }
+
+  // weather_surge
+  const wid = (forceWeather && RANDOM_WEATHER_DEFS[forceWeather]) ? forceWeather : RANDOM_WEATHER_IDS[Math.floor(Math.random() * RANDOM_WEATHER_IDS.length)];
+  const wdef = RANDOM_WEATHER_DEFS[wid];
+  game.activeWeather = { id: wid, startedAt: now, expiresAt: now + wdef.duration * 1000, strikeTimer: 1.4 };
+  broadcast({
+    type: 'random_event', kind: 'weather_surge', weather: wid,
+    icon: wdef.icon, title: '突發天氣：' + wdef.name + '！',
+    desc: wdef.desc + '（持續 ' + wdef.duration + ' 秒）',
+    durationSec: wdef.duration, ...mapInfo(),
+  });
+  return { kind, weather: wid };
+}
+
+function tickRandomEvents(sdt, now) {
+  if (game.phase !== 'combat' || game.gameover) return;
+
+  // 1. 檢查隊伍空投強化是否到期
+  if (game.teamBuff && now >= game.teamBuff.expiresAt) {
+    game.teamBuff = null;
+    broadcastMap();
+  }
+
+  // 2. 檢查過期空投箱
+  if (game.airdrops.length) {
+    const before = game.airdrops.length;
+    game.airdrops = game.airdrops.filter((a) => now < a.expiresAt);
+    if (game.airdrops.length !== before) broadcastMap();
+  }
+
+  // 3. 檢查突發天氣到期＆落雷劈擊
+  if (game.activeWeather) {
+    if (now >= game.activeWeather.expiresAt) {
+      const endedId = game.activeWeather.id;
+      game.activeWeather = null;
+      broadcast({ type: 'weather_ended', weather: endedId, ...mapInfo() });
+    } else if (game.activeWeather.id === 'thunderstorm') {
+      game.activeWeather.strikeTimer -= sdt;
+      if (game.activeWeather.strikeTimer <= 0) {
+        game.activeWeather.strikeTimer = RANDOM_WEATHER_DEFS.thunderstorm.strikeInterval;
+        const alive = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0));
+        if (alive.length) {
+          const target = alive[Math.floor(Math.random() * alive.length)];
+          const tx = target.x, ty = target.y, tz = target.z;
+          const baseDmg = Math.max(28, Math.round((target.maxHp || 80) * 0.22));
+          const hits = [];
+          for (const m of [...alive]) {
+            if (m._dead) continue;
+            if (Math.hypot(m.x - tx, m.z - tz) <= 3.2) {
+              const dealt = damageMob('weather:thunder', m, baseDmg, false, 0, 'lightning');
+              hits.push({ id: m.id, dmg: dealt });
+            }
+          }
+          broadcast({ type: 'weather_lightning', x: r2(tx), y: r2(ty), z: r2(tz), hits });
+        }
+      }
+    }
+  }
+
+  // 4. 波次中自動觸發突發隨機事件
+  if (game.crystalState === 'active' && !game.waveEventTriggered && mobs.length > 0) {
+    game.randomEventCd -= sdt;
+    if (game.randomEventCd <= 0) {
+      game.waveEventTriggered = true;
+      const chance = game.endlessWave <= 1 ? 1.0 : 0.78;
+      if (Math.random() < chance) triggerRandomEvent();
+    }
+  }
 }

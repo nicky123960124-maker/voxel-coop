@@ -4,7 +4,7 @@ export const TILE_SIZE = 2;       // 每塊地塊 = 3×3 方塊平台
 export const FLOOR_Y = 2;         // 地塊頂面高度
 export const WATER_Y = 0;
 export const HIGHLAND_BONUS_Y = 1.4;       // 高地平台額外高度
-export const HIGHLAND_RANGE_BONUS = 0.20;  // 高地架塔射程 +20%
+export const HIGHLAND_RANGE_BONUS = 0.25;  // 高地架塔射程 +25%
 export const FLYING_MOB_Y = FLOOR_Y + 3.2; // 飛行怪物巡航高度
 export const SKY_CANNON_ANTI_AIR_MULT = 1.35; // 天空砲對飛行怪 +35% 傷害
 export const MOUNT_AIR_COMBAT_MULT = 1.30;    // 騎乘飛行坐騎空戰對飛行怪 +30% 傷害
@@ -2299,22 +2299,26 @@ export function createGraveyardLayout() {
   return { pathTiles: new Set(path.map(([x, z]) => tkey(x, z))), lanterns: lanterns.map(([gx, gz]) => ({ gx, gz })) };
 }
 
-// ==================== 🎲 開局 3 選 1 環境詞綴 ====================
-export const MUTATOR_VOTE_SEC = 15;
-export const MUTATORS = {
-  overclock_tiles: { id: 'overclock_tiles', icon: '🟨', name: '能量湧泉', desc: '地圖隨機生成 3 格金色超頻地板，蓋在上面的防禦塔攻速 +25%', ratePct: 0.25 },
-  bounty_rush:     { id: 'bounty_rush', icon: '💰', name: '賞金狂潮', desc: '怪物移速 +15%，但擊殺賞金 +35%', speedMult: 1.15, bountyMult: 1.35 },
-  discount_build:  { id: 'discount_build', icon: '🔨', name: '精打細算', desc: '建造防禦塔與金幣升級費用 -12%', discount: 0.12 },
-  highland_surge:  { id: 'highland_surge', icon: '🏔️', name: '高地群島', desc: '額外生成 4 塊高地地板，在高地上架塔射程 +20%' },
-  titan_waves:     { id: 'titan_waves', icon: '🗿', name: '巨像試煉', desc: '怪物血量 +18%，但過關豐收額外多給 1 件裝備', hpMult: 1.18, extraGear: 1 },
-  skill_frenzy:    { id: 'skill_frenzy', icon: '🌀', name: '技能狂潮', desc: '玩家職業技能冷卻 -25%', cdMult: 0.75 },
-  fast_start:      { id: 'fast_start', icon: '🎒', name: '富豪開局', desc: '本場開局額外獲得 +150G', gold: 150 },
-  crit_storm:      { id: 'crit_storm', icon: '💥', name: '暴擊風暴', desc: '所有防禦塔額外獲得 15% 暴擊率', critBonus: 0.15 },
+// ==================== 🎲 每局隨機特殊地形格 ＋ 戰鬥突發隨機事件 ====================
+export const OVERCLOCK_TILE_HASTE = 0.30;   // ⚡ 金色超頻格：上方建塔攻速 +30%
+export const CURSE_TILE_SLOW = 0.30;        // 🔮 詛咒沼澤：怪物移速 -30%
+export const CURSE_TILE_VULN = 0.20;        // 🔮 詛咒沼澤：怪物受到傷害 +20%
+export const GOLD_ORE_MAX_HP = 3;           // 💎 可擊破金礦石血量（3 次技能或 [E] 敲碎）
+export const RANDOM_TERRAIN_DEFS = {
+  overclock: { id: 'overclock', icon: '⚡', name: '金色超頻格', desc: '蓋在上面的防禦塔攻速 +30%' },
+  highland:  { id: 'highland',  icon: '⛰️', name: '天然高地',   desc: '蓋在上面的防禦塔射程 +25%' },
+  curse:     { id: 'curse',     icon: '🔮', name: '詛咒沼澤',   desc: '怪物經過時緩速 -30% 且受傷 +20%' },
+  gold_ore:  { id: 'gold_ore',  icon: '💎', name: '發光金礦石', desc: '使用技能或按 [E] 擊破噴出大量金幣與機率鑽石' },
 };
-export const MUTATOR_IDS = Object.keys(MUTATORS);
-export function rollMutatorChoices(rnd = Math.random) {
-  const pool = [...MUTATOR_IDS];
-  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  return pool.slice(0, 3);
-}
-export const publicMutator = (id) => (MUTATORS[id] ? { id, icon: MUTATORS[id].icon, name: MUTATORS[id].name, desc: MUTATORS[id].desc } : null);
+export const RANDOM_WEATHER_DEFS = {
+  tailwind:     { id: 'tailwind',     icon: '💨', name: '順風疾行', desc: '全隊跑速＋全場防禦塔攻速 +20%', duration: 22, hasteBonus: 0.20, moveBonus: 0.20 },
+  thunderstorm: { id: 'thunderstorm', icon: '⚡', name: '突發雷雨', desc: '天降落雷隨機劈擊場上怪物造成範圍傷害', duration: 22, strikeInterval: 2.2 },
+  blood_moon:   { id: 'blood_moon',   icon: '🔴', name: '紅月狂暴', desc: '怪物移速 +15%，但期間擊殺金幣 ×2！', duration: 20, speedMult: 1.15, bountyMult: 2.0 },
+};
+export const RANDOM_WEATHER_IDS = Object.keys(RANDOM_WEATHER_DEFS);
+export const RANDOM_EVENT_DEFS = {
+  golden_runner: { id: 'golden_runner', icon: '💰', name: '黃金史萊姆逃跑', desc: '限時追殺閃亮黃金史萊姆，擊殺爆出豐厚金幣與鑽石！' },
+  airdrop:       { id: 'airdrop',       icon: '📦', name: '天降空投補給箱', desc: '靠近光柱按 [E] 或攻擊開啟，獲得全隊強化／免費升塔／金幣補給！' },
+  weather_surge: { id: 'weather_surge', icon: '🌩️', name: '突發天氣變化',   desc: '場上天氣驟變，把握特殊加成與高回報！' },
+};
+export const RANDOM_EVENT_IDS = Object.keys(RANDOM_EVENT_DEFS);

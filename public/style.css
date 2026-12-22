@@ -1931,33 +1931,20 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .islandNode.locked .islDrop { filter: grayscale(.5) brightness(.8); }
 .sdFeat b { color: #fde68a !important; }
 
-/* ===== 🎲 開局 3 選 1 環境詞綴 ===== */
-#mutatorOffer { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 23, .55); backdrop-filter: blur(2px); }
-#mutatorOffer.hidden { display: none; }
-.moCard { width: min(860px, 94vw); padding: 18px 20px 14px; border-radius: 22px; color: #e2e8f0; background: linear-gradient(165deg, rgba(30, 27, 75, .97), rgba(8, 15, 35, .98)); border: 2px solid rgba(167, 139, 250, .7); box-shadow: 0 0 40px rgba(139, 92, 246, .45), 0 20px 50px rgba(0,0,0,.6); }
-.moHead h2 { margin: 0 0 4px; font-size: 24px; text-align: center; color: #fef3c7; letter-spacing: 2px; }
-.moSub { text-align: center; font-size: 13.5px; color: #c4b5fd; margin-bottom: 14px; }
-.moSub b { color: #fde047; font-size: 16px; }
-.moList { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-.moChoice { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px 14px; border-radius: 18px; cursor: pointer; color: #f8fafc; font: inherit; background: linear-gradient(180deg, rgba(49, 46, 129, .85), rgba(15, 23, 42, .9)); border: 2px solid rgba(129, 140, 248, .55); transition: transform .15s, box-shadow .15s, border-color .15s; }
-.moChoice:hover { transform: translateY(-5px); border-color: #fde047; box-shadow: 0 0 22px rgba(253, 224, 71, .55); }
-.moChoice.mine { border-color: #4ade80; box-shadow: 0 0 22px rgba(74, 222, 128, .6); }
-.moIco { font-size: 44px; line-height: 1; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); }
-.moName { font-size: 19px; font-weight: 900; color: #fef9c3; }
-.moDesc { font-size: 13.5px; line-height: 1.5; text-align: center; color: #e2e8f0; min-height: 42px; }
-.moVotes { font-size: 12px; font-weight: 800; color: #a5f3fc; }
-.moHide { display: block; margin: 12px auto 0; padding: 5px 14px; border-radius: 999px; border: 1px solid rgba(148,163,184,.45); background: rgba(30,41,59,.8); color: #cbd5e1; font: 600 12px inherit; cursor: pointer; }
-
-/* ===== 🗺️ 關卡 HUD：詞綴膠囊、主打掉落、地圖機關 ===== */
-#mapHud { position: absolute; top: 262px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; z-index: 12; pointer-events: none; max-width: 520px; }
+/* ===== 🗺️ 關卡 HUD：主打掉落、隨機地形格、突發天氣與地圖機關 ===== */
+#mapHud { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; z-index: 12; pointer-events: none; max-width: 560px; transition: top .2s ease; }
+body.preCombatHud #mapHud { top: 288px; }
+body.eventBannerActive #mapHud { top: 160px; }
 #mapHud.hidden { display: none; }
 #mapHud button { pointer-events: auto; }
 .mapPill { padding: 3px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800; color: #f8fafc; background: rgba(8, 15, 30, .82); border: 1.5px solid rgba(148,163,184,.5); white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,.35); }
 .mapPill small { display: none; }
-.mutPill { color: #fef3c7; border-color: #a78bfa; background: linear-gradient(180deg, rgba(76, 29, 149, .9), rgba(30, 27, 75, .92)); cursor: help; pointer-events: auto; position: relative; }
-.mutPill:hover small { display: block; position: absolute; top: 110%; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 8px; background: rgba(8,15,30,.95); border: 1px solid #a78bfa; color: #e2e8f0; font-weight: 600; white-space: nowrap; }
 .dropPill { color: #fde68a; border-color: rgba(251, 191, 36, .6); font-size: 12px; }
-.votePill { color: #ede9fe; border-color: #a78bfa; cursor: pointer; font: 800 12.5px inherit; }
+.randTerrainPill { color: #e0f2fe; border-color: rgba(56, 189, 248, .55); background: rgba(15, 23, 42, .84); font-size: 12px; }
+.weatherPill { color: #fef9c3; border-color: #38bdf8; background: linear-gradient(180deg, rgba(14, 116, 144, .92), rgba(15, 23, 42, .94)); box-shadow: 0 0 16px rgba(56, 189, 248, .55); }
+.weatherPill.blood_moon { color: #fecaca; border-color: #f87171; background: linear-gradient(180deg, rgba(153, 27, 27, .92), rgba(45, 10, 15, .94)); box-shadow: 0 0 18px rgba(239, 68, 68, .65); }
+.weatherPill.tailwind { color: #d1fae5; border-color: #34d399; background: linear-gradient(180deg, rgba(6, 95, 70, .92), rgba(15, 23, 42, .94)); box-shadow: 0 0 16px rgba(52, 211, 153, .55); }
+.buffPill { color: #fef08a; border-color: #facc15; background: linear-gradient(180deg, rgba(161, 98, 7, .92), rgba(30, 27, 75, .92)); box-shadow: 0 0 16px rgba(250, 204, 21, .55); }
 .stormPill.on { color: #082f49; background: linear-gradient(180deg, #fef08a, #facc15); border-color: #fef9c3; box-shadow: 0 0 18px rgba(250, 204, 21, .8); }
 .lanternPill { color: #fef3c7; border-color: rgba(253, 224, 71, .55); }
 .gatePanel { pointer-events: auto; padding: 6px 10px; border-radius: 12px; background: rgba(8, 15, 30, .86); border: 1.5px solid rgba(163, 177, 138, .7); color: #f1f5f9; font-size: 12.5px; text-align: center; }
@@ -1970,8 +1957,44 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 #mapBanner.hidden { display: none; }
 #mapBanner small { display: block; font-size: 14px; font-weight: 700; color: #e2e8f0; margin-top: 4px; }
 #mapBanner.storm { border-color: #38bdf8; color: #e0f2fe; box-shadow: 0 0 34px rgba(56, 189, 248, .7); }
-#mapBanner.mut { border-color: #a78bfa; }
 @keyframes mapBannerIn { from { opacity: 0; transform: translate(-50%, -60%) scale(.85); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+
+/* ===== 🚨 戰鬥中突發隨機事件播報橫幅＋天氣氛圍濾鏡 ===== */
+#randomEventBanner {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-radius: 16px;
+  color: #fef9c3;
+  background: linear-gradient(135deg, rgba(30, 27, 75, .94), rgba(15, 23, 42, .96));
+  border: 2px solid rgba(250, 204, 21, .85);
+  box-shadow: 0 0 28px rgba(250, 204, 21, .45), 0 10px 28px rgba(0, 0, 0, .55);
+  pointer-events: none;
+  max-width: min(620px, 92vw);
+  animation: rebSlideIn .35s cubic-bezier(.22, 1, .36, 1);
+}
+#randomEventBanner.hidden { display: none; }
+#randomEventBanner.airdrop { border-color: #38bdf8; box-shadow: 0 0 28px rgba(56, 189, 248, .55), 0 10px 28px rgba(0, 0, 0, .55); }
+#randomEventBanner.weather_surge { border-color: #a78bfa; box-shadow: 0 0 28px rgba(167, 139, 250, .55), 0 10px 28px rgba(0, 0, 0, .55); }
+#randomEventBanner.blood_moon { border-color: #f87171; background: linear-gradient(135deg, rgba(127, 29, 29, .95), rgba(30, 10, 16, .96)); box-shadow: 0 0 32px rgba(239, 68, 68, .65); }
+.rebIcon { font-size: 32px; line-height: 1; flex: 0 0 auto; filter: drop-shadow(0 2px 6px rgba(0,0,0,.5)); }
+.rebBody { min-width: 0; }
+.rebTitle { font-size: 16px; font-weight: 900; letter-spacing: .5px; color: #fef08a; }
+#randomEventBanner.airdrop .rebTitle { color: #7dd3fc; }
+#randomEventBanner.blood_moon .rebTitle { color: #fecaca; }
+.rebDesc { font-size: 12.5px; font-weight: 700; color: #e2e8f0; margin-top: 2px; line-height: 1.35; }
+.rebTimer { flex: 0 0 auto; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 900; color: #0f172a; background: #fde047; min-width: 44px; text-align: center; }
+@keyframes rebSlideIn { from { opacity: 0; transform: translate(-50%, -18px) scale(.94); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+#weatherVignette { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0; transition: opacity .6s ease; }
+#weatherVignette.blood_moon { opacity: 1; background: radial-gradient(circle at 50% 45%, rgba(220, 38, 38, 0) 48%, rgba(185, 28, 28, .34) 100%); }
+#weatherVignette.thunderstorm { opacity: 1; background: radial-gradient(circle at 50% 40%, rgba(15, 23, 42, 0) 50%, rgba(30, 58, 138, .28) 100%); }
+#weatherVignette.tailwind { opacity: 1; background: radial-gradient(circle at 50% 50%, rgba(16, 185, 129, 0) 58%, rgba(16, 185, 129, .18) 100%); }
 
 
 /* ========== 3D 櫥窗商店（1280×720 響應式零重疊） ========== */

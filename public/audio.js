@@ -544,8 +544,51 @@ const SFX = {
       tone({ type: 'sine', freq: midi(n + 12), t: t + 0.05 + i * 0.05, dur: 0.42, vol: 0.055 * inten });
     });
   },
+  // 🚨 突發隨機事件：戲劇性降臨警報雙音＋微光上揚
+  eventAlert(t) {
+    tone({ type: 'triangle', freq: 587.3, t, dur: 0.14, vol: 0.22, slideTo: 659.3 });
+    tone({ type: 'triangle', freq: 880, t: t + 0.14, dur: 0.26, vol: 0.24, slideTo: 987.8 });
+    tone({ type: 'sine', freq: 1174.7, t: t + 0.22, dur: 0.32, vol: 0.12 });
+    noise({ t: t + 0.08, dur: 0.24, vol: 0.09, filter: 'bandpass', freq: 2400, slideTo: 4800, q: 1.6 });
+  },
+  // 💎 金礦石／黃金怪擊破：晶體碎裂＋清脆爆幣連響
+  oreBreak(t) {
+    noise({ t, dur: 0.14, vol: 0.18, filter: 'highpass', freq: 1800, slideTo: 4200, q: 1.2 });
+    tone({ type: 'triangle', freq: 320, t, dur: 0.12, vol: 0.2, slideTo: 140 });
+    [1568, 1976, 2349, 2637, 3136].forEach((f, i) => {
+      tone({ type: 'sine', freq: f, t: t + 0.04 + i * 0.048, dur: 0.18, vol: 0.13 - i * 0.012 });
+      tone({ type: 'triangle', freq: f * 0.5, t: t + 0.04 + i * 0.048, dur: 0.12, vol: 0.05 });
+    });
+  },
+  // 📦 空投補給箱開啟：艙蓋彈開＋明亮大調和弦
+  airdropOpen(t) {
+    noise({ t, dur: 0.12, vol: 0.14, filter: 'bandpass', freq: 1200, slideTo: 3200, q: 1.5 });
+    tone({ type: 'sine', freq: 220, t, dur: 0.18, vol: 0.22, slideTo: 440 });
+    [60, 64, 67, 72, 76, 79].forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + 0.06 + i * 0.045, dur: 0.36, vol: 0.14 });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + 0.08 + i * 0.045, dur: 0.24, vol: 0.065 });
+    });
+  },
+  // 🌩️ 突發天氣轉變：氣流呼嘯＋氛圍低鳴（依天氣微調音色）
+  weatherShift(t, o) {
+    const w = o && o.weather;
+    if (w === 'thunderstorm') {
+      noise({ t, dur: 0.65, vol: 0.22, filter: 'lowpass', freq: 620, slideTo: 180, q: 1.1 });
+      tone({ type: 'sawtooth', freq: 92, t, dur: 0.55, vol: 0.18, slideTo: 48 });
+      noise({ t: t + 0.04, dur: 0.18, vol: 0.18, filter: 'bandpass', freq: 3400, slideTo: 1200, q: 2.0 });
+    } else if (w === 'blood_moon') {
+      tone({ type: 'sawtooth', freq: 110, t, dur: 0.72, vol: 0.16, slideTo: 82.4 });
+      tone({ type: 'triangle', freq: 164.8, t: t + 0.08, dur: 0.64, vol: 0.14, slideTo: 155.6 });
+      noise({ t, dur: 0.55, vol: 0.12, filter: 'bandpass', freq: 700, slideTo: 360, q: 1.8 });
+    } else {
+      noise({ t, dur: 0.52, vol: 0.16, filter: 'bandpass', freq: 900, slideTo: 2800, q: 1.2 });
+      [67, 71, 74, 79].forEach((n, i) => {
+        tone({ type: 'sine', freq: midi(n), t: t + 0.05 + i * 0.055, dur: 0.3, vol: 0.09 });
+      });
+    }
+  },
 };
-const THROTTLE = { gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

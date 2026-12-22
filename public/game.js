@@ -13,7 +13,7 @@ import {
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
-  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, MUTATORS, RUINS_GATE_COST, STORM_ROD_RADIUS, LANTERN_RADIUS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, STORM_ROD_RADIUS, LANTERN_RADIUS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
   TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
@@ -1479,7 +1479,22 @@ function makeMob(m) {
     scene.add(g);
     return { group: g, bar, kind: m.kind, boss: true, extra, emissiveMats, lastTint: 0, shield: m.shield || 0, shieldMax: m.shieldMax || 0, target: new THREE.Vector3(m.x, m.y, m.z), flash: 0, alive: m.alive !== false, bob: Math.random() * 6, slowed: false };
   }
-  if (m.kind === 'slime') {
+  if (m.kind === 'golden_slime') {
+    const body = voxel(1.24, 0.88, 1.24, 0xfacc15, 0, 0.44, 0);
+    body.material.emissive = new THREE.Color(0xca8a04); body.material.emissiveIntensity = 0.55;
+    g.add(body);
+    emBox(0.62, 0.48, 0.62, 0xfef08a, 0, 0.46, 0, 1.1);
+    const cap = voxel(0.84, 0.38, 0.84, 0xfde047, 0, 1.02, 0);
+    cap.material.emissive = new THREE.Color(0xeab308); cap.material.emissiveIntensity = 0.45;
+    g.add(cap);
+    // 金色小皇冠
+    emBox(0.56, 0.16, 0.56, 0xfef9c3, 0, 1.32, 0, 1.1);
+    emBox(0.14, 0.24, 0.14, 0xfde047, -0.2, 1.48, 0, 1.0);
+    emBox(0.14, 0.30, 0.14, 0xfef08a, 0, 1.52, 0, 1.2);
+    emBox(0.14, 0.24, 0.14, 0xfde047, 0.2, 1.48, 0, 1.0);
+    g.add(voxel(0.15, 0.18, 0.06, 0x111111, -0.24, 0.56, 0.63));
+    g.add(voxel(0.15, 0.18, 0.06, 0x111111, 0.24, 0.56, 0.63));
+  } else if (m.kind === 'slime') {
     const body = voxel(1.14, 0.82, 1.14, 0xd946ef, 0, 0.42, 0);
     body.material.transparent = true; body.material.opacity = 0.78;
     g.add(body);
@@ -1648,7 +1663,7 @@ function makeMob(m) {
     g.add(voxel(0.22, 0.36, 0.24, 0x4a3520, 0.16, 0.18, 0));
     g.add(voxel(0.08, 0.1, 0.72, 0xcbd5e1, 0.46, 0.76, 0.34));
   }
-  const barY = m.kind === 'slime' ? 1.7 : (m.kind === 'golem' || m.kind === 'ice_titan' || m.kind === 'obsidian_knight') ? 3.0 : 2.25;
+  const barY = (m.kind === 'slime' || m.kind === 'golden_slime') ? 1.95 : (m.kind === 'golem' || m.kind === 'ice_titan' || m.kind === 'obsidian_knight') ? 3.0 : 2.25;
   const bar = makeHpBar(); bar.position.y = barY; bar.scale.set(1.08, 1.08, 1); g.add(bar);
   const emissiveMats = [];
   g.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) emissiveMats.push(o.material); });
@@ -2909,7 +2924,13 @@ document.addEventListener('keydown', (e) => {
     if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
     if (seedPanelOpen) { closeSeedPanel(); return; }
     if (cropInStage() && hub.phase !== 'gameover' && nearCropClient()) { send({ type: 'crop_interact' }); return; }
-    if (nearRuinsGateClient() && hub.phase === 'combat') { send({ type: 'ruins_gate' }); return; }
+    if (hub.phase === 'combat') {
+      const nearBox = nearAirdropClient();
+      if (nearBox) { send({ type: 'airdrop_open', id: nearBox.id }); return; }
+      const nearOre = nearGoldOreClient();
+      if (nearOre) { send({ type: 'ore_mine', id: nearOre.id }); return; }
+      if (nearRuinsGateClient()) { send({ type: 'ruins_gate' }); return; }
+    }
     toggleTowerInspector();
     return;
   }
@@ -4256,8 +4277,52 @@ function handle(m) {
     case 'ruins_gate_changed': { applyGame(m); showMapBanner('🗿 引流閘門：' + esc(m.label || '') + '<small>' + esc(m.byName || '') + ' 切換</small>', 'ruins'); audio.playSfx && audio.playSfx('click'); break; }
     case 'ruins_gate_rejected': { showMsg('⚠️ ' + (m.reason || '無法切換引流閘門')); break; }
     case 'storm_event': { applyMapState(m); if (m.active) showMapBanner('⚡ 雷暴超頻！<small>避雷柱周圍 4 格內防禦塔攻速 +35%・小心高速電能突襲怪</small>', 'storm', 4500); else showMapBanner('⚡ 雷暴平息', 'storm', 2200); break; }
-    case 'mutator_selected': { if (Array.isArray(m.highlandTiles)) { highlandTiles = new Set(m.highlandTiles); rebuildCanyonMeshes(); } applyMapState(m); rebuildMapMechanics(); const mu = m.mutator || {}; showMapBanner('🎲 本場環境詞綴：' + (mu.icon || '') + ' ' + esc(mu.name || '') + '<small>' + esc(mu.desc || '') + '</small>', 'mut', 4500); break; }
-    case 'mutator_rejected': { showMsg('⚠️ ' + (m.reason || '無法選擇詞綴')); break; }
+    case 'random_event': {
+      applyMapState(m); rebuildMapMechanics(); updateWeatherVisual();
+      showRandomEventBanner({ kind: m.kind, weather: m.weather, icon: m.icon, title: m.title, desc: m.desc, durationSec: m.durationSec || 0 });
+      if (audio && audio.playSfx) audio.playSfx(m.kind === 'weather_surge' ? 'weatherShift' : 'eventAlert', m.weather ? { weather: m.weather } : undefined);
+      break;
+    }
+    case 'gold_ore_hit': {
+      applyMapState(m); rebuildMapMechanics();
+      if (m.x !== undefined) burst(new THREE.Vector3(m.x, FLOOR_Y + 0.9, m.z), 0xfacc15, 10, 4.5);
+      if (audio && audio.playSfx) audio.playSfx('hit');
+      break;
+    }
+    case 'gold_ore_broken': {
+      applyMapState(m); rebuildMapMechanics();
+      if (m.x !== undefined) burst(new THREE.Vector3(m.x, FLOOR_Y + 1.0, m.z), 0xfde047, 26, 7.2);
+      showMsg('💎 ' + (m.byName || '玩家') + ' 擊破金礦石！全隊 +' + (m.gold || 0) + 'G' + (m.diamonds ? '、+' + m.diamonds + '💎' : ''));
+      if (audio && audio.playSfx) audio.playSfx('oreBreak');
+      break;
+    }
+    case 'golden_runner_killed': {
+      if (m.x !== undefined) burst(new THREE.Vector3(m.x, m.y || (FLOOR_Y + 0.9), m.z), 0xfde047, 30, 8.0);
+      showRandomEventBanner({ kind: 'golden_runner', icon: '💰', title: '黃金史萊姆擊殺成功！', desc: (m.byName || '全隊') + ' 斬獲 +' + (m.gold || 0) + 'G 與 +' + (m.diamonds || 3) + '💎！', durationSec: 4 });
+      if (audio && audio.playSfx) audio.playSfx('oreBreak');
+      break;
+    }
+    case 'golden_runner_escaped': {
+      showMsg('💨 黃金史萊姆溜走了…下次手腳要更快！');
+      break;
+    }
+    case 'airdrop_opened': {
+      applyMapState(m); rebuildMapMechanics();
+      if (m.x !== undefined) burst(new THREE.Vector3(m.x, FLOOR_Y + 1.2, m.z), 0x38bdf8, 28, 7.5);
+      showRandomEventBanner({ kind: 'airdrop', icon: '📦', title: '空投補給箱已開啟！', desc: (m.byName || '玩家') + ' 獲得：' + (m.rewardText || '豐厚補給'), durationSec: 5 });
+      if (audio && audio.playSfx) audio.playSfx('airdropOpen');
+      break;
+    }
+    case 'weather_lightning': {
+      if (m.x !== undefined) spawnWeatherLightningFx(m.x, m.y || FLOOR_Y, m.z);
+      if (audio && audio.playSfx) audio.playSfx('skyImpact');
+      break;
+    }
+    case 'weather_ended': {
+      applyMapState(m); updateWeatherVisual(); updateMapHud();
+      showMsg('🌤️ 突發天氣已平息');
+      break;
+    }
     case 'stage_started': {
       applyGame(m);
       syncMonsterIslands(gs.unlockedIslands, gs.islands);
@@ -4267,7 +4332,6 @@ function handle(m) {
       if (_foamDirty) rebuildFoam();
       if (stageIntro) {
         stageIntro.start({ stageId: hub.stage, biome: currentBiome, icon: m.icon || '', stageName: m.stageName || '' });
-        renderMutatorOffer();
       }
       audio.playSfx('victory');
       const mine = (m.supplies || []).find((s) => s.id === me.id);
@@ -4298,6 +4362,7 @@ function handle(m) {
     }
     case 'hub_returned': {
       if (stageIntro && stageIntro.isActive()) stageIntro.abort();
+      clearRandomEventUi();
       closeSeedPanel(); hideHarvestModal(); cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
       myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
       gs.over = false;
@@ -6176,7 +6241,8 @@ function updateLocal(dt) {
   const mvInput = moveInput();
   const moving = mvInput.lengthSq() > 0;
   const curMt = mounted ? currentMountDef() : null;
-  const spd = 6.2 * (me.speedMult || 1) * techSpeedFactor() * (me.chilled ? 0.75 : 1) * (curMt ? (curMt.speedMult || MOUNT_SPEED_MULT) : 1);
+  const wMoveMult = 1 + ((mapState.activeWeather && mapState.activeWeather.moveBonus) || 0);
+  const spd = 6.2 * (me.speedMult || 1) * techSpeedFactor() * wMoveMult * (me.chilled ? 0.75 : 1) * (curMt ? (curMt.speedMult || MOUNT_SPEED_MULT) : 1);
   const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
@@ -6376,7 +6442,7 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       g.rotation.y += dy * Math.min(1, dt * 8);
       mv.bob += dt * 5;
-      if (mv.kind === 'slime') g.scale.set(1 + Math.sin(mv.bob) * 0.05, 1 - Math.sin(mv.bob) * 0.06, 1 + Math.sin(mv.bob) * 0.05);
+      if (mv.kind === 'slime' || mv.kind === 'golden_slime') g.scale.set(1 + Math.sin(mv.bob) * 0.06, 1 - Math.sin(mv.bob) * 0.07, 1 + Math.sin(mv.bob) * 0.06);
       if (mv.wingL && mv.wingR) { const wa = Math.sin(mv.bob * 2.4) * 0.55; mv.wingL.rotation.z = -wa; mv.wingR.rotation.z = wa; }
       if (mv.boss && mv.extra) {
         const ex = mv.extra;
@@ -7747,7 +7813,7 @@ const STAGE_GUIDE = {
   tundra: { quick: '稀有～史詩', tips: ['怪物血量 ×1.25、移速 ×1.15，共 15 波，冰霜敵人更耐打。', '怪物跑得比較快，建議用寒冰塔或地刺減速爭取輸出時間。', '關底 Boss「極寒巨像」，記得保留金幣升級主力塔。'], towers: ['寒冰塔', '機槍塔', '地刺', '狙擊雷射塔'] },
   hell: { quick: '史詩～傳說', tips: ['高血量的火焰與黑曜系敵人，怪物血量 ×1.7，共 20 波。', '第 10 波起開放第二面怪物島，需要同時防守兩個方向。', '關底 Boss「煉獄魔王」，建議準備範圍傷害與高階裝備。'], towers: ['加農砲', '噴火槍', '磁暴雷電塔', '狙擊雷射塔'] },
   sky_islands: { quick: '稀有～史詩', tips: ['飛行怪會無視迷宮直接飛向水晶，地面迷宮擋不住牠們。', '騎乘坐騎進行空戰傷害 +30%；天空砲對飛行怪 +35%，並擁有全圖射程。', '共 12 波，關底 Boss「蒼穹暴風領主」。'], towers: ['天空砲', '狙擊雷射塔', '磁暴雷電塔', '機槍塔'] },
-  canyon: { quick: '稀有～史詩', tips: ['固定的 S 形峽谷迷宮，怪物會沿著天然彎道前進。', '在高地平台架塔可獲得射程 +20%，俯瞰轉折點最有效率。', '共 15 波，怪物血量 ×1.25，關底 Boss「峽谷巨岩領主」。'], towers: ['加農砲', '狙擊雷射塔', '地刺', '噴火槍'] },
+  canyon: { quick: '稀有～史詩', tips: ['固定的 S 形峽谷迷宮，怪物會沿著天然彎道前進。', '在高地平台架塔可獲得射程 +25%，俯瞰轉折點最有效率。', '共 15 波，怪物血量 ×1.25，關底 Boss「峽谷巨岩領主」。'], towers: ['加農砲', '狙擊雷射塔', '地刺', '噴火槍'] },
   boss_rush: { quick: '史詩～神話', tips: ['6 波帶詞條的 Boss 連戰（疾風、鋼鐵、再生、狂暴）。', '開局額外 +450G，每擊敗一隻 Boss 再 +25💎。', '需要高單體傷害與控制，建議保留金幣集中升級主力塔。'], towers: ['狙擊雷射塔', '加農砲', '磁暴雷電塔', '光環輔助塔'] },
   ruins: { quick: '稀有～史詩', tips: ['左右兩條對稱的古代路線，怪物會分流前進。', '花 60G 切換引流閘門（冷卻 8 秒）：封鎖左路 → 怪強制走右路，反之亦然，把怪導進你的主力火力網。', '共 14 波，怪物血量 ×1.3，關底 Boss「遺跡石衛統領」。'], towers: ['狙擊雷射塔', '磁暴雷電塔', '加農砲'] },
   storm: { quick: '稀有～史詩', tips: ['場上有 3 座磁能避雷柱。', '偶數波觸發「雷暴超頻」：避雷柱周圍 4 格內的防禦塔攻速 +35%，同時混入高速電能突襲怪。', '共 15 波，關底 Boss「雷暴磁能巨靈」。'], towers: ['磁暴雷電塔', '光環輔助塔', '機槍塔'] },
@@ -8370,7 +8436,7 @@ stageIntro = createStageIntro({
   getMapState: () => mapState,
   getDesiredCamera: () => computeDesiredCamera(),
   onComplete: () => {
-    renderMutatorOffer();
+    updateMapHud();
   },
 });
 if ($('stageIntroSkipBtn')) {
@@ -8730,6 +8796,12 @@ function updateCropPrompt() {
     else if (cropState.seedId && hub.phase === 'harvest' && cropClaimedByMe()) txt = '🏠 按 [E] 重新打開豐收結算視窗，按同意返回主城';
     else if (cropState.seedId && hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) txt = '🌿 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收獎勵';
   }
+  if (!txt && hub.phase === 'combat' && me.id && !(stageIntro && stageIntro.isActive())) {
+    const nearBox = nearAirdropClient();
+    const nearOre = !nearBox ? nearGoldOreClient() : null;
+    if (nearBox) txt = '📦 按 [E] 或使用技能開啟空投補給箱！';
+    else if (nearOre) txt = '💎 按 [E] 或使用技能敲碎發光金礦石（剩餘 ' + nearOre.hp + '/' + nearOre.maxHp + '）';
+  }
   if (txt !== cropPromptSig) { cropPromptSig = txt; el.textContent = txt; el.classList.toggle('hidden', !txt); }
 }
 function harvestVoteSummary() {
@@ -8762,6 +8834,7 @@ function updateHarvestBanner() {
 }
 let cropClock = 0;
 function updateCrop(dt, t) {
+  animateRandomMapFx(dt, t);
   syncCropVisual();
   if (!cropRoot || !cropRoot.visible) { updateCropPrompt(); return; }
   cropClock += dt;
@@ -9009,12 +9082,25 @@ function handleCropMessages(m) {
 }
 window.__cropReady = true;
 
-// ==================== 🗺️ 新機制地圖 3D 機關 ＋ 🎲 開局 3 選 1 環境詞綴 ====================
-let mapState = { ruinsGate: 'none', ruinsGateCd: 0, stormRods: [], stormActive: false, lanterns: [], mutator: null, mutatorOffer: null, mutatorTiles: [], mutatorHighlands: [] };
+// ==================== 🗺️ 新機制地圖 3D 機關 ＋ 🎲 每局隨機特殊地形格 ＋ 戰鬥突發隨機事件 ====================
+let mapState = {
+  ruinsGate: 'none', ruinsGateCd: 0, stormRods: [], stormActive: false, lanterns: [],
+  overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
+  airdrops: [], activeWeather: null, teamBuff: null,
+};
 let mapMechGroup = null;
 let ruinsGateMeshes = [];
 let stormRodGlows = [];
-let mutatorOfferDismissed = false;
+let overclockFx = [];
+let curseFx = [];
+let goldOreViews = [];
+let airdropViews = [];
+let weatherBolts = [];
+let rebHideTimer = 0;
+let rebTickTimer = 0;
+let rebEndsAt = 0;
+let lastWeatherApplied = null;
+
 const mapBox = (parent, w, h, d, color, x, y, z, emissive = 0, opacity = 1) => {
   const mat = new THREE.MeshLambertMaterial({ color, emissive: emissive || 0x000000, emissiveIntensity: emissive ? 0.85 : 0, transparent: opacity < 1, opacity });
   const m = new THREE.Mesh(boxGeo, mat);
@@ -9027,6 +9113,25 @@ function clearMechGroup() {
   scene.remove(mapMechGroup);
   mapMechGroup.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm) => mm.dispose()); });
   mapMechGroup = null; ruinsGateMeshes = []; stormRodGlows = [];
+  overclockFx = []; curseFx = []; goldOreViews = []; airdropViews = [];
+}
+function nearGoldOreClient() {
+  if (!mapState.goldOres || !mapState.goldOres.length) return null;
+  let best = null, bd = 5.0;
+  for (const o of mapState.goldOres) {
+    const d = Math.hypot(me.pos.x - o.x, me.pos.z - o.z);
+    if (d <= bd) { bd = d; best = o; }
+  }
+  return best;
+}
+function nearAirdropClient() {
+  if (!mapState.airdrops || !mapState.airdrops.length) return null;
+  let best = null, bd = 5.2;
+  for (const a of mapState.airdrops) {
+    const d = Math.hypot(me.pos.x - a.x, me.pos.z - a.z);
+    if (d <= bd) { bd = d; best = a; }
+  }
+  return best;
 }
 function rebuildMapMechanics() {
   clearMechGroup();
@@ -9036,7 +9141,6 @@ function rebuildMapMechanics() {
   scene.add(mapMechGroup);
   if (!inStage) { updateMapHud(); return; }
   if (st === 'ruins') {
-    // 遺跡柱（裝飾）：放在路線旁平台外側
     for (const [gx, gz] of [[6, -6], [10, -6], [6, 6], [10, 6], [8, -6], [8, 6]]) {
       if (!playerTiles.has(tkey(gx, gz))) continue;
       const p = tileToWorld(gx, gz);
@@ -9044,7 +9148,6 @@ function rebuildMapMechanics() {
       mapBox(mapMechGroup, 1.2, 0.3, 1.2, 0x6b7280, p.x + 0.55, FLOOR_Y + 3.5, p.z + 0.55);
       mapBox(mapMechGroup, 0.94, 0.25, 0.94, 0x4d7c0f, p.x + 0.55, FLOOR_Y + 2.6, p.z + 0.55);
     }
-    // 引流閘門：兩根石柱＋發光能量石閘板
     for (const side of ['left', 'right']) {
       const gz = side === 'left' ? -2 : 2;
       const p = tileToWorld(12, gz);
@@ -9098,7 +9201,6 @@ function rebuildMapMechanics() {
       ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, FLOOR_Y + 0.09, p.z);
       mapMechGroup.add(ring);
     }
-    // 墓碑裝飾
     for (const [gx, gz] of [[5, 3], [7, -3], [10, 3], [3, -5], [-4, 4], [-5, -3]]) {
       if (!playerTiles.has(tkey(gx, gz))) continue;
       const p = tileToWorld(gx, gz);
@@ -9106,15 +9208,275 @@ function rebuildMapMechanics() {
       mapBox(mapMechGroup, 0.5, 0.3, 0.26, 0x6b7280, p.x + 0.5, FLOOR_Y + 1.2, p.z + 0.6);
     }
   }
-  // 詞綴地板
-  for (const k of mapState.mutatorTiles || []) {
+
+  // ⚡ 1. 金色超頻格（上方建塔攻速 +30%）
+  for (const k of mapState.overclockTiles || []) {
     const [gx, gz] = k.split(',').map(Number);
     const p = tileToWorld(gx, gz);
-    const tile = mapBox(mapMechGroup, TILE_SIZE - 0.15, 0.1, TILE_SIZE - 0.15, 0xfacc15, p.x, FLOOR_Y + 0.08, p.z, 0xeab308);
-    tile.castShadow = false;
+    const g = new THREE.Group();
+    g.position.set(p.x, 0, p.z);
+    mapMechGroup.add(g);
+    const pad = mapBox(g, TILE_SIZE - 0.16, 0.14, TILE_SIZE - 0.16, 0xfacc15, 0, FLOOR_Y + 0.07, 0, 0xca8a04);
+    pad.castShadow = false;
+    const inner = mapBox(g, TILE_SIZE - 0.82, 0.18, TILE_SIZE - 0.82, 0xfef08a, 0, FLOOR_Y + 0.10, 0, 0xfacc15);
+    inner.castShadow = false;
+    for (const [cx, cz] of [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]]) {
+      const stud = mapBox(g, 0.26, 0.34, 0.26, 0xfef9c3, cx, FLOOR_Y + 0.22, cz, 0xfde047);
+      stud.castShadow = false;
+    }
+    const mote = mapBox(g, 0.32, 0.32, 0.32, 0xfef9c3, 0, FLOOR_Y + 0.72, 0, 0xfacc15, 0.9);
+    mote.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+    mote.castShadow = false;
+    overclockFx.push({ inner, mote, baseY: FLOOR_Y + 0.72, phase: (gx * 1.7 + gz * 2.3) });
   }
+
+  // ⛰️ 2. 天然高地（上方建塔射程 +25%）— 額外加青綠符文邊框提示
+  for (const k of mapState.randomHighlands || []) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const topY = FLOOR_Y + HIGHLAND_BONUS_Y;
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(TILE_SIZE * 0.36, TILE_SIZE * 0.48, 4),
+      new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false })
+    );
+    rim.rotation.x = -Math.PI / 2;
+    rim.rotation.z = Math.PI / 4;
+    rim.position.set(p.x, topY + 0.06, p.z);
+    mapMechGroup.add(rim);
+  }
+
+  // 🔮 3. 詛咒沼澤／裂縫（怪物經過緩速 -30% 且受傷 +20%）
+  for (const k of mapState.curseTiles || []) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const g = new THREE.Group();
+    g.position.set(p.x, 0, p.z);
+    mapMechGroup.add(g);
+    const base = mapBox(g, TILE_SIZE - 0.14, 0.12, TILE_SIZE - 0.14, 0x581c87, 0, FLOOR_Y + 0.06, 0, 0x7e22ce, 0.92);
+    base.castShadow = false;
+    const pool = mapBox(g, TILE_SIZE - 0.72, 0.15, TILE_SIZE - 0.72, 0xa855f7, 0, FLOOR_Y + 0.08, 0, 0x9333ea, 0.85);
+    pool.castShadow = false;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(TILE_SIZE * 0.34, TILE_SIZE * 0.48, 24),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2; ring.position.set(0, FLOOR_Y + 0.16, 0);
+    g.add(ring);
+    const bubbles = [];
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2;
+      const b = mapBox(g, 0.24, 0.24, 0.24, i % 2 === 0 ? 0x4ade80 : 0xc084fc, Math.cos(ang) * 0.65, FLOOR_Y + 0.3, Math.sin(ang) * 0.65, i % 2 === 0 ? 0x22c55e : 0xa855f7, 0.85);
+      b.castShadow = false;
+      bubbles.push({ mesh: b, phase: i * 2.1 + gx });
+    }
+    curseFx.push({ pool, ring, bubbles });
+  }
+
+  // 💎 4. 可擊破立體金礦石
+  for (const ore of mapState.goldOres || []) {
+    const g = new THREE.Group();
+    g.position.set(ore.x, 0, ore.z);
+    mapMechGroup.add(g);
+    // 深色礦石岩座
+    mapBox(g, 1.55, 0.38, 1.55, 0x334155, 0, FLOOR_Y + 0.19, 0);
+    mapBox(g, 1.15, 0.28, 1.15, 0x475569, 0.1, FLOOR_Y + 0.42, -0.05);
+    // 立體金礦晶簇（4 根斜切發光晶體）
+    const c1 = mapBox(g, 0.52, 1.55, 0.52, 0xfacc15, 0, FLOOR_Y + 1.05, 0, 0xeab308);
+    c1.rotation.set(0.08, 0.45, -0.06);
+    const c2 = mapBox(g, 0.38, 1.12, 0.38, 0xfde047, -0.45, FLOOR_Y + 0.82, 0.28, 0xfacc15);
+    c2.rotation.set(0.28, 0.2, 0.32);
+    const c3 = mapBox(g, 0.36, 1.02, 0.36, 0xfef08a, 0.46, FLOOR_Y + 0.78, -0.22, 0xfde047);
+    c3.rotation.set(-0.25, 0.6, -0.30);
+    const c4 = mapBox(g, 0.28, 0.78, 0.28, 0xfbbf24, 0.24, FLOOR_Y + 0.66, 0.42, 0xd97706);
+    c4.rotation.set(0.32, 0.1, -0.22);
+    // 血量格（3 顆小方塊浮在上方）
+    for (let i = 0; i < (ore.maxHp || 3); i++) {
+      const alive = i < ore.hp;
+      const pip = mapBox(g, 0.24, 0.14, 0.12, alive ? 0xfef08a : 0x334155, (i - 1) * 0.32, FLOOR_Y + 2.15, 0, alive ? 0xfacc15 : 0);
+      pip.castShadow = false;
+    }
+    const glowRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.18, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false })
+    );
+    glowRing.rotation.x = -Math.PI / 2; glowRing.position.set(0, FLOOR_Y + 0.08, 0);
+    g.add(glowRing);
+    goldOreViews.push({ group: g, c1, glowRing, phase: ore.id * 1.3 });
+  }
+
+  // 📦 5. 天降空投補給箱（垂直光柱＋3D 補給箱＋旋轉光環）
+  for (const box of mapState.airdrops || []) {
+    const g = new THREE.Group();
+    g.position.set(box.x, 0, box.z);
+    mapMechGroup.add(g);
+    const crate = new THREE.Group();
+    crate.position.set(0, FLOOR_Y + 0.78, 0);
+    g.add(crate);
+    mapBox(crate, 1.25, 1.05, 1.25, 0x0284c7, 0, 0, 0, 0x0369a1);
+    mapBox(crate, 1.32, 0.22, 1.32, 0xfacc15, 0, 0.48, 0, 0xeab308);
+    mapBox(crate, 1.32, 0.18, 0.28, 0xfef08a, 0, 0, 0, 0xfacc15);
+    mapBox(crate, 0.28, 0.18, 1.32, 0xfef08a, 0, 0, 0, 0xfacc15);
+    const beamGeo = new THREE.CylinderGeometry(0.45, 0.85, 22, 16, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(0, FLOOR_Y + 11.2, 0);
+    g.add(beam);
+    const coreBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.26, 22, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })
+    );
+    coreBeam.position.set(0, FLOOR_Y + 11.2, 0);
+    g.add(coreBeam);
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(1.1, 1.55, 32),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false })
+    );
+    halo.rotation.x = -Math.PI / 2; halo.position.set(0, FLOOR_Y + 0.1, 0);
+    g.add(halo);
+    airdropViews.push({ crate, beam, halo, phase: box.id * 1.7 });
+  }
+
   updateMapHud();
+  updateWeatherVisual();
 }
+
+function animateRandomMapFx(dt, t) {
+  const _db = $('diffBanner');
+  const _pre = !!(hub.phase === 'combat' && _db && !_db.classList.contains('hidden'));
+  if (document.body.classList.contains('preCombatHud') !== _pre) document.body.classList.toggle('preCombatHud', _pre);
+  const nowS = t || performance.now() * 0.001;
+  for (const oc of overclockFx) {
+    oc.mote.position.y = oc.baseY + Math.sin(nowS * 3.2 + oc.phase) * 0.16;
+    oc.mote.rotation.y += dt * 1.9;
+  }
+  for (const cf of curseFx) {
+    cf.ring.rotation.z += dt * 0.65;
+    for (const b of cf.bubbles) {
+      const cyc = ((nowS * 0.9 + b.phase) % 1);
+      b.mesh.position.y = FLOOR_Y + 0.22 + cyc * 0.72;
+      const s = 0.7 + Math.sin(cyc * Math.PI) * 0.5;
+      b.mesh.scale.set(0.24 * s, 0.24 * s, 0.24 * s);
+    }
+  }
+  for (const ov of goldOreViews) {
+    const s = 1 + Math.sin(nowS * 3.4 + ov.phase) * 0.08;
+    ov.glowRing.scale.set(s, s, 1);
+  }
+  for (const av of airdropViews) {
+    av.crate.position.y = FLOOR_Y + 0.78 + Math.sin(nowS * 3.0 + av.phase) * 0.14;
+    av.crate.rotation.y += dt * 0.9;
+    av.halo.rotation.z -= dt * 1.4;
+  }
+  for (let i = weatherBolts.length - 1; i >= 0; i--) {
+    const b = weatherBolts[i];
+    b.life -= dt;
+    if (b.life <= 0) {
+      scene.remove(b.mesh);
+      b.mesh.geometry.dispose();
+      b.mesh.material.dispose();
+      weatherBolts.splice(i, 1);
+    } else {
+      b.mesh.material.opacity = Math.min(1, b.life / 0.35);
+    }
+  }
+}
+
+function spawnWeatherLightningFx(x, y, z) {
+  const pts = [];
+  const segs = 7;
+  const topY = FLOOR_Y + 18;
+  for (let i = 0; i <= segs; i++) {
+    const f = i / segs;
+    const jit = (i === 0 || i === segs) ? 0 : 0.85;
+    pts.push(new THREE.Vector3(x + (Math.random() - 0.5) * jit * 2, topY + (y - topY) * f, z + (Math.random() - 0.5) * jit * 2));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const mesh = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, 14, 0.18, 5, false),
+    new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  scene.add(mesh);
+  weatherBolts.push({ mesh, life: 0.42 });
+  burst(new THREE.Vector3(x, y + 0.8, z), 0x38bdf8, 18, 6.5);
+}
+
+function ensureWeatherVignette() {
+  let el = $('weatherVignette');
+  if (!el) { el = document.createElement('div'); el.id = 'weatherVignette'; document.body.appendChild(el); }
+  return el;
+}
+function updateWeatherVisual() {
+  const w = mapState.activeWeather;
+  const wid = (w && hub.phase === 'combat') ? w.id : null;
+  const vig = ensureWeatherVignette();
+  vig.className = wid || '';
+  if (wid === lastWeatherApplied) return;
+  lastWeatherApplied = wid;
+  if (!wid) {
+    if (typeof applyBiomeTheme === 'function' && currentBiome) applyBiomeTheme(currentBiome);
+    return;
+  }
+  if (wid === 'blood_moon') {
+    if (scene.fog) scene.fog.color.setHex(0x450a0a);
+    scene.background = new THREE.Color(0x450a0a);
+  } else if (wid === 'thunderstorm') {
+    if (scene.fog) scene.fog.color.setHex(0x0f172a);
+    scene.background = new THREE.Color(0x0f172a);
+  }
+}
+
+function ensureRandomEventBanner() {
+  let el = $('randomEventBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'randomEventBanner';
+    el.className = 'hidden';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function showRandomEventBanner(info) {
+  const el = ensureRandomEventBanner();
+  clearTimeout(rebHideTimer);
+  clearInterval(rebTickTimer);
+  rebTickTimer = 0;
+  const dur = Math.max(4, Number(info.durationSec) || 6);
+  rebEndsAt = Date.now() + dur * 1000;
+  const cls = [info.kind || '', info.weather || ''].filter(Boolean).join(' ');
+  el.className = cls;
+  document.body.classList.add('eventBannerActive');
+  el.innerHTML = '<div class="rebIcon">' + esc(info.icon || '🎲') + '</div>'
+    + '<div class="rebBody"><div class="rebTitle">' + esc(info.title || '突發事件') + '</div>'
+    + '<div class="rebDesc">' + esc(info.desc || '') + '</div></div>'
+    + (dur >= 10 ? '<div class="rebTimer" id="rebTimer">' + dur + 's</div>' : '');
+  const showMs = Math.min(dur * 1000, 7500);
+  if (dur >= 10) {
+    rebTickTimer = setInterval(() => {
+      const tEl = $('rebTimer');
+      const left = Math.max(0, Math.ceil((rebEndsAt - Date.now()) / 1000));
+      if (tEl) tEl.textContent = left + 's';
+      if (left <= 0) { clearInterval(rebTickTimer); rebTickTimer = 0; }
+    }, 300);
+  }
+  rebHideTimer = setTimeout(() => {
+    el.classList.add('hidden');
+    document.body.classList.remove('eventBannerActive');
+    clearInterval(rebTickTimer); rebTickTimer = 0;
+  }, showMs);
+}
+function clearRandomEventUi() {
+  clearTimeout(rebHideTimer);
+  clearInterval(rebTickTimer); rebTickTimer = 0;
+  const el = $('randomEventBanner');
+  if (el) el.classList.add('hidden');
+  document.body.classList.remove('eventBannerActive');
+  mapState.activeWeather = null;
+  mapState.teamBuff = null;
+  mapState.airdrops = [];
+  mapState.goldOres = [];
+  updateWeatherVisual();
+}
+
 function updateRuinsGateVisual() {
   const mode = mapState.ruinsGate || 'none';
   for (const g of ruinsGateMeshes) {
@@ -9134,105 +9496,109 @@ function updateStormVisual() {
 }
 function applyMapState(m) {
   if (!m || !m.map) return;
-  const prev = JSON.stringify([mapState.stormRods, mapState.lanterns, mapState.mutatorTiles, hub.stage, hub.phase]);
-  const offerPrev = mapState.mutatorOffer;
+  const prev = JSON.stringify([
+    mapState.stormRods, mapState.lanterns, mapState.overclockTiles,
+    mapState.randomHighlands, mapState.curseTiles, mapState.goldOres,
+    mapState.airdrops, hub.stage, hub.phase,
+  ]);
   mapState = { ...mapState, ...m.map };
-  if (!m.map.mutatorOffer) mapState.mutatorOffer = null;
-  if (m.map.stormRods === undefined) mapState.stormRods = hub.stage === 'storm' ? mapState.stormRods : [];
-  if (m.map.lanterns === undefined) mapState.lanterns = hub.stage === 'graveyard' ? mapState.lanterns : [];
-  if (mapState.mutatorOffer && (!offerPrev || JSON.stringify(offerPrev.choices) !== JSON.stringify(mapState.mutatorOffer.choices))) mutatorOfferDismissed = false;
-  const now = JSON.stringify([mapState.stormRods, mapState.lanterns, mapState.mutatorTiles, hub.stage, hub.phase]);
-  if (now !== prev || !mapMechGroup) rebuildMapMechanics();
-  else { updateRuinsGateVisual(); updateStormVisual(); updateMapHud(); }
-  renderMutatorOffer();
+  if (!m.map.stormRods) mapState.stormRods = [];
+  if (!m.map.lanterns) mapState.lanterns = [];
+  if (!m.map.overclockTiles) mapState.overclockTiles = [];
+  if (!m.map.randomHighlands) mapState.randomHighlands = [];
+  if (!m.map.curseTiles) mapState.curseTiles = [];
+  if (!m.map.goldOres) mapState.goldOres = [];
+  if (!m.map.airdrops) mapState.airdrops = [];
+  const now = JSON.stringify([
+    mapState.stormRods, mapState.lanterns, mapState.overclockTiles,
+    mapState.randomHighlands, mapState.curseTiles, mapState.goldOres,
+    mapState.airdrops, hub.stage, hub.phase,
+  ]);
+  if (prev !== now) rebuildMapMechanics();
+  else { updateRuinsGateVisual(); updateStormVisual(); updateMapHud(); updateWeatherVisual(); }
 }
-function ensureMapHudEls() {
-  if ($('mapHud')) return;
-  const hud = $('hud') || document.body;
-  const d = document.createElement('div');
-  d.id = 'mapHud';
-  d.className = 'hidden';
-  hud.appendChild(d);
-  const b = document.createElement('div');
-  b.id = 'mapBanner';
-  b.className = 'hidden';
-  hud.appendChild(b);
-  const o = document.createElement('div');
-  o.id = 'mutatorOffer';
-  o.className = 'hidden';
-  document.body.appendChild(o);
-  o.addEventListener('click', (e) => {
-    const c = e.target.closest('[data-mutator]');
-    if (c) { send({ type: 'mutator_vote', id: c.dataset.mutator }); return; }
-    if (e.target.closest('[data-mutator-hide]')) { mutatorOfferDismissed = true; renderMutatorOffer(); }
-  });
-  d.addEventListener('click', (e) => {
-    const g = e.target.closest('[data-gate]');
-    if (g) send({ type: 'ruins_gate', mode: g.dataset.gate });
-    if (e.target.closest('[data-mutator-show]')) { mutatorOfferDismissed = false; renderMutatorOffer(); }
-  });
+function nearRuinsGateClient() {
+  if (hub.stage !== 'ruins' || !me.pos) return false;
+  const pL = tileToWorld(12, -2), pR = tileToWorld(12, 2);
+  return Math.hypot(me.pos.x - pL.x, me.pos.z - pL.z) <= 8 || Math.hypot(me.pos.x - pR.x, me.pos.z - pR.z) <= 8;
+}
+function ensureMapDom() {
+  let d = $('mapHud');
+  if (!d) {
+    d = document.createElement('div');
+    d.id = 'mapHud';
+    document.body.appendChild(d);
+    d.addEventListener('click', (e) => {
+      const g = e.target.closest('[data-gate]');
+      if (g) send({ type: 'ruins_gate', mode: g.dataset.gate });
+    });
+  }
+  let b = $('mapBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'mapBanner'; b.className = 'hidden'; document.body.appendChild(b); }
+  return d;
 }
 let mapBannerTimer = 0;
-function showMapBanner(html, cls = '', ms = 3800) {
-  ensureMapHudEls();
+function showMapBanner(html, kind = '', ms = 3200) {
+  ensureMapDom();
   const b = $('mapBanner');
-  b.className = cls;
-  b.innerHTML = html;
+  b.className = kind; b.innerHTML = html;
   clearTimeout(mapBannerTimer);
   mapBannerTimer = setTimeout(() => b.classList.add('hidden'), ms);
 }
 function updateMapHud() {
-  ensureMapHudEls();
-  const el = $('mapHud');
-  const inStage = hub.phase === 'combat' || hub.phase === 'harvest';
-  if (!inStage) { el.classList.add('hidden'); return; }
+  const d = ensureMapDom();
+  const inStage = hub.phase !== 'hub' && hub.phase !== 'launching' && !!hub.stage;
+  d.classList.toggle('hidden', !inStage);
+  const sp = $('diffBanner');
+  document.body.classList.toggle('preCombatHud', !!(inStage && sp && !sp.classList.contains('hidden')));
+  if (!inStage) return;
   let h = '';
-  if (mapState.mutator) {
-    const mu = mapState.mutator;
-    h += '<div class="mapPill mutPill" title="' + esc(mu.desc) + '">' + mu.icon + ' ' + esc(mu.name) + '<small>' + esc(mu.desc) + '</small></div>';
-  } else if (mapState.mutatorOffer) {
-    h += '<button type="button" class="mapPill votePill" data-mutator-show>🎲 環境詞綴投票中…</button>';
+  const ft = featuredDropText(hub.stage);
+  if (ft) h += '<div class="mapPill dropPill">🎯 ' + esc(ft) + '</div>';
+
+  // 🎲 本場隨機特殊地形格摘要
+  const ocN = (mapState.overclockTiles || []).length;
+  const hlN = (mapState.randomHighlands || []).length;
+  const cuN = (mapState.curseTiles || []).length;
+  const oreN = (mapState.goldOres || []).length;
+  if (ocN + hlN + cuN + oreN > 0) {
+    h += '<div class="mapPill randTerrainPill">⚡超頻×' + ocN + ' · ⛰️高地×' + hlN + ' · 🔮沼澤×' + cuN + ' · 💎金礦×' + oreN + '</div>';
   }
-  const st = hub.stage && STAGES[hub.stage];
-  if (st) h += '<div class="mapPill dropPill">🎯 主打掉落：' + esc(featuredDropText(hub.stage)) + '</div>';
-  if (hub.stage === 'ruins' && hub.phase === 'combat') {
-    const mode = mapState.ruinsGate || 'none';
-    const txt = mode === 'left' ? '左路封鎖中（怪走右路）' : mode === 'right' ? '右路封鎖中（怪走左路）' : '兩路全開';
-    h += '<div class="gatePanel"><div class="gateTitle">🗿 引流閘門：<b>' + txt + '</b></div><div class="gateBtns">'
-      + '<button type="button" data-gate="none" class="' + (mode === 'none' ? 'on' : '') + '">兩路全開</button>'
-      + '<button type="button" data-gate="left" class="' + (mode === 'left' ? 'on' : '') + '">封鎖左路</button>'
-      + '<button type="button" data-gate="right" class="' + (mode === 'right' ? 'on' : '') + '">封鎖右路</button>'
-      + '</div><div class="gateHint">每次 ' + RUINS_GATE_COST + 'G・冷卻 8 秒・靠近閘門按 [E] 循環切換' + (mapState.ruinsGateCd > 0 ? '・冷卻中' : '') + '</div></div>';
+
+  // 🌩️ 當前突發天氣
+  if (mapState.activeWeather && mapState.activeWeather.endsAt > Date.now()) {
+    const w = mapState.activeWeather;
+    const left = Math.max(0, Math.ceil((w.endsAt - Date.now()) / 1000));
+    h += '<div class="mapPill weatherPill ' + esc(w.id) + '">' + esc(w.icon) + ' ' + esc(w.name) + '（' + left + 's）</div>';
   }
-  if (hub.stage === 'storm') h += '<div class="mapPill stormPill' + (mapState.stormActive ? ' on' : '') + '">⚡ ' + (mapState.stormActive ? '雷暴超頻中！避雷柱 4 格內塔攻速 +35%' : '偶數波會觸發雷暴超頻（避雷柱周圍）') + '</div>';
-  if (hub.stage === 'graveyard') h += '<div class="mapPill lanternPill">🌙 提燈光圈內的怪物受到傷害 +25%</div>';
-  el.innerHTML = h;
-  el.classList.toggle('hidden', !h);
+
+  // 📦 空投全隊強化
+  if (mapState.teamBuff && mapState.teamBuff.endsAt > Date.now()) {
+    const left = Math.max(0, Math.ceil((mapState.teamBuff.endsAt - Date.now()) / 1000));
+    h += '<div class="mapPill buffPill">📦 ' + esc(mapState.teamBuff.name) + '（' + left + 's）</div>';
+  }
+
+  if (hub.stage === 'ruins') {
+    const m = mapState.ruinsGate || 'none';
+    const cd = mapState.ruinsGateCd || 0;
+    const lbl = m === 'left' ? '封左路（走右）' : m === 'right' ? '封右路（走左）' : '兩路全開';
+    h += '<div class="gatePanel"><div class="gateTitle">🗿 引流閘門：<b>' + lbl + '</b>' + (cd > 0 ? '（冷卻 ' + cd + 's）' : '（' + RUINS_GATE_COST + 'G）') + '</div><div class="gateBtns">'
+      + '<button type="button" data-gate="none"' + (m === 'none' ? ' class="on"' : '') + '>全開</button>'
+      + '<button type="button" data-gate="left"' + (m === 'left' ? ' class="on"' : '') + '>封左路</button>'
+      + '<button type="button" data-gate="right"' + (m === 'right' ? ' class="on"' : '') + '>封右路</button>'
+      + '</div><div class="gateHint">靠近閘門按 [E] 也能直接切換</div></div>';
+  }
+  if (hub.stage === 'storm') {
+    h += '<div class="mapPill stormPill' + (mapState.stormActive ? ' on' : '') + '">' + (mapState.stormActive ? '⚡ 雷暴超頻中！避雷柱 4 格內塔攻速 +35%' : '⚡ 雷暴待機（偶數波觸發超頻）') + '</div>';
+  }
+  if (hub.stage === 'graveyard') {
+    h += '<div class="mapPill lanternPill">🕯️ 驅魔提燈：光圈內怪物受傷 +25%</div>';
+  }
+  d.innerHTML = h;
 }
-let mutatorTickTimer = 0;
-function renderMutatorOffer() {
-  ensureMapHudEls();
-  const o = $('mutatorOffer');
-  const off = mapState.mutatorOffer;
-  const inStage = hub.phase === 'combat';
-  if (!off || !inStage || mutatorOfferDismissed || (stageIntro && stageIntro.isActive())) { o.classList.add('hidden'); clearInterval(mutatorTickTimer); mutatorTickTimer = 0; return; }
-  const votes = off.votes || {};
-  const mine = votes[me.id];
-  const counts = {};
-  for (const v of Object.values(votes)) counts[v] = (counts[v] || 0) + 1;
-  const left = Math.max(0, Math.ceil((off.endsAt - Date.now()) / 1000));
-  o.innerHTML = '<div class="moCard"><div class="moHead"><h2>🎲 開局環境詞綴：3 選 1</h2><div class="moSub">' + ((off.voters || 1) > 1 ? '多人投票：全員投完或倒數結束後，套用最高票的詞綴' : '點選一張，立即套用到本場關卡') + '・倒數 <b id="moLeft">' + left + '</b> 秒</div></div>'
-    + '<div class="moList">' + off.choices.map((c) => '<button type="button" class="moChoice' + (mine === c.id ? ' mine' : '') + '" data-mutator="' + c.id + '"><span class="moIco">' + c.icon + '</span><span class="moName">' + esc(c.name) + '</span><span class="moDesc">' + esc(c.desc) + '</span><span class="moVotes">' + (counts[c.id] || 0) + ' 票' + (mine === c.id ? '・你的選擇' : '') + '</span></button>').join('') + '</div>'
-    + '<button type="button" class="moHide" data-mutator-hide>先收起來（可從上方「環境詞綴投票中」重新打開）</button></div>';
-  o.classList.remove('hidden');
-  if (!mutatorTickTimer) mutatorTickTimer = setInterval(() => {
-    const el = $('moLeft');
-    if (!el || !mapState.mutatorOffer) { clearInterval(mutatorTickTimer); mutatorTickTimer = 0; return; }
-    el.textContent = Math.max(0, Math.ceil((mapState.mutatorOffer.endsAt - Date.now()) / 1000));
-  }, 250);
-}
-function nearRuinsGateClient() {
-  if (hub.stage !== 'ruins' || !me.id) return false;
-  for (const gz of [-2, 2]) { const p = tileToWorld(12, gz); if (Math.hypot(me.pos.x - p.x, me.pos.z - p.z) < 5.5) return true; }
-  return false;
-}
+// 每秒刷新突發天氣／空投強化倒數膠囊
+setInterval(() => {
+  if (hub.phase === 'combat' && ((mapState.activeWeather && mapState.activeWeather.endsAt > Date.now()) || (mapState.teamBuff && mapState.teamBuff.endsAt > Date.now()))) {
+    updateMapHud();
+  }
+}, 1000);

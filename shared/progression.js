@@ -78,7 +78,7 @@ export const MEDALS = {
   medal_graveyard:   { id: 'medal_graveyard',   icon: '🕯️', name: '提燈守墓人', rarity: 'epic',      desc: '通關「暗影墓園」解鎖', source: 'stage' },
   medal_gacha_king:  { id: 'medal_gacha_king',  icon: '🎁', name: '歐皇開箱王', rarity: 'legendary', desc: '達成成就「歐皇開箱王」解鎖', source: 'achievement' },
   medal_fashion:     { id: 'medal_fashion',     icon: '✨', name: '立體時尚星', rarity: 'rare',      desc: '達成成就「3D 時尚達人」解鎖', source: 'achievement' },
-  medal_mutator:     { id: 'medal_mutator',     icon: '🎲', name: '詞綴征服者', rarity: 'legendary', desc: '達成隱藏成就「詞綴挑戰者」解鎖', source: 'hidden' },
+  medal_mutator:     { id: 'medal_mutator',     icon: '🎲', name: '應變大師',   rarity: 'epic',      desc: '達成隱藏成就「隨機應變者」解鎖', source: 'hidden' },
   medal_mythic:      { id: 'medal_mythic',      icon: '🌟', name: '神話眷顧',   rarity: 'mythic',    desc: '達成隱藏成就「神話降臨」解鎖', source: 'hidden' },
   medal_mastery_5:   { id: 'medal_mastery_5',   icon: '🥈', name: '銀輝專精',   rarity: 'rare',      desc: '任一職業或防禦塔熟練度達 Lv.5', source: 'mastery' },
   medal_mastery_10:  { id: 'medal_mastery_10',  icon: '🥇', name: '耀金大師',   rarity: 'legendary', desc: '任一職業或防禦塔熟練度達 Lv.10', source: 'mastery' },
@@ -112,7 +112,7 @@ export const ACHIEVEMENTS = [
   // 熟練與隱藏挑戰（4）
   { id: 'mastery_lv5',    cat: 'mastery',icon: '🥈', name: '專精啟蒙',     desc: '任一職業或防禦塔熟練度達到 Lv.5',     target: 5,    rewardDia: 25,  medal: 'medal_mastery_5',   progress: (s) => s.maxMasteryLevel },
   { id: 'mastery_lv10',   cat: 'mastery',icon: '🥇', name: '大師之道',     desc: '任一職業或防禦塔熟練度達到 Lv.10',    target: 10,   rewardDia: 60,  medal: 'medal_mastery_10',  progress: (s) => s.maxMasteryLevel },
-  { id: 'mutator_clear',  cat: 'hidden', icon: '🎲', name: '詞綴挑戰者',   desc: '在啟用開局環境詞綴的對局中通關',      target: 1,    rewardDia: 40,  medal: 'medal_mutator',     hidden: true, progress: (s) => s.careerStats.mutatorClears },
+  { id: 'mutator_clear',  cat: 'hidden', icon: '🎲', name: '隨機應變者',   desc: '在觸發突發隨機事件或擊破金礦／黃金怪的對局中通關', target: 1, rewardDia: 40, medal: 'medal_mutator', hidden: true, progress: (s) => s.careerStats.mutatorClears },
   { id: 'mythic_pull',    cat: 'hidden', icon: '🌟', name: '神話降臨',     desc: '獲得任一件「神話」稀有度防禦塔裝備',  target: 1,    rewardDia: 60,  medal: 'medal_mythic',      hidden: true, progress: (s) => s.careerStats.mythicFound },
 ];
 

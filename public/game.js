@@ -347,7 +347,9 @@ function rebuildTileInstanced() {
   if (!_tileBatchDirty) return;
   _tileBatchDirty = false;
   for (const c of [...tileInstGroup.children]) { tileInstGroup.remove(c); if (c.dispose) c.dispose(); }
-  const count = tileMeshes.size;
+  const visibleTiles = [];
+  for (const [k, t] of tileMeshes.entries()) if (!freePathHidden.has(k)) visibleTiles.push(t);
+  const count = visibleTiles.length;
   if (!count) return;
   const offs = TILE_SIZE === 2 ? [-0.5, 0.5] : [-1, 0, 1];
   const subN = offs.length * offs.length;
@@ -360,20 +362,21 @@ function rebuildTileInstanced() {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
   let bi = 0, ti = 0;
   const BD = biomeDef();
-  for (const t of tileMeshes.values()) {
+  for (const t of visibleTiles) {
     const c = tileToWorld(t.gx, t.gz);
     for (let ix = 0; ix < offs.length; ix++) for (let iz = 0; iz < offs.length; iz++) {
       const x = c.x + offs[ix], z = c.z + offs[iz];
       if (t.kind === 'monster') col.setHex((ix + iz) % 2 === 0 ? 0x3a3340 : 0x2a2430);
+      else if (t.kind === 'freepath') col.setHex((ix + iz) % 2 === 0 ? 0x9aa5b1 : 0x8692a0);
       else if (t.kind === 'expansion') col.setHex((ix + iz) % 2 === 0 ? BD.expTop[0] : BD.expTop[1]);
       else col.setHex(BD.islandTop[0]).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
       s.set(1, 1, 1);
       p.set(x, FLOOR_Y - 0.5, z); m4.compose(p, q, s); topInst.setMatrixAt(bi, m4); topInst.setColorAt(bi, col);
-      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'expansion' ? BD.expSide : BD.islandSide);
+      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'freepath' ? 0x5c6673 : t.kind === 'expansion' ? BD.expSide : BD.islandSide);
       p.set(x, FLOOR_Y - 1.5, z); m4.compose(p, q, s); sideInst.setMatrixAt(bi, m4); sideInst.setColorAt(bi, col);
       bi++;
     }
-    col.setHex(t.kind === 'monster' ? 0x120e16 : t.kind === 'expansion' ? BD.expSide : BD.trim);
+    col.setHex(t.kind === 'monster' ? 0x120e16 : t.kind === 'freepath' ? 0x475569 : t.kind === 'expansion' ? BD.expSide : BD.trim);
     for (const [ox, oz, w, d] of [[0, H_TILE, TILE_SIZE, 0.07], [0, -H_TILE, TILE_SIZE, 0.07], [H_TILE, 0, 0.07, TILE_SIZE], [-H_TILE, 0, 0.07, TILE_SIZE]]) {
       p.set(c.x + ox, FLOOR_Y + 0.004, c.z + oz); s.set(w, 1, d); m4.compose(p, q, s);
       trimInst.setMatrixAt(ti, m4); trimInst.setColorAt(ti, col);
@@ -394,18 +397,23 @@ function makeTileMesh(gx, gz, kind) {
   return rec;
 }
 
+let freePathTiles = new Set();
+let freePathOrder = [];
+let freePathHidden = new Set();
+
 function buildInitialTiles() {
-  for (const k of playerTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'island'); }
+  for (const k of playerTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, freePathTiles.has(k) ? 'freepath' : 'island'); }
   for (const k of monsterTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'monster'); }
   rebuildTileInstanced();
 }
 function addExpansionTile(gx, gz, animate = true) {
   const k = tkey(gx, gz);
   playerTiles.add(k);
-  if (tileMeshes.has(k)) { markTilesDirty(); return; }
-  makeTileMesh(gx, gz, 'expansion');
+  const kind = freePathTiles.has(k) ? 'freepath' : 'expansion';
+  if (tileMeshes.has(k)) { const rec = tileMeshes.get(k); if (rec && rec.kind !== kind) rec.kind = kind; markTilesDirty(); return; }
+  makeTileMesh(gx, gz, kind);
   const c = tileToWorld(gx, gz);
-  if (animate) burst(c.x, FLOOR_Y + 0.3, c.z, 0xd2a866, 8, 3.5);
+  if (animate) burst(c.x, FLOOR_Y + 0.3, c.z, kind === 'freepath' ? 0xcbd5e1 : 0xd2a866, 8, 3.5);
 }
 function clearExpansionTiles() {
   const init = createInitialTiles();
@@ -2604,120 +2612,21 @@ let camYaw = 0, camPitch = 0.28;
 // ---------- 視覺升級：怪物行進路線地面預覽線 ----------
 let mobPath = undefined; // 保留相容（第 1 座島）
 let mobPaths = []; // 所有已連通怪物島之路徑清單
-const pathPreview = new THREE.Group();
-pathPreview.visible = false;
-scene.add(pathPreview);
-const pathLineMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
-  uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.8 }, uReveal: { value: 1e9 }, uColor: { value: new THREE.Color(0xffb020) }, uGlow: { value: new THREE.Color(0xfff3c4) } },
-  vertexShader: 'attribute float aDist; varying float vDist; varying vec2 vUv; void main(){ vDist = aDist; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform float uTime; uniform float uOpacity; uniform float uReveal; uniform vec3 uColor; uniform vec3 uGlow; varying float vDist; varying vec2 vUv;
-    void main(){
-      float f = fract(vDist * 0.75 - uTime * 0.9);
-      float dash = smoothstep(0.02, 0.12, f) * (1.0 - smoothstep(0.48, 0.6, f));
-      float across = abs(vUv.y - 0.5) * 2.0;
-      float core = 1.0 - smoothstep(0.35, 0.7, across);
-      float glow = (1.0 - smoothstep(0.2, 1.0, across)) * 0.45;
-      float a = (dash * core + glow * (0.35 + 0.65 * dash)) * uOpacity;
-      if (vDist > uReveal) a = 0.0;
-      if (a < 0.01) discard;
-      gl_FragColor = vec4(mix(uColor, uGlow, dash * core * 0.55), a);
-    }`,
-});
-const pathArrowMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
-const pathArrowGeo = (() => {
-  const g = new THREE.BufferGeometry();
-  // 平面箭頭（指向 +X），之後旋轉到 XZ 平面
-  const v = new Float32Array([0.55, 0, 0, -0.25, 0, 0.42, -0.05, 0, 0, -0.25, 0, -0.42, -0.05, 0, 0, 0.55, 0, 0]);
-  g.setAttribute('position', new THREE.BufferAttribute(v, 3));
-  return g;
-})();
-let pathOpacityCur = 0;
-// 🧭 最短路徑光帶：開局地形升起動畫結束（或跳過）後，由怪物水晶往主堡逐步鋪出
-let pathRevealState = 'idle'; // idle | waiting（動畫播放中，隱藏）| revealing | shown
+let pathRevealState = 'idle'; // idle | waiting（進場動畫播放中，隱藏免費石板路）| revealing | shown
 let pathRevealT = 0;
 let pathRevealSfxOk = null;
 let pathRevealCount = 0;
-const PATH_REVEAL_DUR = 1.25;
-const pathTileMat = new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false });
-const pathTileGeo = new THREE.PlaneGeometry(1.9, 1.9);
-const pathTileEdgeGeo = new THREE.RingGeometry(1.25, 1.5, 4);
-const pathTileEdgeMat = new THREE.MeshBasicMaterial({ color: 0xfff8d6, transparent: true, opacity: 1.0, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
-let pathRevealTiles = []; // { mesh, edge, d }（d = 從水晶起算的距離）
+const PATH_REVEAL_DUR = 0.85; // 免費石板路逐格鋪出時間（秒）
+
 function setMobPaths(pathsList) {
   mobPaths = (pathsList || []).filter((p) => p && p.length >= 2).map((p) => p.map((q) => ({ x: q.x, z: q.z })));
   mobPath = mobPaths.length ? mobPaths[0] : null;
-  rebuildPathPreview();
 }
 function setMobPath(pth) {
-  localPathSig = ''; _pathDirty = true;
-}
-function rebuildPathPreview() {
-  for (const c of [...pathPreview.children]) { pathPreview.remove(c); if (c.geometry && c.geometry !== pathArrowGeo && c.geometry !== pathTileGeo && c.geometry !== pathTileEdgeGeo) c.geometry.dispose(); }
-  pathRevealTiles = [];
-  if (!mobPaths.length) { pathPreview.visible = false; return; }
-  const W = 0.46;
-  for (const pts of mobPaths) {
-    const pos = [], uv = [], dist = [], idx = [];
-    let acc = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
-      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
-      const nx = -dz / len * W / 2, nz = dx / len * W / 2;
-      const base = pos.length / 3;
-      const y = FLOOR_Y + 0.06;
-      pos.push(a.x + nx, y, a.z + nz, a.x - nx, y, a.z - nz, b.x + nx, y, b.z + nz, b.x - nx, y, b.z - nz);
-      uv.push(0, 0, 0, 1, 1, 0, 1, 1);
-      dist.push(acc, acc, acc + len, acc + len);
-      idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
-      acc += len;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
-    geo.setIndex(idx);
-    const line = new THREE.Mesh(geo, pathLineMat);
-    line.renderOrder = 3; line.frustumCulled = false;
-    pathPreview.add(line);
-    // 🧭 地面發光方塊光帶：沿路線每一格鋪一片（含水面上的建議路線）
-    {
-      let runD = 0;
-      for (let i = 0; i < pts.length; i++) {
-        if (i > 0) runD += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
-        const onLand = heightAt(pts[i].x, pts[i].z) > 0;
-        const y = onLand ? FLOOR_Y + 0.06 : 0.75;
-        const tile = new THREE.Mesh(pathTileGeo, pathTileMat);
-        tile.rotation.x = -Math.PI / 2; tile.position.set(pts[i].x, y, pts[i].z); tile.renderOrder = 2;
-        const edge = new THREE.Mesh(pathTileEdgeGeo, pathTileEdgeMat);
-        edge.rotation.x = -Math.PI / 2; edge.rotation.z = Math.PI / 4; edge.position.set(pts[i].x, y + 0.012, pts[i].z); edge.renderOrder = 2;
-        pathPreview.add(tile); pathPreview.add(edge);
-        pathRevealTiles.push({ mesh: tile, edge, d: runD });
-      }
-    }
-    // 方向箭頭：沿路線每 ~3 格一個
-    let next = 1.5, run = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
-      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
-      while (next <= run + len) {
-        const t = (next - run) / len;
-        const ar = new THREE.Mesh(pathArrowGeo, pathArrowMat);
-        ar.position.set(a.x + dx * t, FLOOR_Y + 0.07, a.z + dz * t);
-        ar.rotation.y = Math.atan2(-dz, dx);
-        ar.renderOrder = 4;
-        ar.userData.pathD = next;
-        pathPreview.add(ar);
-        next += 3;
-      }
-      run += len;
-    }
-  }
-  pathPreview.visible = true;
+  setMobPaths(pth && pth.length >= 2 ? [pth] : []);
 }
 let localPathSig = '';
 function syncLocalPath() {
-  // 本地依所有已解鎖怪物島即時計算每條路線，只在地板/塔/解鎖島異動時才重算
   if (!_pathDirty || !playerTiles.size) return;
   _pathDirty = false;
   const tl = towerList();
@@ -2728,92 +2637,48 @@ function syncLocalPath() {
   const blocked = blockingTowerTilesOf(tl);
   const all = [];
   for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
-    const p = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked) || suggestedRouteFrom(MONSTER_ISLANDS[i], blocked);
+    const p = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked);
     if (p) all.push(p);
   }
   setMobPaths(all);
 }
-// 尚未連橋時：在可鋪地板的格子上 BFS，找出水晶 → 主堡的最短建議連接路線（避開柱子、岩壁、其他怪物島）
-function suggestedRouteFrom(isl, blocked) {
-  const B = { gxMin: -18, gxMax: 18, gzMin: -18, gzMax: 18 };
-  const start = tkey(isl.tile.gx, isl.tile.gz), goal = '0,0';
-  const other = new Set();
-  for (const o of MONSTER_ISLANDS) { if (o.id === isl.id) continue; for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) other.add(tkey(o.tile.gx + dx, o.tile.gz + dz)); }
-  const prev = new Map([[start, null]]);
-  const q = [start];
-  let head = 0;
-  while (head < q.length) {
-    const cur = q[head++];
-    if (cur === goal) break;
-    const [gx, gz] = cur.split(',').map(Number);
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = gx + dx, nz = gz + dz, nk = tkey(nx, nz);
-      if (prev.has(nk)) continue;
-      if (nk !== goal) {
-        if (nx < B.gxMin || nx > B.gxMax || nz < B.gzMin || nz > B.gzMax) continue;
-        if (canyonWalls.has(nk) || pillarTileSetLocal.has(nk) || other.has(nk)) continue;
-        if (blocked && blocked.has(nk)) continue;
-        if (highlandTiles.has(nk) && !playerTiles.has(nk)) continue;
-      }
-      prev.set(nk, cur); q.push(nk);
-    }
-  }
-  if (!prev.has(goal)) return null;
-  const out = [];
-  for (let k = goal; k !== null; k = prev.get(k)) { const [gx, gz] = k.split(',').map(Number); out.push({ x: gx * TILE_SIZE, z: gz * TILE_SIZE }); }
-  return out.reverse();
+function beginPathRevealWait() {
+  pathRevealState = 'waiting';
+  pathRevealT = 0;
+  freePathHidden = new Set(freePathOrder.filter((k) => freePathTiles.has(k)));
+  if (freePathHidden.size) { markTilesDirty(); rebuildTileInstanced(); }
 }
-function beginPathRevealWait() { pathRevealState = 'waiting'; pathRevealT = 0; }
 function startPathReveal() {
   if (pathRevealState !== 'waiting') return;
-  pathRevealState = 'revealing'; pathRevealT = 0;
-  _pathDirty = true;
+  pathRevealState = 'revealing';
+  pathRevealT = 0;
   pathRevealSfxOk = audio.playSfx('pathReveal');
   pathRevealCount++;
 }
-function pathRevealFront() {
-  if (pathRevealState === 'waiting') return -1;
-  if (pathRevealState !== 'revealing') return 1e9;
-  let maxD = 0;
-  for (const t of pathRevealTiles) if (t.d > maxD) maxD = t.d;
-  const k = Math.min(1, pathRevealT / PATH_REVEAL_DUR);
-  return k * (maxD + 1.5);
-}
-function updatePathRevealTiles(front, opacity, t) {
-  for (const rt of pathRevealTiles) {
-    const on = rt.d <= front;
-    rt.mesh.visible = on; rt.edge.visible = on;
-    if (!on) continue;
-    const fresh = pathRevealState === 'revealing' ? Math.max(0, 1 - (front - rt.d) / 4) : 0;
-    const pulse = 0.85 + 0.15 * Math.sin(t * 3 - rt.d * 0.6);
-    rt.mesh.material.opacity = Math.min(1, Math.pow(opacity, 0.45) * (0.86 * pulse + fresh * 0.14));
-    rt.edge.material.opacity = Math.min(1, Math.pow(opacity, 0.45) * (0.98 + fresh * 0.02));
-    const sc = 1 + fresh * 0.18;
-    rt.mesh.scale.set(sc, sc, 1); rt.edge.scale.set(sc, sc, 1);
-  }
-}
-function updatePathPreview(dt, t) {
+function updatePathPreview(dt) {
   syncLocalPath();
-  pathLineMat.uniforms.uTime.value = t;
   const introOn = !!(stageIntro && stageIntro.isActive());
-  if (pathRevealState === 'waiting' && !introOn) startPathReveal(); // 動畫結束（或跳過）的當下立刻鋪出
-  if (pathRevealState === 'revealing') { pathRevealT += dt; if (pathRevealT >= PATH_REVEAL_DUR) pathRevealState = 'shown'; }
-  let target = 0;
-  if (mobPaths.length && me.id && !hubActive()) {
-    if (buildMode || gs.awaitingIslandLink) target = 0.95;
-    else if (gs.crystalState === 'active') target = 0.2;
-    else target = 0.8;
+  if (pathRevealState === 'waiting' && !introOn) startPathReveal(); // 地形動畫結束（或跳過）當下立刻逐格鋪出石板路
+  if (pathRevealState === 'revealing') {
+    pathRevealT += dt;
+    const total = freePathOrder.length;
+    const targetShown = total > 0 ? Math.min(total, Math.ceil((pathRevealT / PATH_REVEAL_DUR) * total)) : 0;
+    let changed = false;
+    for (let i = 0; i < targetShown; i++) {
+      const k = freePathOrder[i];
+      if (freePathHidden.delete(k)) {
+        changed = true;
+        const [gx, gz] = k.split(',').map(Number);
+        const c = tileToWorld(gx, gz);
+        burst(c.x, FLOOR_Y + 0.15, c.z, 0xcbd5e1, 3, 2.2);
+      }
+    }
+    if (pathRevealT >= PATH_REVEAL_DUR || freePathHidden.size === 0) {
+      if (freePathHidden.size > 0) { freePathHidden.clear(); changed = true; }
+      pathRevealState = 'shown';
+    }
+    if (changed) markTilesDirty();
   }
-  if (pathRevealState === 'waiting' || introOn) target = 0;
-  if (pathRevealState === 'revealing') pathOpacityCur = target;
-  else pathOpacityCur += (target - pathOpacityCur) * Math.min(1, dt * 6);
-  const front = pathRevealFront();
-  pathLineMat.uniforms.uOpacity.value = pathOpacityCur;
-  pathLineMat.uniforms.uReveal.value = front;
-  pathArrowMat.opacity = pathOpacityCur * 0.95;
-  for (const c of pathPreview.children) if (c.userData && c.userData.pathD !== undefined) c.visible = c.userData.pathD <= front;
-  updatePathRevealTiles(front, pathOpacityCur, t);
-  pathPreview.visible = mobPaths.length > 0 && pathOpacityCur > 0.02 && front >= 0;
 }
 
 // ---------- 視覺升級：頭頂標籤依距離淡出 + Lv1 砲台標籤規則 ----------
@@ -4328,12 +4193,23 @@ function syncTiles(m, animate) {
     canyonWalls = new Set(m.canyonWalls || []);
     rebuildCanyonMeshes();
   }
+  if (Array.isArray(m.freePathTiles)) {
+    freePathTiles = new Set(m.freePathTiles);
+    for (const k of [...freePathHidden]) if (!freePathTiles.has(k)) freePathHidden.delete(k);
+  }
+  if (Array.isArray(m.freePathOrder)) freePathOrder = [...m.freePathOrder];
   if (m.playerTiles) {
     const next = new Set(m.playerTiles);
     for (const k of next) if (!playerTiles.has(k)) { const [gx, gz] = k.split(',').map(Number); addExpansionTile(gx, gz, animate); }
     for (const k of pendingTiles.keys()) next.add(k);
     for (const k of [...playerTiles]) if (!next.has(k)) tileMeshes.delete(k);
     playerTiles = next;
+    for (const [k, rec] of tileMeshes) {
+      if (playerTiles.has(k)) {
+        const want = freePathTiles.has(k) ? 'freepath' : (rec.kind === 'freepath' ? 'expansion' : rec.kind);
+        if (rec.kind !== want) rec.kind = want;
+      }
+    }
     markTilesDirty();
   }
   buildInitialTiles();
@@ -4347,7 +4223,7 @@ function applyGame(m) {
   if (Array.isArray(m.islands)) gs.islands = m.islands;
   if (Array.isArray(m.islandLayout)) applyMonsterIslandLayout(m.islandLayout);
   if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds);
-  if (m.monsterTiles || m.playerTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
+  if (m.monsterTiles || m.playerTiles || m.freePathTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
   if (m.paths && typeof m.paths === 'object') setMobPaths(Object.values(m.paths).filter(Boolean));
   else if (m.path !== undefined) setMobPath(m.path);
@@ -4417,8 +4293,8 @@ function updateTopHud() {
     return byStage || null;
   })();
   if (hubActive()) { badge.textContent = hub.phase === 'launching' ? '🚀 出征倒數中' : '🏝️ 主城安全島'; info = '面向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心按 [E] 互動'; }
-  else if (gs.crystalState === 'dormant') { badge.textContent = (stHud ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：沉睡中'; info = '按 B 進建造模式，用 [4] 擴建地板連到怪物水晶'; }
-  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '按 [G] 開始' + (stHud ? stHud.short : '無盡模式'); }
+  else if (gs.crystalState === 'dormant') { badge.textContent = (stHud ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：沉睡中'; info = '路徑尚未連通：按 [B] 用 [4] 鋪地板連到怪物水晶'; }
+  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '已鋪好預設路徑，按 [B] 蓋塔或擴建 · 按 [G] 開始' + (stHud ? stHud.short : '無盡模式'); }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
     const sideTag = gs.unlockedIslands > 1 ? ' · ' + gs.unlockedIslands + '邊出怪' : '';
     badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short : '無盡模式') + ' · 第 ' + gs.endlessWave + ' 波' + (stHud && stHud.waves ? ' / ' + stHud.waves : '') + sideTag;
@@ -4600,10 +4476,18 @@ function handle(m) {
       pendingTiles.delete(rk);
       playerTiles.delete(rk);
       if (tileMeshes.delete(rk)) markTilesDirty();
+      if (Array.isArray(m.freePathTiles)) freePathTiles = new Set(m.freePathTiles);
+      else freePathTiles.delete(rk);
+      freePathHidden.delete(rk);
       applyGame(m);
-      if (m.floorRefund) updateFloorQuotaHud(m.floorRefund);
-      audio.playSfx('quotaGain');
-      showMsg(m.by === me.id ? ('拆除地板（退還 +' + (m.floorRefund || 1) + ' 地板建材）') : '有人拆除了一塊地板（退還 +1 建材）');
+      if (m.wasFreePath) {
+        audio.playSfx('placeTile');
+        showMsg(m.by === me.id ? '已拆除系統起始路（免費路徑不退建材）' : '有人拆除了一塊系統起始路（不退建材）');
+      } else {
+        if (m.floorRefund) updateFloorQuotaHud(m.floorRefund);
+        audio.playSfx('quotaGain');
+        showMsg(m.by === me.id ? ('拆除地板（退還 +' + (m.floorRefund || 1) + ' 地板建材）') : '有人拆除了一塊地板（退還 +1 建材）');
+      }
       break;
     }
     case 'tile_remove_rejected': audio.playSfx('buildReject'); showMsg(m.reason); break;
@@ -4959,7 +4843,7 @@ function handle(m) {
       if (!(stageIntro && stageIntro.isActive())) startPathReveal();
       audio.playSfx('victory');
       const mine = (m.supplies || []).find((s) => s.id === me.id);
-      showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！鋪地板連通怪物水晶後按 [G] 開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
+      showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！已鋪好預設路徑，可按 [B] 蓋塔或擴建，按 [G] 開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
       break;
     }
     case 'stage_victory': {
@@ -4986,6 +4870,7 @@ function handle(m) {
     }
     case 'hub_returned': {
       if (stageIntro && stageIntro.isActive()) stageIntro.abort();
+      freePathTiles.clear(); freePathOrder = []; freePathHidden.clear(); pathRevealState = 'idle';
       clearRandomEventUi();
       closeSeedPanel(); hideHarvestModal(); cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
       myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
@@ -8385,7 +8270,7 @@ function updateHubBanner() {
   if (hub.phase === 'launching') {
     const st = STAGES[hub.launchStage] || STAGES.endless;
     title = '即將前往 ' + st.icon + ' ' + st.name + ' — ' + Math.max(1, Math.ceil(launchLeftNow())) + ' 秒後出征！';
-    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡 · ' : '') + '倒數結束後怪物島升起，鋪地板連通怪物水晶並按 [G] 開戰';
+    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡 · ' : '') + '倒數結束後怪物島升起並自動鋪好預設路徑，按 [B] 蓋塔、按 [G] 開戰';
     cancel = true;
   } else if (hub.phase === 'combat' && hub.retreatVotes.length) {
     title = '🏠 返回主城投票：' + hub.retreatVotes.length + ' 人同意';
@@ -9300,7 +9185,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ state: pathRevealState, visible: pathPreview.visible, opacity: +pathOpacityCur.toFixed(3), tiles: pathRevealTiles.length, tilesVisible: pathRevealTiles.filter((t) => t.mesh.visible).length, introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------
@@ -10612,11 +10497,11 @@ starterGuideEl.className = 'hidden';
 document.body.appendChild(starterGuideEl);
 let starterGuideSkipped = false, starterGuideSig = '', starterGuideHideTimer = 0;
 function starterGuideSteps() {
-  const linked = gs.crystalState === 'ready' || gs.crystalState === 'active' || !!gs.allIslandsConnected;
+  const started = gs.crystalState === 'active' || gs.crystalState === 'shattered' || gs.endlessWave >= 1;
   return [
-    { done: linked, text: '鋪地板連到怪物水晶' },
-    { done: !!cropState.seedId, text: '種下發芽種子' },
     { done: towerViews.size >= 1, text: '蓋 1 座防禦塔備戰' },
+    { done: !!cropState.seedId, text: '種下發芽種子' },
+    { done: started, text: '按 [G] 正式開戰' },
   ];
 }
 function updateStarterGuide() {

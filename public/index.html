@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222q" />
-<link rel="stylesheet" href="/codex.css?v=20261222q" />
+<link rel="stylesheet" href="/style.css?v=20261222r" />
+<link rel="stylesheet" href="/codex.css?v=20261222r" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222p", "/audio.js": "/audio.js?v=20261222q", "/icons.js": "/icons.js?v=20261222q", "/avatar-models.js": "/avatar-models.js?v=20261222q", "/shop-3d.js": "/shop-3d.js?v=20261222q", "/shared/progression.js": "/shared/progression.js?v=20261222q", "/profile-ui.js": "/profile-ui.js?v=20261222q", "/stage-intro.js": "/stage-intro.js?v=20261222q", "/soldier-models.js": "/soldier-models.js?v=20261222q" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222r", "/audio.js": "/audio.js?v=20261222r", "/icons.js": "/icons.js?v=20261222r", "/avatar-models.js": "/avatar-models.js?v=20261222r", "/shop-3d.js": "/shop-3d.js?v=20261222r", "/shared/progression.js": "/shared/progression.js?v=20261222r", "/profile-ui.js": "/profile-ui.js?v=20261222r", "/stage-intro.js": "/stage-intro.js?v=20261222r", "/soldier-models.js": "/soldier-models.js?v=20261222r" } }
 </script>
 </head>
 <body>
@@ -107,7 +107,7 @@
     <button class="slot bslot" type="button" data-slot="1" data-build="ice" title="寒冰塔"><kbd>2</kbd><span class="slotIco" data-ico="frost"></span><span class="slotStat price" data-price="slot1">$140</span></button>
     <button class="slot bslot" type="button" data-slot="2" data-build="cannon" title="加農砲"><kbd>3</kbd><span class="slotIco" data-ico="cannon"></span><span class="slotStat price" data-price="slot2">$190</span></button>
     <span class="hotDiv"></span>
-    <button class="slot bslot" type="button" data-build="floor" title="擴建地板（消耗 1 地板建材，拆掉 100% 退還）"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat floorCnt" id="buildFloorQuota">28塊</span></button>
+    <button class="slot bslot" type="button" data-build="floor" title="擴建地板（消耗 1 地板建材，自鋪地板拆掉 100% 退還）"><kbd>4</kbd><span class="slotIco" data-ico="tile_add"></span><span class="slotStat floorCnt" id="buildFloorQuota">28塊</span></button>
     <button class="slot bslot" type="button" data-build="remove" title="拆地板（100% 退還地板建材）"><kbd>5</kbd><span class="slotIco" data-ico="tile_remove"></span><span class="slotStat">拆+1</span></button>
     <button class="slot bslot" type="button" data-build="removeTower" title="拆砲台（退 70%）"><kbd>6</kbd><span class="slotIco" data-ico="tower_dismantle"></span><span class="slotStat">拆塔</span></button>
     <button class="exitBadge" id="buildExitBtn" type="button" title="離開建造模式 [B]"><kbd>B</kbd>✕</button>
@@ -408,7 +408,7 @@
   <div class="card loginCard">
     <div class="loginEmblem" data-ico="crystal"></div>
     <h1>方塊小島 · 動作塔防</h1>
-    <p>多人合作 · 擴建地板連通怪物水晶 · 守住核心</p>
+    <p>多人合作 · 鋪路布防守衛核心 · 挑戰怪物水晶</p>
     <div class="authTabs">
       <button id="tabLogin" type="button" class="authTab active">登入</button>
       <button id="tabRegister" type="button" class="authTab">註冊新帳號</button>
@@ -479,10 +479,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222q"></script>
-<script type="module" src="/mount-models.js?v=20261222q"></script>
-<script type="module" src="/crop-models.js?v=20261222q"></script>
-<script type="module" src="/game.js?v=20261222q"></script>
-<script type="module" src="/codex.js?v=20261222q"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222r"></script>
+<script type="module" src="/mount-models.js?v=20261222r"></script>
+<script type="module" src="/crop-models.js?v=20261222r"></script>
+<script type="module" src="/game.js?v=20261222r"></script>
+<script type="module" src="/codex.js?v=20261222r"></script>
 </body>
 </html>

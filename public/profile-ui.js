@@ -640,8 +640,14 @@ function handleTechTreeClick(el) {
     techViewTower = LOADOUT_TOWERS[(i + d + LOADOUT_TOWERS.length) % LOADOUT_TOWERS.length];
     audio.playSfx('uiClick'); renderActiveProfile(); return;
   }
+  if (act === 'up') {
+    if (onTowerTechCallback) onTowerTechCallback('upgrade', techViewTower, el.dataset.node);
+    return;
+  }
   if (act === 'node') {
-    if (el.classList.contains('locked') || el.classList.contains('maxed') || el.classList.contains('poor')) { audio.playSfx('uiClick'); return; }
+    const nid = el.dataset.node;
+    techSelNode = nid;
+    if (el.classList.contains('locked') || el.classList.contains('maxed') || el.classList.contains('poor')) { audio.playSfx('uiClick'); renderActiveProfile(); return; }
     if (onTowerTechCallback) onTowerTechCallback('upgrade', techViewTower, el.dataset.node);
     return;
   }
@@ -651,6 +657,14 @@ function handleTechTreeClick(el) {
     if (onTowerTechCallback) onTowerTechCallback('reset', techViewTower);
   }
 }
+let techSelNode = null;
+let techSelTower = null;
+function ttRingSvg(frac, size) {
+  const r = size / 2 - 5, c = 2 * Math.PI * r, cx = size / 2;
+  return '<svg class="rtRing" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" class="rtRingBg"/>'
+    + (frac > 0 ? '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" class="rtRingFg" stroke-dasharray="' + (c * Math.min(1, frac)).toFixed(2) + ' ' + c.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>' : '')
+    + '</svg>';
+}
 function renderTowerTechTree(p, tk) {
   const tr = TOWER_TECH_TREES[tk];
   const def = TOWER_DEFS[tk] || { name: tk };
@@ -658,7 +672,9 @@ function renderTowerTechTree(p, tk) {
   const m = techMetaOf(p, tk);
   const t1Inv = towerTechTierInvested(tk, m.nodes, 1);
   const t2Inv = towerTechTierInvested(tk, m.nodes, 2);
-  const nodeHtml = (n, cls) => {
+  const all = [tr.t1[0], tr.t1[1], tr.t2.a, tr.t2.b, tr.t3];
+  const info = {};
+  for (const n of all) {
     const r = m.nodes[n.id] || 0;
     let state = 'ok', note = '';
     if (n.tier === 2) {
@@ -670,22 +686,51 @@ function renderTowerTechTree(p, tk) {
       if (m.level < TOWER_TECH_TIER3_META_LV) { state = 'locked'; note = '🔒 需場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' 解鎖'; }
       else if (t2Inv < TOWER_TECH_TIER3_REQ) { state = 'locked'; note = '🔒 需第 2 層流派投入 ' + TOWER_TECH_TIER3_REQ + ' 點'; }
     }
-    if (state === 'ok' && r >= n.maxRank) { state = 'maxed'; note = '✅ 已滿級'; }
+    if (state === 'ok' && r >= n.maxRank) { state = 'maxed'; note = '★ 已滿級'; }
     else if (state === 'ok' && m.avail < n.cost) { state = 'poor'; note = '✨ 科技點不足'; }
     else if (state === 'ok') note = r > 0 ? '點擊升級 ▲' : '點擊學習 ▲';
-    const chosen = n.tier === 2 && r > 0 ? ' chosen' : '';
-    const pips = Array.from({ length: n.maxRank }, (_, i) => '<i class="' + (i < r ? 'on' : '') + '"></i>').join('');
-    return '<button type="button" class="ttNode t' + n.tier + ' ' + state + chosen + ' ' + cls + '" data-tt="node" data-node="' + n.id + '">'
-      + '<div class="ttNodeTop"><span class="ttIco">' + n.icon + '</span><b>' + esc(n.name) + '</b><span class="ttRank">' + r + '/' + n.maxRank + '</span></div>'
-      + '<div class="ttPips">' + pips + '</div>'
-      + '<div class="ttDesc">' + esc(n.desc) + '</div>'
-      + '<div class="ttFoot"><span>' + (n.cost > 1 ? '每級 ' + n.cost + ' 點' : '每級 1 點') + '</span><span class="ttNote">' + note + '</span></div>'
-      + '</button>';
+    info[n.id] = { n, r, state, note };
+  }
+  if (techSelTower !== tk || !all.some((n) => n.id === techSelNode)) {
+    techSelTower = tk;
+    techSelNode = (all.find((n) => (m.nodes[n.id] || 0) > 0) || tr.t1[0]).id;
+  }
+  const pos = { [tr.t1[0].id]: [17, 19], [tr.t1[1].id]: [83, 19], [tr.t2.a.id]: [17, 50], [tr.t2.b.id]: [83, 50], [tr.t3.id]: [50, 80] };
+  const nodeHtml = (n, tag) => {
+    const { r, state } = info[n.id];
+    const chosen = n.tier === 2 && r > 0;
+    const size = n.tier === 3 ? 70 : n.tier === 2 ? 60 : 56;
+    const shape = n.tier === 2 ? '<span class="rtShape rtDiamond"></span>' : '<span class="rtShape rtCircle"></span>';
+    const [x, y] = pos[n.id];
+    return '<button type="button" class="rtNode ttRn t' + n.tier + ' ' + (n.tier === 2 ? 'rtBranch' : 'rtMain') + ' ' + state + (r > 0 ? ' lit' : '') + (chosen ? ' chosen' : '') + (techSelNode === n.id ? ' sel' : '') + '" data-tt="node" data-node="' + n.id + '" style="left:' + x + '%;top:' + y + '%" title="' + esc(n.name) + '：' + esc(n.desc) + '">'
+      + '<span class="rtBadge" style="width:' + size + 'px;height:' + size + 'px">' + (n.tier === 3 ? '<span class="ttHalo"></span>' : '') + ttRingSvg(r / n.maxRank, size)
+      + shape + '<span class="rtIco">' + n.icon + (state === 'locked' ? '<span class="ttLockIco">🔒</span>' : '') + '</span>'
+      + (techSelNode === n.id ? '<span class="rtSelRing"></span>' : '') + '</span>'
+      + '<span class="rtTag">' + tag + '</span><span class="rtName">' + esc(n.name) + '</span><span class="rtLv' + (r > 0 ? ' on' : '') + '">' + r + '/' + n.maxRank + '</span></button>';
   };
+  const lit = (cond, d) => cond
+    ? '<path d="' + d + '" class="rtLinkGlow"/><path d="' + d + '" class="rtLinkLit"/>'
+    : '<path d="' + d + '" class="rtLinkDim"/>';
+  const ra = m.nodes[tr.t2.a.id] || 0, rb = m.nodes[tr.t2.b.id] || 0, r3 = m.nodes[tr.t3.id] || 0;
+  const t1a = m.nodes[tr.t1[0].id] || 0, t1b = m.nodes[tr.t1[1].id] || 0;
+  const t2Open = t1Inv >= TOWER_TECH_TIER2_REQ;
+  const links = lit(t1a > 0 && t2Open, 'M170 262 L170 420')
+    + lit(t1b > 0 && t2Open, 'M830 262 L830 420')
+    + lit(ra > 0, 'M170 585 C170 660 440 640 462 652')
+    + lit(rb > 0, 'M830 585 C830 660 560 640 538 652')
+    + (ra === 0 && rb === 0 ? lit(false, 'M170 585 C170 660 440 640 462 652') + lit(false, 'M830 585 C830 660 560 640 538 652') : '');
+  const sel = info[techSelNode];
+  const sn = sel.n;
+  const selTag = sn.tier === 1 ? '第 1 層 · 基礎強化' : sn.tier === 2 ? '第 2 層 · 流派 ' + sn.branch.toUpperCase() : '第 3 層 · 終極專精';
+  let upBtn;
+  if (sel.state === 'maxed') upBtn = '<button type="button" class="rtUpBtn" disabled>★ 已滿級</button>';
+  else if (sel.state === 'locked') upBtn = '<button type="button" class="rtUpBtn" disabled>' + sel.note + '</button>';
+  else if (sel.state === 'poor') upBtn = '<button type="button" class="rtUpBtn" disabled>✨ 科技點不足<small>需要 ' + sn.cost + ' 點</small></button>';
+  else upBtn = '<button type="button" class="rtUpBtn ttUp" data-tt="up" data-node="' + sn.id + '">⬆ ' + (sel.r > 0 ? '升級' : '學習') + '（' + sn.cost + ' 點）</button>';
   const b = computeTowerPersonalTechBonus(tk, m.nodes);
   const lines = describeTowerPersonalTech(b);
   const idx = LOADOUT_TOWERS.indexOf(tk);
-  return '<div class="ttWrap" data-tt-tower="' + tk + '">'
+  return '<div class="ttWrap runTree ttRun" data-tt-tower="' + tk + '" style="--cc:#a78bfa">'
     + '<div class="ttHead">'
     + '<button type="button" class="ttBack" data-tt="back">◀ 返回列表</button>'
     + '<button type="button" class="ttNav" data-tt="nav" data-dir="-1" title="上一座">‹</button>'
@@ -695,12 +740,23 @@ function renderTowerTechTree(p, tk) {
     + '<span class="ttTp">✨ 可用科技點 ' + m.avail + ' 點</span>'
     + '<button type="button" class="ttReset' + (m.spent ? '' : ' off') + '" data-tt="reset">🔄 免費洗點' + (m.spent ? '（返還 ' + m.spent + '）' : '') + '</button>'
     + '</div>'
-    + '<div class="ttTier"><div class="ttTierLabel">第 1 層 · 基礎強化<span>已投入 ' + t1Inv + ' 點</span></div><div class="ttRow two">' + nodeHtml(tr.t1[0], '') + nodeHtml(tr.t1[1], '') + '</div></div>'
-    + '<div class="ttLink"><i></i><span>第 1 層累計投入 ≥ ' + TOWER_TECH_TIER2_REQ + ' 點解鎖</span><i></i></div>'
-    + '<div class="ttTier"><div class="ttTierLabel">第 2 層 · 流派二選一（互斥）<span>已投入 ' + t2Inv + ' 點</span></div><div class="ttRow two vs"><div class="ttSide">A</div>' + nodeHtml(tr.t2.a, 'brA') + '<div class="ttVs">VS</div>' + nodeHtml(tr.t2.b, 'brB') + '<div class="ttSide">B</div></div></div>'
-    + '<div class="ttLink"><i></i><span>場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' ＋ 第 2 層投入 ≥ ' + TOWER_TECH_TIER3_REQ + ' 點解鎖</span><i></i></div>'
-    + '<div class="ttTier"><div class="ttTierLabel">第 3 層 · 終極專精<span>耗 2 點</span></div><div class="ttRow one">' + nodeHtml(tr.t3, '') + '</div></div>'
-    + '<div class="ttSummary">' + (b.active ? ('📜 目前生效：<b>' + esc(towerTechSummaryTitle(b)) + '</b> · ' + lines.map(esc).join('、')) : '📜 尚未投入科技點：點擊上方節點開始配置這座塔的流派') + '</div>'
+    + '<div class="rtCanvas ttCanvas">'
+    + '<div class="ttTierChip" style="top:17%">第 1 層<br><small>基礎強化 · 投入 ' + t1Inv + '</small></div>'
+    + '<div class="ttTierChip" style="top:48%">第 2 層<br><small>流派二選一 · 投入 ' + t2Inv + '</small></div>'
+    + '<div class="ttTierChip ttTierChip3" style="top:80%">第 3 層<br><small>終極專精 · 耗 2 點</small></div>'
+    + '<svg class="rtLinks" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">' + links + '</svg>'
+    + nodeHtml(tr.t1[0], '基礎 A') + nodeHtml(tr.t1[1], '基礎 B')
+    + nodeHtml(tr.t2.a, '流派 A') + nodeHtml(tr.t2.b, '流派 B')
+    + nodeHtml(tr.t3, '終極')
+    + '</div>'
+    + '<div class="rtBar ttBar">'
+    + '<div class="rtSelInfo"><span class="rtSelBadge">' + sn.icon + '</span><div class="rtSelTxt"><b>' + esc(sn.name) + '</b> <small>' + selTag + ' · ' + sel.r + '/' + sn.maxRank + '</small>'
+    + '<div class="rtCur"><span class="rtLbl">效果</span><span class="rtStat">' + esc(sn.desc) + '</span></div>'
+    + '<div class="rtNxt"><span class="rtLbl">狀態</span><span class="ttSelNote ' + sel.state + '">' + sel.note + '</span> · ' + (sn.cost > 1 ? '每級 ' + sn.cost + ' 點' : '每級 1 點') + '</div></div></div>'
+    + '<div class="rtBarRight">' + upBtn + '</div>'
+    + '</div>'
+    + '<div class="ttSummary">' + (b.active ? ('📜 目前生效：<b>' + esc(towerTechSummaryTitle(b)) + '</b> · ' + lines.map(esc).join('、')) : '📜 尚未投入科技點：點擊上方節點或下方按鈕開始配置這座塔的流派') + '</div>'
+   
     + '</div>';
 }
 

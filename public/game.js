@@ -7503,33 +7503,45 @@ function renderTowerInspector() {
   const maxed = tv.level >= TOWER_MAX_LEVEL;
   const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech, !!tv.onHighland, tv.branch || null, tv.personalTech || null);
   const nextSt = withWg(nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0);
+  // 🗼 [E] 面板同步伺服器的場外等級加成（每級 +1.5%：傷害／士兵與盟友能力／挖礦產金）
+  const metaK = 1 + (metaLvOf(tv) - 1) * 0.015;
+  const withMeta = (x) => {
+    if (!x || metaK <= 1) return x;
+    const o = { ...x };
+    if (typeof o.damage === 'number') o.damage = +(o.damage * metaK).toFixed(2);
+    if (o.soldierHp) o.soldierHp = Math.round(o.soldierHp * metaK);
+    if (o.soldierDmg) o.soldierDmg = +(o.soldierDmg * metaK).toFixed(2);
+    if (o.mineGold) o.mineGold = +(o.mineGold * metaK).toFixed(2);
+    return o;
+  };
   const hc = hammerCount();
   const refundRate = computeTechBonuses(meta.techTree).refundRate;
   const refundGold = Math.round((tv.paidCost || def.cost || 0) * refundRate);
 
   const tierLabel = st.allyTier === 'paladin' ? '👑 聖騎士' : st.allyTier === 'blademaster' ? '⚔️ 雙持劍士' : '🛡️ 盾衛';
+  const stM = withMeta(st), nextStM = nextSt ? withMeta(nextSt) : null;
   const statCards = tv.type === 'miner'
     ? [
-        ['基礎產金', (st.mineGold || 14) + 'G / 次'],
-        ['採礦冷卻', (st.cooldown || 5.5).toFixed(2) + ' 秒'],
+        ['基礎產金', (stM.mineGold || 14) + 'G / 次'],
+        ['採礦冷卻', (stM.cooldown || 5.5).toFixed(2) + ' 秒'],
         ['金礦加成', tv.mineBoosted ? '✅ ×2 生效中' : '靠近金礦 ×2'],
-        ['建材機率', Math.round((st.oreFloorChance || 0.45) * 100) + '% (+' + (st.oreFloorAmount || 1) + ')'],
+        ['建材機率', Math.round((stM.oreFloorChance || 0.45) * 100) + '% (+' + (stM.oreFloorAmount || 1) + ')'],
       ]
     : tv.type === 'summoner'
     ? [
         ['當前兵種', tierLabel],
-        ['盟友上限', (st.soldierCount || 3) + ' 名（逆推）'],
-        ['盟友血量', st.soldierHp],
-        ['盟友傷害', st.soldierDmg],
+        ['盟友上限', (stM.soldierCount || 3) + ' 名（逆推）'],
+        ['盟友血量', stM.soldierHp],
+        ['盟友傷害', stM.soldierDmg],
       ]
     : tv.type === 'barracks'
     ? [
-        ['士兵數量', st.soldierCount + ' 名'],
-        ['士兵血量', st.soldierHp],
-        ['士兵傷害', st.soldierDmg],
-        ['攻擊速度', (1 / st.soldierAtkCd).toFixed(2) + '/秒'],
-        ['暴擊率 / 暴傷', Math.round(st.critChance * 100) + '% / ×' + st.critMult],
-        ['近戰反傷', Math.round(st.thornsPct * 100) + '%'],
+        ['士兵數量', stM.soldierCount + ' 名'],
+        ['士兵血量', stM.soldierHp],
+        ['士兵傷害', stM.soldierDmg],
+        ['攻擊速度', (1 / stM.soldierAtkCd).toFixed(2) + '/秒'],
+        ['暴擊率 / 暴傷', Math.round(stM.critChance * 100) + '% / ×' + stM.critMult],
+        ['近戰反傷', Math.round(stM.thornsPct * 100) + '%'],
       ]
     : tv.type === 'aura'
     ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech, tv.branch || null, tv.personalTech || null); return [
@@ -7541,12 +7553,12 @@ function renderTowerInspector() {
         ['塔等級', 'Lv.' + tv.level],
       ]; })()
     : [
-        ['攻擊傷害', st.damage],
-        ['攻擊速度', st.aps + '/秒'],
-        ['攻擊射程', st.globalRange ? '全圖' : st.range],
-        ['暴擊率', Math.round(st.critChance * 100) + '%'],
-        ['暴擊傷害', '×' + st.critMult],
-        tv.type === 'cannon' || st.splash > 0 ? ['濺射半徑', st.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(st.slow * 100) + '%'] : tv.type === 'tesla' ? ['電弧連鎖', (3 + (st.synergies.includes('storm_chain') ? 2 : 0)) + ' 名'] : ['攻擊間隔', st.cooldown + 's']),
+        ['攻擊傷害', stM.damage],
+        ['攻擊速度', stM.aps + '/秒'],
+        ['攻擊射程', stM.globalRange ? '全圖' : stM.range],
+        ['暴擊率', Math.round(stM.critChance * 100) + '%'],
+        ['暴擊傷害', '×' + stM.critMult],
+        tv.type === 'cannon' || stM.splash > 0 ? ['濺射半徑', stM.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(stM.slow * 100) + '%'] : tv.type === 'tesla' ? ['電弧連鎖', (3 + (stM.synergies.includes('storm_chain') ? 2 : 0)) + ' 名'] : ['攻擊間隔', stM.cooldown + 's']),
       ];
 
   let gearHtml = '';
@@ -7576,12 +7588,12 @@ function renderTowerInspector() {
   else if (!hc) upSub = '沒有強化鎚：本次改花 💰120G 升級（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < 120 ? '，金幣不足' : '');
   else {
     const previews = tv.type === 'miner'
-      ? ['產金 ' + st.mineGold + '→' + nextSt.mineGold + 'G', '冷卻 ' + st.cooldown + '→' + nextSt.cooldown + '秒']
+      ? ['產金 ' + stM.mineGold + '→' + nextStM.mineGold + 'G', '冷卻 ' + stM.cooldown + '→' + nextStM.cooldown + '秒']
       : tv.type === 'summoner'
-      ? ['盟友血 ' + st.soldierHp + '→' + nextSt.soldierHp, '盟友傷 ' + st.soldierDmg + '→' + nextSt.soldierDmg]
+      ? ['盟友血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '盟友傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
       : tv.type === 'barracks'
-      ? ['士兵血 ' + st.soldierHp + '→' + nextSt.soldierHp, '士兵傷 ' + st.soldierDmg + '→' + nextSt.soldierDmg]
-      : ['傷害 ' + st.damage + '→' + nextSt.damage, '攻速 ' + st.aps + '→' + nextSt.aps + '/秒', '射程 ' + (st.globalRange ? '全圖' : st.range + '→' + nextSt.range)];
+      ? ['士兵血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '士兵傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
+      : ['傷害 ' + stM.damage + '→' + nextStM.damage, '攻速 ' + stM.aps + '→' + nextStM.aps + '/秒', '射程 ' + (stM.globalRange ? '全圖' : stM.range + '→' + nextStM.range)];
     upSub = '使用強化鎚 ×1（持有 ×' + hc + '） · ' + previews.join(' · ');
   }
 

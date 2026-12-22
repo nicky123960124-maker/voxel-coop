@@ -3364,3 +3364,12 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 #autoClaimToast .acToastGears { margin-top: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 #autoClaimToast .acGear { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--rc, #e2e8f0); border: 1px solid var(--rc, #e2e8f0); background: rgba(255,255,255,.06); }
 #autoClaimToast .acGear.acNone { color: #94a3b8; border-color: #475569; }
+
+/* 🔎 準心／滑鼠指向特殊格子的用途介紹小卡 */
+#tileTip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; max-width: 300px; min-width: 190px; padding: 9px 12px 10px; border-radius: 12px; color: #e5e7eb; background: linear-gradient(160deg, rgba(17, 24, 39, 0.86), rgba(10, 14, 26, 0.8)); border: 1px solid color-mix(in srgb, var(--ttc, #a78bfa) 55%, transparent); box-shadow: 0 8px 26px rgba(0,0,0,.45), 0 0 18px color-mix(in srgb, var(--ttc, #a78bfa) 28%, transparent), inset 0 1px 0 rgba(255,255,255,.08); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s linear .16s; font-size: 12.5px; line-height: 1.45; }
+#tileTip.show { opacity: 1; visibility: visible; transition: opacity .14s ease; }
+#tileTip .ttHead { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#tileTip .ttIco { font-size: 16px; line-height: 1; filter: drop-shadow(0 0 6px var(--ttc, #a78bfa)); }
+#tileTip .ttHead b { color: #fff; font-size: 13.5px; letter-spacing: .02em; }
+#tileTip .ttTag { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; color: var(--ttc, #a78bfa); background: color-mix(in srgb, var(--ttc, #a78bfa) 16%, transparent); border: 1px solid color-mix(in srgb, var(--ttc, #a78bfa) 40%, transparent); }
+#tileTip .ttDesc { margin-top: 5px; color: #d1d5db; }

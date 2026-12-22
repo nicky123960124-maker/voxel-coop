@@ -1,3 +1,4 @@
+let tileTipReady = false; // 🔎 特殊格子小卡：模組初始化完成後才啟用（避免 tick 先跑到尚未初始化的變數）
 import * as THREE from 'three';
 // 📍 Ping 狀態提前宣告：模組載入期間若已開始遊戲迴圈也不會踩到 TDZ
 const pingMarkers = new Map();
@@ -18,7 +19,7 @@ import {
   gearUpgradeCost, gearDismantleValue, normalizeTowerGearBag, normalizeTowerGearEquipped,
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
-  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, STORM_ROD_RADIUS, LANTERN_RADIUS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
   TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
@@ -6981,6 +6982,7 @@ function updateCamera(dt = 0.016) {
 function tick() {
   if (me.id) { updateHubBanner(); if (hub.phase === 'victory' || hub.phase === 'gameover') updateStageResult(); }
   requestAnimationFrame(tick);
+  if (tileTipReady) updateTileTip();
   floatersThisFrame = 0;
   const dt = Math.min(0.05, clock.getDelta());
   elapsed += dt;
@@ -10745,3 +10747,164 @@ function refreshLevelsProfile(m) {
   if (m.diamonds !== undefined) patch.diamonds = m.diamonds;
   if (Object.keys(patch).length) updateOpenProfileData(patch);
 }
+
+// ==================== 🔎 準心／滑鼠指向特殊格子：用途介紹小卡 ====================
+const tileTipEl = (() => {
+  const el = document.createElement('div');
+  el.id = 'tileTip';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+  return el;
+})();
+let tileTipMouse = null;      // { x, y } 最近滑鼠位置（client 座標）
+let tileTipDirty = true;
+let tileTipLastCheck = 0;
+let tileTipSig = '';
+let tileTipShown = false;
+document.addEventListener('mousemove', (e) => { tileTipMouse = { x: e.clientX, y: e.clientY }; tileTipDirty = true; }, { passive: true });
+document.addEventListener('mouseleave', () => { tileTipMouse = null; tileTipDirty = true; });
+window.addEventListener('blur', () => { tileTipMouse = null; tileTipDirty = true; });
+
+const _ttO = new THREE.Vector3(), _ttD = new THREE.Vector3();
+function tileTipBlocked() {
+  if (!me.id || lobbyOpen || settingsOpen || invOpen || inspectTowerId || playerProfileOpen || tradeOpen || seedPanelOpen) return true;
+  if (typeof classPanelOpen === 'function' && classPanelOpen()) return true;
+  for (const id of ['harvestModal', 'stageResult', 'gearFusionPanel', 'seedPanel']) { const e = $(id); if (e && !e.classList.contains('hidden')) return true; }
+  if (stageIntro && stageIntro.isActive && stageIntro.isActive()) return true;
+  if (!locked) {
+    if (!tileTipMouse) return true;
+    const under = document.elementFromPoint(tileTipMouse.x, tileTipMouse.y);
+    if (under && under !== canvas) return true;
+  }
+  return false;
+}
+// 沿視線步進，找到第一個碰到地面（含高地／峽谷牆高度）的格子
+function tileTipPick(ndcX, ndcY) {
+  raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+  _ttO.copy(raycaster.ray.origin); _ttD.copy(raycaster.ray.direction);
+  let prevAbove = true;
+  for (let t = 0.3; t < 160; t += 0.18) {
+    const x = _ttO.x + _ttD.x * t, y = _ttO.y + _ttD.y * t, z = _ttO.z + _ttD.z * t;
+    const { gx, gz } = worldToTile(x, z);
+    const k = tkey(gx, gz);
+    let top = FLOOR_Y;
+    if (highlandTiles.has(k)) top = FLOOR_Y + HIGHLAND_BONUS_Y;
+    else if (canyonWalls.has(k)) top = FLOOR_Y + 4.6;
+    const c = tileToWorld(gx, gz);
+    const inside = Math.abs(x - c.x) <= TILE_SIZE / 2 && Math.abs(z - c.z) <= TILE_SIZE / 2;
+    if (inside && y <= top + 0.05 && prevAbove) return { gx, gz, k, x, z, t };
+    prevAbove = y > top + 0.05;
+    if (y < -20) break;
+  }
+  return null;
+}
+function tileTipInfo(hit) {
+  const k = hit.k;
+  const inStage = !hubActive();
+  const pct = (v) => Math.round(v * 100) + '%';
+  // 怪物水晶／出怪點
+  if (monsterTiles.has(k)) {
+    for (const v of monsterCrystalViews.values()) {
+      const isl = MONSTER_ISLANDS.find((m) => m.id === v.id);
+      if (isl && Math.max(Math.abs(isl.tile.gx - hit.gx), Math.abs(isl.tile.gz - hit.gz)) <= 2) {
+        return { icon: '🌀', name: (isl.id > 0 ? v.labelText : '怪物水晶') , tag: '出怪點', color: '#f87171',
+          desc: '怪物從這裡出生；鋪地板把這裡和中央核心連通後才能開戰，怪物會沿連通路徑前進。' };
+      }
+    }
+    return { icon: '🌀', name: '怪物島地面', tag: '出怪區', color: '#f87171', desc: '怪物出生的島嶼，不能在上面蓋塔或鋪設。' };
+  }
+  if (!inStage) return null;
+  // 中央沃土／發芽種子地塊
+  if (cropRoot && cropRoot.visible && Math.hypot(hit.x - CORE_POS.x, hit.z - CORE_POS.z) <= 2.1) {
+    let d = '開戰前靠近按 [E] 種下難度種子；作物隨波次成長，過關後回這裡按 [E] 收成專屬獎勵。';
+    if (cropState.seedId) d = (cropState.info && cropState.info.seedName ? cropState.info.seedName + ' · ' : '') + (hub.phase === 'harvest' ? '已成熟！靠近按 [E] 收成專屬獎勵。' : '成長 ' + (cropState.cropStage || 0) + '/4，過關後回這裡按 [E] 收成專屬獎勵。');
+    return { icon: '🌱', name: '中央沃土', tag: '種子地塊', color: '#86efac', desc: d };
+  }
+  // 遺跡引流閘門
+  if (hub.stage === 'ruins') {
+    const c0 = MONSTER_ISLANDS[0].tile;
+    const turns = c0.gx === 14 ? 0 : c0.gz === 14 ? 1 : c0.gx === -14 ? 2 : c0.gz === -14 ? 3 : 0;
+    let bgx = hit.gx, bgz = hit.gz;
+    for (let i = 0; i < (4 - turns) % 4; i++) { const nx = bgz; bgz = -bgx; bgx = nx; } // 轉回基準方位
+    hit._gate = bgx === 12 && (bgz === -2 || bgz === 2) ? bgz : 0;
+  }
+  if (hub.stage === 'ruins' && hit._gate) {
+    const side = hit._gate === -2 ? '左' : '右';
+    return { icon: '🚪', name: '遺跡引流閘門（' + side + '）', tag: '路徑機關', color: '#22d3ee',
+      desc: '花 ' + RUINS_GATE_COST + 'G 切換閘門，把怪物引導到左／右路線（冷卻 ' + Math.round(RUINS_GATE_COOLDOWN_MS / 1000) + ' 秒）。' };
+  }
+  // 金礦石
+  for (const o of mapState.goldOres || []) {
+    if (!o || o.broken) continue;
+    if (o.gx === hit.gx && o.gz === hit.gz) {
+      const radTiles = (TOWER_DEFS.miner.oreRadius || 6.0) / TILE_SIZE;
+      return { icon: '💎', name: '發光金礦石', tag: '資源', color: '#fde047',
+        desc: '附近 ' + radTiles + ' 格內蓋挖礦塔：產金 ×2 並有 ' + pct(TOWER_DEFS.miner.oreFloorChance || 0.45) + ' 機率掉地板建材。戰鬥中用技能或靠近按 [E] 敲 ' + (o.maxHp || 3) + ' 下可擊破，全隊得金幣。' };
+    }
+  }
+  // 詛咒沼澤
+  if ((mapState.curseTiles || []).includes(k)) {
+    return { icon: '🔮', name: '詛咒沼澤', tag: '特殊符文格', color: '#c084fc',
+      desc: '怪物經過時移速 -' + pct(CURSE_TILE_SLOW) + '，且受到的傷害 +' + pct(CURSE_TILE_VULN) + '。' };
+  }
+  // 超頻格
+  if ((mapState.overclockTiles || []).includes(k)) {
+    return { icon: '⚡', name: '金色超頻格', tag: '特殊地形', color: '#facc15',
+      desc: '蓋在上面的防禦塔攻速 +' + pct(OVERCLOCK_TILE_HASTE) + '。' };
+  }
+  // 高地
+  if (highlandTiles.has(k) || (mapState.randomHighlands || []).includes(k)) {
+    return { icon: '⛰️', name: '天然高地', tag: '高台', color: '#34d399',
+      desc: '蓋在上面的防禦塔射程 +' + pct(HIGHLAND_RANGE_BONUS) + '，站得更高視野更廣。' };
+  }
+  // 避雷柱
+  for (const r of mapState.stormRods || []) {
+    if (r.gx === hit.gx && r.gz === hit.gz) return { icon: '🌩️', name: '避雷柱', tag: '地圖機關', color: '#93c5fd', desc: '雷暴期間，' + STORM_ROD_RADIUS + ' 格內的防禦塔攻速 +' + pct(STORM_ROD_HASTE) + '。' };
+  }
+  // 提燈
+  for (const l of mapState.lanterns || []) {
+    if (l.gx === hit.gx && l.gz === hit.gz) return { icon: '🏮', name: '墓園提燈', tag: '地圖機關', color: '#fde68a', desc: '光圈 ' + LANTERN_RADIUS + ' 格內的怪物受到的傷害 +' + pct(LANTERN_VULN) + '。' };
+  }
+  // 免費石板路
+  if (freePathTiles.has(k) && playerTiles.has(k)) {
+    return { icon: '🪨', name: '免費石板路', tag: '系統鋪設', color: '#cbd5e1',
+      desc: '系統免費鋪好的最短路徑，不扣地板配額；鋪出替代繞路後可拆除（拆除不退配額）。' };
+  }
+  return null;
+}
+function hideTileTip() {
+  if (!tileTipShown) return;
+  tileTipShown = false;
+  tileTipEl.classList.remove('show');
+}
+function updateTileTip() {
+  const now = performance.now();
+  if (!locked && !tileTipDirty && now - tileTipLastCheck < 250) return;
+  if (now - tileTipLastCheck < 60) return;
+  tileTipLastCheck = now; tileTipDirty = false;
+  if (tileTipBlocked()) { hideTileTip(); return; }
+  let ndcX = 0, ndcY = 0, ax, ay;
+  const r = canvas.getBoundingClientRect();
+  if (locked) { ax = window.innerWidth / 2; ay = window.innerHeight / 2; }
+  else {
+    ax = tileTipMouse.x; ay = tileTipMouse.y;
+    ndcX = ((ax - r.left) / r.width) * 2 - 1;
+    ndcY = -((ay - r.top) / r.height) * 2 + 1;
+  }
+  const hit = tileTipPick(ndcX, ndcY);
+  const info = hit ? tileTipInfo(hit) : null;
+  if (!info) { hideTileTip(); return; }
+  const sig = info.name + '|' + info.desc;
+  if (sig !== tileTipSig) {
+    tileTipSig = sig;
+    tileTipEl.innerHTML = '<div class="ttHead"><span class="ttIco">' + info.icon + '</span><b>' + esc(info.name) + '</b><span class="ttTag">' + esc(info.tag) + '</span></div><div class="ttDesc">' + esc(info.desc) + '</div>';
+    tileTipEl.style.setProperty('--ttc', info.color);
+  }
+  const w = tileTipEl.offsetWidth || 260, h = tileTipEl.offsetHeight || 70;
+  let lx = ax + (locked ? 22 : 18), ly = ay + (locked ? 22 : 20);
+  if (lx + w > window.innerWidth - 8) lx = ax - w - 18;
+  if (ly + h > window.innerHeight - 8) ly = ay - h - 18;
+  tileTipEl.style.transform = 'translate(' + Math.round(Math.max(8, lx)) + 'px,' + Math.round(Math.max(8, ly)) + 'px)';
+  if (!tileTipShown) { tileTipShown = true; tileTipEl.classList.add('show'); }
+}
+tileTipReady = true;

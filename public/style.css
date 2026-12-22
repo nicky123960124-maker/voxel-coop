@@ -3980,6 +3980,18 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .wdIco { font-size: 32px; line-height: 1; margin-bottom: 8px; }
 .wdName { font-size: 17px; font-weight: 800; color: #ffffff; margin-bottom: 6px; }
 .wdDesc { font-size: 13px; line-height: 1.48; color: #cbd5e1; flex: 1; }
+.wdGold {
+  margin-top: 9px; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 17px; font-weight: 900; letter-spacing: 0.3px; color: #fef08a;
+  background: linear-gradient(90deg, rgba(234, 179, 8, 0.30), rgba(250, 204, 21, 0.12));
+  border: 1px solid rgba(250, 204, 21, 0.55); padding: 4px 11px; border-radius: 999px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.wdGold.wdGoldTop { color: #fff7c2; border-color: #facc15; box-shadow: 0 0 12px rgba(250, 204, 21, 0.35); }
+.wdGoldTag {
+  font-size: 10px; font-weight: 800; color: #422006; background: #facc15;
+  padding: 1px 6px; border-radius: 999px; margin-left: 2px;
+}
 .wdBonus {
   margin-top: 8px; font-size: 11px; font-weight: 700; color: #fde047;
   background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.28);

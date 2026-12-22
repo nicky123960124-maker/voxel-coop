@@ -1196,7 +1196,7 @@ export const TECH_NODES = {
   // 💰 經濟與刷寶
   gold: { tier: 1, id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '💰', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
   luck: { tier: 1, id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
-  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '波末賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.08, desc: '每波結束「三選一」金錢卡片獲得的金幣 +8% / 級' },
+  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '波末賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.08, desc: '每波結束「三選一」所有卡片附帶的金幣 +8% / 級' },
   e_refund: { tier: 2, id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
   e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
   e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
@@ -2706,15 +2706,50 @@ export const WAVE_DRAFT_CARDS = [
 ];
 export const WAVE_DRAFT_CARD_MAP = Object.fromEntries(WAVE_DRAFT_CARDS.map((c) => [c.id, c]));
 
-export function computeDraftGoldAmount(card, wave = 1, bountyPct = 0, overdrivePct = 0) {
-  if (!card || !card.baseGold) return 0;
+// 🎲 隨機金幣區間（v20261223n）：每張三選一卡片都附帶隨機金幣，讓玩家在「強效果 vs 多拿錢」之間權衡
+// 純金幣卡：基準的 100%~145%（最高區間）
+// 其他卡（地板／塔位／強化／升級／核心／特殊）：按稀有度縮放基準的 35%~95%；其中 18% 機率觸發「幸運高金」85%~120%
+export const DRAFT_GOLD_PURE_RANGE = [1.00, 1.45];
+export const DRAFT_GOLD_OTHER_RANGE = [0.35, 0.95];
+export const DRAFT_GOLD_LUCKY_RANGE = [0.85, 1.20];
+export const DRAFT_GOLD_LUCKY_CHANCE = 0.18;
+export const DRAFT_GOLD_RARITY_MULT = { common: 0.85, rare: 1.0, legendary: 1.2 };
+
+export function draftGoldBase(wave = 1) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
-  const raw = card.baseGold + w * (card.perWave || 0);
-  return Math.max(10, Math.round(raw * (1 + Math.max(0, Number(bountyPct) || 0)) * (1 + Math.max(0, Number(overdrivePct) || 0))));
+  return 130 + w * 28; // 以普通純金幣卡（補給資金）為基準
 }
 
-export function materializeDraftCard(card, wave = 1, bountyPct = 0, overdrivePct = 0) {
-  const gold = card.baseGold ? computeDraftGoldAmount(card, wave, bountyPct, overdrivePct) : 0;
+export function isPureGoldDraftCard(card) {
+  return !!(card && card.cat === 'econ' && card.baseGold);
+}
+
+// 骰出隨機倍率；回傳 { mult, lucky }
+export function rollDraftGoldMult(card, rng = Math.random) {
+  const r = typeof rng === 'function' ? rng : Math.random;
+  const lerp = (a, b) => a + (b - a) * Math.min(0.999999, Math.max(0, r()));
+  if (isPureGoldDraftCard(card)) return { mult: lerp(DRAFT_GOLD_PURE_RANGE[0], DRAFT_GOLD_PURE_RANGE[1]), lucky: false };
+  if (r() < DRAFT_GOLD_LUCKY_CHANCE) return { mult: lerp(DRAFT_GOLD_LUCKY_RANGE[0], DRAFT_GOLD_LUCKY_RANGE[1]), lucky: true };
+  return { mult: lerp(DRAFT_GOLD_OTHER_RANGE[0], DRAFT_GOLD_OTHER_RANGE[1]), lucky: false };
+}
+
+export function computeDraftGoldAmount(card, wave = 1, bountyPct = 0, overdrivePct = 0, mult = null) {
+  if (!card) return 0;
+  const w = Math.max(1, Math.floor(Number(wave) || 1));
+  const pure = isPureGoldDraftCard(card);
+  let raw;
+  if (pure) raw = card.baseGold + w * (card.perWave || 0);
+  else raw = draftGoldBase(w) * (DRAFT_GOLD_RARITY_MULT[card.rarity] || 1);
+  const m = (mult === null || mult === undefined || !Number.isFinite(Number(mult))) ? 1 : Number(mult);
+  raw *= m;
+  return Math.max(1, Math.round(raw * (1 + Math.max(0, Number(bountyPct) || 0)) * (1 + Math.max(0, Number(overdrivePct) || 0))));
+}
+
+export function materializeDraftCard(card, wave = 1, bountyPct = 0, overdrivePct = 0, rng = null) {
+  const pure = isPureGoldDraftCard(card);
+  let mult = 1, lucky = false;
+  if (typeof rng === 'function') { const rr = rollDraftGoldMult(card, rng); mult = rr.mult; lucky = rr.lucky; }
+  const gold = computeDraftGoldAmount(card, wave, bountyPct, overdrivePct, mult);
   const rMeta = WAVE_DRAFT_RARITIES[card.rarity] || WAVE_DRAFT_RARITIES.common;
   const bonusTags = [];
   if (gold > 0 && bountyPct > 0) bonusTags.push('波末賞金 +' + Math.round(bountyPct * 100) + '%');
@@ -2728,6 +2763,8 @@ export function materializeDraftCard(card, wave = 1, bountyPct = 0, overdrivePct
     icon: card.icon,
     name: card.name,
     gold,
+    pureGold: pure,
+    luckyGold: lucky,
     desc: typeof card.desc === 'function' ? card.desc({ gold }) : String(card.desc || ''),
     bonusNote: bonusTags.join(' · '),
   };
@@ -2786,5 +2823,5 @@ export function rollWaveDraftChoices(wave = 1, isBossWave = false, opts = {}) {
     const j = Math.floor(rng() * (i + 1));
     [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
   }
-  return chosen.map((c) => materializeDraftCard(c, w, bountyPct, overdrivePct));
+  return chosen.map((c) => materializeDraftCard(c, w, bountyPct, overdrivePct, rng));
 }

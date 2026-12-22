@@ -1947,10 +1947,12 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
   let needTowerSync = false;
   let needGameSync = false;
 
-  if (def.baseGold) {
-    const g = picked.gold || computeDraftGoldAmount(def, wave, techOf(p).bountyPct || 0, 0);
-    p.gold = (p.gold || 0) + g;
-    summary += '：+' + g + 'G';
+  // 每張卡都附帶骰出的隨機金幣（以發給玩家時骰出的 picked.gold 為準，不再重算、不重複疊加）
+  const cardGold = Math.max(0, Math.floor(Number(picked.gold) || 0)) || computeDraftGoldAmount(def, wave, techOf(p).bountyPct || 0, 0);
+  let totalGoldGained = cardGold;
+  if (cardGold > 0) {
+    p.gold = (p.gold || 0) + cardGold;
+    if (def.baseGold && def.cat === 'econ') summary += '：+' + cardGold + 'G';
   }
   if (def.floor) {
     const added = grantFloorQuota(def.floor);
@@ -1982,7 +1984,7 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
     }
     const missed = Math.max(0, def.freeUpgrades - upCount);
     const fbGold = missed * (def.fallbackGold || 160);
-    if (fbGold > 0) p.gold = (p.gold || 0) + fbGold;
+    if (fbGold > 0) { p.gold = (p.gold || 0) + fbGold; totalGoldGained += fbGold; }
     summary += upCount > 0 ? ('：免費升級 ' + upCount + ' 座防禦塔' + (fbGold > 0 ? ' ＋' + fbGold + 'G' : '')) : ('：無可升塔，折換 +' + fbGold + 'G');
     needTowerSync = true;
   }
@@ -2009,6 +2011,8 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
     summary += '：建塔／升塔費用 -' + Math.round(rb.buildDiscount * 100) + '%';
   }
 
+  if (!(def.baseGold && def.cat === 'econ') && cardGold > 0) summary += ' ＋🪙 ' + cardGold + 'G';
+
   if (needTowerSync) {
     recomputeAuras();
     broadcast({ type: 'towers_sync', towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
@@ -2023,6 +2027,8 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
     card: picked,
     auto: !!isAuto,
     summary,
+    cardGold,
+    goldGained: totalGoldGained,
     gold: Math.floor(p.gold || 0),
     floorQuota: game.floorQuota,
     floorQuotaMax: FLOOR_MAX_QUOTA,

@@ -11905,6 +11905,8 @@ function openWaveDraftModal(m) {
   const bossBadge = $('waveDraftBossBadge');
   if (bossBadge) bossBadge.classList.toggle('hidden', !m.isBossWave);
 
+  const goldVals = choices.map((c) => Math.floor(Number(c.gold) || 0));
+  const maxGold = Math.max(...goldVals), minGold = Math.min(...goldVals);
   cardsEl.innerHTML = choices.map((c, i) => {
     const rarCls = 'rarity-' + (c.rarity || 'common');
     return '<button type="button" class="waveDraftCard ' + rarCls + '" data-draft-card="' + esc(c.id) + '" style="--wd-c:' + esc(c.color || '#60a5fa') + '">'
@@ -11912,6 +11914,7 @@ function openWaveDraftModal(m) {
       + '<div class="wdIco">' + esc(c.icon || '✨') + '</div>'
       + '<div class="wdName">' + esc(c.name || '') + '</div>'
       + '<div class="wdDesc">' + esc(c.desc || '') + '</div>'
+      + (Number(c.gold) > 0 ? '<div class="wdGold' + (Number(c.gold) === maxGold && maxGold !== minGold ? ' wdGoldTop' : '') + '" title="選擇這張卡會立即獲得的金幣">🪙 +' + Math.floor(Number(c.gold)) + ' G' + (Number(c.gold) === maxGold && maxGold !== minGold ? '<span class="wdGoldTag">最多</span>' : '') + '</div>' : '')
       + (c.bonusNote ? '<div class="wdBonus">✨ ' + esc(c.bonusNote) + '</div>' : '')
       + '<div class="wdPickBtn">選擇此強化</div>'
       + '</button>';

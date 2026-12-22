@@ -658,9 +658,9 @@ function handleTechTreeClick(el) {
   }
   if (act === 'node') {
     const nid = el.dataset.node;
+    // 點節點只選取並顯示詳情；只有按「⬆ 升級」按鈕才真正升級
     techSelNode = nid;
-    if (el.classList.contains('locked') || el.classList.contains('maxed') || el.classList.contains('poor')) { audio.playSfx('uiClick'); renderActiveProfile(); return; }
-    if (onTowerTechCallback) onTowerTechCallback('upgrade', techViewTower, el.dataset.node);
+    audio.playSfx('uiClick'); renderActiveProfile();
     return;
   }
   if (act === 'reset') {

@@ -3956,7 +3956,7 @@ function runNodeHtml(key, x, y) {
   const n = runTechNodeInfo(key);
   const branch = key !== 'main';
   const size = branch ? 92 : 112;
-  return '<button type="button" class="rtNode' + (branch ? ' rtBranch rt' + key.toUpperCase() : ' rtMain') + (n.lv > 0 ? ' lit' : '') + (runTechSel === key ? ' sel' : '') + '" data-runnode="' + key + '" style="left:' + x + '%;top:' + y + '%" title="' + esc(n.name) + '（雙擊直接' + (n.lv === 0 && branch ? '學習' : '升級') + '）">'
+  return '<button type="button" class="rtNode' + (branch ? ' rtBranch rt' + key.toUpperCase() : ' rtMain') + (n.lv > 0 ? ' lit' : '') + (runTechSel === key ? ' sel' : '') + '" data-runnode="' + key + '" style="left:' + x + '%;top:' + y + '%" title="' + esc(n.name) + '（點選查看，按升級鈕' + (n.lv === 0 && branch ? '學習' : '升級') + '）">'
     + '<span class="rtBadge" style="width:' + size + 'px;height:' + size + 'px">' + runRingSvg(n.lv / n.max, size, size / 2 - 5)
     + (branch ? '<span class="rtShape rtDiamond"></span>' : '<span class="rtShape rtCircle"></span>')
     + '<span class="rtIco">' + n.icon + '</span>' + (runTechSel === key ? '<span class="rtSelRing"></span>' : '') + '</span>'
@@ -3993,7 +3993,7 @@ function runTechTreeHtml() {
     + '<div class="rtCur"><span class="rtLbl">目前效果</span>' + curTxt + '</div>'
     + '<div class="rtNxt"><span class="rtLbl">' + (sel.next ? (sel.lv === 0 && sel.key !== 'main' ? 'Lv.1 效果' : '下一級') : '狀態') + '</span>' + (sel.next ? sel.next.map((x) => '<span class="rtStat">' + esc(x) + '</span>').join('') : '★ 已達最高等級') + '</div></div></div>'
     + '<div class="rtBarRight"><span class="rtGold">💰 ' + Math.floor(me.gold || 0) + 'G</span>' + btn + '</div>'
-    + '</div><div class="rtTip">點選節點查看 · 雙擊節點直接升級</div></div>';
+    + '</div><div class="rtTip">點選節點查看 · 按升級鈕升級</div></div>';
 }
 function selectRunTechNode(key) {
   if (!['main', 'a', 'b'].includes(key)) return;
@@ -4026,10 +4026,6 @@ function bindRunTechEvents(root) {
   root.addEventListener('click', (e) => {
     const nd = e.target.closest('[data-runnode]');
     if (nd) { e.stopPropagation(); selectRunTechNode(nd.dataset.runnode); }
-  });
-  root.addEventListener('dblclick', (e) => {
-    const nd = e.target.closest('[data-runnode]');
-    if (nd) { e.stopPropagation(); e.preventDefault(); runTechSel = nd.dataset.runnode; tryUpgradeRunTechNode(nd.dataset.runnode); }
   });
 }
 // ---------- 大廳／主城：職業選擇面板 ----------
@@ -6276,7 +6272,7 @@ function radialNodeHtml(id) {
   const size = ks ? 96 : 66, r = ks ? 42 : 28;
   const short = ks ? n.name.replace('終極天賦・', '') : n.name;
   const lvTxt = ks ? (lv > 0 ? '已啟用' : locked ? (lockInfo.lock === 'level' ? '🔒 需 Lv.' + lockInfo.reqLv : '🔒 ' + pts + '/' + n.reqBranchPts) : '✨ 可解鎖') : locked ? (lockInfo.lock === 'level' ? '🔒 需 Lv.' + lockInfo.reqLv : '🔒 ' + getBranchTier1Points(tree, n.branch) + '/' + GLOBAL_TECH_TIER2_BRANCH_PTS) : lv + '/' + n.max;
-  return '<button type="button" class="rnNode' + (ks ? ' rnKey' : '') + (id === 'k_hunter' ? ' rnAbove' : '') + (lv > 0 ? ' lit' : '') + (locked ? ' locked' : '') + (selectedTechNode === id ? ' sel' : '') + '" data-technode="' + id + '" style="left:' + (x / 10) + '%;top:' + (y / 5.6) + '%;--bc:' + bs.color + '" title="' + esc(n.name) + '（雙擊直接升級）">'
+  return '<button type="button" class="rnNode' + (ks ? ' rnKey' : '') + (id === 'k_hunter' ? ' rnAbove' : '') + (lv > 0 ? ' lit' : '') + (locked ? ' locked' : '') + (selectedTechNode === id ? ' sel' : '') + '" data-technode="' + id + '" style="left:' + (x / 10) + '%;top:' + (y / 5.6) + '%;--bc:' + bs.color + '" title="' + esc(n.name) + '（點選查看，按升級鈕升級）">'
     + '<span class="rnBadge" style="width:' + size + 'px;height:' + size + 'px">'
     + radialRingSvg(frac, bs.color, size, r)
     + (ks ? '<span class="rnHex"><span class="rnHexIn"></span></span>' : '<span class="rnDisc"></span>')
@@ -6388,7 +6384,7 @@ function renderTechDetail() {
     + btn
     + '<div class="rdCostHint">每次升級消耗 <b>✨ 1 點</b>全域科技點（角色每升 1 級 +2 點）</div>'
     + '<div class="rdActive"><div class="rdBoxHead">目前已生效加成</div><div class="rdChips">' + techActiveChipsHtml() + '</div></div>'
-    + '<p class="rdTip">點選節點查看詳情 · 雙擊節點直接升級</p>';
+    + '<p class="rdTip">點選節點查看詳情 · 按升級鈕升級</p>';
   renderGlobalTechBar();
   updateGlobalTechTabBadge();
 }
@@ -6438,10 +6434,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const m 
 lobbyEl.addEventListener('click', (e) => {
   const nd = e.target.closest('[data-technode]');
   if (nd) selectTechNode(nd.dataset.technode);
-});
-lobbyEl.addEventListener('dblclick', (e) => {
-  const nd = e.target.closest('[data-technode]');
-  if (nd) { e.preventDefault(); selectTechNode(nd.dataset.technode); tryUpgradeTechNode(nd.dataset.technode); }
 });
 function techBonusLineHtml(tb) {
   if (!tb || !(tb.dmgPct || tb.ratePct || tb.rangePct)) return '<div class="techBonusLine none">🧬 科技加成：尚未點防禦塔工學科技</div>';
@@ -6814,12 +6806,8 @@ lobbyEl.addEventListener('click', (e) => {
     }
     if (act === 'sel' || act === 'node') {
       // 節點按鈕實際輸出 data-tactt="node"（與個人資料頁 data-tt="node" 相同）；先前只處理 'sel' 導致點節點完全沒反應
+      // 點節點只選取並顯示詳情；只有按「⬆ 升級」按鈕才真正升級
       tacTechSelNode = tactt.dataset.node;
-      if (act === 'node' && !tactt.classList.contains('locked') && !tactt.classList.contains('maxed') && !tactt.classList.contains('poor') && tacTechViewTower) {
-        // 可升級的節點：點一下即直接升級（與「⭐ 角色與塔場外等級」入口一致）
-        send({ type: 'upgrade_tower_tech_node', towerType: tacTechViewTower, nodeId: tactt.dataset.node });
-        return;
-      }
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
     if (act === 'up') { if (tacTechViewTower && tactt.dataset.node) send({ type: 'upgrade_tower_tech_node', towerType: tacTechViewTower, nodeId: tactt.dataset.node }); return; }

@@ -171,7 +171,7 @@ export function towerTechNodeStates(tk, rawNodes, metaLevel, avail) {
     }
     if (state === 'ok' && r >= n.maxRank) { state = 'maxed'; note = '★ 已滿級'; }
     else if (state === 'ok' && avail < n.cost) { state = 'poor'; note = '✨ 科技點不足'; }
-    else if (state === 'ok') note = r > 0 ? '點擊升級 ▲' : '點擊學習 ▲';
+    else if (state === 'ok') note = r > 0 ? '可升級 ▲（按下方升級鈕）' : '可學習 ▲（按下方學習鈕）';
     info[n.id] = { n, r, state, note };
   }
   return { tr, nodes, all, info, t1Inv, t2Inv };
@@ -258,7 +258,7 @@ export function renderTowerTechTreeHtml(opts) {
     + '<div class="rtNxt"><span class="rtLbl">狀態</span><span class="ttSelNote ' + sel.state + '">' + sel.note + '</span> · ' + (sn.cost > 1 ? '每級 ' + sn.cost + ' 點' : '每級 1 點') + '</div></div></div>'
     + '<div class="rtBarRight">' + upBtn + '</div>'
     + '</div>'
-    + '<div class="ttSummary">' + (b.active ? ('📜 目前生效：<b>' + esc(towerTechSummaryTitle(b)) + '</b> · ' + lines.map(esc).join('、')) : '📜 尚未投入科技點：點擊節點或下方按鈕開始配置這座塔的流派') + '</div>';
+    + '<div class="ttSummary">' + (b.active ? ('📜 目前生效：<b>' + esc(towerTechSummaryTitle(b)) + '</b> · ' + lines.map(esc).join('、')) : '📜 尚未投入科技點：點選節點後按下方按鈕開始配置這座塔的流派') + '</div>';
 }
 
 export { LOADOUT_TOWERS, towerTechSpentCost };

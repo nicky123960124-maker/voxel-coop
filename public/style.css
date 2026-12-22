@@ -4284,3 +4284,39 @@ body:has(#lobby:not(.hidden)) #codexBtn { display: none; }
 .subsGrid .promoList li { padding: 2px 8px; }
 .subsGrid .subDay { padding: 3px 0; }
 .shopPromoRoot .promoBanner.subs { padding: 12px 24px; }
+
+/* ========== emoji coin → SVG 金幣圖示 + 🔴 紅鑽尊榮貨幣（20261223p） ========== */
+.curIco { display: inline-flex; align-items: center; justify-content: center; width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; line-height: 1; }
+.curIco svg { width: 100%; height: 100%; display: block; }
+.wdGold .curIco { width: 1.1em; height: 1.1em; margin-right: 2px; }
+.wdSubCoin { width: 1.05em; height: 1.05em; }
+#lobby.shopStation .lobbyGold .curIco { width: 24px; height: 24px; }
+#lobby.shopStation .lobbyDia .curIco { width: 26px; height: 26px; }
+.lobbyRedDia { display: none; }
+#lobby.shopStation .lobbyRedDia {
+  display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 800; color: #fda4af;
+  padding: 6px 16px; border-radius: 999px; background: rgba(76, 5, 25, 0.7); border: 1px solid rgba(251, 113, 133, 0.6);
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.35);
+}
+#lobby.shopStation .lobbyRedDia .curIco { width: 26px; height: 26px; }
+#lobby.shopStation .lobbyDia, #lobby.shopStation .lobbyRedDia { font-size: 18px; padding: 4px 14px; gap: 6px; }
+.redDiaRow { margin-top: 4px; gap: 6px; }
+.redDiaRow .curIco { width: 18px; height: 18px; filter: drop-shadow(0 0 5px rgba(244, 63, 94, 0.85)); }
+.redDiaRow .redDia { color: #fb7185; font-weight: 800; }
+.invRedDiamond { display: inline-flex; align-items: center; gap: 4px; color: #fb7185; font-weight: 800; }
+.invRedDiamond .curIco { width: 18px; height: 18px; }
+.ppCurrency { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; }
+.ppCurrency.hidden { display: none; }
+.ppCur { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 800; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.35); }
+.ppCur .curIco { width: 16px; height: 16px; }
+.ppCurGold { color: #fde68a; border-color: rgba(251, 191, 36, 0.45); }
+.ppCurDia { color: #67e8f9; border-color: rgba(103, 232, 249, 0.45); }
+.ppCurRed { color: #fb7185; border-color: rgba(251, 113, 133, 0.55); }
+.redDiaPill { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800; color: #ffe4e6; background: rgba(159, 18, 57, 0.55); border: 1px solid rgba(251, 113, 133, 0.65); box-shadow: 0 0 12px rgba(244, 63, 94, 0.35); }
+.redDiaTag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #ffe4e6; background: rgba(159, 18, 57, 0.6); border: 1px solid rgba(251, 113, 133, 0.6); white-space: nowrap; }
+.promoPrice.redPrice { display: flex; align-items: center; justify-content: center; gap: 5px; color: #fda4af; }
+.subInstant b.redAmt, .subDailyTitle b.redAmt { display: inline-flex; align-items: center; gap: 3px; color: #fb7185; }
+.promoList li .curIco { margin: 0 2px; }
+.promoNote .curIco { margin-right: 2px; }
+.bannerRedDia { display: inline-flex; width: 1em; height: 1em; }
+.bannerRedDia svg { width: 100%; height: 100%; }

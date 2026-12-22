@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223o" />
-<link rel="stylesheet" href="/codex.css?v=20261223o" />
+<link rel="stylesheet" href="/style.css?v=20261223p" />
+<link rel="stylesheet" href="/codex.css?v=20261223p" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223o", "/audio.js": "/audio.js?v=20261223o", "/icons.js": "/icons.js?v=20261223o", "/avatar-models.js": "/avatar-models.js?v=20261223o", "/shop-3d.js": "/shop-3d.js?v=20261223o", "/shared/progression.js": "/shared/progression.js?v=20261223o", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223o", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223o", "/profile-ui.js": "/profile-ui.js?v=20261223o", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223o", "/stage-intro.js": "/stage-intro.js?v=20261223o", "/soldier-models.js": "/soldier-models.js?v=20261223o" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223p", "/audio.js": "/audio.js?v=20261223p", "/icons.js": "/icons.js?v=20261223p", "/avatar-models.js": "/avatar-models.js?v=20261223p", "/shop-3d.js": "/shop-3d.js?v=20261223p", "/shared/progression.js": "/shared/progression.js?v=20261223p", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223p", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223p", "/profile-ui.js": "/profile-ui.js?v=20261223p", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223p", "/stage-intro.js": "/stage-intro.js?v=20261223p", "/soldier-models.js": "/soldier-models.js?v=20261223p" } }
 </script>
 </head>
 <body>
@@ -48,6 +48,7 @@
     <div class="row plvRow" id="plvRow" title="角色等級：戰鬥擊殺、完成波次與通關可獲得經驗（不能用鑽石購買）"><span class="plvBadge" id="plvBadge">Lv.1</span><div class="plvBar"><div id="plvFill"></div></div><span class="plvExp" id="plvExp">0/100</span></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
     <div class="row diaRow" title="鑽石：賣武器或分解防禦塔裝備獲得，可在大廳強化防禦塔裝備、升級科技樹或買造型"><span class="diaIco">💎</span><b id="diamondText" class="dia">0</b></div>
+    <div class="row redDiaRow" id="redDiaRow" title="紅鑽：尊榮貨幣，用於尊榮商品與精選禮包；訂閱方案獎勵為紅鑽"><span class="curIco" data-ico="red_diamond"></span><b id="redDiamondText" class="redDia">0</b></div>
     <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束「三選一」可選取地板建材，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">劍士</b><span id="ammoText"></span></div>
   </div>
@@ -209,8 +210,9 @@
     <div class="lobbyHead">
       <div class="lobbyTitle"><span class="loginEmblem small" data-ico="crystal"></span><div><h1>大廳</h1><small id="lobbyWho">—</small></div></div>
       <div class="lobbyHeadRight">
-        <div class="lobbyGold" id="lobbyGoldBox" title="金幣餘額"><span>🪙</span><b id="lobbyGoldText">0</b></div>
-        <div class="lobbyDia" title="鑽石餘額"><span class="diaIco">💎</span><b id="lobbyDiaText">0</b></div>
+        <div class="lobbyGold" id="lobbyGoldBox" title="金幣餘額"><span class="curIco" data-ico="coin"></span><b id="lobbyGoldText">0</b></div>
+        <div class="lobbyDia" title="藍鑽餘額（免費遊玩與成就取得）"><span class="curIco" data-ico="blue_diamond"></span><b id="lobbyDiaText">0</b></div>
+        <div class="lobbyRedDia" id="lobbyRedDiaBox" title="紅鑽餘額（尊榮商品、精選禮包與訂閱獎勵專用）"><span class="curIco" data-ico="red_diamond"></span><b id="lobbyRedDiaText">0</b></div>
         <button type="button" class="lobbyHeadClose" id="lobbyHeadCloseBtn" title="關閉（Esc）">✕</button>
       </div>
     </div>
@@ -389,6 +391,7 @@
         <h2 id="ppName">玩家資料</h2>
         <span id="ppRoleBadge" class="ppRoleBadge">正式帳號</span>
         <span id="ppFrameBadge" class="ppFrameBadge">⭐ 最高熟練 Lv.1</span>
+        <span id="ppCurrency" class="ppCurrency hidden"></span>
       </div>
       <button id="ppCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)">✖</button>
     </div>
@@ -576,16 +579,16 @@
         <div class="waveDraftTimerBar"><div class="waveDraftTimerFill" id="waveDraftTimerFill"></div></div>
       </div>
     </div>
-    <div class="waveDraftSub">各自獨立選擇 1 張強化卡 · 每張卡都附帶隨機金幣 🪙，記得比較效果與金幣（超時將自動選取最高稀有度卡片）</div>
+    <div class="waveDraftSub">各自獨立選擇 1 張強化卡 · 每張卡都附帶隨機金幣 <span class="curIco wdSubCoin" data-ico="coin"></span>，記得比較效果與金幣（超時將自動選取最高稀有度卡片）</div>
     <div class="waveDraftCards" id="waveDraftCards"></div>
     <div class="waveDraftFoot">點擊卡片或按鍵盤 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 立即套用</div>
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223o"></script>
-<script type="module" src="/mount-models.js?v=20261223o"></script>
-<script type="module" src="/crop-models.js?v=20261223o"></script>
-<script type="module" src="/game.js?v=20261223o"></script>
-<script type="module" src="/codex.js?v=20261223o"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223p"></script>
+<script type="module" src="/mount-models.js?v=20261223p"></script>
+<script type="module" src="/crop-models.js?v=20261223p"></script>
+<script type="module" src="/game.js?v=20261223p"></script>
+<script type="module" src="/codex.js?v=20261223p"></script>
 </body>
 </html>

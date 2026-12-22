@@ -172,6 +172,19 @@ const DRAW = {
   coin: () => '<ellipse cx="32" cy="34" rx="22" ry="22" fill="#b45309"/><circle cx="32" cy="31" r="22" fill="#fbbf24" stroke="#92400e" stroke-width="2.4"/>'
     + '<circle cx="32" cy="31" r="16" fill="none" stroke="#f59e0b" stroke-width="2.4"/><text x="32" y="39" text-anchor="middle" font-size="24" font-weight="900" fill="#92400e" font-family="sans-serif">$</text>'
     + '<ellipse cx="23" cy="21" rx="5" ry="3" fill="#fff7cc" opacity=".8" transform="rotate(-30 23 21)"/>',
+  red_diamond: () => glow('#ff2d55', 24, 0.55)
+    + '<polygon points="32,6 54,24 32,59 10,24" fill="#e11d48" stroke="#5b0a1f" stroke-width="2.2" stroke-linejoin="round"/>'
+    + '<polygon points="32,6 54,24 32,27 10,24" fill="#fb7185" stroke="#5b0a1f" stroke-width="1.3" stroke-linejoin="round"/>'
+    + '<polygon points="10,24 32,27 32,59" fill="#be123c" stroke="#5b0a1f" stroke-width="1.2" stroke-linejoin="round"/>'
+    + '<polygon points="54,24 32,27 32,59" fill="#f43f5e" stroke="#5b0a1f" stroke-width="1.2" stroke-linejoin="round"/>'
+    + '<polygon points="21,11 27,10 24,20 18,19" fill="#ffe4e6" opacity=".9"/>'
+    + '<path d="M44 9l1.6 3.4 3.4 1.6-3.4 1.6-1.6 3.4-1.6-3.4-3.4-1.6 3.4-1.6z" fill="#fff1f2" opacity=".95"/>',
+  blue_diamond: () => glow('#38bdf8', 24, 0.45)
+    + '<polygon points="32,6 54,24 32,59 10,24" fill="#0ea5e9" stroke="#0c3a5e" stroke-width="2.2" stroke-linejoin="round"/>'
+    + '<polygon points="32,6 54,24 32,27 10,24" fill="#7dd3fc" stroke="#0c3a5e" stroke-width="1.3" stroke-linejoin="round"/>'
+    + '<polygon points="10,24 32,27 32,59" fill="#0284c7" stroke="#0c3a5e" stroke-width="1.2" stroke-linejoin="round"/>'
+    + '<polygon points="54,24 32,27 32,59" fill="#38bdf8" stroke="#0c3a5e" stroke-width="1.2" stroke-linejoin="round"/>'
+    + '<polygon points="21,11 27,10 24,20 18,19" fill="#f0f9ff" opacity=".9"/>',
   crystal: () => glow('#38bdf8', 20, 0.4) + cube(-2.2, 1.5, -2.2, 4.4, 6.5, 4.4, '#29b6f6', { top: '#e0f7ff', left: '#0284c7', right: '#38bdf8', oy: 44 })
     + cube(-1.2, 8, -1.2, 2.4, 2.2, 2.4, '#7dd3fc', { top: '#ffffff', oy: 44 }),
   skull: () => flat('14,30 14,20 22,11 42,11 50,20 50,30 45,35 45,44 38,44 38,50 26,50 26,44 19,44 19,35', '#f1f5f9')

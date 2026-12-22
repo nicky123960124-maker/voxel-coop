@@ -4219,6 +4219,7 @@ function applyClassProgress(m) {
   classProgressData = m.classes;
   if (m.equippedSkins) myEquippedSkins = { ...m.equippedSkins };
   if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; if (typeof updateDiamondUI === 'function') updateDiamondUI(); }
+  if (m.redDiamonds !== undefined) { meta.redDiamonds = Math.max(0, Math.round(Number(m.redDiamonds) || 0)); updateRedDiamondUI(); }
   if (avatar) applyAvatarWeaponSkins(avatar, myEquippedSkins);
   for (const k of Object.keys(previewCache)) delete previewCache[k];
   if (m.skinResult) {
@@ -4844,7 +4845,7 @@ function handle(m) {
       if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
       if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
       applyMeta({ towerGearBag: m.towerGearBag, towerGearEquipped: m.towerGearEquipped, clearedStages: m.clearedStages, supplyBuffs: m.supplyBuffs });
-      applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, appearance: m.appearance, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
+      applyMeta({ diamonds: m.diamonds, redDiamonds: m.redDiamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, appearance: m.appearance, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
       if (m.soldiers) syncSoldiers(m.soldiers);
       if (self) buildPlayerMesh(avatar, self.skin || meta.skin, self.appearance || meta.appearance);
       audio.preloadBossBgm();
@@ -5165,6 +5166,7 @@ function handle(m) {
       if (m.maxHp) me.maxHp = m.maxHp;
       if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
       if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; updateDiamondUI(); }
+  if (m.redDiamonds !== undefined) { meta.redDiamonds = Math.max(0, Math.round(Number(m.redDiamonds) || 0)); updateRedDiamondUI(); if (invOpen) renderInventory(); }
       audio.playSfx('levelUp', { milestone: !!(m.milestones && m.milestones.length) });
       {
         const ms = (m.milestones || []).map((x) => '🎁 Lv.' + x.level + ' 里程碑 💎 +' + x.diamonds).join('　');
@@ -6204,7 +6206,7 @@ helpBtn.addEventListener('mousedown', (e) => e.stopPropagation());
 helpBtn.addEventListener('click', (e) => { e.stopPropagation(); helpPop.classList.toggle('hidden'); helpBtn.classList.toggle('on', !helpPop.classList.contains('hidden')); helpBtn.blur(); });
 
 // ---------- 鑽石 / 科技樹 / 造型（大廳資料）----------
-const meta = { playerColor: '', ownedMounts: [], equippedMount: '', mailbox: [], diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], appearance: normalizeAppearance({}), towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
+const meta = { redDiamonds: 0, playerColor: '', ownedMounts: [], equippedMount: '', mailbox: [], diamonds: 0, techTree: {}, skin: 'default', ownedSkins: ['default'], appearance: normalizeAppearance({}), towerLoadout: [...DEFAULT_LOADOUT], activeLoadout: [...DEFAULT_LOADOUT], towerGearBag: [], towerGearEquipped: {}, loggedIn: false };
 let selectedGearTower = 'mg';
 let gearBagOnlyTower = true; // 鐵匠鋪裝備庫：預設只顯示目前選取的塔可用的裝備（本塔專屬＋舊版通用）
 let convertingLegacyGearId = null;
@@ -6213,7 +6215,13 @@ function updateDiamondUI() {
   const d = meta.diamonds || 0;
   if ($('diamondText')) $('diamondText').textContent = d;
   if ($('lobbyDiaText')) $('lobbyDiaText').textContent = d;
+  updateRedDiamondUI();
   updateShopHeader();
+}
+function updateRedDiamondUI() {
+  const r = Math.max(0, Math.round(Number(meta.redDiamonds) || 0)).toLocaleString('en-US');
+  if ($('redDiamondText')) $('redDiamondText').textContent = r;
+  if ($('lobbyRedDiaText')) $('lobbyRedDiaText').textContent = r;
 }
 function normalizeClientTowerMeta(raw) {
   if (!raw || typeof raw !== 'object') return meta.towerMeta || {};
@@ -6266,6 +6274,7 @@ function applyMeta(m) {
   if (m.equippedMount !== undefined) meta.equippedMount = m.equippedMount || '';
   if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
   if (m.diamonds !== undefined) meta.diamonds = m.diamonds || 0;
+  if (m.redDiamonds !== undefined) meta.redDiamonds = Math.max(0, Math.round(Number(m.redDiamonds) || 0));
   if (m.techTree) meta.techTree = m.techTree || {};
   if (m.ownedSkins) meta.ownedSkins = m.ownedSkins;
   if (m.skin) meta.skin = validSkin(m.skin);
@@ -8661,6 +8670,7 @@ function applyInventory(m) {
   if (inspectTowerId) renderTowerInspector();
   if (m.gold !== undefined) me.gold = m.gold;
   if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; updateDiamondUI(); }
+  if (m.redDiamonds !== undefined) { meta.redDiamonds = Math.max(0, Math.round(Number(m.redDiamonds) || 0)); updateRedDiamondUI(); if (invOpen) renderInventory(); }
   if (inv.gun) {
     const changed = me.gunType !== inv.gun.weaponType;
     me.gunType = inv.gun.weaponType; me.gunLevel = inv.gun.level;
@@ -8702,7 +8712,7 @@ function renderInventory() {
       + '<div class="invFoot"><span><kbd>E</kbd> 面對防禦塔開啟詳情與升級介面 · 🔨 拿升級錘 [2] 對準防禦塔左鍵敲擊可直接升級 · ⚙️ 防禦塔裝備請至大廳「防禦塔裝備」分頁穿戴與強化</span></div>';
   }
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
-    + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span><span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span>'
+    + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span><span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span><span class="invRedDiamond" title="紅鑽：尊榮貨幣（尊榮商品、精選禮包、訂閱獎勵）">' + icon('red_diamond', { cls: 'curIco' }) + (meta.redDiamonds || 0) + '</span>'
     + '<span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span><button type="button" class="invCloseBtn" data-act="close" title="關閉背包">✕</button></div></div>'
     + tabBar + bodyHtml + '</div>';
 }
@@ -9394,19 +9404,21 @@ function shopEmptyHtml(txt) { return '<div class="shopEmpty">' + txt + '</div>';
 // ---------- 禮包／訂閱：可擴充設定（enabled 改 true 並填入商品即可開賣） ----------
 const SHOP_BUNDLES_CONFIG = {
   enabled: false,
-  banner: { title: '🎁 精選禮包', sub: '把最受歡迎的立體造型、坐騎與武器造型組成超值組合，一次收藏！' },
+  currency: 'red_diamonds',
+  banner: { title: '🎁 精選禮包', sub: '紅鑽尊榮專屬：把最受歡迎的立體造型、坐騎與武器造型組成超值組合，一次收藏！' },
   items: [
-    { id: 'bundle_starter', name: '新手啟航禮包', tag: '入門推薦', theme: 'sky', price: null, contents: [{ icon: '🧍', text: '立體造型 ×1' }, { icon: '🧪', text: '開局補給 ×2' }, { icon: '💎', text: '鑽石 ×30' }] },
-    { id: 'bundle_warrior', name: '勇者武器典藏', tag: '武器造型', theme: 'rose', price: null, contents: [{ icon: '⚔️', text: '翠玉龍牙劍' }, { icon: '🛡️', text: '薔薇聖盾' }, { icon: '🔧', text: '電漿脈衝扳手' }] },
-    { id: 'bundle_legend', name: '傳說尊榮典藏', tag: '頂級典藏', theme: 'gold', price: null, contents: [{ icon: '🌌', text: '虛空星界龍坐騎' }, { icon: '🧍', text: '神話立體造型' }, { icon: '⚔️', text: '150💎 武器造型 ×1' }] },
+    { id: 'bundle_starter', currency: 'red_diamonds', name: '新手啟航禮包', tag: '入門推薦', theme: 'sky', price: null, contents: [{ icon: '🧍', text: '立體造型 ×1' }, { icon: '🧪', text: '開局補給 ×2' }, { icon: '💎', text: '鑽石 ×30' }] },
+    { id: 'bundle_warrior', currency: 'red_diamonds', name: '勇者武器典藏', tag: '武器造型', theme: 'rose', price: null, contents: [{ icon: '⚔️', text: '翠玉龍牙劍' }, { icon: '🛡️', text: '薔薇聖盾' }, { icon: '🔧', text: '電漿脈衝扳手' }] },
+    { id: 'bundle_legend', currency: 'red_diamonds', name: '傳說尊榮典藏', tag: '頂級典藏', theme: 'gold', price: null, contents: [{ icon: '🌌', text: '虛空星界龍坐騎' }, { icon: '🧍', text: '神話立體造型' }, { icon: '⚔️', text: '150💎 武器造型 ×1' }] },
   ],
 };
 const SHOP_SUBS_CONFIG = {
   enabled: false,
-  banner: { title: '👑 訂閱方案', sub: '月卡／季卡每日領取鑽石，解鎖專屬外觀與便利特權' },
+  currency: 'red_diamonds',
+  banner: { title: '👑 訂閱方案', sub: '月卡／季卡開通與每日登入皆領取紅鑽，紅鑽為尊榮禮包與限定外觀專用' },
   plans: [
-    { id: 'sub_month', name: '尊榮月卡', days: 30, theme: 'gold', daily: 10, instant: 60, perks: ['每日登入領取 💎 10', '開通立即獲得 💎 60', '專屬月卡頭像框', '郵件獎勵一鍵領取'] },
-    { id: 'sub_season', name: '至尊季卡', days: 90, theme: 'violet', daily: 12, instant: 200, perks: ['每日登入領取 💎 12', '開通立即獲得 💎 200', '專屬季卡立體造型', '專屬稱號與聊天框'] },
+    { id: 'sub_month', currency: 'red_diamonds', name: '尊榮月卡', days: 30, theme: 'gold', daily: 10, instant: 60, perks: ['每日登入領取紅鑽 10', '開通立即獲得紅鑽 60', '專屬月卡頭像框', '郵件獎勵一鍵領取'] },
+    { id: 'sub_season', currency: 'red_diamonds', name: '至尊季卡', days: 90, theme: 'violet', daily: 12, instant: 200, perks: ['每日登入領取紅鑽 12', '開通立即獲得紅鑽 200', '專屬季卡立體造型', '專屬稱號與聊天框'] },
   ],
 };
 function promoBuyBtn(enabled, label) {
@@ -9420,13 +9432,13 @@ function renderShopBundles() {
   const cfg = SHOP_BUNDLES_CONFIG;
   root.innerHTML = '<div class="promoBanner bundle">'
     + '<div class="promoBannerText"><div class="promoKicker">PREMIUM BUNDLES</div><h2>' + cfg.banner.title + '</h2><p>' + cfg.banner.sub + '</p>'
-    + '<div class="promoSoonPill">🚧 即將推出 · 敬請期待（目前不會開放購買）</div></div>'
+    + '<div class="promoSoonPill">🚧 即將推出 · 敬請期待（目前不會開放購買）</div><div class="redDiaPill">' + icon('red_diamond', { cls: 'curIco' }) + '紅鑽尊榮專屬禮包</div></div>'
     + '<div class="promoBannerArt" aria-hidden="true"><span>🎁</span><span>⚔️</span><span>🐉</span></div></div>'
     + '<div class="promoGrid bundleGrid">' + cfg.items.map((b) => '<div class="promoCard theme-' + b.theme + '" data-bundle="' + b.id + '">'
-      + '<div class="promoCardTop"><span class="promoTag">' + esc(b.tag) + '</span><span class="promoSoonTag">即將推出</span></div>'
+      + '<div class="promoCardTop"><span class="promoTag">' + esc(b.tag) + '</span><span class="redDiaTag" title="此禮包以紅鑽購買">' + icon('red_diamond', { cls: 'curIco' }) + '紅鑽尊榮專屬</span></div>'
       + '<div class="promoCardIco">🎁</div><h3>' + esc(b.name) + '</h3>'
       + '<ul class="promoList">' + b.contents.map((c) => '<li><span>' + c.icon + '</span>' + esc(c.text) + '</li>').join('') + '</ul>'
-      + '<div class="promoPrice">' + (b.price ? esc(String(b.price)) : '價格待公布') + '</div>'
+      + '<div class="promoPrice redPrice">' + icon('red_diamond', { cls: 'curIco' }) + (b.price ? esc(String(b.price)) + ' 紅鑽' : '紅鑽價格待公布') + '</div>'
       + promoBuyBtn(cfg.enabled && b.price, '購買禮包') + '</div>').join('') + '</div>'
     + '<p class="promoNote">🎀 標示「可入禮包」的鑽石武器造型未來可直接編入禮包組合；禮包上架前不會扣除任何鑽石。</p>';
 }
@@ -9437,18 +9449,18 @@ function renderShopSubs() {
   const days = (n) => Array.from({ length: n }, (_, i) => '<i class="subDay' + (i === 0 ? ' today' : '') + '">' + (i + 1) + '</i>').join('');
   root.innerHTML = '<div class="promoBanner subs">'
     + '<div class="promoBannerText"><div class="promoKicker">ROYAL SUBSCRIPTION</div><h2>' + cfg.banner.title + '</h2><p>' + cfg.banner.sub + '</p>'
-    + '<div class="promoSoonPill">🚧 即將推出，敬請期待（不會扣款、不會自動續訂）</div></div>'
-    + '<div class="promoBannerArt" aria-hidden="true"><span>👑</span><span>💎</span><span>📅</span></div></div>'
+    + '<div class="promoSoonPill">🚧 即將推出，敬請期待（不會扣款、不會自動續訂）</div><div class="redDiaPill">' + icon('red_diamond', { cls: 'curIco' }) + '訂閱獎勵全數為紅鑽</div></div>'
+    + '<div class="promoBannerArt" aria-hidden="true"><span>👑</span><span class="bannerRedDia">' + icon('red_diamond') + '</span><span>📅</span></div></div>'
     + '<div class="promoGrid subsGrid">' + cfg.plans.map((p) => '<div class="promoCard subCard theme-' + p.theme + '" data-plan="' + p.id + '">'
       + '<div class="promoCardTop"><span class="promoTag">' + p.days + ' 天</span><span class="promoSoonTag">即將推出</span></div>'
       + '<h3>' + (p.theme === 'gold' ? '👑 ' : '💠 ') + esc(p.name) + '</h3>'
-      + '<div class="subInstant">開通立即 <b>💎 ' + p.instant + '</b></div>'
-      + '<div class="subDailyTitle">每日領取 <b>💎 ' + p.daily + '</b>（預覽）</div>'
+      + '<div class="subInstant">開通立即 <b class="redAmt">' + icon('red_diamond', { cls: 'curIco' }) + p.instant + ' 紅鑽</b></div>'
+      + '<div class="subDailyTitle">每日領取 <b class="redAmt">' + icon('red_diamond', { cls: 'curIco' }) + p.daily + ' 紅鑽</b>（預覽）</div>'
       + '<div class="subDays" style="--cols:' + (p.days > 30 ? 15 : 10) + '">' + days(p.days > 30 ? 30 : p.days) + (p.days > 30 ? '<i class="subDay more">…</i>' : '') + '</div>'
-      + '<ul class="promoList">' + p.perks.map((t) => '<li><span>✔</span>' + esc(t) + '</li>').join('') + '</ul>'
+      + '<ul class="promoList">' + p.perks.map((t) => '<li><span>✔</span>' + esc(t).replace(/紅鑽 (\d+)/, icon('red_diamond', { cls: 'curIco' }) + '$1') + '</li>').join('') + '</ul>'
       + '<div class="promoPrice">價格待公布</div>'
       + promoBuyBtn(cfg.enabled, '訂閱') + '</div>').join('') + '</div>'
-    + '<p class="promoNote">🔒 訂閱方案尚未開放，任何按鈕都不會扣款；正式推出時會清楚標示價格與期限。</p>';
+    + '<p class="promoNote">' + icon('red_diamond', { cls: 'curIco' }) + ' 訂閱獎勵為紅鑽（尊榮禮包與限定外觀專用），與免費遊玩取得的藍鑽分開計算。🔒 訂閱方案尚未開放，任何按鈕都不會扣款。</p>';
 }
 
 // ---------- 武器造型（串接 shared/class-meta.js 的 12 款） ----------
@@ -12153,7 +12165,7 @@ function openWaveDraftModal(m) {
       + '<div class="wdIco">' + esc(c.icon || '✨') + '</div>'
       + '<div class="wdName">' + esc(c.name || '') + '</div>'
       + '<div class="wdDesc">' + esc(c.desc || '') + '</div>'
-      + (Number(c.gold) > 0 ? '<div class="wdGold' + (Number(c.gold) === maxGold && maxGold !== minGold ? ' wdGoldTop' : '') + '" title="選擇這張卡會立即獲得的金幣">🪙 +' + Math.floor(Number(c.gold)) + ' G' + (Number(c.gold) === maxGold && maxGold !== minGold ? '<span class="wdGoldTag">最多</span>' : '') + '</div>' : '')
+      + (Number(c.gold) > 0 ? '<div class="wdGold' + (Number(c.gold) === maxGold && maxGold !== minGold ? ' wdGoldTop' : '') + '" title="選擇這張卡會立即獲得的金幣">' + icon('coin', { cls: 'curIco' }) + ' +' + Math.floor(Number(c.gold)) + ' G' + (Number(c.gold) === maxGold && maxGold !== minGold ? '<span class="wdGoldTag">最多</span>' : '') + '</div>' : '')
       + (c.bonusNote ? '<div class="wdBonus">✨ ' + esc(c.bonusNote) + '</div>' : '')
       + '<div class="wdPickBtn">選擇此強化</div>'
       + '</button>';

@@ -71,7 +71,8 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS player_exp INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS claimed_level_milestones JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS tower_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
-        ADD COLUMN IF NOT EXISTS class_progress JSONB NOT NULL DEFAULT '{}'::jsonb`);
+        ADD COLUMN IF NOT EXISTS class_progress JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS red_diamonds INTEGER NOT NULL DEFAULT 0`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -132,6 +133,7 @@ function rowToProfile(r) {
     equippedBlade: r.equipped_blade || null,
     inventory: Array.isArray(r.inventory) ? r.inventory : [],
     diamonds: Math.max(0, Number(r.diamonds) || 0),
+    redDiamonds: Math.max(0, Number(r.red_diamonds) || 0),
     techTree: parseJsonField(r.tech_tree, {}),
     ownedSkins: parseJsonField(r.owned_skins, ['default']),
     equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
@@ -193,7 +195,7 @@ export async function createAccount(key, displayName, passwordHash) {
   db[key] = {
     username: key, display_name: displayName, password_hash: passwordHash,
     best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [],
-    diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default',
+    diamonds: 0, red_diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default',
     tower_loadout: ['mg', 'ice', 'cannon'],
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
     cleared_stages: [], supply_buffs: {},
@@ -205,7 +207,8 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined }) {
+  const hasRed = redDiamonds !== undefined && redDiamonds !== null;
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
@@ -239,6 +242,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         claimed_level_milestones = CASE WHEN $29::boolean THEN $30::jsonb ELSE claimed_level_milestones END,
         tower_meta = CASE WHEN $31::boolean THEN $32::jsonb ELSE tower_meta END,
         class_progress = CASE WHEN $33::boolean THEN $34::jsonb ELSE class_progress END,
+        red_diamonds = CASE WHEN $35::boolean THEN $36::integer ELSE red_diamonds END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -258,6 +262,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasMs, JSON.stringify(hasMs ? normalizeClaimedMilestones(claimedLevelMilestones) : []),
         hasTm, JSON.stringify(hasTm ? normalizeTowerMeta(towerMeta) : {}),
         hasCp, JSON.stringify(hasCp ? normalizeClassProgress(classProgress) : {}),
+        hasRed, hasRed ? Math.max(0, Math.round(redDiamonds)) : 0,
       ]);
     return;
   }
@@ -281,6 +286,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasMs) r.claimed_level_milestones = normalizeClaimedMilestones(claimedLevelMilestones);
   if (hasTm) r.tower_meta = normalizeTowerMeta(towerMeta);
   if (hasCp) r.class_progress = normalizeClassProgress(classProgress);
+  if (hasRed) r.red_diamonds = Math.max(0, Math.round(redDiamonds));
   await saveJson();
 }
 

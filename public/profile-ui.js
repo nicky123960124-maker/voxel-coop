@@ -347,6 +347,17 @@ function renderActiveProfile() {
     roleEl.textContent = p.account ? '正式帳號' : '訪客';
     roleEl.className = 'ppRoleBadge' + (p.account ? '' : ' guest');
   }
+  const curEl = $('ppCurrency');
+  if (curEl) {
+    if (p.isSelf) {
+      const fmt = (v) => Math.max(0, Math.round(Number(v) || 0)).toLocaleString('en-US');
+      curEl.innerHTML = '<span class="ppCur ppCurGold" title="金幣">' + icon('coin', { cls: 'curIco' }) + fmt(p.gold) + '</span>'
+        + '<span class="ppCur ppCurDia" title="藍鑽：免費遊玩與成就取得">' + icon('blue_diamond', { cls: 'curIco' }) + fmt(p.diamonds) + '</span>'
+        + '<span class="ppCur ppCurRed" title="紅鑽：尊榮商品、精選禮包與訂閱獎勵專用">' + icon('red_diamond', { cls: 'curIco' }) + fmt(p.redDiamonds) + '</span>';
+      curEl.classList.remove('hidden');
+    } else { curEl.innerHTML = ''; curEl.classList.add('hidden'); }
+  }
+
   const frameBadge = $('ppFrameBadge');
   if (frameBadge) {
     frameBadge.textContent = '⭐ 最高熟練 Lv.' + mxMasteryLv + ' · ' + mxFrame.name;

@@ -622,7 +622,7 @@ function equippedWeaponSkinsOf(p) {
 }
 function sendClassProgress(p, extra = {}) {
   if (!p || !p.ws) return;
-  send(p.ws, { type: 'class_progress', classes: classProgressPayload(p), diamonds: p.diamonds || 0, equippedSkins: equippedWeaponSkinsOf(p), guest: !p.accountKey, ...extra });
+  send(p.ws, { type: 'class_progress', classes: classProgressPayload(p), diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, equippedSkins: equippedWeaponSkinsOf(p), guest: !p.accountKey, ...extra });
 }
 function broadcastWeaponSkins(p) {
   broadcast({ type: 'player_weapon_skin', id: p.id, playerClass: validClass(p.playerClass), equippedWeaponSkin: equippedWeaponSkinOf(p, validClass(p.playerClass)), equippedSkins: equippedWeaponSkinsOf(p) });
@@ -847,7 +847,7 @@ function towerLockedReason(p, type) {
   return '「' + (TOWER_DEFS[type]?.name || type) + '」尚未解鎖，需先通關' + ({ plains: '平原', tundra: '冰原', hell: '地獄' }[need] || need || '');
 }
 function towerDamage(t) { return towerStatsOf(t).damage; }
-function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, gold: p.gold, diamonds: p.diamonds || 0 }; }
+function invPayload(p) { scheduleSave(p); return { type: 'inventory_update', inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, gold: p.gold, diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0 }; }
 // 科技樹加成套用到玩家（大廳升級後也會即時套用）
 function playerClassMasteryLevel(p) {
   const m = normalizeMastery(p && p.mastery);
@@ -1094,7 +1094,7 @@ function metaPayload(p) {
   const eq = normalizeTowerGearEquipped(p.towerGearEquipped, bag);
   const unlockedMedals = playerUnlockedMedals(p);
   return {
-    type: 'meta_update', diamonds: p.diamonds || 0, techTree: p.techTree || {},
+    type: 'meta_update', diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, techTree: p.techTree || {},
     skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], appearance: normalizeAppearance(p.appearance),
     towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
     towerGearBag: bag, towerGearEquipped: eq,
@@ -2011,7 +2011,7 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
     summary += '：建塔／升塔費用 -' + Math.round(rb.buildDiscount * 100) + '%';
   }
 
-  if (!(def.baseGold && def.cat === 'econ') && cardGold > 0) summary += ' ＋🪙 ' + cardGold + 'G';
+  if (!(def.baseGold && def.cat === 'econ') && cardGold > 0) summary += ' ＋' + cardGold + ' G';
 
   if (needTowerSync) {
     recomputeAuras();
@@ -5129,6 +5129,7 @@ function profileOut(a) {
     equippedGun: cleanSavedItem(a.equippedGun), equippedBlade: cleanSavedItem(a.equippedBlade),
     inventory: (a.inventory || []).map(cleanSavedItem).filter(Boolean).slice(0, 200),
     diamonds: Math.max(0, Number(a.diamonds) || 0),
+    redDiamonds: Math.max(0, Math.round(Number(a.redDiamonds) || 0)),
     techTree: cleanTech(a.techTree),
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
     equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
@@ -5475,7 +5476,7 @@ async function handleMeta(req, res, kind) {
     // 同步到線上玩家
     for (const q of players.values()) {
       if (q.accountKey !== key) continue;
-      q.diamonds = profile.diamonds;
+      q.diamonds = profile.diamonds; q.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0));
       applyTech(q, profile.techTree);
       q.ownedSkins = profile.ownedSkins;
       q.skin = profile.equippedSkin;
@@ -5531,7 +5532,7 @@ async function savePlayer(p) {
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
     ensurePlayerProgression(p);
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress) });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -5655,6 +5656,7 @@ function handleInspectPlayer(me, msg) {
       name: target.name,
       account: !!target.accountKey,
       isSelf,
+      gold: Math.floor(target.gold || 0), diamonds: target.diamonds || 0, redDiamonds: target.redDiamonds || 0,
       color: playerColorOf(target),
       skin: target.skin || 'default',
       appearance: normalizeAppearance(target.appearance),
@@ -6054,7 +6056,7 @@ function saveRunSnapshot(p) {
     inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade,
     x: p.x, y: p.y, z: p.z, yaw: p.yaw,
     guest: !p.accountKey ? {
-      diamonds: p.diamonds || 0, techTree: p.techTree || {}, skin: p.skin, ownedSkins: p.ownedSkins,
+      diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, techTree: p.techTree || {}, skin: p.skin, ownedSkins: p.ownedSkins,
       towerLoadout: p.towerLoadout, activeLoadout: p.activeLoadout, towerGearBag: p.towerGearBag, towerGearEquipped: p.towerGearEquipped,
       clearedStages: p.clearedStages, supplyBuffs: p.supplyBuffs, playerColor: p.playerColor, ownedMounts: p.ownedMounts, equippedMount: p.equippedMount, appearance: normalizeAppearance(p.appearance),
     } : null,
@@ -6834,7 +6836,7 @@ async function handleMailClaim(req, res) {
     const profile = profileOut(result.r.profile);
     for (const q of players.values()) {
       if (q.accountKey !== key) continue;
-      q.diamonds = profile.diamonds;
+      q.diamonds = profile.diamonds; q.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0));
       q.ownedSkins = profile.ownedSkins;
       q.ownedMounts = profile.ownedMounts;
       q.equippedMount = profile.equippedMount;
@@ -7073,7 +7075,7 @@ wss.on('connection', (ws) => {
               if (profile.equippedGun && profile.equippedGun.slot === 'gun') pending.equippedGun = profile.equippedGun;
               if (profile.equippedBlade && profile.equippedBlade.slot === 'melee') pending.equippedBlade = profile.equippedBlade;
               pending.inventory = profile.inventory;
-              pending.diamonds = profile.diamonds || 0;
+              pending.diamonds = profile.diamonds || 0; pending.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0));
               pending.ownedSkins = profile.ownedSkins;
               pending.skin = profile.equippedSkin;
               pending.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
@@ -7122,7 +7124,7 @@ wss.on('connection', (ws) => {
         }
         send(ws, { type: 'welcome', id, seed: SEED, players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(), inventory: pending.inventory, equippedGun: pending.equippedGun, equippedBlade: pending.equippedBlade,
           account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null,
-          diamonds: pending.diamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
+          diamonds: pending.diamonds || 0, redDiamonds: pending.redDiamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
           clearedStages: normalizeClearedStages(pending.clearedStages), supplyBuffs: normalizeSupplyBuffs(pending.supplyBuffs),
           towerLoadout: normalizeLoadout(pending.towerLoadout, pending.clearedStages), activeLoadout: normalizeLoadout(pending.activeLoadout, pending.clearedStages),
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
@@ -7265,6 +7267,7 @@ wss.on('connection', (ws) => {
       spawnLoot(item, num(msg.x), num(msg.z));
       return;
     }
+    if (DEBUG && msg.type === 'debug_red_diamonds') { me.redDiamonds = Math.max(0, Math.round(Number(msg.amount) || 0)); scheduleSave(me, 200); send(me.ws, metaPayload(me)); send(me.ws, { type: 'red_diamonds_update', redDiamonds: me.redDiamonds }); return; }
     if (DEBUG && msg.type === 'debug_diamonds') { me.diamonds = Math.max(0, Math.round(Number(msg.amount) || 0)); scheduleSave(me); send(me.ws, metaPayload(me)); return; }
     if (DEBUG && msg.type === 'debug_give') {
       if (msg.kind === 'tower_gear') {

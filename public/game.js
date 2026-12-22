@@ -259,7 +259,7 @@ buildClouds();
 let seaTex = null, seaMesh = null;
 const foamGroup = new THREE.Group();
 scene.add(foamGroup);
-const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false });
+const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.36, depthWrite: false, depthTest: true });
 const foamGlowMat = new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
 const foamGeo = new THREE.PlaneGeometry(1, 1);
 function makeSeaTexture() {
@@ -2760,7 +2760,7 @@ function updateEnvironment(dt, t) {
   }
   if (seaTex) { seaTex.offset.x = (t * 0.012) % 1; seaTex.offset.y = (Math.sin(t * 0.25) * 0.02 + t * 0.006) % 1; }
   const breathe = 0.5 + Math.sin(t * 1.6) * 0.5;
-  foamMat.opacity = 0.42 + breathe * 0.3;
+  foamMat.opacity = 0.24 + breathe * 0.2;
   foamGlowMat.opacity = 0.14 + breathe * 0.16;
   const fs = 1 + breathe * 0.12;
   rebuildFoam();
@@ -8064,7 +8064,7 @@ const BIOMES = {
   plains:  { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd6eef8, hemiSky: 0xd6ecff, hemiGround: 0x7a9a55, hemiInt: 0.82, sun: 0xfff1d0, sunInt: 2.45, sea: 0xffffff, seaEmissive: 0x000000, seaEmissiveInt: 0, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
   tundra:  { top: 0x0b1f4d, mid: 0x2f6fa8, horizon: 0xa8e6d8, fog: 0xbcd8ea, hemiSky: 0xcfe8ff, hemiGround: 0x9fb6c9, hemiInt: 0.9, sun: 0xdcebff, sunInt: 1.9, sea: 0xbfe6f5, seaEmissive: 0x1d4e6b, seaEmissiveInt: 0.12, floor: 0x2b5d80, islandTop: [0xeef6fb, 0xdceaf4], islandSide: 0x9fb6c9, expTop: [0xd3ecf7, 0xbcdcea], expSide: 0x8fb0c4, trim: 0x8fd3f4, weather: 'snow', clouds: 0xe8f1f8 },
   hell:    { top: 0x1a0505, mid: 0x5a1208, horizon: 0xc2410c, fog: 0x5a1a0e, hemiSky: 0xffb38a, hemiGround: 0x3b0d0d, hemiInt: 0.8, sun: 0xff9a5c, sunInt: 1.8, sea: 0xff7a1a, seaEmissive: 0xff3d00, seaEmissiveInt: 0.75, floor: 0x7a1d05, islandTop: [0x3a2a33, 0x4a1f22], islandSide: 0x221419, expTop: [0x4a2a2e, 0x3a1f24], expSide: 0x2a1518, trim: 0xff5722, weather: 'ember', clouds: 0x6b2a22 },
-  sky:       { top: 0x0284c7, mid: 0x38bdf8, horizon: 0xf0f9ff, fog: 0xe0f2fe, hemiSky: 0xf0f9ff, hemiGround: 0x7dd3fc, hemiInt: 0.95, sun: 0xfffbeb, sunInt: 2.5, sea: 0xe0f2fe, seaEmissive: 0x38bdf8, seaEmissiveInt: 0.15, floor: 0x0369a1, islandTop: [0x86efac, 0x4ade80], islandSide: 0x94a3b8, expTop: [0xe0f2fe, 0xbae6fd], expSide: 0x64748b, trim: 0x38bdf8, weather: null, clouds: 0xffffff },
+  sky:       { top: 0x0284c7, mid: 0x38bdf8, horizon: 0xf0f9ff, fog: 0xe0f2fe, hemiSky: 0xf0f9ff, hemiGround: 0x7dd3fc, hemiInt: 0.95, sun: 0xfffbeb, sunInt: 2.5, sea: 0xe0f2fe, seaEmissive: 0x38bdf8, seaEmissiveInt: 0.15, floor: 0x0369a1, islandTop: [0x86efac, 0x4ade80], islandSide: 0x94a3b8, expTop: [0xddd3be, 0xcbc0a8], expSide: 0x7c7262, trim: 0x38bdf8, weather: null, clouds: 0xffffff },
   boss_rush: { top: 0x1f0714, mid: 0x581c38, horizon: 0x9f1239, fog: 0x3b0d1f, hemiSky: 0xfda4af, hemiGround: 0x450a0a, hemiInt: 0.82, sun: 0xfecdd3, sunInt: 1.95, sea: 0x881337, seaEmissive: 0xbe123c, seaEmissiveInt: 0.45, floor: 0x4c0519, islandTop: [0x3f3f46, 0x27272a], islandSide: 0x18181b, expTop: [0x52525b, 0x3f3f46], expSide: 0x27272a, trim: 0xf43f5e, weather: 'ember', clouds: 0x881337 },
   canyon:    { top: 0x1e3a5f, mid: 0xd97706, horizon: 0xfde68a, fog: 0xfef3c7, hemiSky: 0xfef3c7, hemiGround: 0x92400e, hemiInt: 0.88, sun: 0xfff7ed, sunInt: 2.35, sea: 0x0ea5e9, seaEmissive: 0x0369a1, seaEmissiveInt: 0.1, floor: 0x0c4a6e, islandTop: [0xd97706, 0xb45309], islandSide: 0x78350f, expTop: [0xf59e0b, 0xd97706], expSide: 0x92400e, trim: 0xfbbf24, weather: null, clouds: 0xfef3c7 },
   ruins:     { top: 0x1f3b2d, mid: 0x4d7c5a, horizon: 0xb7d7a8, fog: 0xa8c3a0, hemiSky: 0xd9f2d0, hemiGround: 0x4b5563, hemiInt: 0.85, sun: 0xfff4d6, sunInt: 2.1, sea: 0x2f6f5e, seaEmissive: 0x134e3a, seaEmissiveInt: 0.12, floor: 0x1d3b34, islandTop: [0x9ca3af, 0x8b939e], islandSide: 0x4b5563, expTop: [0xa8b0a0, 0x949c8c], expSide: 0x57534e, trim: 0x65a30d, weather: null, clouds: 0xe5efe0 },

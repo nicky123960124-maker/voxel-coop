@@ -43,6 +43,7 @@ import {
   PLAYER_EXP_GAIN, TOWER_META_EXP_GAIN, playerLevelInfo, playerLevelFromExp, playerMilestoneReward,
   normalizePlayerExp, normalizeClaimedMilestones, towerMetaInfo, towerMetaLevelFromExp, normalizeTowerMeta,
 } from './shared/progression.js';
+import { computeTowerPersonalTechBonus, checkTowerTechUpgrade, sanitizeTowerTechNodes, towerTechSpentCost, towerTechSummaryTitle, describeTowerPersonalTech, TOWER_TECH_TREES } from './shared/tower-tech-trees.js';
 import { SPAWNER_TYPES, SPAWNER_TYPE_IDS, NEW_MOB_TYPES, isSkyMob, isMagmaMob, isNewMob, isNewBossKind, pickLineageKind } from './shared/new-mobs.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +78,7 @@ const ROUTES = {
   '/bgm_lobby.mp3': ['public/bgm_lobby.mp3', 'audio/mpeg'],
   '/shared/world.js': ['shared/world.js', 'text/javascript; charset=utf-8'],
   '/shared/progression.js': ['shared/progression.js', 'text/javascript; charset=utf-8'],
+  '/shared/tower-tech-trees.js': ['shared/tower-tech-trees.js', 'text/javascript; charset=utf-8'],
   '/shared/new-mobs.js': ['shared/new-mobs.js', 'text/javascript; charset=utf-8'],
   '/spawner-models.js': ['public/spawner-models.js', 'text/javascript; charset=utf-8'],
   '/profile-ui.js': ['public/profile-ui.js', 'text/javascript; charset=utf-8'],
@@ -582,7 +584,8 @@ function publicTower(t) {
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, overclock: (t.overclockLeft || 0) > 0 || undefined,
     damage: r2(towerDamage(t)), paidCost: t.paidCost, metaLv: Math.max(1, Math.floor(Number(t.metaLv) || 1)),
     aura: auraBuffs.get(t.id) || undefined,
-    auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null) : undefined,
+    auraStats: t.type === 'aura' ? auraStatsWithMeta(t) : undefined,
+    personalTech: t.personalTech && t.personalTech.active ? t.personalTech : undefined,
     techBonus: t.techBonus || undefined,
     warGod: (t.warGodUntil || 0) > Date.now() || undefined,
     guardTile: t.type === 'barracks' && t.guardTile ? { gx: t.guardTile.gx, gz: t.guardTile.gz, x: t.guardTile.x, z: t.guardTile.z } : undefined,
@@ -604,7 +607,7 @@ function recomputeAuras() {
   auraVersion++;
 }
 function towerStatsOf(t) {
-  const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland, t.branch || null);
+  const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland, t.branch || null, t.personalTech || null);
   const b = auraBuffs.get(t.id);
   let out = b ? applyAuraToStats(st, b) : st;
   if ((t.warGodUntil || 0) > Date.now()) out = applyWarGodToStats(out);
@@ -699,11 +702,64 @@ function towerMetaPayload(p) {
   const out = {};
   for (const tk of LOADOUT_TOWERS) {
     const e = p.towerMeta[tk];
-    out[tk] = { ...towerMetaInfo(e.exp, towerMetaSpent(e.techNodes)), techNodes: e.techNodes };
+    out[tk] = { ...towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)), techNodes: e.techNodes };
   }
   return out;
 }
-function towerMetaSpent(nodes) { let s = 0; for (const v of Object.values(nodes || {})) s += Math.max(0, Math.floor(Number(v) || 0)); return s; }
+// 🌳 專屬科技樹：伺服器權威點樹
+function handleUpgradeTowerTechNode(p, msg) {
+  if (!p) return;
+  ensurePlayerProgression(p);
+  const tk = String(msg.towerType || '');
+  const nodeId = String(msg.nodeId || '');
+  const reject = (reason) => send(p.ws, { type: 'tower_tech_rejected', towerType: tk, nodeId, reason, towerMeta: towerMetaPayload(p) });
+  if (!LOADOUT_TOWERS.includes(tk)) return reject('未知的防禦塔');
+  const e = p.towerMeta[tk];
+  e.techNodes = sanitizeTowerTechNodes(tk, e.techNodes);
+  const lv = towerMetaLevelFromExp(e.exp);
+  const avail = towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)).availableTechPoints;
+  const chk = checkTowerTechUpgrade(tk, e.techNodes, nodeId, lv, avail);
+  if (!chk.ok) return reject(chk.reason);
+  e.techNodes[nodeId] = chk.nextRank;
+  refreshPersonalTechOnTowers(p, tk);
+  if (p.accountKey) savePlayer(p);
+  send(p.ws, { type: 'tower_tech_updated', action: 'upgrade', towerType: tk, nodeId, rank: chk.nextRank, nodeName: chk.node.name, towerMeta: towerMetaPayload(p) });
+}
+function handleResetTowerTechTree(p, msg) {
+  if (!p) return;
+  ensurePlayerProgression(p);
+  const tk = String(msg.towerType || '');
+  if (!LOADOUT_TOWERS.includes(tk)) return send(p.ws, { type: 'tower_tech_rejected', towerType: tk, reason: '未知的防禦塔', towerMeta: towerMetaPayload(p) });
+  const e = p.towerMeta[tk];
+  const refunded = towerTechSpentCost(tk, e.techNodes);
+  e.techNodes = {};
+  refreshPersonalTechOnTowers(p, tk);
+  if (p.accountKey) savePlayer(p);
+  send(p.ws, { type: 'tower_tech_updated', action: 'reset', towerType: tk, refunded, towerMeta: towerMetaPayload(p) });
+}
+function personalTechSnapshotOf(p, tk) {
+  if (!p) return null;
+  ensurePlayerProgression(p);
+  const e = p.towerMeta && p.towerMeta[tk];
+  const b = computeTowerPersonalTechBonus(tk, e ? e.techNodes : null);
+  return b.active ? b : null;
+}
+// 🌳 科技樹點數變動後，同步更新該玩家場上同類型塔的快照
+function refreshPersonalTechOnTowers(p, tk) {
+  let ch = false;
+  const snap = personalTechSnapshotOf(p, tk);
+  for (const t of towers) if (t.ownerId === p.id && t.type === tk) { t.personalTech = snap; ch = true; }
+  if (ch) {
+    recomputeAuras();
+    refreshAllMinerTargets();
+    broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+  }
+}
+function auraStatsWithMeta(t) {
+  const a = computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null, t.personalTech || null);
+  const k = towerMetaMultOf(t);
+  return k > 1 ? { ...a, rate: +(a.rate * k).toFixed(3), crit: +(a.crit * k).toFixed(3), critDmg: +(a.critDmg * k).toFixed(3) } : a;
+}
 function playerTowerMetaLevel(p, tk) {
   if (!p) return 1;
   ensurePlayerProgression(p);
@@ -753,7 +809,7 @@ function grantTowerMetaExp(p, tk, amount, reason = '') {
     if (ch) { recomputeAuras(); broadcast({ type: 'towers_sync', towers: towers.map(publicTower) }); }
     scheduleSave(p, 500);
     if (p.ws) {
-      const info = towerMetaInfo(e.exp, towerMetaSpent(e.techNodes));
+      const info = towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes));
       send(p.ws, { type: 'tower_meta_levelup', key: tk, name: TOWER_DEFS[tk]?.name || tk, level: nextLv, prevLevel: prevLv, techPointsGained: nextLv - prevLv, availableTechPoints: info.availableTechPoints, bonus: info.dmgMult, towerMeta: towerMetaPayload(p) });
     }
   } else if (p.ws && reason === 'wave') {
@@ -3071,7 +3127,7 @@ function placeTower(p, msg) {
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const onHighland = game.highlandTiles.has(tKey);
-  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type), metaLv: playerTowerMetaLevel(p, type) };
+  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type), metaLv: playerTowerMetaLevel(p, type), personalTech: personalTechSnapshotOf(p, type) };
   ensurePlayerProgression(p);
   p.careerStats.towersBuilt += 1;
   grantMasteryExp(p, 'tower', type, 12);
@@ -3182,6 +3238,16 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
     dmg *= (1 + st.execBonus);
   }
   if (st.bossBonus > 0 && target.boss) dmg *= (1 + st.bossBonus);
+  // 🌳 專屬科技樹：對 Boss／菁英／空軍／緩速目標增傷
+  const pt = st.personalTech;
+  if (pt) {
+    if (pt.boss && target.boss) dmg *= (1 + pt.boss);
+    if (pt.elite && isEliteOrBoss(target)) dmg *= (1 + pt.elite);
+    if (pt.air && isAirMob(target)) dmg *= (1 + pt.air);
+    if (pt.slowVuln && isSlowedOrFrozen(target)) dmg *= (1 + pt.slowVuln);
+  }
+  const auraDmgBuff = t ? auraBuffs.get(t.id) : null;
+  if (auraDmgBuff && auraDmgBuff.dmgPct > 0) dmg *= (1 + auraDmgBuff.dmgPct);
   let isCrit = false;
   // ❄️ 碎冰處決 / 🔋 蓄能必暴 / 🌊 光環脈衝共鳴必暴
   const shatter = !!st.shatterCrit && isSlowedOrFrozen(target);
@@ -3213,6 +3279,14 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
   const finalDmg = Math.max(1, Math.round(dmg));
   damageMob(by, target, finalDmg, isCrit, 0, isSecondary ? 'split' : null);
   towerKillGold(t, st, target);
+  // 🌪️ 機槍塔終極專精【彈幕風暴】：每第 5 發追加一輪 60% 傷害彈幕
+  if (!isSecondary && t && t.type === 'mg' && st.personalTech && st.personalTech.mgStorm) {
+    t.ptStormCount = (t.ptStormCount || 0) + 1;
+    if (t.ptStormCount % 5 === 0 && !target._dead) {
+      emitGearFx({ kind: 'split', from: { x: r2(t.x), y: r2(t.y + 2.0), z: r2(t.z) }, to: { x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) } });
+      applyTowerHit(t, st, target, Math.max(1, Math.round(baseDmg * 0.6)), by, true);
+    }
+  }
 
   // 🔥 重裝超頻：暴擊時對周圍小範圍造成爆震濺射
   if (isCrit && st.critShock && !isSecondary) {
@@ -3290,7 +3364,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
   for (const m of [...mobs]) {
     if (m._dead || m.charmedLeft > 0) continue;
     if (Math.hypot(m.x - cx, m.z - cz) > splash) continue;
-    let hitDmg = st.damage * mult;
+    let hitDmg = st.damage * mult * (1 + (st.ptSplashDmg || 0));
     if (!sky && hasSyn(st, 'pair_cannon_vortex') && Math.hypot(m.x - cx, m.z - cz) <= 1.6) hitDmg *= 1.20;
     if (sky && m.flying) {
         const skyMult = st.exclusiveSetKey === 'classic' ? 1.8 : st.exclusiveSetKey === 'hybrid' ? 1.65 : st.exclusiveSetKey === 'varB' ? 1.60 : st.exclusiveSetKey === 'varA' ? 1.55 : SKY_CANNON_ANTI_AIR_MULT;
@@ -3576,6 +3650,9 @@ function towerTick(dt, now) {
         }
         applyTowerHit(t, st, m, spDmg, by, false);
         if (wasHit && !m._dead) {
+          if (st.personalTech && st.personalTech.spikeBleed && !(hasTr(st, 'spike_bleed') || st.branch === 'a')) {
+            m.bleedLeft = Math.max(m.bleedLeft || 0, 3); m.bleedDmg = Math.max(m.bleedDmg || 0, st.damage * 0.2); m.bleedBy = by;
+          }
           if (hasTr(st, 'spike_bleed') || st.branch === 'a') {
             const dur = st.branch === 'a' ? 3.5 : 3;
             const bDps = st.branch === 'a' ? st.damage * 0.35 : st.damage * 0.2;
@@ -3758,12 +3835,21 @@ function towerTick(dt, now) {
           target.charmRage = hasTr(st, 'charm_rage') || st.branch === 'a';
           target.charmDrain = hasTr(st, 'charm_drain');
           target.charmedBy = by;
+          target.ptCharmDrainMult = 1 + ((st.personalTech && st.personalTech.charmDrain) || 0);
+          target.ptCharmVuln = (st.personalTech && st.personalTech.charmVuln) || 0;
           target.charmedDmgMult = (1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.30 : 0)) * (st.branch === 'a' ? 1.40 : 1);
           const charmTauntOn = st.exclusiveSetKey === 'classic' || st.exclusiveSetKey === 'hybrid';
           if (hasTr(st, 'charm_detonate')) { target.charmDetonateDmg = Math.max(1, Math.round(st.damage * (st.exclusiveSetKey === 'varB' ? 1.2 : 1.1))); target.charmDetonateR = st.exclusiveSetKey === 'varB' ? 3.2 : 2.5; target.charmDetonateBy = by; target.charmVamp = hasSyn(st, 'pair_charm_vamp'); }
           if (st.exclusiveSetKey === 'varB') { target.charmVulnLeft = Math.max(target.charmVulnLeft || 0, cDur); target.charmVulnMult = 1.18; }
           if (st.exclusiveSetKey === 'varA') {
             for (const o of mobs) if (o !== target && !o._dead && !(o.charmedLeft > 0) && Math.hypot(o.x - target.x, o.z - target.z) <= 2.8) o.slowLeft = Math.max(o.slowLeft || 0, 1.5);
+          }
+          if (st.personalTech && st.personalTech.splash && t.type === 'charm') { // 🌫️ 科技樹【毒霧蔓延】：附近敵人被毒霧緩速並受傷
+            const pr = st.splash || 1.5;
+            for (const o of [...mobs]) if (o !== target && !o._dead && !(o.charmedLeft > 0) && Math.hypot(o.x - target.x, o.z - target.z) <= pr) {
+              o.slowLeft = Math.max(o.slowLeft || 0, 1.2);
+              applyTowerHit(t, st, o, Math.max(1, Math.round(st.damage * 0.35)), by, true);
+            }
           }
           if (st.exclusiveSetKey === 'hybrid') target.charmCurseOnHit = true;
           const splitChanceCharm = st.exclusiveSetKey === 'varA' ? 0.60 : (hasSyn(st, 'pair_charm_horde') ? 0.48 : 0.30);
@@ -3873,7 +3959,7 @@ function towerTick(dt, now) {
         if (hasTr(st, 'tesla_static') || st.branch === 'a') target.staticLeft = 3;
         triggerOverload(target);
       }
-      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0) + (hasSyn(st, 'pair_tesla_chainstorm') ? 1 : 0) + (st.branch === 'a' ? 3 : 0);
+      const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0) + (hasSyn(st, 'pair_tesla_chainstorm') ? 1 : 0) + (st.branch === 'a' ? 3 : 0) + ((st.personalTech && st.personalTech.chain) || 0);
       if (hasTr(st, 'tesla_nova')) {
         target.teslaNovaDmg = Math.max(target.teslaNovaDmg || 0, Math.round(st.damage * (st.exclusiveSetKey === 'varB' ? 0.95 : 0.75)));
         target.teslaNovaR = st.exclusiveSetKey === 'varB' ? 3.2 : 2.6;
@@ -3901,7 +3987,7 @@ function towerTick(dt, now) {
       const jumpRange = st.branch === 'a' ? 7.5 : 6.0;
       const hitSet = new Set([target]);
       let fromM = target;
-      let ratio = def.chainRatio || 0.72;
+      let ratio = (def.chainRatio || 0.72) * (1 + ((st.personalTech && st.personalTech.chainDmg) || 0));
       for (let j = 0; j < jumps; j++) {
         let best = null, bd = Infinity;
         for (const m of mobs) {
@@ -4146,7 +4232,7 @@ function soldierTick(sdt) {
     const want = barracksMaxSoldiers(t);
     const mine = soldiers.filter((s) => s.towerId === t.id);
     if (mine.length < want) {
-      const respawnCd = Math.max(3.5, def.cooldown / lm.rate) * (hasTr(towerStatsOf(t), 'bar_rally') ? 0.7 : 1);
+      const respawnCd = Math.max(3.5, def.cooldown / lm.rate) * (hasTr(towerStatsOf(t), 'bar_rally') ? 0.7 : 1) / (1 + (((towerStatsOf(t).personalTech || {}).spawnRate) || 0));
       if (!(t.spawnCd > 0)) t.spawnCd = respawnCd;
       t.spawnCd -= sdt;
       if (t.spawnCd <= 0) {
@@ -4615,13 +4701,18 @@ function statusTick(sdt) {
         m._charmDrainAcc = (m._charmDrainAcc || 0) + sdt;
         while (m._charmDrainAcc >= 0.5 - 1e-9 && !m._dead && m.charmedLeft > 0) {
           m._charmDrainAcc -= 0.5;
-          damageMob(m.charmedBy || 'tower', m, Math.max(1, Math.round((m.maxHp || 1) * 0.03)), false, 0, 'charm_drain');
+          damageMob(m.charmedBy || 'tower', m, Math.max(1, Math.round((m.maxHp || 1) * 0.03 * (m.ptCharmDrainMult || 1))), false, 0, 'charm_drain');
         }
         if (m._dead) continue;
       }
       if (m.charmedLeft <= 0) {
         m._charmDrainAcc = 0;
         m.charmImmuneLeft = CHARM_IMMUNE_SEC; // ⚖️ 魅惑結束後 6 秒內不能再被魅惑
+        if (m.ptCharmVuln > 0) { // ☠️ 迷惑塔科技樹【劇毒侵蝕】：魅惑結束後易傷
+          m.charmVulnLeft = Math.max(m.charmVulnLeft || 0, CHARM_IMMUNE_SEC);
+          m.charmVulnMult = Math.max(m.charmVulnMult || 1, 1 + m.ptCharmVuln);
+          m.ptCharmVuln = 0;
+        }
         const poly = game.islandPolys[m.islandId || 0] || game.poly;
         if (!m.flying && poly) {
           m.progress = Math.max(0, Math.min(poly.total, m.progress || 0));
@@ -6618,6 +6709,8 @@ wss.on('connection', (ws) => {
     if (DEBUG && msg.type === 'debug_hub') { returnToHub('debug'); return; }
     if (msg.type === 'reset_crystal') { resetCrystal(me); return; }
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
+    if (msg.type === 'upgrade_tower_tech_node') { handleUpgradeTowerTechNode(me, msg); return; }
+    if (msg.type === 'reset_tower_tech_tree') { handleResetTowerTechTree(me, msg); return; }
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }
     if (msg.type === 'upgrade_tower') { upgradeTower(me, msg); return; }
     if (msg.type === 'upgrade_tower_multi') { upgradeTowerMulti(me, msg); return; }

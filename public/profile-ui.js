@@ -12,6 +12,10 @@ import {
   playerLevelInfo, towerMetaInfo, normalizeTowerMeta, PLAYER_MAX_LEVEL, TOWER_META_MAX_LEVEL,
   computeUnlockedMedals, normalizePinnedMedals, buildEvalContext,
 } from '/shared/progression.js';
+import {
+  TOWER_TECH_TREES, computeTowerPersonalTechBonus, checkTowerTechUpgrade, sanitizeTowerTechNodes, towerTechSpentCost,
+  towerTechTierInvested, describeTowerPersonalTech, towerTechSummaryTitle, TOWER_TECH_TIER2_REQ, TOWER_TECH_TIER3_REQ, TOWER_TECH_TIER3_META_LV,
+} from '/shared/tower-tech-trees.js';
 import { createShowcaseAvatar, applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { icon } from '/icons.js';
 import audio from '/audio.js';
@@ -225,18 +229,24 @@ function gearShortStats(g, towerKey) {
   return (gs.tags || []).slice(0, 2).join(' · ') || '防禦塔裝備';
 }
 
-export function initProfileUI({ onPinMedals, onTrade, onClose } = {}) {
+let onTowerTechCallback = null;
+let techViewTower = null;
+export function initProfileUI({ onPinMedals, onTrade, onClose, onTowerTech } = {}) {
   onPinMedalsCallback = onPinMedals || null;
   onTradeCallback = onTrade || null;
   onCloseCallback = onClose || null;
+  onTowerTechCallback = onTowerTech || null;
 
   const modal = $('playerProfileModal');
   if (!modal) return;
   modal.addEventListener('click', (e) => {
     if (e.target === modal) { if (onCloseCallback) onCloseCallback(); return; }
+    const ttEl = e.target.closest('[data-tt]');
+    if (ttEl) { handleTechTreeClick(ttEl); return; }
     const tabBtn = e.target.closest('[data-pptab]');
     if (tabBtn) {
       activeTab = tabBtn.dataset.pptab || 'overview';
+      techViewTower = null;
       audio.playSfx('uiClick');
       renderActiveProfile();
       return;
@@ -283,6 +293,7 @@ export function setProfileTab(tab) {
 export function showProfileModal(profile, initialTab = null) {
   if (!profile) return;
   activeProfile = { ...profile };
+  techViewTower = null;
   if (initialTab) setProfileTab(initialTab);
   else if (!activeProfile.isSelf && activeTab === 'achievements') activeTab = 'overview';
   renderActiveProfile();
@@ -559,7 +570,7 @@ function renderActiveProfile() {
   }
   else if (activeTab === 'levels') {
     turntable.stop();
-    bodyEl.innerHTML = renderLevelsTab(p);
+    bodyEl.innerHTML = (techViewTower && p.isSelf) ? renderTowerTechTree(p, techViewTower) : renderLevelsTab(p);
   }
 
   // Footer trade button
@@ -595,13 +606,102 @@ function renderLevelsTab(p) {
     const src = p.towerMeta && p.towerMeta[tk];
     const info = src && typeof src.level === 'number' ? src : towerMetaInfo(tm[tk].exp);
     const label = tk === 'miner' ? '產金' : (tk === 'aura' ? '光環' : (tk === 'barracks' || tk === 'summoner' ? '盟友' : '傷害'));
-    return '<div class="mlvTower" data-mlv-tower="' + tk + '"><div class="mlvTowerHead"><b>' + esc(def.name) + '</b><span class="mlvTowerLv">場外 Lv.' + info.level + ' / ' + TOWER_META_MAX_LEVEL + '</span></div>'
+    const tn = src && src.techNodes ? sanitizeTowerTechNodes(tk, src.techNodes) : {};
+    const spentN = towerTechSpentCost(tk, tn);
+    return '<div class="mlvTower' + (p.isSelf ? ' clickable' : '') + '" data-mlv-tower="' + tk + '"' + (p.isSelf ? ' data-tt="open" data-tower="' + tk + '" title="點擊打開專屬科技樹"' : '') + '><div class="mlvTowerHead"><b>' + esc(def.name) + '</b><span class="mlvTowerLv">場外 Lv.' + info.level + ' / ' + TOWER_META_MAX_LEVEL + '</span></div>'
       + '<div class="mlvBar"><div style="width:' + Math.round(info.pct * 100) + '%"></div></div>'
-      + '<div class="mlvTowerFoot"><span>' + (info.maxLevel ? 'MAX' : ('EXP ' + info.curExp + '/' + info.nextExp)) + ' · ' + label + ' ' + pctTxtShort(info.dmgMult) + '</span><span class="mlvTp">✨ 科技點 ' + info.availableTechPoints + ' 點</span></div></div>';
+      + '<div class="mlvTowerFoot"><span>' + (info.maxLevel ? 'MAX' : ('EXP ' + info.curExp + '/' + info.nextExp)) + ' · ' + label + ' ' + pctTxtShort(info.dmgMult) + '</span><span class="mlvTp">✨ 科技點 ' + info.availableTechPoints + ' 點' + (spentN ? '（已用 ' + spentN + '）' : '') + '</span></div>'
+      + (p.isSelf ? '<button type="button" class="mlvTreeBtn" data-tt="open" data-tower="' + tk + '">🌳 科技樹</button>' : '') + '</div>';
   }).join('');
   return '<div class="mlvWrap">' + plHtml
     + '<div class="mlvTowerSec"><h3>🗼 防禦塔場外等級（13 座）</h3><div class="mlvGrid">' + cards + '</div>'
-    + '<div class="mlvHint">✨ 每升 1 級 +1 點該塔專屬科技點（Lv.20 共 19 點），專屬科技樹即將開放。場外經驗來源：蓋塔 +15、該塔擊殺 +10（Boss +60）、攜帶完成波次 +20、通關 +80。</div></div></div>';
+    + '<div class="mlvHint">✨ 每升 1 級 +1 點該塔專屬科技點（Lv.20 共 19 點），點擊任一塔卡片或「🌳 科技樹」即可配置該塔專屬 3 層科技樹（免費洗點）。場外經驗來源：蓋塔 +15、該塔擊殺 +10（Boss +60）、攜帶完成波次 +20、通關 +80。</div></div></div>';
+}
+
+// ==================== 🌳 防禦塔專屬 3 層科技樹視圖 ====================
+function techMetaOf(p, tk) {
+  const src = p.towerMeta && p.towerMeta[tk];
+  const tm = normalizeTowerMeta(null, normalizeMastery(p.mastery));
+  const info = src && typeof src.level === 'number' ? src : towerMetaInfo(tm[tk].exp);
+  const nodes = sanitizeTowerTechNodes(tk, src && src.techNodes);
+  const spent = towerTechSpentCost(tk, nodes);
+  const total = info.totalTechPoints !== undefined ? info.totalTechPoints : Math.max(0, info.level - 1);
+  return { info, nodes, spent, avail: Math.max(0, total - spent), level: info.level };
+}
+function handleTechTreeClick(el) {
+  const act = el.dataset.tt;
+  const p = activeProfile;
+  if (!p || !p.isSelf) return;
+  if (act === 'open') { techViewTower = el.dataset.tower; audio.playSfx('uiClick'); renderActiveProfile(); return; }
+  if (act === 'back') { techViewTower = null; audio.playSfx('uiClick'); renderActiveProfile(); return; }
+  if (act === 'nav') {
+    const i = LOADOUT_TOWERS.indexOf(techViewTower);
+    const d = Number(el.dataset.dir) || 1;
+    techViewTower = LOADOUT_TOWERS[(i + d + LOADOUT_TOWERS.length) % LOADOUT_TOWERS.length];
+    audio.playSfx('uiClick'); renderActiveProfile(); return;
+  }
+  if (act === 'node') {
+    if (el.classList.contains('locked') || el.classList.contains('maxed') || el.classList.contains('poor')) { audio.playSfx('uiClick'); return; }
+    if (onTowerTechCallback) onTowerTechCallback('upgrade', techViewTower, el.dataset.node);
+    return;
+  }
+  if (act === 'reset') {
+    const m = techMetaOf(p, techViewTower);
+    if (!m.spent) return;
+    if (onTowerTechCallback) onTowerTechCallback('reset', techViewTower);
+  }
+}
+function renderTowerTechTree(p, tk) {
+  const tr = TOWER_TECH_TREES[tk];
+  const def = TOWER_DEFS[tk] || { name: tk };
+  if (!tr) return '';
+  const m = techMetaOf(p, tk);
+  const t1Inv = towerTechTierInvested(tk, m.nodes, 1);
+  const t2Inv = towerTechTierInvested(tk, m.nodes, 2);
+  const nodeHtml = (n, cls) => {
+    const r = m.nodes[n.id] || 0;
+    let state = 'ok', note = '';
+    if (n.tier === 2) {
+      const other = n.branch === 'a' ? tr.t2.b : tr.t2.a;
+      if ((m.nodes[other.id] || 0) > 0) { state = 'locked'; note = '🔒 已鎖定（互斥）'; }
+      else if (t1Inv < TOWER_TECH_TIER2_REQ) { state = 'locked'; note = '🔒 需第 1 層投入 ' + TOWER_TECH_TIER2_REQ + ' 點'; }
+    }
+    if (n.tier === 3) {
+      if (m.level < TOWER_TECH_TIER3_META_LV) { state = 'locked'; note = '🔒 需場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' 解鎖'; }
+      else if (t2Inv < TOWER_TECH_TIER3_REQ) { state = 'locked'; note = '🔒 需第 2 層流派投入 ' + TOWER_TECH_TIER3_REQ + ' 點'; }
+    }
+    if (state === 'ok' && r >= n.maxRank) { state = 'maxed'; note = '✅ 已滿級'; }
+    else if (state === 'ok' && m.avail < n.cost) { state = 'poor'; note = '✨ 科技點不足'; }
+    else if (state === 'ok') note = r > 0 ? '點擊升級 ▲' : '點擊學習 ▲';
+    const chosen = n.tier === 2 && r > 0 ? ' chosen' : '';
+    const pips = Array.from({ length: n.maxRank }, (_, i) => '<i class="' + (i < r ? 'on' : '') + '"></i>').join('');
+    return '<button type="button" class="ttNode t' + n.tier + ' ' + state + chosen + ' ' + cls + '" data-tt="node" data-node="' + n.id + '">'
+      + '<div class="ttNodeTop"><span class="ttIco">' + n.icon + '</span><b>' + esc(n.name) + '</b><span class="ttRank">' + r + '/' + n.maxRank + '</span></div>'
+      + '<div class="ttPips">' + pips + '</div>'
+      + '<div class="ttDesc">' + esc(n.desc) + '</div>'
+      + '<div class="ttFoot"><span>' + (n.cost > 1 ? '每級 ' + n.cost + ' 點' : '每級 1 點') + '</span><span class="ttNote">' + note + '</span></div>'
+      + '</button>';
+  };
+  const b = computeTowerPersonalTechBonus(tk, m.nodes);
+  const lines = describeTowerPersonalTech(b);
+  const idx = LOADOUT_TOWERS.indexOf(tk);
+  return '<div class="ttWrap" data-tt-tower="' + tk + '">'
+    + '<div class="ttHead">'
+    + '<button type="button" class="ttBack" data-tt="back">◀ 返回列表</button>'
+    + '<button type="button" class="ttNav" data-tt="nav" data-dir="-1" title="上一座">‹</button>'
+    + '<div class="ttTitle"><b>🌳 ' + esc(def.name) + ' 專屬科技樹</b><span>（' + (idx + 1) + ' / ' + LOADOUT_TOWERS.length + '）</span></div>'
+    + '<button type="button" class="ttNav" data-tt="nav" data-dir="1" title="下一座">›</button>'
+    + '<span class="ttLv">🗼 場外 Lv.' + m.level + ' / ' + TOWER_META_MAX_LEVEL + '</span>'
+    + '<span class="ttTp">✨ 可用科技點 ' + m.avail + ' 點</span>'
+    + '<button type="button" class="ttReset' + (m.spent ? '' : ' off') + '" data-tt="reset">🔄 免費洗點' + (m.spent ? '（返還 ' + m.spent + '）' : '') + '</button>'
+    + '</div>'
+    + '<div class="ttTier"><div class="ttTierLabel">第 1 層 · 基礎強化<span>已投入 ' + t1Inv + ' 點</span></div><div class="ttRow two">' + nodeHtml(tr.t1[0], '') + nodeHtml(tr.t1[1], '') + '</div></div>'
+    + '<div class="ttLink"><i></i><span>第 1 層累計投入 ≥ ' + TOWER_TECH_TIER2_REQ + ' 點解鎖</span><i></i></div>'
+    + '<div class="ttTier"><div class="ttTierLabel">第 2 層 · 流派二選一（互斥）<span>已投入 ' + t2Inv + ' 點</span></div><div class="ttRow two vs"><div class="ttSide">A</div>' + nodeHtml(tr.t2.a, 'brA') + '<div class="ttVs">VS</div>' + nodeHtml(tr.t2.b, 'brB') + '<div class="ttSide">B</div></div></div>'
+    + '<div class="ttLink"><i></i><span>場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' ＋ 第 2 層投入 ≥ ' + TOWER_TECH_TIER3_REQ + ' 點解鎖</span><i></i></div>'
+    + '<div class="ttTier"><div class="ttTierLabel">第 3 層 · 終極專精<span>耗 2 點</span></div><div class="ttRow one">' + nodeHtml(tr.t3, '') + '</div></div>'
+    + '<div class="ttSummary">' + (b.active ? ('📜 目前生效：<b>' + esc(towerTechSummaryTitle(b)) + '</b> · ' + lines.map(esc).join('、')) : '📜 尚未投入科技點：點擊上方節點開始配置這座塔的流派') + '</div>'
+    + '</div>';
 }
 
 // =========================================================================

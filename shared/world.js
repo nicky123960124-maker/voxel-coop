@@ -840,7 +840,7 @@ export function computeGearStats(gear, towerType = null) {
 }
 
 // 計算防禦塔在指定等級＋裝備下的完整實戰數值（伺服器戰鬥與前端介面共用，確保 100% 一致）
-export function computeTowerCombatStats(towerType, level = 1, equippedGears = [], techBonus = null, onHighland = false, branch = null) {
+export function computeTowerCombatStats(towerType, level = 1, equippedGears = [], techBonus = null, onHighland = false, branch = null, personalTech = null) {
   const def = TOWER_DEFS[towerType] || TOWER_DEFS.mg;
   const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
   const lm = towerLevelMult(lv);
@@ -889,7 +889,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   if (exclusiveSet && towerType === 'ice') freezeChance += 0.18;
   const innateCrit = def.critChance || 0;
   critChance = Math.min(0.85, +(critChance + innateCrit).toFixed(3));
-  const critMult = +(1.5 + critDmg + (def.critDmg || 0)).toFixed(2);
+  let critMult = +(1.5 + critDmg + (def.critDmg || 0)).toFixed(2);
   splitChance = Math.min(0.85, +splitChance.toFixed(3));
   chainChance = Math.min(0.85, +chainChance.toFixed(3));
   freezeChance = Math.min(0.70, +freezeChance.toFixed(3));
@@ -1017,6 +1017,38 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       charmDur = +(charmDur + 2.0).toFixed(2);
     }
   }
+  // 🌳 個人防禦塔專屬科技樹加成（建造者該塔的場外科技點）
+  const pt = personalTech && typeof personalTech === 'object' && personalTech.active ? personalTech : null;
+  const ptSplashDmg = pt ? (pt.splashDmg || 0) : 0;
+  if (pt) {
+    if (pt.dmg) damage = Math.max(1, Math.round(damage * (1 + pt.dmg)));
+    if (pt.rate) cooldown = Math.max(towerType === 'miner' || towerType === 'summoner' ? 1.2 : 0.06, +(cooldown / (1 + pt.rate)).toFixed(3));
+    if (pt.range && !globalRange) range = +(range * (1 + pt.range)).toFixed(2);
+    if (pt.crit) critChance = Math.min(0.95, +(critChance + pt.crit).toFixed(3));
+    if (pt.critDmg) critMult = +(critMult + pt.critDmg).toFixed(2);
+    if (pt.splash) {
+      if (splash > 0) splash = +(splash * (1 + pt.splash)).toFixed(2);
+      else if (towerType === 'ice') splash = +(1.6 + 4.0 * pt.splash).toFixed(2);
+      else if (towerType === 'charm') splash = +(2.5 * pt.splash / 0.10 * 0.4 + 1.0).toFixed(2);
+    }
+    if (pt.slowTime && slowTime) slowTime = +(slowTime * (1 + pt.slowTime)).toFixed(2);
+    if (pt.freezeChance) freezeChance = Math.min(0.85, +(freezeChance + pt.freezeChance).toFixed(3));
+    if (pt.burn && burnDmg) burnDmg = Math.max(1, Math.round(burnDmg * (1 + pt.burn)));
+    if (pt.cone && coneAngle) coneAngle = +(coneAngle * (1 + pt.cone)).toFixed(3);
+    if (pt.charmDur && charmDur) charmDur = +(charmDur * (1 + pt.charmDur)).toFixed(2);
+    if ((towerType === 'barracks' || towerType === 'summoner')) {
+      if (pt.soldierHp) soldierHp = Math.max(10, Math.round(soldierHp * (1 + pt.soldierHp)));
+      if (pt.soldierDmg) soldierDmg = Math.max(1, Math.round(soldierDmg * (1 + pt.soldierDmg)));
+      else if (pt.dmg) soldierDmg = Math.max(1, Math.round(soldierDmg * (1 + pt.dmg)));
+    }
+    if ((towerType === 'summoner' || towerType === 'barracks') && pt.spawnRate) cooldown = Math.max(1.2, +(cooldown / (1 + pt.spawnRate)).toFixed(3));
+    if (towerType === 'summoner' && pt.allySpeed) summonerSpeedMult = +(summonerSpeedMult * (1 + pt.allySpeed)).toFixed(3);
+    if (towerType === 'miner') {
+      if (pt.mineGold) mineGold = Math.max(4, Math.round(mineGold * (1 + pt.mineGold)));
+      if (pt.oreRadius) oreRadius = +(oreRadius + pt.oreRadius * TILE_SIZE).toFixed(2);
+      if (pt.floorChance) oreFloorChance = Math.min(0.95, +(oreFloorChance + pt.floorChance).toFixed(3));
+    }
+  }
   const aps = +(1 / cooldown).toFixed(2);
 
   const effects = [];
@@ -1070,6 +1102,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     critShock: synIds.includes('heavy_overclock'),
     legionCleave: synIds.includes('iron_legion') && towerType === 'barracks',
     gearRatePct: +ratePct.toFixed(3), gearCritChance: +critChance.toFixed(3), gearCritDmg: +critDmg.toFixed(3),
+    personalTech: pt, ptSplashDmg,
   };
 }
 
@@ -1779,9 +1812,9 @@ export function computeGearSynergies(gearItems, towerType = null) {
 // ---------- 光環輔助塔 ----------
 export const AURA_STACK_RATIO = 0.25; // 第 2 座起的光環塔只疊加 25%
 export const AURA_EXTRA_CAP = 0.5;  // 額外疊加總和不超過主光環的 50%
-export function computeAuraStats(level = 1, gears = [], techBonus = null, branch = null) {
+export function computeAuraStats(level = 1, gears = [], techBonus = null, branch = null, personalTech = null) {
   const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
-  const st = computeTowerCombatStats('aura', lv, gears, techBonus, false, branch);
+  const st = computeTowerCombatStats('aura', lv, gears, techBonus, false, branch, personalTech);
   const grow = 1 + 0.04 * (lv - 1);
   const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
   const ocMult = st.branch === 'a' ? 1.30 : 1;
@@ -1792,11 +1825,13 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
   const radiusMult = (hasCmdPair ? 1.15 : 1) * (setKey === 'varB' ? 1.20 : 1);
   const rangePct = setKey === 'varB' ? 0.25 : setKey === 'hybrid' ? 0.20 : (hasRangeBoost ? 0.15 : 0);
   const baseAssist = setKey === 'classic' ? 0.28 : setKey === 'hybrid' ? 0.18 : 0;
+  const apt = st.personalTech || null;
   return {
-    radius: +(st.range * radiusMult).toFixed(2),
-    rate: +(def.auraRate * grow * (1 + 0.5 * (st.gearRatePct || 0)) * legion * ocMult).toFixed(3),
-    crit: +Math.min(0.5, def.auraCrit * grow * (1 + 0.5 * (st.gearCritChance || 0)) * legion * ocMult).toFixed(3),
-    critDmg: +(def.auraCritDmg * grow * (1 + 0.5 * (st.gearCritDmg || 0)) * legion * ocMult).toFixed(3),
+    radius: +(st.range * radiusMult * (apt && apt.auraRadius ? 1 + apt.auraRadius : 1)).toFixed(2),
+    rate: +(def.auraRate * grow * (1 + 0.5 * (st.gearRatePct || 0)) * legion * ocMult * (apt && apt.auraRate ? 1 + apt.auraRate : 1)).toFixed(3),
+    crit: +Math.min(0.5, def.auraCrit * grow * (1 + 0.5 * (st.gearCritChance || 0)) * legion * ocMult * (apt && apt.auraCrit ? 1 + apt.auraCrit : 1)).toFixed(3),
+    critDmg: +(def.auraCritDmg * grow * (1 + 0.5 * (st.gearCritDmg || 0)) * legion * ocMult * (apt && apt.auraCrit ? 1 + apt.auraCrit : 1)).toFixed(3),
+    dmgPct: apt && apt.auraDmg ? +apt.auraDmg.toFixed(3) : 0,
     rangePct,
     assistChance: baseAssist + (hasCmdPair ? 0.08 : 0),
     setKey,
@@ -1809,7 +1844,7 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
 export function computeAuraBuffs(towers) {
   const list = Array.isArray(towers) ? towers : [];
   const auras = [];
-  for (const t of list) if (t && t.type === 'aura') auras.push({ t, a: computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null) });
+  for (const t of list) if (t && t.type === 'aura') auras.push({ t, a: computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null, t.personalTech || null) });
   const out = new Map();
   if (!auras.length) return out;
   for (const t of list) {
@@ -1832,7 +1867,7 @@ export function computeAuraBuffs(towers) {
     assistChance = +Math.min(0.65, assistChance).toFixed(3);
     const ward = cover.some((au) => au.a.ward);
     const rangePct = cover.some((au) => (au.a.rangePct || 0) > 0) ? 0.15 : 0;
-    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), rangePct, assistChance, ward, count: cover.length, mainId: main.t.id });
+    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), rangePct, assistChance, ward, count: cover.length, mainId: main.t.id, dmgPct: +cover.reduce((s, au) => s + (au.a.dmgPct || 0), 0).toFixed(3) });
   }
   return out;
 }

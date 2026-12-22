@@ -28,6 +28,7 @@ import audio from '/audio.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
+import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle } from '/shared/tower-tech-trees.js';
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
@@ -2220,6 +2221,7 @@ function syncTowers(list) {
     tv.mineTarget = t.mineTarget || null;
     tv.mineBoosted = !!t.mineBoosted;
     tv.metaLv = Math.max(1, Math.floor(Number(t.metaLv) || 1));
+    tv.personalTech = t.personalTech || null;
     if (tv.overclock && !tv.ocRing) {
       const grp = new THREE.Group();
       const outer = new THREE.Mesh(VFX_GEO.torus, sharedGlow(0x22d3ee, 0.9));
@@ -4706,6 +4708,18 @@ function handle(m) {
       break;
     }
     case 'tower_meta_exp': { if (m.towerMeta) meta.towerMeta = m.towerMeta; refreshLevelsProfile(m); break; }
+    case 'tower_tech_updated': {
+      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      refreshLevelsProfile(m);
+      audio.playSfx(m.action === 'reset' ? 'uiClick' : 'levelUp');
+      break;
+    }
+    case 'tower_tech_rejected': {
+      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      refreshLevelsProfile(m);
+      showLevelUpToast('🌳 無法點選科技', m.reason || '條件不足');
+      break;
+    }
     case 'achievement_unlocked': {
       if (Array.isArray(m.items)) {
         for (const it of m.items) showAchievementBanner(it);
@@ -7485,9 +7499,9 @@ function renderTowerInspector() {
   const tvTech = tv.techBonus || null;
   const warGodOn = !!tv.warGod;
   const withWg = (x) => (warGodOn && x ? applyWarGodToStats(x) : x);
-  const st = withWg(auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears, tvTech, !!tv.onHighland, tv.branch || null), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears, tvTech, !!tv.onHighland, tv.branch || null));
+  const st = withWg(auraBuff ? applyAuraToStats(computeTowerCombatStats(tv.type, tv.level, gears, tvTech, !!tv.onHighland, tv.branch || null, tv.personalTech || null), auraBuff) : computeTowerCombatStats(tv.type, tv.level, gears, tvTech, !!tv.onHighland, tv.branch || null, tv.personalTech || null));
   const maxed = tv.level >= TOWER_MAX_LEVEL;
-  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech, !!tv.onHighland, tv.branch || null);
+  const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech, !!tv.onHighland, tv.branch || null, tv.personalTech || null);
   const nextSt = withWg(nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0);
   const hc = hammerCount();
   const refundRate = computeTechBonuses(meta.techTree).refundRate;
@@ -7518,7 +7532,7 @@ function renderTowerInspector() {
         ['近戰反傷', Math.round(st.thornsPct * 100) + '%'],
       ]
     : tv.type === 'aura'
-    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech, tv.branch || null); return [
+    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech, tv.branch || null, tv.personalTech || null); return [
         ['光環範圍', au.radius],
         ['友方攻速', '+' + Math.round(au.rate * 100) + '%'],
         ['友方暴擊率', '+' + Math.round(au.crit * 100) + '%'],
@@ -7585,6 +7599,7 @@ function renderTowerInspector() {
     + '</div>'
     + ((st.combatEffects && st.combatEffects.length) ? '<div class="tiEffects">' + st.combatEffects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
     + '</div>'
+    + personalTechLineHtml(tv)
     + techBonusLineHtml(tvTech)
     + (warGodOn ? '<div class="warGodLine">🔥 戰神鼓舞中（攻速 +15%）</div>' : '')
     + (() => {
@@ -9128,6 +9143,10 @@ initProfileUI({
     closePlayerProfile();
   },
   onClose: closePlayerProfile,
+  onTowerTech: (action, towerType, nodeId) => {
+    if (action === 'reset') send({ type: 'reset_tower_tech_tree', towerType });
+    else send({ type: 'upgrade_tower_tech_node', towerType, nodeId });
+  },
 });
 $('hudProfileBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); requestMyProfile('overview'); });
 $('openMyProfileBtn')?.addEventListener('click', () => {
@@ -10586,6 +10605,12 @@ function towerMvpHtml(list, total) {
 
 
 // ==================== ⭐ 角色等級 HUD 與升級提示 ====================
+function personalTechLineHtml(tv) {
+  const pt = tv && tv.personalTech;
+  if (!pt || !pt.active) return '<div class="tiPersonalTech empty">🌳 專屬科技樹：尚未配置（個人資料 → ⭐ 角色與塔場外等級 → 🌳 科技樹）</div>';
+  const lines = describeTowerPersonalTech(pt);
+  return '<div class="tiPersonalTech">🌳 專屬科技樹加成【' + esc(towerTechSummaryTitle(pt)) + '】<small>已投入 ' + (pt.spent || 0) + ' 點</small><div class="tiPtTags">' + lines.map((x) => '<span>' + esc(x) + '</span>').join('') + '</div></div>';
+}
 function metaLvOf(tv) { return Math.max(1, Math.floor(Number(tv && tv.metaLv) || 1)); }
 function setPlayerLevelHud(pl) {
   if (!pl) return;

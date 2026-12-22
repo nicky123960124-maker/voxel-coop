@@ -6785,7 +6785,16 @@ lobbyEl.addEventListener('click', (e) => {
       tacTechSelNode = null;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
-    if (act === 'sel') { tacTechSelNode = tactt.dataset.node; audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return; }
+    if (act === 'sel' || act === 'node') {
+      // 節點按鈕實際輸出 data-tactt="node"（與個人資料頁 data-tt="node" 相同）；先前只處理 'sel' 導致點節點完全沒反應
+      tacTechSelNode = tactt.dataset.node;
+      if (act === 'node' && !tactt.classList.contains('locked') && !tactt.classList.contains('maxed') && !tactt.classList.contains('poor') && tacTechViewTower) {
+        // 可升級的節點：點一下即直接升級（與「⭐ 角色與塔場外等級」入口一致）
+        send({ type: 'upgrade_tower_tech_node', towerType: tacTechViewTower, nodeId: tactt.dataset.node });
+        return;
+      }
+      audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    }
     if (act === 'up') { if (tacTechViewTower && tactt.dataset.node) send({ type: 'upgrade_tower_tech_node', towerType: tacTechViewTower, nodeId: tactt.dataset.node }); return; }
     if (act === 'reset') {
       if (tacTechViewTower && getTowerMetaEntry(tacTechViewTower).spent > 0) send({ type: 'reset_tower_tech_tree', towerType: tacTechViewTower });

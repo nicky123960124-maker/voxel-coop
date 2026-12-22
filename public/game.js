@@ -3323,6 +3323,7 @@ document.addEventListener('pointerlockchange', () => {
   }
 });
 document.addEventListener('mousemove', (e) => {
+  if (orbitMouseMove(e)) return; // 🎥 按住右鍵自由旋轉視角中：只轉鏡頭，不動角色朝向
   if (!locked) return;
   camYaw -= e.movementX * 0.0025 * settings.sensitivity;
   camPitch = Math.max(-0.6, Math.min(1.2, camPitch + e.movementY * 0.0025 * settings.sensitivity));
@@ -3411,9 +3412,10 @@ function buildHoldTick() {
   buildHoldKey = k; buildHoldAt = now;
   tryPlace(true);
 }
-function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; }
+function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; orbitPointerUp(); }
 canvas.addEventListener('mousedown', (e) => {
   if (e.button === 1) { e.preventDefault(); trySendPing(e); return; }
+  if (e.button === 2) { orbitPointerDown(e); return; }
   if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId || playerProfileOpen || tradeOpen) return;
   if (buildMode) {
     if (e.button === 0) {
@@ -3429,7 +3431,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) { mouseLeftHeld = false; buildHold = false; }
-  if (e.button === 2) mouseRightHeld = false;
+  if (e.button === 2) { mouseRightHeld = false; orbitPointerUp(); }
 });
 window.addEventListener('blur', clearHeldButtons);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldButtons(); });
@@ -7087,6 +7089,88 @@ function updateLocal(dt) {
   }
 }
 
+
+// ---------- 🎥 按住右鍵自由旋轉視角 ＋ 滾輪拉近拉遠 ----------
+// 只影響鏡頭（orbit 偏移角），不改 camYaw / camPitch，所以角色朝向、移動與瞄準方向都不受影響。
+const ORBIT_DRAG_PX = 4;          // 拖曳超過這個距離才算「自由旋轉」，單純短按右鍵保留原本行為
+const CAM_DIST_DEFAULT = 5.0, CAM_DIST_MIN = 3.0, CAM_DIST_MAX = 14.0;
+let orbitPending = false, orbitActive = false;
+let orbitStartX = 0, orbitStartY = 0, orbitLastX = 0, orbitLastY = 0;
+let orbitYaw = 0, orbitPitch = 0;          // 目標偏移
+let orbitYawCur = 0, orbitPitchCur = 0;    // 平滑後的偏移
+let orbitShoulderFade = 0;
+let camDistTarget = CAM_DIST_DEFAULT, camDistCur = CAM_DIST_DEFAULT;
+function orbitUiBlocked() {
+  if (!me.id || lobbyOpen || settingsOpen || invOpen || inspectTowerId || playerProfileOpen || tradeOpen || seedPanelOpen) return true;
+  if (typeof classPanelOpen === 'function' && classPanelOpen()) return true;
+  for (const id of ['harvestModal', 'stageResult', 'gearFusionPanel', 'seedPanel', 'chestTenModal', 'gachaModal', 'lootSpotlightModal', 'playerProfileModal', 'tradeModal', 'chatInputWrap', 'codexPanel', 'classPanel']) {
+    const el = $(id); if (el && !el.classList.contains('hidden')) return true;
+  }
+  if (stageIntro && stageIntro.isActive && stageIntro.isActive()) return true;
+  return false;
+}
+function orbitPointerDown(e) {
+  if (orbitUiBlocked()) return;
+  orbitPending = true; orbitActive = false;
+  orbitStartX = orbitLastX = e.clientX; orbitStartY = orbitLastY = e.clientY;
+}
+function orbitPointerUp() {
+  orbitPending = false;
+  if (orbitActive) { orbitActive = false; }
+}
+function orbitMouseMove(e) {
+  if (!orbitPending) return false;
+  if (orbitUiBlocked()) { orbitPointerUp(); return false; }
+  if (!(e.buttons & 2)) { orbitPointerUp(); return false; } // 在視窗外放開右鍵
+  let dx, dy;
+  if (locked) { dx = e.movementX || 0; dy = e.movementY || 0; }
+  else { dx = e.clientX - orbitLastX; dy = e.clientY - orbitLastY; orbitLastX = e.clientX; orbitLastY = e.clientY; }
+  if (!orbitActive) {
+    const moved = locked ? Math.hypot(dx, dy) : Math.hypot(e.clientX - orbitStartX, e.clientY - orbitStartY);
+    orbitPendingDist += locked ? moved : 0;
+    if ((locked ? orbitPendingDist : moved) <= ORBIT_DRAG_PX) return true;
+    orbitActive = true;
+  }
+  const sens = 0.0052 * (settings.sensitivity || 1);
+  orbitYaw -= dx * sens;
+  orbitYaw = Math.atan2(Math.sin(orbitYaw), Math.cos(orbitYaw)); // 保持在 -π~π，回正走最短路
+  const base = camPitch;
+  orbitPitch = Math.max(-0.5 - base, Math.min(1.25 - base, orbitPitch + dy * sens * 0.8));
+  return true;
+}
+let orbitPendingDist = 0;
+function updateOrbitCamera(dt) {
+  if (!orbitPending) orbitPendingDist = 0;
+  if (orbitUiBlocked() && orbitPending) orbitPointerUp();
+  if (!orbitActive) {
+    // 放開右鍵：約 0.3 秒內平滑回到角色背後
+    const k = 1 - Math.exp(-dt * 13);
+    orbitYaw += (0 - orbitYaw) * k;
+    orbitPitch += (0 - orbitPitch) * k;
+    if (Math.abs(orbitYaw) < 0.0015) orbitYaw = 0;
+    if (Math.abs(orbitPitch) < 0.0015) orbitPitch = 0;
+  }
+  // 旋轉中直接跟隨（低延遲），回正時再平滑
+  const f = orbitActive ? 1 - Math.exp(-dt * 28) : 1 - Math.exp(-dt * 18);
+  orbitYawCur += (orbitYaw - orbitYawCur) * f;
+  orbitPitchCur += (orbitPitch - orbitPitchCur) * f;
+  if (!orbitActive && orbitYaw === 0 && Math.abs(orbitYawCur) < 0.0015) orbitYawCur = 0;
+  if (!orbitActive && orbitPitch === 0 && Math.abs(orbitPitchCur) < 0.0015) orbitPitchCur = 0;
+  const fadeTarget = Math.min(1, Math.abs(orbitYawCur) / 1.2);
+  orbitShoulderFade += (fadeTarget - orbitShoulderFade) * (1 - Math.exp(-dt * 10));
+  camDistCur += (camDistTarget - camDistCur) * (1 - Math.exp(-dt * 9));
+  if (Math.abs(camDistTarget - camDistCur) < 0.002) camDistCur = camDistTarget;
+}
+window.addEventListener('wheel', (e) => {
+  if (!me.id || orbitUiBlocked()) return;
+  const t = e.target;
+  if (t && t !== canvas && t !== document.body && t !== document.documentElement) return; // 游標在 HUD / 面板上：保留原本介面行為
+  if (!locked && t !== canvas) return;
+  e.preventDefault();
+  const step = e.deltaMode === 1 ? e.deltaY * 0.6 : e.deltaY * 0.006;
+  camDistTarget = Math.max(CAM_DIST_MIN, Math.min(CAM_DIST_MAX, camDistTarget + step));
+}, { passive: false });
+
 const _camBack = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camDesired = new THREE.Vector3(), _camLookDir = new THREE.Vector3(), _tmpPrevPos = new THREE.Vector3();
 let camShake = 0;
 function addCameraShake(amount, wx, wz) {
@@ -7098,19 +7182,21 @@ function addCameraShake(amount, wx, wz) {
 }
 const _camDesiredLook = new THREE.Vector3();
 function computeDesiredCamera() {
-  const dist = 5.0, shoulder = 0.9;
-  const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
-  _camBack.set(Math.sin(camYaw), 0, Math.cos(camYaw));
-  _camRight.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
+  const dist = camDistCur, shoulder = 0.9 * (1 - orbitShoulderFade) * Math.min(1, camDistCur / CAM_DIST_DEFAULT);
+  const vYaw = camYaw + orbitYawCur, vPitch = Math.max(-0.5, Math.min(1.25, camPitch + orbitPitchCur));
+  const cp = Math.cos(vPitch), sp = Math.sin(vPitch);
+  _camBack.set(Math.sin(vYaw), 0, Math.cos(vYaw));
+  _camRight.set(Math.cos(vYaw), 0, -Math.sin(vYaw));
   _camDesired.set(me.pos.x, me.pos.y + 2.5 + sp * dist * 0.6, me.pos.z)
     .addScaledVector(_camBack, cp * dist).addScaledVector(_camRight, shoulder);
   const minCamY = Math.max(FLOOR_Y, heightAt(_camDesired.x, _camDesired.z)) + 0.55;
   if (_camDesired.y < minCamY) _camDesired.y = minCamY;
-  _camLookDir.set(-Math.sin(camYaw) * cp, -sp, -Math.cos(camYaw) * cp);
+  _camLookDir.set(-Math.sin(vYaw) * cp, -sp, -Math.cos(vYaw) * cp);
   _camDesiredLook.copy(_camDesired).addScaledVector(_camLookDir, 20);
   return { pos: _camDesired, look: _camDesiredLook, minCamY };
 }
 function updateCamera(dt = 0.016) {
+  updateOrbitCamera(dt);
   const { minCamY } = computeDesiredCamera();
   if (stageIntro && stageIntro.isActive()) {
     stageIntro.applyCamera(camera);
@@ -9520,7 +9606,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

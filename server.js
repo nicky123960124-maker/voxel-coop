@@ -26,7 +26,7 @@ import {
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
-  TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
+  TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, normalizeTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
   createRuinsLayout, createStormLayout, createGraveyardLayout, isStormWave, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS,
   STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, featuredDropText,
   OVERCLOCK_TILE_HASTE, CURSE_TILE_SLOW, CURSE_TILE_VULN, GOLD_ORE_MAX_HP, RANDOM_WEATHER_DEFS, RANDOM_WEATHER_IDS, RANDOM_EVENT_DEFS, RANDOM_EVENT_IDS,
@@ -507,7 +507,7 @@ function publicTower(t) {
     ownerId: t.ownerId, ownerName: t.ownerName || '玩家', ownerColor: t.ownerColor || '', onHighland: !!t.onHighland,
     yaw: r2(t.yaw), level: t.level || 1,
     branch: t.branch || null,
-    targetPriority: t.targetPriority || 'default',
+    targetPriority: normalizeTargetPriority(t.targetPriority),
     gears,
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, overclock: (t.overclockLeft || 0) > 0 || undefined,
     damage: r2(towerDamage(t)), paidCost: t.paidCost,
@@ -2033,8 +2033,10 @@ function setTowerTarget(p, msg) {
   if (t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能設定自己建造的防禦塔攻擊目標');
   if (!isValidTargetPriority(msg.targetPriority)) return reject('無效的攻擊目標優先選項');
   // 無法對空的塔不接受「飛行中」，避免存下無效設定
-  if (msg.targetPriority === 'flying' && TOWER_NO_ANTI_AIR.has(t.type)) return reject('此防禦塔無法攻擊空中飛行怪，不能設定為「飛行中」');
-  t.targetPriority = msg.targetPriority;
+  const wantPrio = normalizeTargetPriority(msg.targetPriority);
+  if (t.type === 'miner' || t.type === 'aura') return reject('輔助塔不會攻擊，沒有鎖定目標設定');
+  if (wantPrio === 'air' && TOWER_NO_ANTI_AIR.has(t.type)) return reject('此防禦塔無法攻擊空中飛行怪，不能設定為「空軍優先」');
+  t.targetPriority = wantPrio;
   broadcast({ type: 'tower_target_updated', tower: publicTower(t), targetPriority: t.targetPriority, by: p.id, towers: towers.map(publicTower) });
 }
 
@@ -2798,7 +2800,7 @@ function placeTower(p, msg) {
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const onHighland = game.highlandTiles.has(tKey);
-  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'default', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type) };
+  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type) };
   ensurePlayerProgression(p);
   p.careerStats.towersBuilt += 1;
   grantMasteryExp(p, 'tower', type, 12);
@@ -2826,6 +2828,9 @@ function markCrystalReadyIfConnected(wasAllConnected = false) {
 // 防禦塔命中結算：套用裝備的處決增傷、暴擊、擊殺額外金幣、凍結、連鎖閃電，以及裝備共鳴與新塔特性
 const isSlowedOrFrozen = (m) => !!m && ((m.slowLeft || 0) > 0 || (m.freezeLeft || 0) > 0);
 const isEliteOrBoss = (m) => !!m && (!!m.boss || m.kind === 'golem');
+// 🎯 鎖定目標分類：空軍＝飛行怪／懸浮天空系怪；Boss 優先＝Boss／菁英／黃金逃跑史萊姆
+const isAirMob = (m) => !!m && (!!m.flying || isSkyMob(m.kind));
+const isBossPriorityMob = (m) => !!m && (!!m.boss || !!m.isGoldenRunner || m.kind === 'golden_slime' || isEliteOrBoss(m) || !!(NEW_MOB_TYPES[m.kind] && NEW_MOB_TYPES[m.kind].elite) || ['ice_titan', 'obsidian_knight'].includes(m.kind));
 function towerOwnerOf(t) {
   const owner = players.get(t.ownerId) || t.ownerRef;
   if (owner) t.ownerRef = owner;
@@ -2869,15 +2874,15 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
   // 💫 光環暴擊共鳴（aura_crit_share / 光環三件套 varA）：友軍暫時傷害加成
   if (t && (t.auraEchoLeft || 0) > 0) dmg *= (t.auraEchoMult || 1.10);
   // 🎯 目標優先戰術行為（非純數值加成）
-  const prio = (t && t.targetPriority) || 'default';
+  const prio = normalizeTargetPriority(t && t.targetPriority);
   const nowPrio = Date.now();
   if (!isSecondary) {
     if (prio === 'first' && game.poly && game.poly.total > 0 && (target.progress || 0) / game.poly.total > 0.5 && !((target.prioSlowCd || 0) > nowPrio)) {
       target.slowLeft = Math.max(target.slowLeft || 0, 0.9);
       target.prioSlowCd = nowPrio + 3000;
-    } else if (prio === 'strongest' && (target.boss || target.kind === 'golem' || target.kind === 'ice_titan' || target.kind === 'obsidian_knight' || (target.maxHp > 0 && target.hp / target.maxHp > 0.6))) {
+     } else if (prio === 'strong' && (target.boss || target.kind === 'golem' || target.kind === 'ice_titan' || target.kind === 'obsidian_knight' || (target.maxHp > 0 && target.hp / target.maxHp > 0.6))) {
       target.armorBreakLeft = Math.max(target.armorBreakLeft || 0, 3.0);
-    } else if (prio === 'flying' && target.flying) {
+    } else if (prio === 'air' && isAirMob(target)) {
       target.slowLeft = Math.max(target.slowLeft || 0, 1.2);
       if (!((t.airBounceCd || 0) > nowPrio)) {
         const air2 = mobs.find((m) => m !== target && !m._dead && m.flying && !(m.charmedLeft > 0) && Math.hypot(m.x - target.x, m.z - target.z) <= 3.5);
@@ -3357,37 +3362,23 @@ function towerTick(dt, now) {
     }
 
     let target = null;
-    const prio = t.targetPriority || 'default';
-    const sniperPick = prio === 'strongest' || (prio === 'default' && t.type === 'sniper');
-    const charmPick = prio === 'default' && t.type === 'charm';
-    const flyingPick = prio === 'flying' && !TOWER_NO_ANTI_AIR.has(t.type);
+    const prio = normalizeTargetPriority(t.targetPriority);
+    const airPick = prio === 'air' && !TOWER_NO_ANTI_AIR.has(t.type);
     const checkPillarLos = !TOWER_IGNORES_PILLAR_LOS.has(t.type) && game.pillars.length > 0;
     let bestD = Infinity;
+    let bestScore = -Infinity;
     for (const m of mobs) {
       if (m.charmedLeft > 0) continue;
       if (checkPillarLos && isBlockedByPillar(t.x, t.z, m.x, m.z, game.pillars)) continue;
       // 💜 魅惑免疫中的普通怪不會被迷惑塔選為目標（避免浪費射擊）；Boss 不受影響
       if (t.type === 'charm' && !m.boss && (m.charmImmuneLeft || 0) > 0) continue;
       const d = Math.hypot(m.x - t.x, m.z - t.z);
-      const effRange = (flyingPick && m.flying) ? st.range * 1.15 : st.range;
+      const effRange = (airPick && isAirMob(m)) ? st.range * 1.15 : st.range;
       if (!st.globalRange && d > effRange) continue;
-      if (flyingPick) {
-        // 🕊️ 優先攻擊飛行中敵人；若射程內沒有飛行怪則自動退回最前面，不會停火
-        if (!target || (!!m.flying && !target.flying) || (!!m.flying === !!target.flying && m.progress > target.progress)) { target = m; bestD = d; }
-        continue;
-      }
-      // 💜 迷惑塔預設：優先選擇非 Boss 的普通怪魅惑，射程內只有 Boss 時才打 Boss
-      if (charmPick) {
-        if (!target || (target.boss && !m.boss) || (!!target.boss === !!m.boss && m.progress > target.progress)) { target = m; bestD = d; }
-        continue;
-      }
-      // 💪 血量最高（或狙擊塔預設）：優先瞄準射程內目前血量最高的單位；平手取最前再取較近
-      if (sniperPick) {
-        if (!target || m.hp > target.hp || (m.hp === target.hp && (m.progress > target.progress || (m.progress === target.progress && d < bestD)))) { target = m; bestD = d; }
-        continue;
-      }
-      // 🏃 最前面（預設）
-      if (!target || m.progress > target.progress) { target = m; bestD = d; }
+      // 依 tower.targetPriority 排序：空軍／Boss 優先沒有對應目標時自動回退「最前面」
+      const tier = airPick ? (isAirMob(m) ? 1 : 0) : prio === 'boss' ? (isBossPriorityMob(m) ? 1 : 0) : 0;
+      const score = tier * 1e9 + (prio === 'strong' ? (m.hp || 0) * 1e3 : 0) + (m.progress || 0);
+      if (!target || score > bestScore || (score === bestScore && d < bestD)) { target = m; bestD = d; bestScore = score; }
     }
     if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
     t.cd -= (t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt) * overclockFactor(t) * mapHasteFactor(t);
@@ -4055,7 +4046,7 @@ function minerTick(sdt) {
     t.mineCycles = (t.mineCycles || 0) + 1;
     const baseGold = Math.max(4, st.mineGold || 14);
     const boosted = !!t.mineBoosted;
-    const goldGain = boosted ? baseGold * 2 : baseGold;
+    const goldGain = (boosted ? Math.round(baseGold * (st.minerOreBoostMult || 2)) : baseGold) + (st.minerFlatGold || 0);
     const owner = players.get(t.ownerId) || null;
     if (owner) {
       owner.gold = (owner.gold || 0) + goldGain;
@@ -4070,9 +4061,14 @@ function minerTick(sdt) {
     if (boosted) {
       const chance = st.oreFloorChance || 0.45;
       // 保底每 2 次有金礦加成採礦必掉 1 次地板建材，避免體感太看臉
-      if (Math.random() < chance || (t.mineCycles % 2 === 0)) {
-        floorBonus = grantFloorQuota(st.oreFloorAmount || 1);
+      const guaranteed = st.exclusiveSet && st.exclusiveSetKey === 'classic';
+      const pity = hasSyn(st, 'pair_miner_sieve') ? true : (t.mineCycles % 2 === 0);
+      if (guaranteed || Math.random() < chance || pity) {
+        let amt = st.oreFloorAmount || 1;
+        if (st.exclusiveSet && st.exclusiveSetKey === 'varB' && Math.random() < 0.35) amt += 1;
+        floorBonus = grantFloorQuota(amt);
       }
+      if (st.exclusiveSet && st.exclusiveSetKey === 'hybrid' && t.mineCycles % 3 === 0) floorBonus += grantFloorQuota(1);
     } else if (t.branch === 'b' && Math.random() < 0.25) {
       floorBonus = grantFloorQuota(1);
     }
@@ -4155,6 +4151,7 @@ function spawnSummonerAlly(t) {
     hitCount: 0,
     marchPath,
     marchIdx: marchPath.length > 1 ? 1 : 0,
+    bornAt: Date.now(),
   };
   soldiers.push(s);
   broadcast({ type: 'ally_summoned', towerId: t.id, soldierId: s.id, tier, branch: s.branch, level: s.level, x: r2(sx), y: r2(FLOOR_Y), z: r2(sz) });
@@ -4194,15 +4191,27 @@ function summonerTick(sdt) {
     s.atkCd = Math.max(0, (s.atkCd || 0) - sdt);
 
     // 偵測附近敵怪（4.8 格內，地面優先，其次附近飛行怪）
-    let target = null, bestD = 4.8;
+    let target = null, bestD = 4.8, bestScore = -Infinity;
+    const allyPrio = normalizeTargetPriority(t.targetPriority);
     for (const m of hostiles) {
       if (m._dead) continue;
       const d = Math.hypot(m.x - s.x, m.z - s.z);
       const effD = m.flying ? d + 0.8 : d;
-      if (d <= 4.8 && effD < bestD) { bestD = effD; target = m; }
+      if (d > 4.8) continue;
+      const tier = allyPrio === 'boss' ? (isBossPriorityMob(m) ? 1 : 0) : allyPrio === 'air' ? (isAirMob(m) ? 1 : 0) : 0;
+      const score = tier * 1e9 + (allyPrio === 'strong' ? (m.hp || 0) * 1e3 : 0) - effD;
+      if (score > bestScore) { bestScore = score; bestD = effD; target = m; }
     }
 
-    const spd = summonerMoveSpeed(s.tier, t.branch);
+    const spd = summonerMoveSpeed(s.tier, t.branch) * (st.summonerSpeedMult || 1);
+    // 🚩 三件套變化【聖旗軍團】：每 3 秒為周圍 3 格內其他盟友回復 4% 血量
+    if (st.exclusiveSet && st.exclusiveSetKey === 'varA') {
+      s.bannerCd = (s.bannerCd ?? 3) - sdt;
+      if (s.bannerCd <= 0) {
+        s.bannerCd = 3;
+        for (const os of soldiers) if (os !== s && os.kind === 'summoner' && os.hp > 0 && Math.hypot(os.x - s.x, os.z - s.z) <= 3.0) os.hp = Math.min(os.maxHp, os.hp + os.maxHp * 0.04);
+      }
+    }
     if (target) {
       s.engagedMobId = target.id;
       const dx = target.x - s.x, dz = target.z - s.z;
@@ -4216,7 +4225,10 @@ function summonerTick(sdt) {
       if (dist <= 1.95 && s.atkCd <= 0) {
         s.atkCd = Math.max(0.22, st.soldierAtkCd || 0.8);
         s.hitCount = (s.hitCount || 0) + 1;
-        const hitDmg = s.dmg || st.soldierDmg || 14;
+        let hitDmg = s.dmg || st.soldierDmg || 14;
+        hitDmg = Math.max(1, Math.round(hitDmg * (st.summonerAllyDmgMult || 1)));
+        if ((st.summonerFreshBonus || 0) > 0 && Date.now() - (s.bornAt || 0) < 4000) hitDmg = Math.round(hitDmg * (1 + st.summonerFreshBonus));
+        if (st.exclusiveSet && st.exclusiveSetKey === 'varB' && !s.hitCount) hitDmg = Math.round(hitDmg * 1.4);
         const isHolyWave = t.branch === 'a' && s.tier === 'paladin' && (s.hitCount % 3 === 0);
         applyTowerHit(t, st, target, isHolyWave ? Math.round(hitDmg * 1.35) : hitDmg, by, false);
         if (isHolyWave) {
@@ -4269,9 +4281,23 @@ function summonerTick(sdt) {
       m.allyHitCd = (m.allyHitCd || 0) - sdt;
       if (m.allyHitCd > 0) continue;
       m.allyHitCd = m.boss ? 0.9 : 1.15;
-      const mDmg = m.boss ? 24 : m.kind === 'golem' ? 12 : 7;
+      let mDmg = m.boss ? 24 : m.kind === 'golem' ? 12 : 7;
+      const vt = towerMap.get(victim.towerId);
+      const vst = vt ? towerStatsOf(vt) : null;
+      if (vst && vst.summonerDmgTakenMult) mDmg = Math.max(1, Math.round(mDmg * vst.summonerDmgTakenMult));
       victim.hp -= mDmg;
-      if (victim.hp <= 0) soldiers = soldiers.filter((x) => x.id !== victim.id);
+      if (victim.hp <= 0) {
+        soldiers = soldiers.filter((x) => x.id !== victim.id);
+        // 🛡️ 召喚塔專屬三件套【聖軍降臨】：盟友陣亡原地爆發聖光並治療同塔其他盟友
+        if (vt && vst && vst.exclusiveSet && (vst.exclusiveSetKey === 'classic' || vst.exclusiveSetKey === 'hybrid')) {
+          const burst = Math.max(1, Math.round((victim.dmg || vst.soldierDmg || 14) * 1.5));
+          emitGearFx({ kind: 'shock', x: r2(victim.x), y: r2(victim.y + 0.6), z: r2(victim.z) });
+          for (const om of hostiles) {
+            if (!om._dead && Math.hypot(om.x - victim.x, om.z - victim.z) <= 2.8) applyTowerHit(vt, vst, om, burst, 'tower:' + vt.id, true);
+          }
+          for (const os of soldiers) if (os.kind === 'summoner' && os.towerId === vt.id && os.hp > 0) os.hp = Math.min(os.maxHp, os.hp + os.maxHp * 0.2);
+        }
+      }
     }
   }
 }
@@ -6314,7 +6340,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }
     if (msg.type === 'upgrade_tower') { upgradeTower(me, msg); return; }
     if (msg.type === 'choose_tower_branch') { chooseTowerBranch(me, msg); return; }
-    if (msg.type === 'set_tower_target') { setTowerTarget(me, msg); return; }
+    if (msg.type === 'set_tower_target' || msg.type === 'set_tower_priority') { setTowerTarget(me, msg); return; }
     if (msg.type === 'move_tower') { moveTower(me, msg); return; }
     if (msg.type === 'sell_item') { sellItem(me, msg); return; }
     if (msg.type === 'sell_all_unused') { sellAllUnused(me); return; }

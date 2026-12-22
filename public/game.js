@@ -19,7 +19,7 @@ import {
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, STORM_ROD_RADIUS, LANTERN_RADIUS, CHEST_DEFS, SUPPLY_DEFS, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
-  TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
+  TOWER_BRANCH_LEVEL, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
@@ -2094,7 +2094,7 @@ function applyTowerLook(tv, t) {
   if (t.paidCost !== undefined) tv.paidCost = t.paidCost;
   const gears = Array.isArray(t.gears) ? t.gears : (tv.gears || []);
   const branch = t.branch || null;
-  const targetPriority = t.targetPriority || 'default';
+  const targetPriority = normalizeTargetPriority(t.targetPriority);
   tv.targetPriority = targetPriority;
   tv.onHighland = !!t.onHighland;
   const topR = topGearRarityOf(gears);
@@ -2967,7 +2967,7 @@ function setBuildRejectHint(reason) {
   if (reason) { el.textContent = '🚫 ' + reason; el.style.display = 'block'; }
   else { el.style.display = 'none'; }
 }
-function updateGhost() {
+function updateGhostCore() {
   ghostRejectReason = '';
   if (!buildMode) { ghost.visible = false; hideRangeRing(); setBuildRejectHint(''); return; }
   hideRangeRing();
@@ -3092,6 +3092,71 @@ function updateGhost() {
     const rng = towerRangeOf(buildType, 1);
     showRangeRing(x, z, rng, RANGE_COLORS[buildType] || 0x7cfc00, !ghostValid);
   }
+}
+
+function updateGhost() {
+  updateGhostCore();
+  try { updateBuildBonusPreview(); } catch (e) { console.warn('bonus preview', e); }
+}
+// ---------- 🏗️ 建塔即時地形格／金礦加成預覽 ----------
+let buildBonusEl = null;
+const orePreviewLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xfde047, dashSize: 0.45, gapSize: 0.28, transparent: true, opacity: 0.95, depthTest: false }));
+orePreviewLine.renderOrder = 30;
+orePreviewLine.frustumCulled = false;
+orePreviewLine.visible = false;
+scene.add(orePreviewLine);
+const orePreviewRing = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.3, 40), new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthTest: false }));
+orePreviewRing.rotation.x = -Math.PI / 2;
+orePreviewRing.renderOrder = 30;
+orePreviewRing.visible = false;
+scene.add(orePreviewRing);
+function hideBuildBonusPreview() {
+  if (buildBonusEl) buildBonusEl.style.display = 'none';
+  orePreviewLine.visible = false;
+  orePreviewRing.visible = false;
+}
+function updateBuildBonusPreview() {
+  const placingTower = buildMode && ghost.visible && ghostCell && !['floor', 'remove', 'removeTower'].includes(buildType) && !!TOWER_DEFS[buildType];
+  if (!placingTower) { hideBuildBonusPreview(); return; }
+  const { gx, gz } = worldToTile(ghostCell.x, ghostCell.z);
+  const k = tkey(gx, gz);
+  const tags = [];
+  if ((mapState.overclockTiles || []).includes(k)) tags.push(['oc', '⚡ 超頻格：攻速 +30%']);
+  if ((mapState.randomHighlands || []).includes(k) || highlandTiles.has(k)) tags.push(['hl', '⛰️ 天然高地：射程 +25%']);
+  let ore = null;
+  if (buildType === 'miner') {
+    const rad = (TOWER_DEFS.miner.oreRadius || 6.0);
+    let bd = Infinity;
+    for (const o of mapState.goldOres || []) {
+      if (!o || o.broken) continue;
+      const d = Math.hypot(o.x - ghostCell.x, o.z - ghostCell.z);
+      if (d <= rad && d < bd) { bd = d; ore = o; }
+    }
+    if (ore) tags.push(['ore', '⛏️ 金礦鄰近：產金 ×2 ＋ 掉地板建材']);
+  }
+  if (ore) {
+    const y = FLOOR_Y + 0.9;
+    orePreviewLine.geometry.setFromPoints([new THREE.Vector3(ghostCell.x, y, ghostCell.z), new THREE.Vector3(ore.x, FLOOR_Y + 1.3, ore.z)]);
+    orePreviewLine.computeLineDistances();
+    orePreviewLine.visible = true;
+    orePreviewRing.position.set(ore.x, FLOOR_Y + 0.12, ore.z);
+    orePreviewRing.visible = true;
+  } else {
+    orePreviewLine.visible = false;
+    orePreviewRing.visible = false;
+  }
+  if (!tags.length) { if (buildBonusEl) buildBonusEl.style.display = 'none'; return; }
+  if (!buildBonusEl) {
+    buildBonusEl = document.createElement('div');
+    buildBonusEl.id = 'buildBonusPreview';
+    document.body.appendChild(buildBonusEl);
+  }
+  const sig = tags.map((t) => t[0]).join(',');
+  if (buildBonusEl.dataset.sig !== sig) {
+    buildBonusEl.dataset.sig = sig;
+    buildBonusEl.innerHTML = tags.map(([c, txt]) => '<div class="bbTag bb-' + c + '">' + txt + '</div>').join('');
+  }
+  buildBonusEl.style.display = 'flex';
 }
 
 const pendingTiles = new Map(); // key -> 送出時間
@@ -7434,18 +7499,17 @@ function renderTowerInspector() {
         }
       }
       let tgtHtml = '';
-      if (tv.type !== 'aura') {
+      if (tv.type !== 'aura' && tv.type !== 'miner') {
         const noAir = TOWER_NO_ANTI_AIR.has(tv.type);
-        const savedP = tv.targetPriority || 'default';
-        const legacyFlying = noAir && savedP === 'flying';
-        const curP = legacyFlying ? 'default' : savedP;
-        const tpList = noAir ? TARGET_PRIORITIES.filter((tp) => tp.id !== 'flying') : TARGET_PRIORITIES;
-        const perkInfo = TARGET_PRIORITY_PERKS[curP] || TARGET_PRIORITY_PERKS.default;
-        tgtHtml = '<div class="tiSec tiTargetSec"><h3>🎯 攻擊目標優先（切換獲得戰術專精）</h3><div class="tiTargetBtns' + (noAir ? ' cols3' : '') + '">'
+        let curP = normalizeTargetPriority(tv.targetPriority);
+        if (noAir && curP === 'air') curP = 'first';
+        const tpList = noAir ? TARGET_PRIORITIES.filter((tp) => tp.id !== 'air') : TARGET_PRIORITIES;
+        const perkInfo = TARGET_PRIORITY_PERKS[curP] || TARGET_PRIORITY_PERKS.first;
+        tgtHtml = '<div class="tiSec tiTargetSec"><h3>🎯 鎖定目標' + (tv.type === 'summoner' ? '（盟友迎擊優先）' : '') + '</h3><div class="tiTargetBtns' + (noAir ? ' cols3' : '') + '">'
           + tpList.map((tp) => '<button type="button" class="tiTargetBtn' + (curP === tp.id ? ' on' : '') + '" data-ti="target" data-tp="' + tp.id + '"' + (isMine ? '' : ' disabled') + ' title="' + esc((TARGET_PRIORITY_PERKS[tp.id]?.perk) || tp.desc) + '">' + tp.icon + ' ' + esc(tp.label) + '</button>').join('')
           + '</div>'
           + '<div class="tiPrioPerk">💡 <b>' + esc(perkInfo.label) + '</b>：' + esc(perkInfo.perk) + '</div>'
-          + (noAir ? '<div class="tiTargetNote tiTargetNoteMuted">🚫 此塔無法攻擊空中飛行怪，不提供「飛行中」</div>' : '')
+          + (noAir ? '<div class="tiTargetNote tiTargetNoteMuted">🚫 此塔無法攻擊空中飛行怪，不提供「空軍優先」</div>' : '')
           + '</div>';
       }
       const combos = getCombosForTower(tv.type);
@@ -7506,7 +7570,11 @@ if (inspectorEl) {
     else if (b.dataset.ti === 'branch_cancel') { pendingBranchPick = null; renderTowerInspector(); }
     else if (b.dataset.ti === 'combo_toggle') { comboSecOpen = !comboSecOpen; renderTowerInspector(); }
     else if (b.dataset.ti === 'tab' && b.dataset.tab) { inspectorTab = b.dataset.tab; renderTowerInspector(); }
-    else if (b.dataset.ti === 'target' && b.dataset.tp) send({ type: 'set_tower_target', towerId: inspectTowerId, targetPriority: b.dataset.tp });
+    else if (b.dataset.ti === 'target' && b.dataset.tp) {
+      const tvp = towerViews.get(inspectTowerId);
+      if (!tvp || normalizeTargetPriority(tvp.targetPriority) !== b.dataset.tp) send({ type: 'set_tower_priority', towerId: inspectTowerId, targetPriority: b.dataset.tp });
+      audio.playSfx('uiClick');
+    }
     else if (b.dataset.ti === 'remove') { send({ type: 'remove_tower', towerId: inspectTowerId }); closeTowerInspector(); }
   });
 }
@@ -10249,3 +10317,4 @@ function updatePingMarkers(dt) {
     pm.label.position.y = 3.4 + Math.sin(age * 3) * 0.1;
   }
 }
+

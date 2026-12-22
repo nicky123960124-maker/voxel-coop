@@ -464,7 +464,28 @@ export const GEAR_TEMPLATES = {
   flame_ash: { id: 'flame_ash', trait: 'flame_ash_burst', towerType: 'flamethrower', name: '餘燼爆燃罐', icon: '🎇', desc: '【噴火槍專屬】玩法：敵人被點燃滿 2 秒後觸發餘燼爆燃（造成 65% 傷害）（傷害 +8%）', dmgPct: 0.08 },
   charm_mirror: { id: 'charm_mirror', trait: 'charm_split', towerType: 'charm', name: '幻象折鏡', icon: '🔮', desc: '【迷惑塔專屬】玩法：魅惑成功時有 30% 機率同時魅惑 3 格內另一名普通敵人（射程 +8%）', rangePct: 0.08 },
   charm_curse: { id: 'charm_curse', trait: 'charm_detonate', towerType: 'charm', name: '心碎咒印', icon: '💔', desc: '【迷惑塔專屬】玩法：被魅惑敵人結束或陣亡時引爆心靈衝擊（半徑 2.8 格、110% 傷害）（攻速 +8%）', ratePct: 0.08 },
-    // === 舊版通用裝備（絕版保留，確保既有玩家已持有/已裝備資料 0 遺失）===
+  miner_rich: '每次採礦產金 +20%',
+  miner_fast: '採礦速度 +18%',
+  miner_sift: '金礦鄰近時掉落地板建材機率 +25%',
+  miner_scan: '金礦偵測範圍 +1 格',
+  miner_vault: '每次採礦產金 +14%',
+  summon_might: '盟友攻擊力 +20%',
+  summon_guard: '盟友血量 +30%',
+  summon_fast: '召喚速度 +18%',
+  summon_rally: '盟友血量 +15%、攻擊力 +10%',
+  summon_swift: '盟友攻擊力 +12%、召喚速度 +8%',
+    // === 12. 挖礦塔 ＆ 13. 召喚塔 專屬裝備（每塔 5 件，與其他塔相同的 5 選 3 配裝規則）===
+  miner_diamond_bit: { id: 'miner_diamond_bit', trait: 'miner_rich', towerType: 'miner', name: '金剛石鑽頭', icon: '💎', desc: '【挖礦塔專屬】每次採礦產金 +20%', dmgPct: 0.20 },
+  miner_turbo_motor: { id: 'miner_turbo_motor', trait: 'miner_fast', towerType: 'miner', name: '渦輪馬達', icon: '⚙️', desc: '【挖礦塔專屬】採礦速度 +18%（採礦冷卻縮短）', ratePct: 0.18 },
+  miner_ore_sifter: { id: 'miner_ore_sifter', trait: 'miner_sift', towerType: 'miner', name: '金砂篩選網', icon: '🧺', desc: '【挖礦塔專屬】金礦鄰近時掉落地板建材機率 +25%，每次採礦產金 +8%', dmgPct: 0.08, floorChanceBonus: 0.25 },
+  miner_deep_scanner: { id: 'miner_deep_scanner', trait: 'miner_scan', towerType: 'miner', name: '深層探礦儀', icon: '📡', desc: '【挖礦塔專屬】金礦偵測範圍 +1 格（採礦光束可連到更遠的金礦石），產金 +6%', dmgPct: 0.06, oreRadiusBonus: 1 },
+  miner_vault_cart: { id: 'miner_vault_cart', trait: 'miner_vault', towerType: 'miner', name: '金庫礦車', icon: '🛒', desc: '【挖礦塔專屬】每次採礦產金 +14%，採礦速度 +6%', dmgPct: 0.14, ratePct: 0.06 },
+  summoner_war_horn: { id: 'summoner_war_horn', trait: 'summon_might', towerType: 'summoner', name: '戰意號角', icon: '📯', desc: '【召喚塔專屬】盟友攻擊力 +20%', dmgPct: 0.20 },
+  summoner_holy_plate: { id: 'summoner_holy_plate', trait: 'summon_guard', towerType: 'summoner', name: '聖光鎧甲片', icon: '🛡️', desc: '【召喚塔專屬】盟友血量 +30%', soldierHpPct: 0.30 },
+  summoner_portal_core: { id: 'summoner_portal_core', trait: 'summon_fast', towerType: 'summoner', name: '傳送門核心', icon: '🌀', desc: '【召喚塔專屬】召喚速度 +18%（召喚冷卻縮短）', ratePct: 0.18 },
+  summoner_rally_banner: { id: 'summoner_rally_banner', trait: 'summon_rally', towerType: 'summoner', name: '集結戰旗', icon: '🚩', desc: '【召喚塔專屬】盟友血量 +15%、攻擊力 +10%', soldierHpPct: 0.15, dmgPct: 0.10 },
+  summoner_swift_boots: { id: 'summoner_swift_boots', trait: 'summon_swift', towerType: 'summoner', name: '疾行戰靴', icon: '👢', desc: '【召喚塔專屬】盟友攻擊力 +12%、召喚速度 +8%', dmgPct: 0.12, ratePct: 0.08 },
+  // === 舊版通用裝備（絕版保留，確保既有玩家已持有/已裝備資料 0 遺失）===
   split_prism: {
     id: 'split_prism', legacy: true, name: '分裂稜鏡(舊)', icon: '💠',
     desc: '【舊版保留】攻擊有機率額外射出 1 發分裂彈，並提升基礎傷害',
@@ -523,6 +544,8 @@ export const TOWER_EXCLUSIVE_SET_EFFECTS = {
   sky_cannon:   { icon: '🛰️', title: '全圖防空強化', desc: '對飛行怪物的傷害由 +35% 提升至 +80%（天空砲未湊三件套也能攻擊飛行怪；保留全圖射程）' },
   flamethrower: { icon: '🔥', title: '烈焰擊退', desc: '火焰將敵人沿路徑往後推（普通怪 0.4 格／Boss 0.1 格，同一敵人每 1.2 秒最多被推一次）並減速 1.4 秒，拖慢前進' },
   charm:        { icon: '💜', title: '魅惑路障', desc: '被迷惑的敵人會擋住其他靠近的怪物，迫使其他怪物停下來攻擊它（最多擋住 3 隻普通怪，不擋 Boss）' },
+  miner:        { icon: '⛏️', title: '富礦脈動', desc: '金礦鄰近時產金倍率由 ×2 提升至 ×2.5，且每次有金礦加成的採礦必定掉落 1 塊地板建材' },
+  summoner:     { icon: '🛡️', title: '聖軍降臨', desc: '盟友陣亡時原地爆發聖光（半徑 2.8 格、盟友攻擊力 150% 傷害），並讓同塔其他盟友回復 20% 血量' },
 };
 
 // 依實際裝備的 3 件不同專屬裝備組合決定三件套變化：
@@ -596,6 +619,18 @@ export const TOWER_EXCLUSIVE_SET_VARIANTS = {
     varA:    { icon: '🔮', variant: 'varA', tag: '含幻象折鏡', title: '群體叛亂', desc: '雙重魅惑機率提升至 60%，且被魅惑敵人周圍 2.8 格怪物減速 1.5 秒' },
     varB:    { icon: '💔', variant: 'varB', tag: '含心碎咒印', title: '心碎連鎖', desc: '魅惑結束爆發擴大至 3.2 格（120% 傷害），魅惑期間目標受到所有塔傷害 +18%' },
     hybrid:  { icon: '💜', variant: 'hybrid', tag: '折鏡＋咒印融合', title: '鏡像詛咒', desc: '保留被魅惑敵人擋怪能力（最多擋住 3 隻普通怪，不擋 Boss），且其攻擊周圍敵人時附加 15% 易傷咒印（2.5 秒）' },
+  },
+  miner: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.miner, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '📡', variant: 'varA', tag: '含深層探礦儀', title: '深層富礦', desc: '金礦偵測範圍再 +1.5 格，金礦鄰近時產金倍率提升至 ×2.4' },
+    varB:    { icon: '🛒', variant: 'varB', tag: '含金庫礦車', title: '金庫滿載', desc: '每次採礦額外 +4G；金礦鄰近掉落建材時有 35% 機率多掉 1 塊' },
+    hybrid:  { icon: '⛏️', variant: 'hybrid', tag: '探礦＋礦車融合', title: '礦脈共鳴', desc: '金礦鄰近時產金倍率提升至 ×2.5，且每 3 次採礦額外掉落 1 塊地板建材' },
+  },
+  summoner: {
+    classic: { ...TOWER_EXCLUSIVE_SET_EFFECTS.summoner, variant: 'classic', tag: '原版 3 件' },
+    varA:    { icon: '🚩', variant: 'varA', tag: '含集結戰旗', title: '聖旗軍團', desc: '盟友血量 +20%，盟友每 3 秒為周圍 3 格內其他盟友回復 4% 血量' },
+    varB:    { icon: '👢', variant: 'varB', tag: '含疾行戰靴', title: '疾風衝鋒', desc: '盟友推進速度 +30%，迎擊敵人時首擊傷害 +40%' },
+    hybrid:  { icon: '🛡️', variant: 'hybrid', tag: '戰旗＋戰靴融合', title: '聖軍遠征', desc: '保留盟友陣亡聖光爆發，盟友血量 +12%、推進速度 +18%' },
   },
 };
 
@@ -786,7 +821,10 @@ export function computeGearStats(gear, towerType = null) {
     const thPct = +(tpl.thornsPct * (0.75 + 0.25 * s)).toFixed(3);
     const oDmg = +(tpl.otherDmgPct * s).toFixed(3);
     const oRate = +(tpl.otherRatePct * s).toFixed(3);
-    if (towerType === 'barracks') {
+    if (towerType === 'summoner' && tpl.towerType === 'summoner') {
+      st.soldierHpPct = hpPct;
+      st.tags.push('盟友血量 +' + Math.round(hpPct * 100) + '%');
+    } else if (towerType === 'barracks') {
       st.soldierHpPct = hpPct; st.thornsPct = thPct;
       st.tags.push('士兵血量 +' + Math.round(hpPct * 100) + '%', '近戰反傷 ' + Math.round(thPct * 100) + '%');
     } else if (towerType && towerType !== 'barracks') {
@@ -890,6 +928,39 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   let oreRadius = towerType === 'miner' ? +(def.oreRadius || 6.0) : 0;
   let oreFloorChance = towerType === 'miner' ? +(def.oreFloorChance || 0.45) : 0;
   let oreFloorAmount = towerType === 'miner' ? 1 : 0;
+  // ⛏️ 挖礦塔專屬裝：深層探礦儀擴大金礦偵測範圍、金砂篩選網提高地板建材掉落率；召喚塔專屬兩件配合效果旗標
+  let minerOreBoostMult = 2;
+  let minerFlatGold = 0;
+  let minerFloorExtraChance = 0;
+  let summonerDmgTakenMult = 1;
+  let summonerFreshBonus = 0;
+  let summonerSpeedMult = 1;
+  let summonerAllyDmgMult = 1;
+  if (towerType === 'miner') {
+    for (const g of equippedGears || []) {
+      const gt = g && GEAR_TEMPLATES[g.templateId];
+      if (!gt || gt.towerType !== 'miner') continue;
+      if (gt.oreRadiusBonus) oreRadius += gt.oreRadiusBonus * TILE_SIZE;
+      if (gt.floorChanceBonus) oreFloorChance = Math.min(0.95, oreFloorChance + gt.floorChanceBonus);
+    }
+    if (synIds.includes('pair_miner_deep')) oreRadius += 0.5 * TILE_SIZE;
+    if (exclusiveSet) {
+      if (exclusiveSetKey === 'classic' || exclusiveSetKey === 'hybrid') minerOreBoostMult = 2.5;
+      else if (exclusiveSetKey === 'varA') { minerOreBoostMult = 2.4; oreRadius += 1.5 * TILE_SIZE; }
+      else if (exclusiveSetKey === 'varB') minerFlatGold = 4;
+    }
+    if (synIds.includes('pair_miner_vault')) minerFlatGold += 3;
+  }
+  if (towerType === 'summoner') {
+    if (synIds.includes('pair_summoner_guard')) summonerDmgTakenMult = 0.88;
+    if (synIds.includes('pair_summoner_rally')) summonerFreshBonus = 0.25;
+    if (synIds.includes('pair_summoner_swift')) { summonerSpeedMult = 1.15; summonerAllyDmgMult *= 1.08; }
+    if (exclusiveSet) {
+      if (exclusiveSetKey === 'varA') soldierHp = Math.round(soldierHp * 1.20);
+      else if (exclusiveSetKey === 'hybrid') { soldierHp = Math.round(soldierHp * 1.12); summonerSpeedMult *= 1.18; }
+      else if (exclusiveSetKey === 'varB') summonerSpeedMult *= 1.30;
+    }
+  }
 
   // 套用 Lv5 升級分支數值調整（核心玩法機制在伺服器戰鬥迴圈生效）
   if (activeBranch) {
@@ -985,7 +1056,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     chainChance, chainTargets, chainDmgRatio,
     freezeChance, freezeDur,
     killGold, execBonus,
-    soldierCount, soldierHp, soldierDmg, soldierAtkCd, allyTier, mineGold, oreRadius, oreFloorChance, oreFloorAmount, thornsPct,
+    soldierCount, soldierHp, soldierDmg, soldierAtkCd, allyTier, mineGold, oreRadius, oreFloorChance, oreFloorAmount, thornsPct, minerOreBoostMult, minerFlatGold, minerFloorExtraChance, summonerDmgTakenMult, summonerFreshBonus, summonerSpeedMult, summonerAllyDmgMult,
     slow: def.slow || 0, slowTime,
     burnDmg, burnDur, charmDur, coneAngle,
     effects,
@@ -1321,10 +1392,10 @@ export const HUB_STATIONS = [
 ];
 
 export const TARGET_PRIORITY_PERKS = {
-  default:   { label: '預設', perk: '均衡模式：標準索敵與穩定射擊，無額外條件限制' },
-  first:     { label: '最前面', perk: '攔截壓制：命中已走過路徑 >50% 的敵人時施加 0.9 秒攔截緩速（同目標每 3 秒觸發一次）' },
-  strongest: { label: '血量最高', perk: '破甲標記：命中 Boss、重裝或高血量（>60% HP）目標時附加 3 秒破甲，護甲減半且全隊對其暴擊率 +12%' },
-  flying:    { label: '飛行中', perk: '防空擊墜：對空射程 +15%，命中飛行怪時施加 1.2 秒氣流減速並額外彈跳 1 名 3.5 格內飛行怪（40% 傷害，1.5 秒冷卻）' },
+  first:  { label: '最前面', perk: '優先鎖定剩餘路徑最接近主堡核心的敵人；命中已走過路徑 >50% 的敵人時施加 0.9 秒攔截緩速（同目標每 3 秒觸發一次）' },
+  strong: { label: '血最多', perk: '優先集火射程內目前血量最高的敵人；命中 Boss、重裝或高血量（>60% HP）目標時附加 3 秒破甲，護甲減半且全隊對其暴擊率 +12%' },
+  air:    { label: '空軍優先', perk: '優先鎖定懸浮／飛行／天空系怪物（對空射程 +15%，命中飛行怪氣流減速並彈跳另一名飛行怪）；射程內沒有空軍時自動改打最前面' },
+  boss:   { label: 'Boss優先', perk: '優先鎖定 Boss、菁英怪與黃金逃跑史萊姆；射程內沒有這類目標時自動改打最前面' },
 };
 export const LAUNCH_COUNTDOWN = 5;
 export const RESULT_AUTO_RETURN = 8;
@@ -1332,7 +1403,7 @@ export const STAGES = {
   plains: {
     id: 'plains', icon: '🌿', name: '平原・翡翠浮島', short: '平原', waves: 10, requires: null, biome: 'plains',
     hpMult: 1.0, speedMult: 1.0, bossHpMult: 0.8, clearDiamonds: 40, clearGearMin: 2, twoSidesAtWave: 0,
-    featuredTowers: ['mg', 'barracks', 'spikes'],
+    featuredTowers: ['mg', 'barracks', 'spikes', 'miner'],
     dropText: '精良～稀有（Boss 有機率史詩）', bossName: '草原石魔領主', bossKind: 'boss_void',
     normalWeights: [62, 32, 6, 0, 0], bossWeights: [8, 52, 34, 6, 0],
   },
@@ -1391,7 +1462,7 @@ export const STAGES = {
   graveyard: {
     id: 'graveyard', icon: '🌙', name: '暗影墓園', short: '墓園', waves: 14, requires: null, biome: 'graveyard',
     hpMult: 1.35, speedMult: 1.0, bossHpMult: 1.05, clearDiamonds: 110, clearGearMin: 3, twoSidesAtWave: 0,
-    graveyardMap: true, featuredTowers: ['charm', 'sniper', 'spikes'],
+    graveyardMap: true, featuredTowers: ['charm', 'sniper', 'spikes', 'summoner'],
     dropText: '稀有～史詩（夜晚濃霧・提燈光圈內怪物受到傷害 +25%）', bossName: '墓園亡靈主教', bossKind: 'boss_void',
     normalWeights: [14, 44, 32, 10, 0], bossWeights: [0, 18, 46, 30, 6],
   },
@@ -1605,6 +1676,16 @@ export const EXCLUSIVE_PAIR_SYNERGIES = {
     { id: 'pair_charm_legion', items: ['charm_crown', 'charm_hypno'], icon: '👑', name: '狂亂支配', desc: '被魅惑隊友攻擊力 +30%，魅惑時間再 +0.8 秒' },
     { id: 'pair_charm_vamp', items: ['charm_siphon', 'charm_curse'], icon: '💜', name: '噬魂咒印', desc: '心靈衝擊命中敵人時為附近魅惑隊友回復 8% 最大生命' },
     { id: 'pair_charm_horde', items: ['charm_crown', 'charm_mirror'], icon: '🔮', name: '幻象叛變', desc: '雙重魅惑觸發機率提升至 48%' },
+  ],
+  miner: [
+    { id: 'pair_miner_deep', items: ['miner_diamond_bit', 'miner_deep_scanner'], icon: '💎', name: '深鑽富礦', desc: '金礦偵測範圍再 +0.5 格，且金礦鄰近時產金額外 +10%' },
+    { id: 'pair_miner_sieve', items: ['miner_turbo_motor', 'miner_ore_sifter'], icon: '🧺', name: '高速篩選', desc: '金礦鄰近掉落地板建材的保底由每 2 次縮短為每次都判定兩次' },
+    { id: 'pair_miner_vault', items: ['miner_diamond_bit', 'miner_vault_cart'], icon: '🛒', name: '滿載金庫', desc: '每次採礦額外 +3G' },
+  ],
+  summoner: [
+    { id: 'pair_summoner_guard', items: ['summoner_war_horn', 'summoner_holy_plate'], icon: '🛡️', name: '聖盾戰意', desc: '盟友受到的傷害 -12%' },
+    { id: 'pair_summoner_rally', items: ['summoner_portal_core', 'summoner_rally_banner'], icon: '🚩', name: '快速集結', desc: '盟友剛被召喚的 4 秒內攻擊力 +25%' },
+    { id: 'pair_summoner_swift', items: ['summoner_war_horn', 'summoner_swift_boots'], icon: '👢', name: '疾風戰意', desc: '盟友推進速度 +15%，攻擊力 +8%' },
   ],
 };
 
@@ -1889,14 +1970,21 @@ export const MAX_WAVE_MOBS = 45;
 // ---------- 防禦塔升級分支（Lv5 解鎖，11 座塔各兩條玩法分支） ----------
 export const TOWER_BRANCH_LEVEL = 5;
 export const TARGET_PRIORITIES = [
-  { id: 'default',   label: '預設',     icon: '🎯', desc: '均衡模式：標準索敵與穩定射擊' },
-  { id: 'first',     label: '最前面',   icon: '🏃', desc: '攔截壓制：優先最前敵人，過半路徑命中施加 0.9 秒緩速' },
-  { id: 'strongest', label: '血量最高', icon: '💪', desc: '破甲標記：優先高血量目標，命中附加 3 秒破甲與全隊 +12% 暴擊率' },
-  { id: 'flying',    label: '飛行中',   icon: '🕊️', desc: '防空擊墜：對空射程 +15%，命中飛行怪氣流減速並彈跳另一名飛行怪' },
+  { id: 'first',  label: '最前面', icon: '🏃', desc: '優先鎖定剩餘路徑最接近主堡核心的敵人' },
+  { id: 'strong', label: '血最多', icon: '💪', desc: '優先集火射程內目前血量最高的敵人' },
+  { id: 'air',    label: '空軍優先', icon: '🕊️', desc: '優先鎖定懸浮／飛行／天空系怪物，沒有空軍時改打最前面' },
+  { id: 'boss',   label: 'Boss優先', icon: '👹', desc: '優先鎖定 Boss、菁英與黃金逃跑史萊姆，沒有時改打最前面' },
 ];
+// 舊存檔／舊客戶端值相容：default→first、strongest→strong、flying→air
+export function normalizeTargetPriority(v) {
+  if (v === 'strong' || v === 'strongest') return 'strong';
+  if (v === 'air' || v === 'flying') return 'air';
+  if (v === 'boss') return 'boss';
+  return 'first';
+}
 export const TOWER_NO_ANTI_AIR = new Set(['spikes', 'barracks', 'aura', 'miner', 'summoner']);
 export function isValidTargetPriority(v) {
-  return v === 'default' || v === 'first' || v === 'strongest' || v === 'flying';
+  return ['first', 'strong', 'air', 'boss', 'default', 'strongest', 'flying'].includes(v);
 }
 
 export const TOWER_BRANCHES = {

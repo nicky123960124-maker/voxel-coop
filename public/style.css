@@ -3886,3 +3886,107 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 #lootSpotlightModal.phase-charge .spotKeyHint, #lootSpotlightModal.phase-charge .spotProgress { opacity: .85; }
 #lootSpotlightModal .spotStage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 #lootSpotlightModal .spotProgress { position: relative; z-index: 3; }
+
+
+/* 🃏 波末 Roguelike 三選一 & 難度建議標籤（v20261223k） */
+.waveDraftOverlay {
+  position: fixed; inset: 0; z-index: 950;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(7, 11, 22, 0.72); backdrop-filter: blur(6px);
+  padding: 16px;
+}
+.waveDraftOverlay.hidden { display: none !important; }
+.waveDraftBox {
+  width: min(920px, 94vw);
+  background: linear-gradient(160deg, rgba(17, 24, 39, 0.96), rgba(15, 23, 42, 0.98));
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 18px;
+  padding: 20px 24px 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  color: #f8fafc;
+}
+.waveDraftHead {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+}
+.waveDraftTitleRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.waveDraftTitle { font-size: 20px; font-weight: 800; letter-spacing: 0.4px; color: #f8fafc; }
+.waveDraftBossBadge {
+  font-size: 12px; font-weight: 800; color: #1e1b08;
+  background: linear-gradient(90deg, #fde047, #f59e0b);
+  padding: 3px 10px; border-radius: 999px;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+}
+.waveDraftBossBadge.hidden { display: none; }
+.waveDraftTimerWrap { display: flex; align-items: center; gap: 10px; min-width: 190px; }
+.waveDraftTimerTxt { font-size: 14px; font-weight: 800; color: #fde047; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.waveDraftTimerBar { flex: 1; height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
+.waveDraftTimerFill { height: 100%; width: 100%; background: linear-gradient(90deg, #38bdf8, #fbbf24); border-radius: 999px; transition: width 0.12s linear; }
+.waveDraftSub { margin-top: 6px; font-size: 13px; color: #94a3b8; }
+.waveDraftCards {
+  margin-top: 16px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+}
+.waveDraftCard {
+  position: relative;
+  display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+  padding: 16px 16px 14px; border-radius: 14px; cursor: pointer;
+  background: linear-gradient(175deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
+  border: 2px solid var(--wd-c, #60a5fa);
+  color: #f8fafc; font-family: inherit;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  min-height: 196px;
+}
+.waveDraftCard:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45), 0 0 22px color-mix(in srgb, var(--wd-c, #60a5fa) 38%, transparent);
+  background: linear-gradient(175deg, rgba(40, 54, 78, 0.96), rgba(19, 28, 49, 0.98));
+}
+.waveDraftCard.rarity-legendary {
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.25);
+}
+.wdCardTop { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.wdRarity {
+  font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+  color: #0b1120; background: var(--wd-c, #60a5fa);
+}
+.wdKey {
+  font-size: 12px; font-weight: 800; color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px; padding: 2px 7px;
+}
+.wdIco { font-size: 32px; line-height: 1; margin-bottom: 8px; }
+.wdName { font-size: 17px; font-weight: 800; color: #ffffff; margin-bottom: 6px; }
+.wdDesc { font-size: 13px; line-height: 1.48; color: #cbd5e1; flex: 1; }
+.wdBonus {
+  margin-top: 8px; font-size: 11px; font-weight: 700; color: #fde047;
+  background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.28);
+  padding: 2px 7px; border-radius: 6px;
+}
+.wdPickBtn {
+  margin-top: 12px; width: 100%; text-align: center; font-size: 13px; font-weight: 800;
+  padding: 7px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--wd-c, #60a5fa) 22%, rgba(15, 23, 42, 0.8));
+  border: 1px solid color-mix(in srgb, var(--wd-c, #60a5fa) 55%, transparent);
+  color: #f8fafc;
+}
+.waveDraftFoot { margin-top: 14px; text-align: center; font-size: 12px; color: #94a3b8; }
+.waveDraftFoot kbd {
+  display: inline-block; padding: 1px 6px; border-radius: 5px;
+  background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #f8fafc; font-weight: 700; margin: 0 2px;
+}
+.sdRecBadge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 800;
+  background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #bae6fd;
+}
+.soRec {
+  display: block; margin-top: 4px; padding: 3px 8px; border-radius: 6px;
+  font-size: 11px; font-weight: 800; color: #bae6fd;
+  background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.32);
+}
+@media (max-width: 720px) {
+  .waveDraftCards { grid-template-columns: 1fr; }
+  .waveDraftCard { min-height: auto; }
+}

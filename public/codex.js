@@ -37,7 +37,7 @@ const MOBS = [
     skills: ['焰體免疫：完全免疫燃燒（Burn）持續傷害；建議改用寒冰、雷電或加農砲克制。'] },
   { kind: 'obsidian_knight', name: '黑曜石騎士', group: 'regional', region: '🔥 地獄・峽谷', regionColor: '#f87171', flying: false, hp: 90, speed: 1.4, gold: 26, coreDmg: 3, armor: 0.2, burnImmune: true,
     trait: '身披黑曜石重甲的煉獄先鋒，血量雄厚、20% 減傷且免疫燃燒！搭配冰塔減速或狙擊／光環標記可削弱其護甲。',
-    skills: ['黑曜重甲：常駐 20% 傷害減免（陷入減速／凍結／標記時減傷降至 10%）。', '焰體免疫：完全免疫燃燒傷害；擊殺賞金高達 26G。'] },
+    skills: ['黑曜重甲：常駐 20% 傷害減免（陷入減速／凍結／標記時減傷降至 10%）。', '焰體免疫：完全免疫燃燒傷害，是地獄關卡的高壓前排重裝單位。'] },
   { kind: 'void_wisp', name: '虛空幽魂', group: 'regional', region: '🌌 地獄・浮空・無盡', regionColor: '#c084fc', flying: true, hp: 44, speed: 2.8, gold: 18, coreDmg: 2, shieldPct: 0.25,
     trait: '漂浮在半空的虛空能量體，無視地面迷宮直飛核心，且進場自帶 25% 虛空護盾，是後期最棘手的空中威脅之一。',
     skills: ['飛行：直接飛向核心，地刺與士兵塔無法攻擊。', '虛空護盾：出生自帶 25% 血量護盾，推薦以天空砲、狙擊塔或雷電塔擊落。'] },
@@ -264,8 +264,8 @@ function towerDetailHtml(k) {
   if (d.bossBonus) stats.push(['對 Boss', '+' + pct(d.bossBonus)]);
   if (d.chainJumps) stats.push(['連鎖', d.chainJumps + ' 名']);
   if (k === 'miner') {
-    stats.push(['基礎產金', (d.mineGold || 14) + 'G / 次']);
-    stats.push(['金礦加成', '3 格內效率 ×2 ＋ 掉地板']);
+    stats.push(['每波結算', (d.mineGold || 45) + 'G / 波']);
+    stats.push(['金礦加成', '射程內鎖定金礦每波 ×2']);
   } else if (k === 'summoner') {
     stats.push(['盟友上限', (d.soldierCount || 3) + ' 名（逆向推進）']);
     stats.push(['等級進階', 'Lv1 盾衛 → Lv2 劍士 → Lv3 聖騎士']);

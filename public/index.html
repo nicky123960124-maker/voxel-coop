@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223j" />
-<link rel="stylesheet" href="/codex.css?v=20261223j" />
+<link rel="stylesheet" href="/style.css?v=20261223k" />
+<link rel="stylesheet" href="/codex.css?v=20261223k" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223j", "/audio.js": "/audio.js?v=20261223j", "/icons.js": "/icons.js?v=20261223j", "/avatar-models.js": "/avatar-models.js?v=20261223j", "/shop-3d.js": "/shop-3d.js?v=20261223j", "/shared/progression.js": "/shared/progression.js?v=20261223j", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223j", "/profile-ui.js": "/profile-ui.js?v=20261223j", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223j", "/stage-intro.js": "/stage-intro.js?v=20261223j", "/soldier-models.js": "/soldier-models.js?v=20261223j" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223k", "/audio.js": "/audio.js?v=20261223k", "/icons.js": "/icons.js?v=20261223k", "/avatar-models.js": "/avatar-models.js?v=20261223k", "/shop-3d.js": "/shop-3d.js?v=20261223k", "/shared/progression.js": "/shared/progression.js?v=20261223k", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223k", "/profile-ui.js": "/profile-ui.js?v=20261223k", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223k", "/stage-intro.js": "/stage-intro.js?v=20261223k", "/soldier-models.js": "/soldier-models.js?v=20261223k" } }
 </script>
 </head>
 <body>
@@ -48,7 +48,7 @@
     <div class="row plvRow" id="plvRow" title="角色等級：戰鬥擊殺、完成波次與通關可獲得經驗（不能用鑽石購買）"><span class="plvBadge" id="plvBadge">Lv.1</span><div class="plvBar"><div id="plvFill"></div></div><span class="plvExp" id="plvExp">0/100</span></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
     <div class="row diaRow" title="鑽石：賣武器或分解防禦塔裝備獲得，可在大廳強化防禦塔裝備、升級科技樹或買造型"><span class="diaIco">💎</span><b id="diamondText" class="dia">0</b></div>
-    <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波 +8、敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">28</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
+    <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束「三選一」可選取地板建材，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">劍士</b><span id="ammoText"></span></div>
   </div>
 
@@ -543,10 +543,29 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223j"></script>
-<script type="module" src="/mount-models.js?v=20261223j"></script>
-<script type="module" src="/crop-models.js?v=20261223j"></script>
-<script type="module" src="/game.js?v=20261223j"></script>
-<script type="module" src="/codex.js?v=20261223j"></script>
+
+<div id="waveDraftModal" class="waveDraftOverlay hidden" role="dialog" aria-modal="true" aria-label="波末三選一強化">
+  <div class="waveDraftBox">
+    <div class="waveDraftHead">
+      <div class="waveDraftTitleRow">
+        <span class="waveDraftTitle" id="waveDraftTitle">🃏 第 1 波結束 · 戰術三選一</span>
+        <span class="waveDraftBossBadge hidden" id="waveDraftBossBadge">👑 Boss 波傳說金卡保底</span>
+      </div>
+      <div class="waveDraftTimerWrap">
+        <span class="waveDraftTimerTxt" id="waveDraftTimerTxt">⏳ 15s</span>
+        <div class="waveDraftTimerBar"><div class="waveDraftTimerFill" id="waveDraftTimerFill"></div></div>
+      </div>
+    </div>
+    <div class="waveDraftSub">各自獨立選擇 1 張強化卡（超時將自動選取最高稀有度卡片）</div>
+    <div class="waveDraftCards" id="waveDraftCards"></div>
+    <div class="waveDraftFoot">點擊卡片或按鍵盤 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 立即套用</div>
+  </div>
+</div>
+
+<script type="module" src="/tower-branch-models.js?v=20261223k"></script>
+<script type="module" src="/mount-models.js?v=20261223k"></script>
+<script type="module" src="/crop-models.js?v=20261223k"></script>
+<script type="module" src="/game.js?v=20261223k"></script>
+<script type="module" src="/codex.js?v=20261223k"></script>
 </body>
 </html>

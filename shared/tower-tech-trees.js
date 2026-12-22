@@ -142,14 +142,14 @@ export const TOWER_TECH_TREES = {
   },
   miner: {
     t1: [
-      N('miner_t1a', 1, '💰', '富礦勘探', 3, 1, { mineGold: 0.08 }, '產金 +8% / 級'),
-      N('miner_t1b', 1, '⛏️', '強化鑽頭', 3, 1, { rate: 0.06 }, '採礦速度 +6% / 級'),
+      N('miner_t1a', 1, '💰', '富礦勘探', 3, 1, { mineGold: 0.10 }, '每波結算產金 +10% / 級'),
+      N('miner_t1b', 1, '⛏️', '強化鑽頭', 3, 1, { mineGold: 0.08 }, '每波結算產金 +8% / 級'),
     ],
     t2: {
-      a: N('miner_t2a', 2, '💎', '礦脈共鳴', 3, 1, { mineGold: 0.12, oreRadius: 0.5 }, '產金 +12%、金礦偵測 +0.5 格 / 級', { branch: 'a' }),
-      b: N('miner_t2b', 2, '🚜', '高效鑽探', 3, 1, { rate: 0.10, floorChance: 0.08 }, '採礦冷卻大幅縮短（速度 +10%）、地板建材掉率 +8% / 級', { branch: 'b' }),
+      a: N('miner_t2a', 2, '💎', '礦脈共鳴', 3, 1, { mineGold: 0.15, oreRadius: 0.5 }, '每波結算產金 +15%、金礦偵測 +0.5 格 / 級', { branch: 'a' }),
+      b: N('miner_t2b', 2, '🚜', '高效鑽探', 3, 1, { mineGold: 0.12, floorChance: 0.10 }, '每波結算產金 +12%、金礦額外掉地板機率 +10% / 級', { branch: 'b' }),
     },
-    t3: N('miner_t3', 3, '🏆', '終極・黃金礦脈', 1, 2, { mineGold: 0.35, oreRadius: 1.5, floorChance: 0.15 }, '產金 +35%、金礦偵測 +1.5 格、地板建材掉率 +15%'),
+    t3: N('miner_t3', 3, '🏆', '終極・黃金礦脈', 1, 2, { mineGold: 0.40, oreRadius: 1.5, floorChance: 0.20 }, '每波結算產金 +40%、金礦偵測 +1.5 格、地板建材掉率 +20%'),
   },
   summoner: {
     t1: [

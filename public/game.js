@@ -3023,7 +3023,7 @@ function updateGhostCore() {
     const hasFloorQuota = (Number(gs.floorQuota) || 0) >= 1;
     ghostValid = !floorPillarBlocked && !canyonWalls.has(tkey(gx, gz)) && canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST && hasFloorQuota;
     if (floorPillarBlocked) ghostRejectReason = '柱子阻擋，無法鋪設地板';
-    else if (!hasFloorQuota) ghostRejectReason = '地板建材不足！清波、敲金礦、開空投或拆舊地板可補充';
+    else if (!hasFloorQuota) ghostRejectReason = '地板建材不足！每波結束三選一可選取地板建材，或敲金礦／開空投／拆舊地板補充';
     setBuildRejectHint(ghostRejectReason);
     ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
     const c = tileToWorld(gx, gz);
@@ -3191,7 +3191,7 @@ function updateBuildBonusPreview() {
       const d = Math.hypot(o.x - ghostCell.x, o.z - ghostCell.z);
       if (d <= rad && d < bd) { bd = d; ore = o; }
     }
-    if (ore) tags.push(['ore', '⛏️ 金礦鄰近：產金 ×2 ＋ 掉地板建材']);
+    if (ore) tags.push(['ore', '⛏️ 金礦鄰近：每波結算產金 ×2']);
   }
   if (ore) {
     const y = FLOOR_Y + 0.9;
@@ -3360,6 +3360,14 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (settingsOpen) return;
+  if (waveDraftState.open && !e.repeat && !isTypingTarget(e.target)) {
+    const idx = e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : -1;
+    if (idx >= 0 && waveDraftState.choices[idx]) {
+      e.preventDefault();
+      pickWaveDraftCard(waveDraftState.choices[idx].id);
+      return;
+    }
+  }
   if (e.code === 'Space' && !e.repeat && !isTypingTarget(e.target) && stageIntro && stageIntro.isActive()) { e.preventDefault(); stageIntro.skip(); return; }
   if (e.code === 'KeyE' && !isTypingTarget(e.target) && isLootSpotlightOpen()) {
     // 🌟 稀有裝備展示彈窗開啟中：E 只負責前進到下一件，不穿透到場景互動（大樹、塔檢視等）
@@ -4544,13 +4552,32 @@ function handle(m) {
       break;
     case 'wave_cleared': {
       applyGame(m);
-      if (m.floorBonus > 0) updateFloorQuotaHud(m.floorBonus);
       audio.playSfx('victory');
-      const fqTxt = m.floorBonus > 0 ? (' · +' + m.floorBonus + ' 地板建材') : '';
+      const minerTxt = m.minerTotalGold > 0 ? (' · ⛏️ 挖礦塔結算 +' + m.minerTotalGold + 'G') : '';
       if (m.newIsland) {
-        showMsg('⚠️ 第 ' + m.wave + ' 波完成！' + fqTxt + ' · 新怪物島出現在' + m.newIsland.label + '，鋪地板連上後按「繼續挑戰」！');
+        showMsg('⚠️ 第 ' + m.wave + ' 波完成！' + minerTxt + ' · 新怪物島出現在' + m.newIsland.label + '，請選取本波卡片並鋪地板連上！');
       } else {
-        showMsg('🎉 無盡第 ' + m.wave + ' 波完成！全員獲得 ' + m.reward + 'G' + fqTxt + ' · 5 秒後下一波');
+        showMsg('🎉 第 ' + m.wave + ' 波完成！' + minerTxt + ' · 請選擇本波「三選一」強化卡（' + (m.nextWaveIn || 15) + ' 秒）');
+      }
+      break;
+    }
+    case 'wave_draft': {
+      openWaveDraftModal(m);
+      break;
+    }
+    case 'wave_draft_applied': {
+      closeWaveDraftModal();
+      if (m.gold !== undefined) { me.gold = m.gold; updateGoldUI(); }
+      if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(0); }
+      if (m.maxTowers !== undefined) { gs.maxTowers = m.maxTowers; }
+      if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; if (m.maxCoreHp !== undefined) gs.maxCoreHp = m.maxCoreHp; }
+      audio.playSfx('victory');
+      showToast((m.auto ? '⏱️ 超時自動選擇：' : '🃏 已選取：') + (m.summary || (m.card && m.card.name) || '強化卡'), 4.2);
+      break;
+    }
+    case 'miner_wave_summary': {
+      if (m.totalGold > 0) {
+        showToast('⛏️ 第 ' + m.wave + ' 波挖礦塔結算：共 +' + m.totalGold + 'G（' + m.towerCount + ' 座' + (m.boostedCount ? '，含 ' + m.boostedCount + ' 座金礦加碼' : '') + '）', 4.5);
       }
       break;
     }
@@ -4953,7 +4980,7 @@ function handle(m) {
       srSig = ''; updateStageResult();
       break;
     }
-    case 'hub_returned': {
+    case 'hub_returned': { closeWaveDraftModal();
       if (stageIntro && stageIntro.isActive()) stageIntro.abort();
       freePathTiles.clear(); freePathOrder = []; freePathHidden.clear(); pathRevealState = 'idle';
       clearRandomEventUi();
@@ -5044,7 +5071,7 @@ function handle(m) {
     case 'miner_extract': {
       audio.playSfx('minerExtract', { boosted: !!m.boosted, floor: (m.floorBonus || 0) > 0 });
       if (m.ownerId === me.id && m.ownerGold !== undefined) { me.gold = m.ownerGold; updateGoldUI(); }
-      floatText((m.boosted ? '⛏️ +' : '+') + m.gold + 'G' + (m.boosted ? ' ×2' : ''), m.x, (m.y || FLOOR_Y) + 3.2, m.z, '#fde047');
+      floatText('⛏️ +' + m.gold + 'G' + (m.boosted ? ' (金礦×2)' : ''), m.x, (m.y || FLOOR_Y) + 3.4, m.z, '#fde047');
       burst(m.x, (m.y || FLOOR_Y) + 2.8, m.z, 0xfacc15, m.boosted ? 8 : 5, 3.0);
       if (m.ore) burst(m.ore.x, FLOOR_Y + 0.9, m.ore.z, 0xfde047, 6, 2.8);
       if (m.floorBonus > 0) {
@@ -5611,7 +5638,7 @@ function handleMobDied(m) {
   const mv = mobViews.get(m.mobId);
   if (mv) { mv.alive = false; mv.group.visible = false; }
   voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), (BOSS_DEFS[m.kind] || NEW_BOSS_UI[m.kind]) ? 10 : 6);
-  floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
+  if (m.gold > 0) floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
   if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
 }
 
@@ -7851,10 +7878,10 @@ function renderTowerInspector() {
   const stM = withMeta(st), nextStM = nextSt ? withMeta(nextSt) : null;
   const statCards = tv.type === 'miner'
     ? [
-        ['基礎產金', (stM.mineGold || 14) + 'G / 次'],
-        ['採礦冷卻', (stM.cooldown || 5.5).toFixed(2) + ' 秒'],
-        ['金礦加成', tv.mineBoosted ? '✅ ×2 生效中' : '靠近金礦 ×2'],
-        ['建材機率', Math.round((stM.oreFloorChance || 0.45) * 100) + '% (+' + (stM.oreFloorAmount || 1) + ')'],
+        ['每波結算', Math.round(stM.mineGold || 45) + 'G / 波'],
+        ['結算時機', '每波結束固定發放'],
+        ['金礦加成', tv.mineBoosted ? '✅ ×2 生效中' : '鎖定金礦 ×2'],
+        ['金礦偵測', ((stM.oreRadius || 6) / 2).toFixed(1) + ' 格'],
       ]
     : tv.type === 'summoner'
     ? [
@@ -7917,7 +7944,7 @@ function renderTowerInspector() {
   else if (!hc) upSub = '沒有強化鎚：本次改花 💰120G 升級（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < 120 ? '，金幣不足' : '');
   else {
     const previews = tv.type === 'miner'
-      ? ['產金 ' + stM.mineGold + '→' + nextStM.mineGold + 'G', '冷卻 ' + stM.cooldown + '→' + nextStM.cooldown + '秒']
+      ? ['每波產金 ' + Math.round(stM.mineGold) + '→' + Math.round(nextStM.mineGold) + 'G']
       : tv.type === 'summoner'
       ? ['盟友血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '盟友傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
       : tv.type === 'barracks'
@@ -9073,14 +9100,14 @@ function stageIslandSvg(id) {
 }
 const STAGE_GUIDE = {
   plains: { quick: '精良～稀有', tips: ['新手友善的均衡關卡：怪物血量與速度為基準，共 10 波。', '路線單純，適合熟悉鋪路、架塔與升級節奏。', '經濟穩定後優先把主力塔升到 Lv5 選擇分支。'], towers: ['機槍塔', '加農砲', '士兵塔', '寒冰塔'] },
-  tundra: { quick: '稀有～史詩', tips: ['怪物血量 ×1.25、移速 ×1.15，共 15 波，冰霜敵人更耐打。', '怪物跑得比較快，建議用寒冰塔或地刺減速爭取輸出時間。', '關底 Boss「極寒巨像」，記得保留金幣升級主力塔。'], towers: ['寒冰塔', '機槍塔', '地刺', '狙擊雷射塔'] },
-  hell: { quick: '史詩～傳說', tips: ['高血量的火焰與黑曜系敵人，怪物血量 ×1.7，共 20 波。', '第 10 波起開放第二面怪物島，需要同時防守兩個方向。', '關底 Boss「煉獄魔王」，建議準備範圍傷害與高階裝備。'], towers: ['加農砲', '噴火槍', '磁暴雷電塔', '狙擊雷射塔'] },
+  tundra: { quick: '稀有～史詩', tips: ['地形血量 ×1.65、移速 ×1.15，共 15 波，冰霜敵人更耐打。', '怪物跑得比較快，建議用寒冰塔或地刺減速爭取輸出時間。', '關底 Boss「極寒巨像」，記得保留金幣升級主力塔。'], towers: ['寒冰塔', '機槍塔', '地刺', '狙擊雷射塔'] },
+  hell: { quick: '史詩～傳說', tips: ['超高血量重甲火焰與黑曜系敵人，地形血量 ×3.2、額外護甲 18%，共 20 波。', '第 10 波起開放第二面怪物島，需要同時防守兩個方向。', '關底 Boss「煉獄魔王」，建議準備範圍傷害與高階裝備。'], towers: ['加農砲', '噴火槍', '磁暴雷電塔', '狙擊雷射塔'] },
   sky_islands: { quick: '稀有～史詩', tips: ['飛行怪會無視迷宮直接飛向水晶，地面迷宮擋不住牠們。', '騎乘坐騎進行空戰傷害 +30%；天空砲對飛行怪 +35%，並擁有全圖射程。', '共 12 波，關底 Boss「蒼穹暴風領主」。'], towers: ['天空砲', '狙擊雷射塔', '磁暴雷電塔', '機槍塔'] },
-  canyon: { quick: '稀有～史詩', tips: ['固定的 S 形峽谷迷宮，怪物會沿著天然彎道前進。', '在高地平台架塔可獲得射程 +25%，俯瞰轉折點最有效率。', '共 15 波，怪物血量 ×1.25，關底 Boss「峽谷巨岩領主」。'], towers: ['加農砲', '狙擊雷射塔', '地刺', '噴火槍'] },
+  canyon: { quick: '稀有～史詩', tips: ['固定的 S 形峽谷迷宮，怪物會沿著天然彎道前進。', '在高地平台架塔可獲得射程 +25%，俯瞰轉折點最有效率。', '共 15 波，地形血量 ×1.85，關底 Boss「峽谷巨岩領主」。'], towers: ['加農砲', '狙擊雷射塔', '地刺', '噴火槍'] },
   boss_rush: { quick: '史詩～神話', tips: ['6 波帶詞條的 Boss 連戰（疾風、鋼鐵、再生、狂暴）。', '開局額外 +450G，每擊敗一隻 Boss 再 +25💎。', '需要高單體傷害與控制，建議保留金幣集中升級主力塔。'], towers: ['狙擊雷射塔', '加農砲', '磁暴雷電塔', '光環輔助塔'] },
-  ruins: { quick: '稀有～史詩', tips: ['左右兩條對稱的古代路線，怪物會分流前進。', '花 60G 切換引流閘門（冷卻 8 秒）：封鎖左路 → 怪強制走右路，反之亦然，把怪導進你的主力火力網。', '共 14 波，怪物血量 ×1.3，關底 Boss「遺跡石衛統領」。'], towers: ['狙擊雷射塔', '磁暴雷電塔', '加農砲'] },
+  ruins: { quick: '稀有～史詩', tips: ['左右兩條對稱的古代路線，怪物會分流前進。', '花 60G 切換引流閘門（冷卻 8 秒）：封鎖左路 → 怪強制走右路，反之亦然，把怪導進你的主力火力網。', '共 14 波，地形血量 ×2.0，關底 Boss「遺跡石衛統領」。'], towers: ['狙擊雷射塔', '磁暴雷電塔', '加農砲'] },
   storm: { quick: '稀有～史詩', tips: ['場上有 3 座磁能避雷柱。', '偶數波觸發「雷暴超頻」：避雷柱周圍 4 格內的防禦塔攻速 +35%，同時混入高速電能突襲怪。', '共 15 波，關底 Boss「雷暴磁能巨靈」。'], towers: ['磁暴雷電塔', '光環輔助塔', '機槍塔'] },
-  graveyard: { quick: '稀有～史詩', tips: ['夜晚濃霧讓視野變小，路上有 3 座驅魔提燈。', '走進提燈光圈的怪物受到的所有傷害 +25%，把防線佈在光圈要衝最有效。', '共 14 波，怪物血量 ×1.35，關底 Boss「墓園亡靈主教」。'], towers: ['迷惑塔', '狙擊雷射塔', '地刺'] },
+  graveyard: { quick: '稀有～史詩', tips: ['夜晚濃霧讓視野變小，路上有 3 座驅魔提燈。', '走進提燈光圈的怪物受到的所有傷害 +25%，把防線佈在光圈要衝最有效。', '共 14 波，地形血量 ×2.45，關底 Boss「墓園亡靈主教」。'], towers: ['迷惑塔', '狙擊雷射塔', '地刺'] },
   endless: { quick: '品質隨波數提升', tips: ['無限波數，怪物會隨波數越來越強，挑戰最高波數紀錄。', '第 30 / 60 / 90 波會依序出現北、西、南方向的怪物島，需要多面防守。', '元素領主輪替登場，擊敗 Boss 可獲得鑽石。'], towers: ['光環輔助塔', '加農砲', '寒冰塔', '磁暴雷電塔'] },
 };
 let stageMapSelected = null;
@@ -9171,8 +9198,11 @@ function renderStageDrawer(cleared) {
     + '<div class="sdBody">'
     + '<div class="sdSec"><h4>📜 玩法特色與攻略提示</h4><ul class="sdTips">' + g.tips.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></div>'
     + '<div class="sdSec"><h4>🧭 關卡情報</h4><div class="sdInfo">'
+    + '<div class="wide"><small>🎯 建議人數與裝備</small><span class="sdRecBadge">' + esc(st.recommend || '👤 建議 1 人 · 精良裝') + '</span></div>'
     + '<div><small>🌊 波數</small><b>' + (st.waves ? st.waves + ' 波通關' : '無限波數') + '</b></div>'
     + '<div><small>👹 關底 Boss</small><b>' + esc(st.bossName) + '</b></div>'
+    + '<div><small>💪 地形血量／傷害</small><b>×' + (st.hpMult || 1).toFixed(2) + ' / ×' + (st.dmgMult || 1).toFixed(2) + '</b></div>'
+    + '<div><small>🛡️ 額外護甲／菁英</small><b>' + Math.round((st.armorBonus || 0) * 100) + '% / ' + Math.round((st.eliteChance || 0) * 100) + '%</b></div>'
     + '<div class="wide"><small>🎁 掉落品質</small><b>' + esc(st.dropText) + '</b></div>'
     + '<div class="wide sdFeat"><small>🎯 主打掉落（約 67% 機率優先掉落）</small><b>' + esc(featuredDropText(id)) + '</b></div>'
     + '<div class="wide"><small>🏆 通關獎勵</small><b>' + (st.clearDiamonds ? '+' + st.clearDiamonds + ' 💎 與保底高階裝備' : '依抵達波數獲得鑽石與掉落') + (st.bossRush ? '（另每隻 Boss +' + st.bossRushDiamonds + '💎）' : '') + '</b></div>'
@@ -10169,10 +10199,16 @@ function openSeedPanel(choices, endless) {
   list.innerHTML = (choices || []).map((s) => {
     const stars = s.stars ? '★'.repeat(s.stars) + '☆'.repeat(Math.max(0, 4 - s.stars)) : '♾️';
     const gearTxt = s.gearCount[0] === s.gearCount[1] ? s.gearCount[0] + ' 件' : s.gearCount[0] + '~' + s.gearCount[1] + ' 件';
+    const extraTags = [];
+    if (s.armorBonus > 0) extraTags.push('🛡️ 護甲 +' + Math.round(s.armorBonus * 100) + '%');
+    if (s.eliteBonus > 0) extraTags.push('👑 菁英 +' + Math.round(s.eliteBonus * 100) + '%');
+    if (s.speedMult > 1) extraTags.push('⚡ 移速 +' + Math.round((s.speedMult - 1) * 100) + '%');
     return '<button type="button" class="seedOpt" data-seed="' + s.id + '" style="--sdc:' + s.color + '">'
       + '<span class="soIco">' + s.icon + '</span><span class="soName">' + esc(s.name) + '</span>'
       + '<span class="soDiff">' + esc(s.diff) + ' ' + stars + '</span>'
-      + '<span class="soRow">💪 怪物血量 ×' + s.hpMult.toFixed(2) + (s.id !== 'beanstalk' ? ' · 💎 獎勵 ×' + s.rewardMult.toFixed(2) : '') + '</span>'
+      + (s.recommend ? '<span class="soRec">' + esc(s.recommend) + '</span>' : '')
+      + '<span class="soRow">💪 血量 ×' + s.hpMult.toFixed(2) + (s.id !== 'beanstalk' ? ' · 💎 獎勵 ×' + s.rewardMult.toFixed(2) + ' · ⭐ 經驗 ×' + (s.expMult || 1).toFixed(1) : '') + '</span>'
+      + (extraTags.length ? '<span class="soRow">' + extraTags.join(' · ') + '</span>' : '')
       + '<span class="soRow">' + (s.id === 'beanstalk' ? '🎁 每 5 波階段豐收：+' + s.diamonds + '💎 起 · 裝備 ' + gearTxt : '🎁 預估豐收：+' + s.diamonds + ' 💎 · 大樹裝備 ' + gearTxt) + '</span>'
       + '<span class="soCrop">成熟後：' + esc(s.crop) + '</span>'
       + '<span class="soDesc">' + esc(s.desc) + '</span><span class="soPlant">🌱 種下</span></button>';
@@ -11335,7 +11371,7 @@ function tileTipInfo(hit) {
     if (o.gx === hit.gx && o.gz === hit.gz) {
       const radTiles = (TOWER_DEFS.miner.oreRadius || 6.0) / TILE_SIZE;
       return { icon: '💎', name: '發光金礦石', tag: '資源', color: '#fde047',
-        desc: '附近 ' + radTiles + ' 格內蓋挖礦塔：產金 ×2 並有 ' + pct(TOWER_DEFS.miner.oreFloorChance || 0.45) + ' 機率掉地板建材。戰鬥中用技能或靠近按 [E] 敲 ' + (o.maxHp || 3) + ' 下可擊破，全隊得金幣。' };
+        desc: '附近 ' + radTiles + ' 格內蓋挖礦塔：每波結束結算產金 ×2。戰鬥中用技能或靠近按 [E] 敲 ' + (o.maxHp || 3) + ' 下可擊破，全隊得金幣與地板建材。' };
     }
   }
   // 詛咒沼澤
@@ -11404,3 +11440,87 @@ function updateTileTip() {
   if (!tileTipShown) { tileTipShown = true; tileTipEl.classList.add('show'); }
 }
 tileTipReady = true;
+
+
+// ==================== 🃏 波末 Roguelike 三選一 UI（v20261223k）====================
+function updateGoldUI() { const el = $('goldText'); if (el) el.textContent = Math.floor(me.gold || 0) + 'G'; }
+const waveDraftState = { open: false, wave: 0, choices: [], expiresAt: 0, durationMs: 15000, timerId: null, picking: false };
+
+function closeWaveDraftModal() {
+  waveDraftState.open = false;
+  waveDraftState.picking = false;
+  if (waveDraftState.timerId) { clearInterval(waveDraftState.timerId); waveDraftState.timerId = null; }
+  const el = $('waveDraftModal');
+  if (el) el.classList.add('hidden');
+}
+
+function updateWaveDraftTimer() {
+  if (!waveDraftState.open) return;
+  const leftMs = Math.max(0, waveDraftState.expiresAt - Date.now());
+  const leftSec = Math.ceil(leftMs / 1000);
+  const pct = Math.max(0, Math.min(100, (leftMs / Math.max(1000, waveDraftState.durationMs)) * 100));
+  const txt = $('waveDraftTimerTxt');
+  const fill = $('waveDraftTimerFill');
+  if (txt) txt.textContent = '⏳ ' + leftSec + 's';
+  if (fill) fill.style.width = pct.toFixed(1) + '%';
+  if (leftMs <= 0 && waveDraftState.timerId) {
+    clearInterval(waveDraftState.timerId);
+    waveDraftState.timerId = null;
+  }
+}
+
+function pickWaveDraftCard(cardId) {
+  if (!waveDraftState.open || waveDraftState.picking) return;
+  waveDraftState.picking = true;
+  send({ type: 'wave_draft_pick', wave: waveDraftState.wave, cardId });
+  closeWaveDraftModal();
+}
+
+function openWaveDraftModal(m) {
+  const el = $('waveDraftModal');
+  const cardsEl = $('waveDraftCards');
+  if (!el || !cardsEl) return;
+  closeWaveDraftModal();
+  const choices = Array.isArray(m.choices) ? m.choices : [];
+  if (!choices.length) return;
+  const durMs = Math.max(3000, (Number(m.durationSec) || 15) * 1000);
+  const offset = m.serverNow ? (Date.now() - Number(m.serverNow)) : 0;
+  waveDraftState.open = true;
+  waveDraftState.wave = Number(m.wave) || 0;
+  waveDraftState.choices = choices;
+  waveDraftState.durationMs = durMs;
+  waveDraftState.expiresAt = m.expiresAt ? (Number(m.expiresAt) + offset) : (Date.now() + durMs);
+  waveDraftState.picking = false;
+
+  const titleEl = $('waveDraftTitle');
+  if (titleEl) titleEl.textContent = '🃏 第 ' + waveDraftState.wave + ' 波結束 · 戰術三選一';
+  const bossBadge = $('waveDraftBossBadge');
+  if (bossBadge) bossBadge.classList.toggle('hidden', !m.isBossWave);
+
+  cardsEl.innerHTML = choices.map((c, i) => {
+    const rarCls = 'rarity-' + (c.rarity || 'common');
+    return '<button type="button" class="waveDraftCard ' + rarCls + '" data-draft-card="' + esc(c.id) + '" style="--wd-c:' + esc(c.color || '#60a5fa') + '">'
+      + '<div class="wdCardTop"><span class="wdRarity">' + esc(c.rarityLabel || '普通') + '</span><span class="wdKey">[' + (i + 1) + ']</span></div>'
+      + '<div class="wdIco">' + esc(c.icon || '✨') + '</div>'
+      + '<div class="wdName">' + esc(c.name || '') + '</div>'
+      + '<div class="wdDesc">' + esc(c.desc || '') + '</div>'
+      + (c.bonusNote ? '<div class="wdBonus">✨ ' + esc(c.bonusNote) + '</div>' : '')
+      + '<div class="wdPickBtn">選擇此強化</div>'
+      + '</button>';
+  }).join('');
+
+  el.classList.remove('hidden');
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  updateWaveDraftTimer();
+  waveDraftState.timerId = setInterval(updateWaveDraftTimer, 100);
+}
+
+(() => {
+  const cardsEl = $('waveDraftCards');
+  if (!cardsEl) return;
+  cardsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-draft-card]');
+    if (!btn) return;
+    pickWaveDraftCard(btn.dataset.draftCard);
+  });
+})();

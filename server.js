@@ -34,6 +34,7 @@ import {
   BUILD_BOUNDS, CORE_TILE, TOWER_IGNORES_PILLAR_LOS, pillarBounds, pillarTileSet, isTileOccupiedByPillar, isBlockedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_DEFS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
+  coopHpScale, effectiveDifficultyProfile, WAVE_DRAFT_DURATION_SEC, WAVE_DRAFT_CARDS, WAVE_DRAFT_CARD_MAP, computeDraftGoldAmount, materializeDraftCard, rollWaveDraftChoices,
 } from './shared/world.js';
 import * as db from './db.js';
 import {
@@ -149,9 +150,29 @@ function hostPlayer() {
 }
 const isHostPlayer = (p) => !!p && hostPlayer() === p;
 function activePlayerCount() { return Math.max(1, onlinePlayers().length); }
-function personalTowerCap() {
+function effectiveMaxTowers() {
+  return MAX_TOWERS + Math.max(0, Math.floor(Number(game.extraTeamTowerCap) || 0));
+}
+function runBuffsOf(p) {
+  if (!p) return { dmgPct: 0, ratePct: 0, rangePct: 0, critChance: 0, critDmg: 0, armorPierce: 0, buildDiscount: 0, extraTowerCap: 0, goldOverdriveNext: 0 };
+  if (!p.runBuffs || typeof p.runBuffs !== 'object') {
+    p.runBuffs = { dmgPct: 0, ratePct: 0, rangePct: 0, critChance: 0, critDmg: 0, armorPierce: 0, buildDiscount: 0, extraTowerCap: 0, goldOverdriveNext: 0 };
+  }
+  return p.runBuffs;
+}
+function resetPlayerRunBuffs(p) {
+  if (!p) return;
+  p.runBuffs = { dmgPct: 0, ratePct: 0, rangePct: 0, critChance: 0, critDmg: 0, armorPierce: 0, buildDiscount: 0, extraTowerCap: 0, goldOverdriveNext: 0 };
+}
+function personalTowerCap(p = null) {
   const n = activePlayerCount();
-  return n >= 2 ? Math.max(TEAMMATE_RESERVE, MAX_TOWERS - (n - 1) * TEAMMATE_RESERVE) : MAX_TOWERS;
+  const teamMax = effectiveMaxTowers();
+  const base = n >= 2 ? Math.max(TEAMMATE_RESERVE, teamMax - (n - 1) * TEAMMATE_RESERVE) : teamMax;
+  const extra = p ? Math.max(0, Math.floor(Number(runBuffsOf(p).extraTowerCap) || 0)) : 0;
+  return Math.min(teamMax, base + extra);
+}
+function currentDifficultyProfile() {
+  return effectiveDifficultyProfile(game.stage || 'plains', game.seedId || 'normal', activePlayerCount());
 }
 function ownerOfflineLong(ownerId) {
   if (players.has(ownerId)) return false;
@@ -210,6 +231,7 @@ function initWorld() {
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
+  game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false;
   mobs = []; electricFields = []; skyShells = []; burnZones = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   towerDamageLog.clear(); offlineOwners.clear();
   resetWaveQuotas();
@@ -561,6 +583,8 @@ function publicMob(m) {
   if (m.burnLeft > 0) o.burning = true;
   if (m.charmedLeft > 0) o.charmed = true;
   if (m.raider) o.raider = true;
+  if (m.elite) o.elite = true;
+  if (m.armor > 0) o.armor = m.armor;
   if (m.rootLeft > 0) o.rooted = true;
   if (m.attackingPlayer) o.attacking = true;
   if (m.flying) o.flying = true;
@@ -627,6 +651,26 @@ function towerStatsOf(t) {
     if (out.soldierHp) out.soldierHp = Math.round(out.soldierHp * k);
     if (out.soldierDmg) out.soldierDmg = +(out.soldierDmg * k).toFixed(2);
     if (out.mineGold) out.mineGold = +(out.mineGold * k).toFixed(2);
+  }
+  const ownerP = t && t.ownerId ? players.get(t.ownerId) : null;
+  if (ownerP && ownerP.runBuffs) {
+    const rb = ownerP.runBuffs;
+    if (rb.dmgPct > 0 || rb.ratePct > 0 || rb.rangePct > 0 || rb.critChance > 0 || rb.critDmg > 0) {
+      out = { ...out };
+      if (rb.dmgPct > 0) {
+        out.damage = +(out.damage * (1 + rb.dmgPct)).toFixed(2);
+        if (out.soldierDmg) out.soldierDmg = +(out.soldierDmg * (1 + rb.dmgPct)).toFixed(2);
+      }
+      if (rb.ratePct > 0 && out.cooldown > 0) {
+        out.cooldown = Math.max(0.08, +(out.cooldown / (1 + rb.ratePct)).toFixed(3));
+        out.aps = +(1 / out.cooldown).toFixed(2);
+      }
+      if (rb.rangePct > 0 && !TOWER_DEFS[t.type]?.globalRange) {
+        out.range = +(out.range * (1 + rb.rangePct)).toFixed(2);
+      }
+      if (rb.critChance > 0) out.critChance = Math.min(0.95, +((out.critChance || 0) + rb.critChance).toFixed(3));
+      if (rb.critDmg > 0) out.critDmg = +((out.critDmg || 0) + rb.critDmg).toFixed(3);
+    }
   }
   return out;
 }
@@ -793,7 +837,8 @@ function grantPlayerExp(p, amount, reason = '') {
   if (!p || !(amount > 0)) return;
   ensurePlayerProgression(p);
   const prevLv = playerLevelFromExp(p.playerExp);
-  p.playerExp += Math.round(amount);
+  const expMul = game.phase === 'combat' ? (currentDifficultyProfile().expMult || 1) : 1;
+  p.playerExp += Math.max(1, Math.round(amount * expMul));
   const nextLv = playerLevelFromExp(p.playerExp);
   if (nextLv > prevLv) {
     applyTech(p, p.techTree);
@@ -813,7 +858,8 @@ function grantTowerMetaExp(p, tk, amount, reason = '') {
   ensurePlayerProgression(p);
   const e = p.towerMeta[tk];
   const prevLv = towerMetaLevelFromExp(e.exp);
-  e.exp += Math.round(amount);
+  const expMul = game.phase === 'combat' ? (currentDifficultyProfile().expMult || 1) : 1;
+  e.exp += Math.max(1, Math.round(amount * expMul));
   const nextLv = towerMetaLevelFromExp(e.exp);
   if (nextLv > prevLv) {
     let ch = false;
@@ -939,7 +985,7 @@ function gameInfo() {
     allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), paths: game.islandPaths, previewPaths: computePreviewPaths(),
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
-    coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: MAX_TOWERS, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
+    coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
     ...earlyWaveInfo(), ...coopInfo(),
@@ -1292,9 +1338,14 @@ function spawnMob(kind, wave, opts = null) {
   const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
   const w = wave || game.endlessWave || 1;
   const hpScale = isEndless() ? endlessHpScale(w) : diff.hpScale;
-  const sd = stageDef();
-  const hp = Math.round(t.hp * hpScale * (sd ? sd.hpMult : 1) * seedHpMult());
-  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * (sd ? sd.speedMult : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
+  const prof = currentDifficultyProfile();
+  const isElite = kind !== 'golden_slime' && !(opts && opts.noElite) && Math.random() < (prof.eliteChance || 0);
+  const eliteHpMult = isElite ? 1.55 : 1;
+  const eliteSpdMult = isElite ? 1.06 : 1;
+  const hp = Math.max(1, Math.round(t.hp * hpScale * prof.hpMult * eliteHpMult));
+  const frostMult = 1 - Math.min(0.28, game.frostDomainSlow || 0);
+  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * prof.speedMult * eliteSpdMult * frostMult * (opts && opts.speedMult ? opts.speedMult : 1);
+  const mobArmor = Math.min(0.45, +(((t.armor || 0) + (prof.armorBonus || 0) + (isElite ? 0.04 : 0)).toFixed(3)));
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const islandId = pickSpawnIslandId(opts);
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
@@ -1302,7 +1353,7 @@ function spawnMob(kind, wave, opts = null) {
   const airPoly = flying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
   const airDist = flying ? Math.max(1, airPoly ? airPoly.total : Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z)) : 0;
   const shMax = t.shieldPct ? Math.round(hp * t.shieldPct) : 0;
-  const m = { raider: !!(opts && opts.raider) || undefined, id: nextMobId++, kind, faction: t.faction || undefined, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: t.armor || 0, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: t.gold, coreDmg: t.coreDmg, speed: spd, hitCd: 0 };
+  const m = { raider: !!(opts && opts.raider) || undefined, elite: isElite || undefined, id: nextMobId++, kind, faction: t.faction || undefined, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: mobArmor, dmgMult: prof.dmgMult || 1, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: t.coreDmg + (isElite ? 1 : 0), speed: spd, hitCd: 0 };
   if (!flying) placeMob(m);
   else {
     const dx = CORE_POS.x - isl.pos.x, dz = CORE_POS.z - isl.pos.z;
@@ -1335,16 +1386,19 @@ function spawnBoss(w, kindOverride, opts = null) {
   const tier = info.tier;
   const sdB = stageDef();
   const affixes = opts && Array.isArray(opts.affixes) ? opts.affixes.filter((a) => BOSS_AFFIXES[a]) : [];
-  let hpMult = (sdB ? sdB.bossHpMult : 1) * seedHpMult();
-  let spdMult = sdB && sdB.id === 'tundra' ? 1.1 : 1;
+  const profB = currentDifficultyProfile();
+  let hpMult = profB.bossHpMult;
+  let spdMult = profB.speedMult * (1 - Math.min(0.28, game.frostDomainSlow || 0));
   for (const af of affixes) {
     if (BOSS_AFFIXES[af].hpMult) hpMult *= BOSS_AFFIXES[af].hpMult;
     if (BOSS_AFFIXES[af].speedMult) spdMult *= BOSS_AFFIXES[af].speedMult;
   }
   const effectiveWave = opts && Number.isFinite(opts.hpWave) ? opts.hpWave : w;
   const hpTier = opts && Number.isFinite(opts.hpTier) ? opts.hpTier : tier; // 只影響血量，不改變 Boss 階級與速度
-  const hp = Math.round(bossHpFor(effectiveWave, hpTier) * hpMult);
+  const hp = Math.max(100, Math.round(bossHpFor(effectiveWave, hpTier) * hpMult));
   const speed = (isNewBossKind(kind) ? NEW_MOB_TYPES[kind].speed : kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult;
+  const bossArmor = Math.min(0.40, +((profB.armorBonus || 0).toFixed(3)));
+  game.waveHadBoss = true;
   const ids = connectedIslandIds();
   const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
   const islandId = ids.length ? ids[(Math.max(0, Math.floor(w / 10 - 1)) + islandOffset) % ids.length] : 0;
@@ -1362,7 +1416,7 @@ function spawnBoss(w, kindOverride, opts = null) {
   const bossName = affixTag + (finalBoss ? sdB.bossName : def.name);
   const lane = opts && Number.isFinite(opts.laneOffset) ? opts.laneOffset : 0;
   const progress = opts && Number.isFinite(opts.progressOffset) ? opts.progressOffset : 0;
-  const m = { id: nextMobId++, kind, faction: isNewBossKind(kind) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, progress, lane, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, slowLeft: 0, freezeLeft: 0, wave: w, gold: 40 + w * 2, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
+  const m = { id: nextMobId++, kind, faction: isNewBossKind(kind) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, progress, lane, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, armor: bossArmor, dmgMult: profB.dmgMult || 1, slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
     shield: 0, shieldMax: 0, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0 };
   placeMob(m);
   if (m.faction) initNewMobState(m);
@@ -1439,7 +1493,7 @@ function bossTick(sdt) {
   }
 }
 function bossDeathRewards(m, by = null) {
-  for (const p of players.values()) { p.gold += BOSS_GOLD_BONUS; scheduleSave(p); }
+  // T-122：Boss 死亡不掉金幣（改由波末三選一保底傳說金卡提供豐厚資源）
   const drops = [];
   const w = m.wave || game.endlessWave || 1;
   const put = (d) => { if (d) drops.push(publicDrop(d)); };
@@ -1460,12 +1514,11 @@ function bossDeathRewards(m, by = null) {
     bossDiamonds = stBD.bossRushDiamonds;
   }
   for (const p of players.values()) {
-    p.gold += extraGold;
     if (bossDiamonds > 0) p.diamonds = (p.diamonds || 0) + bossDiamonds;
     scheduleSave(p);
     if (bossDiamonds > 0) send(p.ws, metaPayload(p));
   }
-  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: BOSS_GOLD_BONUS + extraGold, diamonds: bossDiamonds, bossKillIndex, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
+  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: 0, diamonds: bossDiamonds, bossKillIndex, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
 }
 
 function endlessExtraBossCount(w) {
@@ -1584,6 +1637,7 @@ function spawnWaveBoss(w) {
 }
 function startEndlessWave(w) {
   game.endlessWave = w;
+  game.waveHadBoss = false;
   updateStormForWave(w);
   refreshCropStage('wave');
   scheduleWaveRandomEvent(w);
@@ -1679,11 +1733,12 @@ function endlessWaveCleared() {
   const stRun = stageDef();
   // 關卡最終波清完但關底 Boss 已不在場上（保險）：直接判定通關
   if (stRun && isStageRun() && w >= stRun.waves) { stageVictory(); return; }
-  const reward = 80 + w * 30;
-  for (const p of players.values()) p.gold += reward;
-  const floorBonus = grantFloorQuota(FLOOR_WAVE_BONUS);
+  // T-122 + T-125：每波結束不自動發放金幣與地板，改為「挖礦塔波末結算」＋「每位玩家獨立 Roguelike 三選一（限時 15 秒）」
+  const reward = 0;
+  const floorBonus = 0;
+  const minerRes = settleMinersForWave(w);
+  const isBossWave = !!(game.waveHadBoss || (w % 10 === 0) || (stRun && stRun.bossRush));
   const lvl = w % 3 === 0 ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 2 : 3);
-  // 波次通關獎勵與小怪掉落共用每波配額：不再額外多塞武器／強化鎚；本波 20% 允許掉屬性但還沒掉出時，結束時補 1 個屬性 → 每波平均 0.2 個屬性
   let drop = null;
   const bonusHammer = null;
   for (let ww = settledThrough + 1; ww <= w; ww++) {
@@ -1696,8 +1751,8 @@ function endlessWaveCleared() {
   settledThrough = Math.max(settledThrough, w);
   for (const p of players.values()) scheduleSave(p);
 
-  // 每滿 30 波解鎖一座新方向的怪物島（最多 4 座），暫停自動倒數等待玩家連上並按「繼續挑戰」
-  // 地獄關卡：第 10 波起開啟雙面怪物島夾擊
+  startWaveDraftForAll(w, isBossWave);
+
   const targetIslands = targetIslandsForWave(w);
   if (targetIslands > game.unlockedIslands) {
     game.unlockedIslands = Math.min(MONSTER_ISLANDS.length, game.unlockedIslands + 1);
@@ -1707,13 +1762,166 @@ function endlessWaveCleared() {
     game.awaitingIslandLink = true;
     game.nextWaveIn = 0;
     const islandPayload = { id: newIsl.id, dir: newIsl.dir, label: newIsl.label, gx: newIsl.tile.gx, gz: newIsl.tile.gz, x: newIsl.pos.x, z: newIsl.pos.z };
-    broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, drop, bonusHammer, nextWaveIn: 0, newIsland: islandPayload, ...gameInfo() });
+    broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, minerTotalGold: minerRes.totalAll, isBossWave, drop, bonusHammer, nextWaveIn: 0, newIsland: islandPayload, ...gameInfo() });
     broadcast({ type: 'island_unlocked', island: islandPayload, wave: w, ...gameInfo() });
     return;
   }
 
-  game.nextWaveIn = 5;
-  broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, drop, bonusHammer, nextWaveIn: 5, ...gameInfo() });
+  game.nextWaveIn = WAVE_DRAFT_DURATION_SEC;
+  broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, minerTotalGold: minerRes.totalAll, isBossWave, drop, bonusHammer, nextWaveIn: WAVE_DRAFT_DURATION_SEC, ...gameInfo() });
+}
+
+function startWaveDraftForAll(wave, isBossWave) {
+  if (!game.waveDrafts) game.waveDrafts = new Map();
+  game.waveDrafts.clear();
+  const expiresAt = Date.now() + WAVE_DRAFT_DURATION_SEC * 1000;
+  for (const p of players.values()) {
+    const rb = runBuffsOf(p);
+    const bountyPct = techOf(p).bountyPct || 0;
+    const overdrivePct = rb.goldOverdriveNext || 0;
+    const choices = rollWaveDraftChoices(wave, isBossWave, { bountyPct, overdrivePct, floorQuota: game.floorQuota });
+    rb.goldOverdriveNext = 0;
+    game.waveDrafts.set(p.id, { wave, isBossWave, choices, expiresAt, picked: false });
+    if (p.ws) {
+      send(p.ws, { type: 'wave_draft', wave, isBossWave, durationSec: WAVE_DRAFT_DURATION_SEC, expiresAt, serverNow: Date.now(), choices });
+    }
+  }
+}
+
+function pickDefaultDraftCard(choices) {
+  if (!Array.isArray(choices) || !choices.length) return null;
+  const rank = { legendary: 3, rare: 2, common: 1 };
+  let best = choices[0];
+  for (const c of choices) {
+    if ((rank[c.rarity] || 0) > (rank[best.rarity] || 0)) best = c;
+  }
+  return best;
+}
+
+function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
+  if (!p || !game.waveDrafts) return false;
+  const entry = game.waveDrafts.get(p.id);
+  if (!entry || entry.picked || entry.wave !== wave) return false;
+  const picked = entry.choices.find((c) => c.id === cardId) || (isAuto ? pickDefaultDraftCard(entry.choices) : null);
+  if (!picked) return false;
+  entry.picked = true;
+  const def = WAVE_DRAFT_CARD_MAP[picked.id];
+  if (!def) return false;
+  const rb = runBuffsOf(p);
+  let summary = picked.icon + ' ' + picked.name;
+  let needTowerSync = false;
+  let needGameSync = false;
+
+  if (def.baseGold) {
+    const g = picked.gold || computeDraftGoldAmount(def, wave, techOf(p).bountyPct || 0, 0);
+    p.gold = (p.gold || 0) + g;
+    summary += '：+' + g + 'G';
+  }
+  if (def.floor) {
+    const added = grantFloorQuota(def.floor);
+    summary += '：地板建材 +' + added;
+    needGameSync = true;
+  }
+  if (def.towerCap) {
+    rb.extraTowerCap = (rb.extraTowerCap || 0) + def.towerCap;
+    game.extraTeamTowerCap = (game.extraTeamTowerCap || 0) + def.towerCap;
+    summary += '：塔位上限 +' + def.towerCap;
+    needGameSync = true;
+  }
+  if (def.dmgPct) { rb.dmgPct = +((rb.dmgPct || 0) + def.dmgPct).toFixed(3); summary += '：全塔傷害 +' + Math.round(def.dmgPct * 100) + '%'; needTowerSync = true; }
+  if (def.ratePct) { rb.ratePct = +((rb.ratePct || 0) + def.ratePct).toFixed(3); summary += '：全塔攻速 +' + Math.round(def.ratePct * 100) + '%'; needTowerSync = true; }
+  if (def.rangePct) { rb.rangePct = +((rb.rangePct || 0) + def.rangePct).toFixed(3); summary += '：全塔射程 +' + Math.round(def.rangePct * 100) + '%'; needTowerSync = true; }
+  if (def.critChance) { rb.critChance = +((rb.critChance || 0) + def.critChance).toFixed(3); needTowerSync = true; }
+  if (def.critDmg) { rb.critDmg = +((rb.critDmg || 0) + def.critDmg).toFixed(3); summary += '：暴擊+' + Math.round((def.critChance || 0) * 100) + '% / 暴傷+' + Math.round(def.critDmg * 100) + '%'; needTowerSync = true; }
+  if (def.freeUpgrades) {
+    const cands = towers.filter((tw) => tw.ownerId === p.id && (tw.level || 1) < TOWER_MAX_LEVEL);
+    let upCount = 0;
+    for (let k = 0; k < def.freeUpgrades; k++) {
+      const avail = cands.filter((tw) => (tw.level || 1) < TOWER_MAX_LEVEL);
+      if (!avail.length) break;
+      const pickT = avail[Math.floor(Math.random() * avail.length)];
+      pickT.level = (pickT.level || 1) + 1;
+      if (pickT.type === 'barracks') syncBarracksSoldiers(pickT);
+      if (pickT.type === 'miner') refreshMinerOreTarget(pickT);
+      upCount++;
+    }
+    const missed = Math.max(0, def.freeUpgrades - upCount);
+    const fbGold = missed * (def.fallbackGold || 160);
+    if (fbGold > 0) p.gold = (p.gold || 0) + fbGold;
+    summary += upCount > 0 ? ('：免費升級 ' + upCount + ' 座防禦塔' + (fbGold > 0 ? ' ＋' + fbGold + 'G' : '')) : ('：無可升塔，折換 +' + fbGold + 'G');
+    needTowerSync = true;
+  }
+  if (def.coreHp) {
+    game.coreMaxHp = (game.coreMaxHp || MAX_CORE_HP) + def.coreHp;
+    game.coreHp = Math.min(game.coreMaxHp, (game.coreHp || 0) + def.coreHp);
+    summary += '：核心血量 +' + def.coreHp + '（' + game.coreHp + '/' + game.coreMaxHp + '）';
+    needGameSync = true;
+  }
+  if (def.overdrivePct) {
+    rb.goldOverdriveNext = +((rb.goldOverdriveNext || 0) + def.overdrivePct).toFixed(3);
+    summary += '：下波挖礦與金錢卡 +' + Math.round(def.overdrivePct * 100) + '%';
+  }
+  if (def.frostSlow) {
+    game.frostDomainSlow = Math.min(0.28, +((game.frostDomainSlow || 0) + def.frostSlow).toFixed(3));
+    summary += '：全場敵人移速 -' + Math.round(game.frostDomainSlow * 100) + '%';
+  }
+  if (def.armorPierce) {
+    rb.armorPierce = Math.min(1.0, +((rb.armorPierce || 0) + def.armorPierce).toFixed(3));
+    summary += '：無視敵人 ' + Math.round(rb.armorPierce * 100) + '% 護甲';
+  }
+  if (def.discountPct) {
+    rb.buildDiscount = Math.min(0.36, +((rb.buildDiscount || 0) + def.discountPct).toFixed(3));
+    summary += '：建塔／升塔費用 -' + Math.round(rb.buildDiscount * 100) + '%';
+  }
+
+  if (needTowerSync) {
+    recomputeAuras();
+    broadcast({ type: 'towers_sync', towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
+  }
+  if (needGameSync) {
+    broadcast({ type: 'path_updated', ...lightGameInfo() });
+  }
+  send(p.ws, invPayload(p));
+  send(p.ws, {
+    type: 'wave_draft_applied',
+    wave,
+    card: picked,
+    auto: !!isAuto,
+    summary,
+    gold: Math.floor(p.gold || 0),
+    floorQuota: game.floorQuota,
+    floorQuotaMax: FLOOR_MAX_QUOTA,
+    maxTowers: effectiveMaxTowers(),
+    personalTowerCap: personalTowerCap(p),
+    coreHp: game.coreHp,
+    maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
+    runBuffs: { ...rb },
+  });
+
+  let allPicked = true;
+  for (const [pid, dr] of game.waveDrafts.entries()) {
+    if (players.has(pid) && !dr.picked) { allPicked = false; break; }
+  }
+  if (allPicked && game.nextWaveIn > 3) {
+    game.nextWaveIn = 3;
+    broadcast({ type: 'path_updated', ...lightGameInfo() });
+  }
+  return true;
+}
+
+function waveDraftTick() {
+  if (!game.waveDrafts || !game.waveDrafts.size) return;
+  const now = Date.now();
+  for (const [pid, entry] of [...game.waveDrafts.entries()]) {
+    if (entry.picked) continue;
+    const p = players.get(pid);
+    if (!p) { entry.picked = true; continue; }
+    if (now >= entry.expiresAt) {
+      const defCard = pickDefaultDraftCard(entry.choices);
+      if (defCard) applyWaveDraftCard(p, entry.wave, defCard.id, true);
+      else entry.picked = true;
+    }
+  }
 }
 
 function continueAfterIsland(p) {
@@ -1904,7 +2112,10 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
     if (ocT && (ocT.overclockLeft || 0) > 0 && (ocT.overclockDmgMult || 1) > 1) dmg = dmg * ocT.overclockDmgMult;
   }
   if (m.armor > 0 && !trueDmg) {
-    const effArmor = (m.chillLeft > 0 || m.freezeLeft > 0 || m.markLeft > 0 || m.armorBreakLeft > 0) ? m.armor * 0.5 : m.armor;
+    let effArmor = (m.chillLeft > 0 || m.freezeLeft > 0 || m.markLeft > 0 || m.armorBreakLeft > 0) ? m.armor * 0.5 : m.armor;
+    const apOwner = creditPlayer(by);
+    const apPct = apOwner && apOwner.runBuffs ? Math.min(1, apOwner.runBuffs.armorPierce || 0) : 0;
+    if (apPct > 0) effArmor = effArmor * (1 - apPct);
     dmg = dmg * (1 - effArmor);
   }
   dmg = Math.max(1, Math.round(dmg));
@@ -2053,7 +2264,7 @@ function upgradeTower(p, msg, onReject = null) {
     return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級到 Lv.' + (TOWER_BRANCH_LEVEL + 1));
   }
   const hi = p.inventory.findIndex((it) => it.kind === 'hammer');
-  const GOLD_UPGRADE_COST = 120;
+  const GOLD_UPGRADE_COST = Math.max(20, Math.round(120 * (1 - Math.min(0.36, runBuffsOf(p).buildDiscount || 0))));
   let paidGold = 0;
   if (hi >= 0) {
     p.inventory.splice(hi, 1);
@@ -2447,14 +2658,8 @@ function killMob(m, by) {
     grantMasteryExp(towerOwner, 'class', validClass(towerOwner.playerClass), m.boss ? 20 : 3);
     checkAndAwardAchievements(towerOwner);
   }
-  let bountyShown = m.gold;
-  for (const p of players.values()) {
-    const bp = techOf(p).bountyPct || 0;
-    const bm = (activeWeatherDef() && activeWeatherDef().bountyMult) || 1;
-    const g = Math.round(m.gold * (1 + bp) * bm);
-    p.gold += g;
-    if (p === killer) bountyShown = g;
-  }
+  // T-122：取消怪物死亡掉金（0G），經濟改為開局資金 + 波末三選一 + 挖礦塔波末結算
+  const bountyShown = 0;
   if (m.isGoldenRunner) {
     game.goldenRunnersKilled = (game.goldenRunnersKilled || 0) + 1;
     const diaGain = 3;
@@ -3086,10 +3291,11 @@ function placeTower(p, msg) {
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
   // 全隊共用防禦塔上限：任何玩家、任何塔種，滿額一律拒絕（拆塔後立即釋放名額）
-  if (towers.length >= MAX_TOWERS) return reject('防禦塔已達全隊上限 ' + MAX_TOWERS + ' 座，請先按 [6] 拆塔騰出空位');
+  const teamCap = effectiveMaxTowers();
+  if (towers.length >= teamCap) return reject('防禦塔已達全隊上限 ' + teamCap + ' 座，請先按 [6] 拆塔騰出空位');
   if (activePlayerCount() >= 2) {
-    const pCap = personalTowerCap();
-    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('為保留隊友名額，目前單人上限為 ' + pCap + ' 座（全隊上限 ' + MAX_TOWERS + ' 座）');
+    const pCap = personalTowerCap(p);
+    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('為保留隊友名額，目前單人上限為 ' + pCap + ' 座（全隊上限 ' + teamCap + ' 座）');
   }
   const locked = towerLockedReason(p, type);
   if (locked) return reject(locked);
@@ -3097,7 +3303,9 @@ function placeTower(p, msg) {
   if (!allowed.includes(type)) {
     return reject('本次未攜帶「' + def.name + '」，請先在大廳配裝');
   }
-  const cost = getTowerCost(type, towers.filter((tw) => tw.ownerId === p.id)); // 漲價只看自己蓋的同種塔
+  const rawCost = getTowerCost(type, towers.filter((tw) => tw.ownerId === p.id)); // 漲價只看自己蓋的同種塔
+  const disc = Math.min(0.36, runBuffsOf(p).buildDiscount || 0);
+  const cost = Math.max(10, Math.round(rawCost * (1 - disc)));
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
   const others = towers;
   if (!Number.isInteger(x) || !Number.isInteger(z)) return reject('這裡不能建造');
@@ -3182,9 +3390,8 @@ function grantTowerGold(t, m, amount) {
   emitGearFx({ kind: 'gold', amount, x: r2(m.x), y: r2(m.y + 1.8), z: r2(m.z) });
 }
 function towerKillGold(t, st, m) {
-  if (!m || !m._dead) return;
-  if (st.killGold > 0) grantTowerGold(t, m, st.killGold);
-  if (st.bountyGold > 0 && isEliteOrBoss(m)) grantTowerGold(t, m, st.bountyGold);
+  // T-122：取消怪物死亡掉金（包含防禦塔擊殺賞金詞條）
+  return;
 }
 // 連鎖閃電：從 target 彈跳至附近敵人（opts.jumps 指定彈跳數）
 function chainLightning(t, st, target, baseDmg, by, jumps, ratio) {
@@ -4353,6 +4560,7 @@ function soldierTick(sdt) {
       let mDmg = m.boss ? 28 : m.kind === 'golem' ? 14 : m.kind === 'goblin' ? 8 : 6;
       if (hasTr(st, 'bar_guard')) mDmg = Math.max(1, Math.round(mDmg * 0.8));
       if (hasSyn(st, 'pair_bar_phalanx') && (victim.spawnShieldUntil || 0) > Date.now()) mDmg = Math.max(1, Math.round(mDmg * 0.5));
+      if (m.dmgMult && m.dmgMult !== 1) mDmg = Math.max(1, Math.round(mDmg * m.dmgMult));
       if ((m.quakeWeakUntil || 0) > Date.now()) mDmg = Math.max(1, Math.round(mDmg * 0.75));
       victim.hp -= mDmg;
       if (st.thornsPct > 0 && !m._dead) {
@@ -4399,62 +4607,66 @@ function refreshAllMinerTargets() {
 }
 
 function minerTick(sdt) {
+  // T-125：挖礦塔取消戰鬥中按秒跳錢，僅同步金礦鎖定雷射目標；實際發錢改為每波結束固定結算（settleMinersForWave）
   const changed = refreshAllMinerTargets();
   if (changed) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
-  if (!isCombatWaveActive()) return;
+}
+
+function settleMinersForWave(wave) {
+  refreshAllMinerTargets();
+  const perPlayer = new Map();
+  let totalAll = 0;
+  let totalTowers = 0;
   for (const t of towers) {
     if (t.type !== 'miner') continue;
-    if (t.stunLeft > 0) continue;
-    const st = towerStatsOf(t);
-    const cd = Math.max(1.2, st.cooldown || 5.5);
-    if (!(t.mineCd > 0)) t.mineCd = cd;
-    const speedMult = (t.frosted ? (1 - FROST_TOWER_SLOW) : 1) * overclockFactor(t) * mapHasteFactor(t);
-    t.mineCd -= sdt * speedMult;
-    if (t.mineCd > 0) continue;
-    t.mineCd = cd;
+    totalTowers++;
     t.mineCycles = (t.mineCycles || 0) + 1;
-    const baseGold = Math.max(4, st.mineGold || 14);
+    const st = towerStatsOf(t);
+    const baseGold = Math.max(10, Math.round(st.mineGold || TOWER_DEFS.miner.mineGold || 45));
     const boosted = !!t.mineBoosted;
-    const goldGain = (boosted ? Math.round(baseGold * (st.minerOreBoostMult || 2)) : baseGold) + (st.minerFlatGold || 0);
+    const boostMult = st.minerOreBoostMult || TOWER_DEFS.miner.oreBoostMult || 2.0;
     const owner = players.get(t.ownerId) || null;
+    const overdrive = owner ? (runBuffsOf(owner).goldOverdriveNext || 0) : 0;
+    const rawGold = (boosted ? Math.round(baseGold * boostMult) : baseGold) + (st.minerFlatGold || 0);
+    const goldGain = Math.max(10, Math.round(rawGold * (1 + overdrive)));
+    totalAll += goldGain;
     if (owner) {
       owner.gold = (owner.gold || 0) + goldGain;
+      const rec = perPlayer.get(owner.id) || { gold: 0, count: 0, boosted: 0 };
+      rec.gold += goldGain; rec.count += 1; if (boosted) rec.boosted += 1;
+      perPlayer.set(owner.id, rec);
       send(owner.ws, invPayload(owner));
     } else {
       for (const q of players.values()) {
         q.gold = (q.gold || 0) + goldGain;
+        const rec = perPlayer.get(q.id) || { gold: 0, count: 0, boosted: 0 };
+        rec.gold += goldGain; rec.count += 1; if (boosted) rec.boosted += 1;
+        perPlayer.set(q.id, rec);
         send(q.ws, invPayload(q));
       }
     }
-    let floorBonus = 0;
-    if (boosted) {
-      const chance = st.oreFloorChance || 0.45;
-      // 保底每 2 次有金礦加成採礦必掉 1 次地板建材，避免體感太看臉
-      const guaranteed = st.exclusiveSet && st.exclusiveSetKey === 'classic';
-      const pity = hasSyn(st, 'pair_miner_sieve') ? true : (t.mineCycles % 2 === 0);
-      if (guaranteed || Math.random() < chance || pity) {
-        let amt = st.oreFloorAmount || 1;
-        if (st.exclusiveSet && st.exclusiveSetKey === 'varB' && Math.random() < 0.35) amt += 1;
-        floorBonus = grantFloorQuota(amt);
-      }
-      if (st.exclusiveSet && st.exclusiveSetKey === 'hybrid' && t.mineCycles % 3 === 0) floorBonus += grantFloorQuota(1);
-    } else if (t.branch === 'b' && Math.random() < 0.25) {
-      floorBonus = grantFloorQuota(1);
-    }
     broadcast({
       type: 'miner_extract',
+      waveSettle: true,
+      wave,
       towerId: t.id,
       x: r2(t.x), y: r2(t.y), z: r2(t.z),
       gold: goldGain,
       boosted,
-      floorBonus,
-      floorQuota: game.floorQuota,
-      floorQuotaMax: FLOOR_MAX_QUOTA,
+      boostMult,
+      floorBonus: 0,
       ore: t.mineTarget ? { id: t.mineTarget.id, x: r2(t.mineTarget.x), z: r2(t.mineTarget.z) } : null,
       ownerId: t.ownerId,
       ownerGold: owner ? Math.floor(owner.gold || 0) : undefined,
     });
   }
+  for (const [pid, rec] of perPlayer.entries()) {
+    const p = players.get(pid);
+    if (p && p.ws) {
+      send(p.ws, { type: 'miner_wave_summary', wave, totalGold: rec.gold, towerCount: rec.count, boostedCount: rec.boosted });
+    }
+  }
+  return { totalAll, totalTowers };
 }
 
 // ---------- 🛡️ 召喚塔：盟友逆向沿最短路徑推向怪物塔並迎擊敵怪 ----------
@@ -4653,6 +4865,7 @@ function summonerTick(sdt) {
       let mDmg = m.boss ? 24 : m.kind === 'golem' ? 12 : 7;
       const vt = towerMap.get(victim.towerId);
       const vst = vt ? towerStatsOf(vt) : null;
+      if (m.dmgMult && m.dmgMult !== 1) mDmg = Math.max(1, Math.round(mDmg * m.dmgMult));
       if (vst && vst.summonerDmgTakenMult) mDmg = Math.max(1, Math.round(mDmg * vst.summonerDmgTakenMult));
       victim.hp -= mDmg;
       if (victim.hp <= 0) {
@@ -5755,7 +5968,8 @@ function resetPlayersForNewRun() {
 function returnToHub(reason = '') {
   clearAutoClaimCountdown(); game.autoClaimPending = false;
   clearRunSnapshots(); // 🔁 回主城：清空斷線暫存，避免跨局殘留
-  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); }
+  game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false;
+  for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); resetPlayerRunBuffs(p); }
   for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; t.overclockDmgMult = 1; }
   const prevPhase = game.phase;
   initWorld();
@@ -6810,6 +7024,7 @@ wss.on('connection', (ws) => {
   if (msg.type === 'ping_marker') { handlePingMarker(me, msg); return; }
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
+  if (msg.type === 'wave_draft_pick') { applyWaveDraftCard(me, Number(msg.wave) || 0, String(msg.cardId || ''), false); return; }
   if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
   if (DEBUG && msg.type === 'debug_set_floor_quota') { game.floorQuota = Math.max(0, Math.min(FLOOR_MAX_QUOTA, Math.round(Number(msg.amount) || 0))); broadcast({ type: 'path_updated', ...lightGameInfo() }); return; }
   if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, freePathTiles: [...game.freePathTiles], freePathOrder: [...game.freePathOrder], overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
@@ -7053,7 +7268,7 @@ setInterval(() => {
     if (game.activeSpawners.some((sp) => !sp.queue.length)) game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   }
 
-  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); }
+  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); waveDraftTick(); }
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   tickNewMobs(sdt);

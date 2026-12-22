@@ -10,7 +10,7 @@ export const SKY_CANNON_ANTI_AIR_MULT = 1.35; // 天空砲對飛行怪 +35% 傷�
 export const MOUNT_AIR_COMBAT_MULT = 1.30;    // 騎乘飛行坐騎空戰對飛行怪 +30% 傷害
 export const FLOOR_COST = 0;
 export const FLOOR_START_QUOTA = 1;      // 開局免費地板建材配額
-export const FLOOR_WAVE_BONUS = 8;        // 每清完 1 波自動補充地板建材
+export const FLOOR_WAVE_BONUS = 0;        // 每波不自動補充地板，地板建材改由每波三選一卡片選擇獲得
 export const FLOOR_ORE_BONUS = 4;         // 擊破隨機金礦石額外掉落地板建材
 export const FLOOR_AIRDROP_BONUS = 5;     // 開啟空投補給箱額外附贈地板建材
 export const FLOOR_MAX_QUOTA = 120;       // 地板建材上限
@@ -81,7 +81,7 @@ export const TOWER_DEFS = {
   sky_cannon: { key: 'sky_cannon', name: '天空砲', icon: 'skyCannonTower', cost: 260, range: 999, globalRange: true, cooldown: 2.4, damage: 42, splash: 3.4, desc: '全地圖高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸（對飛行怪 +35% 傷害；砲彈依距離有 0.35～2 秒飛行時間）' },
   flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
   charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）；被魅惑的敵人每秒流失 6% 最大生命，魅惑結束後 6 秒內免疫魅惑' },
-  miner: { key: 'miner', name: '挖礦塔', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 5.5, damage: 0, support: true, mineGold: 14, oreRadius: 6.0, oreFloorChance: 0.45, desc: '戰鬥波次中定時自動採礦產金幣；蓋在發光金礦石旁（3 格內）會射出金色採礦光束，產金效率 ×2 並額外機率產出地板建材' },
+  miner: { key: 'miner', name: '挖礦塔', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 0, damage: 0, support: true, waveSettle: true, mineGold: 45, oreBoostMult: 2.0, oreRadius: 6.0, oreFloorChance: 0.50, desc: '每波戰鬥結束時固定結算發放局內金幣；射程內鎖定發光金礦石時產金 ×2 並高機率附贈地板建材' },
   summoner: { key: 'summoner', name: '召喚塔', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
 };
 export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm', 'miner', 'summoner'];
@@ -1039,7 +1039,8 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       if (pt.floorChance) oreFloorChance = Math.min(0.95, +(oreFloorChance + pt.floorChance).toFixed(3));
     }
   }
-  const aps = +(1 / cooldown).toFixed(2);
+  if (towerType === 'miner') cooldown = 0;
+  const aps = cooldown > 0 ? +(1 / cooldown).toFixed(2) : 0;
 
   const effects = [];
   if (splitChance > 0) effects.push('💠 分裂彈 ' + Math.round(splitChance * 100) + '%（' + Math.round(splitDmgRatio * 100) + '%傷）');
@@ -1195,7 +1196,7 @@ export const TECH_NODES = {
   // 💰 經濟與刷寶
   gold: { tier: 1, id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '💰', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
   luck: { tier: 1, id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
-  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '擊殺賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.04, desc: '擊殺怪物獲得的金幣 +4% / 級' },
+  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '波末賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.08, desc: '每波結束「三選一」金錢卡片獲得的金幣 +8% / 級' },
   e_refund: { tier: 2, id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
   e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
   e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
@@ -1491,73 +1492,93 @@ export const RESULT_AUTO_RETURN = 8;
 export const STAGES = {
   plains: {
     id: 'plains', icon: '🌿', name: '平原・翡翠浮島', short: '平原', waves: 10, requires: null, biome: 'plains',
-    hpMult: 1.0, speedMult: 1.0, bossHpMult: 0.8, clearDiamonds: 40, clearGearMin: 2, twoSidesAtWave: 0,
+    hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, bossHpMult: 0.9, armorBonus: 0, eliteChance: 0,
+    clearDiamonds: 45, expMult: 1.0, clearGearMin: 2, twoSidesAtWave: 0,
+    recommend: '👤 建議 1 人 · 精良裝',
     featuredTowers: ['mg', 'barracks', 'spikes', 'miner'],
     dropText: '精良～稀有（Boss 有機率史詩）', bossName: '草原石魔領主', bossKind: 'boss_void',
     normalWeights: [62, 32, 6, 0, 0], bossWeights: [8, 52, 34, 6, 0],
   },
   tundra: {
     id: 'tundra', icon: '❄️', name: '冰原・極寒冰島', short: '冰原', waves: 15, requires: 'plains', biome: 'tundra',
-    hpMult: 1.25, speedMult: 1.15, bossHpMult: 1.0, clearDiamonds: 80, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 1.65, dmgMult: 1.25, speedMult: 1.14, bossHpMult: 1.45, armorBonus: 0.08, eliteChance: 0.08,
+    clearDiamonds: 110, expMult: 1.35, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👤 建議 1～2 人 · 稀有～史詩裝',
     featuredTowers: ['ice', 'aura'],
     dropText: '稀有～史詩（Boss 有機率傳說）', bossName: '極寒巨像', bossKind: 'boss_frost',
-    normalWeights: [22, 46, 28, 4, 0], bossWeights: [0, 30, 48, 20, 2],
+    normalWeights: [18, 46, 30, 6, 0], bossWeights: [0, 24, 48, 24, 4],
   },
   hell: {
     id: 'hell', icon: '🔥', name: '地獄・熔岩煉獄', short: '地獄', waves: 20, requires: 'tundra', biome: 'hell',
-    hpMult: 1.7, speedMult: 1.0, bossHpMult: 1.15, clearDiamonds: 150, clearGearMin: 4, twoSidesAtWave: 10,
+    hpMult: 3.2, dmgMult: 1.7, speedMult: 1.08, bossHpMult: 3.0, armorBonus: 0.18, eliteChance: 0.20,
+    clearDiamonds: 260, expMult: 2.2, clearGearMin: 4, twoSidesAtWave: 10,
+    recommend: '👥 建議 3 人組隊 · 傳說／神話頂配',
     featuredTowers: ['cannon', 'flamethrower'],
-    dropText: '史詩～傳說（Boss 高機率神話）', bossName: '煉獄魔王', bossKind: 'boss_lava',
-    normalWeights: [0, 22, 48, 26, 4], bossWeights: [0, 0, 34, 40, 26],
+    dropText: '史詩～神話（Boss 高機率神話）', bossName: '煉獄魔王', bossKind: 'boss_lava',
+    normalWeights: [0, 14, 44, 34, 8], bossWeights: [0, 0, 24, 44, 32],
   },
   sky_islands: {
     id: 'sky_islands', icon: '☁️', name: '浮空群島・空戰', short: '空戰', waves: 12, requires: null, biome: 'sky',
-    hpMult: 1.15, speedMult: 1.05, bossHpMult: 0.95, clearDiamonds: 90, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 1.45, dmgMult: 1.15, speedMult: 1.06, bossHpMult: 1.25, armorBonus: 0.05, eliteChance: 0.06,
+    clearDiamonds: 100, expMult: 1.25, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👤 建議 1～2 人 · 稀有裝',
     hasFlyingMobs: true,
     featuredTowers: ['sky_cannon', 'charm'],
     dropText: '稀有～史詩（飛行怪無視迷宮・坐騎空戰 +30%・天空砲 +35%）', bossName: '蒼穹暴風領主', bossKind: 'boss_void',
-    normalWeights: [15, 45, 32, 8, 0], bossWeights: [0, 20, 46, 28, 6],
+    normalWeights: [15, 45, 32, 8, 0], bossWeights: [0, 18, 46, 28, 8],
   },
   boss_rush: {
     id: 'boss_rush', icon: '👹', name: 'Boss 連戰模式', short: 'Boss連戰', waves: 6, requires: null, biome: 'boss_rush',
-    hpMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, startGoldBonus: 450, bossRush: true, bossRushDiamonds: 25,
-    clearDiamonds: 120, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 2.1, dmgMult: 1.4, speedMult: 1.06, bossHpMult: 2.15, armorBonus: 0.12, eliteChance: 0.15,
+    startGoldBonus: 450, bossRush: true, bossRushDiamonds: 35,
+    clearDiamonds: 200, expMult: 1.8, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👥 建議 2～3 人 · 史詩～傳說裝',
     featuredTowers: [...LOADOUT_TOWERS], featuredAll: true,
-    dropText: '史詩～神話（6 波詞條 Boss 連戰・開局 +450G・每隻王 +25💎）', bossName: '雙重煉獄領主', bossKind: 'boss_lava',
-    normalWeights: [0, 10, 45, 35, 10], bossWeights: [0, 0, 30, 46, 24],
+    dropText: '史詩～神話（6 波詞條 Boss 連戰・開局 +450G・每隻王 +35💎）', bossName: '雙重煉獄領主', bossKind: 'boss_lava',
+    normalWeights: [0, 8, 42, 38, 12], bossWeights: [0, 0, 26, 46, 28],
   },
   canyon: {
     id: 'canyon', icon: '🏔️', name: '高地峽谷・迷宮', short: '峽谷', waves: 15, requires: null, biome: 'canyon',
-    hpMult: 1.25, speedMult: 1.05, bossHpMult: 1.0, clearDiamonds: 100, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 1.85, dmgMult: 1.3, speedMult: 1.08, bossHpMult: 1.65, armorBonus: 0.10, eliteChance: 0.10,
+    clearDiamonds: 130, expMult: 1.45, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👥 建議 2 人 · 史詩裝',
     canyonMap: true,
     featuredTowers: ['cannon', 'sniper', 'barracks'],
     dropText: '稀有～史詩（S 形峽谷迷宮・高地架塔射程 +20%）', bossName: '峽谷巨岩領主', bossKind: 'boss_lava',
-    normalWeights: [18, 44, 30, 8, 0], bossWeights: [0, 22, 46, 26, 6],
+    normalWeights: [14, 42, 34, 10, 0], bossWeights: [0, 18, 46, 28, 8],
   },
   ruins: {
     id: 'ruins', icon: '🗿', name: '雙路古代遺跡', short: '遺跡', waves: 14, requires: null, biome: 'ruins',
-    hpMult: 1.3, speedMult: 1.05, bossHpMult: 1.0, clearDiamonds: 100, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 2.0, dmgMult: 1.35, speedMult: 1.08, bossHpMult: 1.8, armorBonus: 0.10, eliteChance: 0.12,
+    clearDiamonds: 140, expMult: 1.55, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👥 建議 2 人 · 史詩裝',
     ruinsMap: true, featuredTowers: ['sniper', 'tesla'],
     dropText: '稀有～史詩（左右雙路線・花 60G 切換引流閘門把怪導進火力網）', bossName: '遺跡石衛統領', bossKind: 'boss_void',
-    normalWeights: [16, 44, 32, 8, 0], bossWeights: [0, 20, 46, 28, 6],
+    normalWeights: [12, 42, 34, 12, 0], bossWeights: [0, 16, 44, 30, 10],
   },
   storm: {
     id: 'storm', icon: '⚡', name: '雷暴磁能城', short: '雷暴', waves: 15, requires: null, biome: 'storm',
-    hpMult: 1.3, speedMult: 1.05, bossHpMult: 1.05, clearDiamonds: 110, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 2.25, dmgMult: 1.4, speedMult: 1.10, bossHpMult: 2.0, armorBonus: 0.12, eliteChance: 0.14,
+    clearDiamonds: 160, expMult: 1.65, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👥 建議 2～3 人 · 史詩～傳說裝',
     stormMap: true, featuredTowers: ['tesla', 'aura', 'mg'],
-    dropText: '稀有～史詩（偶數波雷暴超頻：避雷柱 4 格內塔攻速 +35%・高速突襲怪）', bossName: '雷暴磁能巨靈', bossKind: 'boss_frost',
-    normalWeights: [14, 44, 32, 10, 0], bossWeights: [0, 18, 46, 30, 6],
+    dropText: '史詩～傳說（偶數波雷暴超頻：避雷柱 4 格內塔攻速 +35%・高速突襲怪）', bossName: '雷暴磁能巨靈', bossKind: 'boss_frost',
+    normalWeights: [10, 38, 36, 14, 2], bossWeights: [0, 12, 42, 34, 12],
   },
   graveyard: {
     id: 'graveyard', icon: '🌙', name: '暗影墓園', short: '墓園', waves: 14, requires: null, biome: 'graveyard',
-    hpMult: 1.35, speedMult: 1.0, bossHpMult: 1.05, clearDiamonds: 110, clearGearMin: 3, twoSidesAtWave: 0,
+    hpMult: 2.45, dmgMult: 1.45, speedMult: 1.06, bossHpMult: 2.2, armorBonus: 0.14, eliteChance: 0.16,
+    clearDiamonds: 175, expMult: 1.75, clearGearMin: 3, twoSidesAtWave: 0,
+    recommend: '👥 建議 2～3 人 · 史詩～傳說裝',
     graveyardMap: true, featuredTowers: ['charm', 'sniper', 'spikes', 'summoner'],
-    dropText: '稀有～史詩（夜晚濃霧・提燈光圈內怪物受到傷害 +25%）', bossName: '墓園亡靈主教', bossKind: 'boss_void',
-    normalWeights: [14, 44, 32, 10, 0], bossWeights: [0, 18, 46, 30, 6],
+    dropText: '史詩～傳說（夜晚濃霧・提燈光圈內怪物受到傷害 +25%）', bossName: '墓園亡靈主教', bossKind: 'boss_void',
+    normalWeights: [8, 36, 38, 16, 2], bossWeights: [0, 10, 42, 34, 14],
   },
   endless: {
     id: 'endless', icon: '🌌', name: '無盡模式', short: '無盡', waves: 0, requires: null, biome: 'endless',
-    hpMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, clearDiamonds: 0, clearGearMin: 0, twoSidesAtWave: 0,
+    hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, armorBonus: 0, eliteChance: 0.05,
+    clearDiamonds: 0, expMult: 1.0, clearGearMin: 0, twoSidesAtWave: 0,
+    recommend: '👤👥 1～3 人 · 隨波數無限成長',
     featuredTowers: [...LOADOUT_TOWERS], featuredAll: true,
     dropText: '隨波數提升品質', bossName: '元素領主輪替', bossKind: '',
     normalWeights: null, bossWeights: null,
@@ -2496,11 +2517,11 @@ export function classTechBonus(cls, techObj) {
 // ==================== 🌱 難度種子與豐收作物（T-78）====================
 // 大廳只選地圖；進入關卡後到中央沃土土坑按 [E] 種下難度種子，作物隨波次長大，過關後親手收成。
 export const SEED_DEFS = {
-  normal:    { id: 'normal', icon: '🌾', name: '陽光金麥種子', crop: '金黃閃耀巨型金麥叢', diff: '普通', stars: 1, hpMult: 1.0, rewardMult: 1.0, gearCount: [1, 1], rarityShift: 0, color: '#facc15', desc: '溫暖陽光孕育的金麥，適合第一次守護這片土地' },
-  hard:      { id: 'hard', icon: '🎃', name: '琥珀金瓜種子', crop: '發光巨型黃金南瓜王', diff: '困難', stars: 2, hpMult: 1.35, rewardMult: 1.35, gearCount: [2, 2], rarityShift: 0, color: '#fb923c', desc: '怪物更強悍，收成的黃金南瓜也更豐碩' },
-  nightmare: { id: 'nightmare', icon: '🍇', name: '星光晶樹種子', crop: '璀璨紫水晶魔果寶樹', diff: '噩夢', stars: 3, hpMult: 1.8, rewardMult: 1.8, gearCount: [2, 3], rarityShift: 1, color: '#c084fc', desc: '來自星空的晶種，怪物兇猛但寶樹果實更珍貴' },
-  hell:      { id: 'hell', icon: '🌸', name: '黃金聖樹種子', crop: '虹光黃金世界樹', diff: '地獄', stars: 4, hpMult: 2.3, rewardMult: 2.4, gearCount: [3, 3], rarityShift: 1, minRarity: 3, color: '#f472b6', desc: '只有勇者敢種下的聖種，枝頭掛滿鑽石與金幣' },
-  beanstalk: { id: 'beanstalk', icon: '🌿', name: '無盡魔豆種子', crop: '星空通天魔豆樹', diff: '無盡', stars: 0, hpMult: 1.0, rewardMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', desc: '每撐過 5 波長大一階，每 5 波里程碑開花可收成一次' },
+  normal:    { id: 'normal', icon: '🌾', name: '陽光金麥種子', crop: '金黃閃耀巨型金麥叢', diff: '普通', stars: 1, hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, armorBonus: 0, eliteBonus: 0, rewardMult: 1.0, expMult: 1.0, gearCount: [1, 1], rarityShift: 0, color: '#facc15', recommend: '👤 建議 1 人 · 精良裝', desc: '溫暖陽光孕育的金麥，1 人穿著精良裝即可穩健守護' },
+  hard:      { id: 'hard', icon: '🎃', name: '琥珀金瓜種子', crop: '發光巨型黃金南瓜王', diff: '困難', stars: 2, hpMult: 1.75, dmgMult: 1.25, speedMult: 1.05, armorBonus: 0.08, eliteBonus: 0.08, rewardMult: 1.6, expMult: 1.4, gearCount: [2, 2], rarityShift: 0, color: '#fb923c', recommend: '👥 建議 1～2 人 · 稀有～史詩裝', desc: '怪物血量與護甲明顯增強，收成的黃金南瓜更豐碩' },
+  nightmare: { id: 'nightmare', icon: '🍇', name: '星光晶樹種子', crop: '璀璨紫水晶魔果寶樹', diff: '噩夢', stars: 3, hpMult: 3.1, dmgMult: 1.55, speedMult: 1.10, armorBonus: 0.15, eliteBonus: 0.16, rewardMult: 2.4, expMult: 2.0, gearCount: [2, 3], rarityShift: 1, minRarity: 3, color: '#c084fc', recommend: '👥 建議 2～3 人 · 史詩～傳說裝', desc: '菁英成群、自帶護甲減傷，建議組隊挑戰並保底史詩起跳' },
+  hell:      { id: 'hell', icon: '🌸', name: '黃金聖樹種子', crop: '虹光黃金世界樹', diff: '地獄', stars: 4, hpMult: 5.5, dmgMult: 2.0, speedMult: 1.15, armorBonus: 0.22, eliteBonus: 0.24, rewardMult: 3.6, expMult: 3.0, gearCount: [3, 4], rarityShift: 2, minRarity: 4, color: '#f472b6', recommend: '👥 建議 3 人組隊 · 傳說／神話頂配', desc: '終極試煉！怪物超高血量與重甲，3 人頂配協力通關必出傳說／高機率神話' },
+  beanstalk: { id: 'beanstalk', icon: '🌿', name: '無盡魔豆種子', crop: '星空通天魔豆樹', diff: '無盡', stars: 0, hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, armorBonus: 0, eliteBonus: 0, rewardMult: 1.0, expMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', recommend: '👤👥 1～3 人 · 隨波數成長', desc: '每撐過 5 波長大一階，每 5 波里程碑開花可收成一次' },
 };
 export const SEED_IDS_STAGE = ['normal', 'hard', 'nightmare', 'hell'];
 export const BEAN_MILESTONE = 5;
@@ -2618,3 +2639,152 @@ export const RANDOM_EVENT_DEFS = {
   weather_surge: { id: 'weather_surge', icon: '🌩️', name: '突發天氣變化',   desc: '場上天氣驟變，把握特殊加成與高回報！' },
 };
 export const RANDOM_EVENT_IDS = Object.keys(RANDOM_EVENT_DEFS);
+
+
+// ==================== 👥 多人血量低倍率縮放 ＋ 難度綜合數值（T-123）====================
+// 壓低多人血量膨脹：1人 1.00×、2人 1.35×、3人 1.70×、4人 2.00×，讓 3 人組隊成為攻克高難度的真實優勢
+export function coopHpScale(playerCount = 1) {
+  const n = Math.max(1, Math.floor(Number(playerCount) || 1));
+  if (n === 1) return 1.0;
+  if (n === 2) return 1.35;
+  if (n === 3) return 1.70;
+  if (n === 4) return 2.00;
+  return +(2.00 + (n - 4) * 0.25).toFixed(2);
+}
+
+export function effectiveDifficultyProfile(stageId, seedId, playerCount = 1) {
+  const st = STAGES[stageId] || STAGES.plains;
+  const sd = SEED_DEFS[seedId] || SEED_DEFS.normal;
+  const coopHp = coopHpScale(playerCount);
+  const hpMult = +((st.hpMult || 1) * (sd.hpMult || 1) * coopHp).toFixed(3);
+  const bossHpMult = +((st.bossHpMult || 1) * (sd.hpMult || 1) * coopHp).toFixed(3);
+  const dmgMult = +((st.dmgMult || 1) * (sd.dmgMult || 1)).toFixed(3);
+  const speedMult = +((st.speedMult || 1) * (sd.speedMult || 1)).toFixed(3);
+  const armorBonus = +Math.min(0.35, (st.armorBonus || 0) + (sd.armorBonus || 0)).toFixed(3);
+  const eliteChance = +Math.min(0.50, (st.eliteChance || 0) + (sd.eliteBonus || 0)).toFixed(3);
+  const rewardMult = +(sd.rewardMult || 1).toFixed(3);
+  const expMult = +((st.expMult || 1) * (sd.expMult || 1)).toFixed(3);
+  return { hpMult, bossHpMult, dmgMult, speedMult, armorBonus, eliteChance, rewardMult, expMult, coopHp };
+}
+
+// ==================== 🃏 每波結束 Roguelike 三選一（T-122）====================
+export const WAVE_DRAFT_DURATION_SEC = 15;
+export const WAVE_DRAFT_RARITIES = {
+  common:    { id: 'common',    label: '普通', color: '#60a5fa', bg: 'rgba(59,130,246,0.16)', border: '#60a5fa' },
+  rare:      { id: 'rare',      label: '稀有', color: '#c084fc', bg: 'rgba(168,85,247,0.20)', border: '#c084fc' },
+  legendary: { id: 'legendary', label: '傳說', color: '#fbbf24', bg: 'rgba(245,158,11,0.24)', border: '#fbbf24' },
+};
+
+export const WAVE_DRAFT_CARDS = [
+  // 💰 經濟類（受全域科技「波末賞金」與「黃金超載」加成）
+  { id: 'gold_common',    rarity: 'common',    cat: 'econ',    icon: '💰', name: '補給資金',   baseGold: 130, perWave: 28, weight: 14, desc: (v) => '立即獲得 +' + v.gold + 'G 局內金幣' },
+  { id: 'gold_rare',      rarity: 'rare',      cat: 'econ',    icon: '💼', name: '商隊財寶',   baseGold: 220, perWave: 44, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 局內金幣' },
+  { id: 'gold_legendary', rarity: 'legendary', cat: 'econ',    icon: '👑', name: '黃金寶庫',   baseGold: 360, perWave: 68, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 鉅額金幣' },
+  // 🧱 地板建材類
+  { id: 'floor_common',    rarity: 'common',    cat: 'floor',   icon: '🧱', name: '基礎建材',   floor: 4,  weight: 22, desc: () => '全隊地板建材 +4 塊，輕鬆擴建迷宮' },
+  { id: 'floor_rare',      rarity: 'rare',      cat: 'floor',   icon: '🪨', name: '工程補給',   floor: 7,  weight: 16, desc: () => '全隊地板建材 +7 塊，加速拉長怪物路線' },
+  { id: 'floor_legendary', rarity: 'legendary', cat: 'floor',   icon: '🏗️', name: '巨型浮島擴建', floor: 12, weight: 13, desc: () => '全隊地板建材 +12 塊，大幅拓展戰場版圖' },
+  // 🗼 塔位上限類
+  { id: 'cap_common',    rarity: 'common',    cat: 'cap',     icon: '🗼', name: '哨塔擴編',   towerCap: 1, weight: 10, desc: () => '本局個人與全隊防禦塔上限 +1 座' },
+  { id: 'cap_rare',      rarity: 'rare',      cat: 'cap',     icon: '🏰', name: '堡壘擴編',   towerCap: 2, weight: 9,  desc: () => '本局個人與全隊防禦塔上限 +2 座' },
+  { id: 'cap_legendary', rarity: 'legendary', cat: 'cap',     icon: '🏯', name: '鋼鐵要塞',   towerCap: 3, weight: 9,  desc: () => '本局個人與全隊防禦塔上限 +3 座' },
+  // ⚔️ 全塔強化類
+  { id: 'dmg_common',    rarity: 'common',    cat: 'tower',   icon: '⚔️', name: '火力增幅',   dmgPct: 0.10, weight: 12, desc: () => '本局你的所有防禦塔傷害 +10%' },
+  { id: 'dmg_rare',      rarity: 'rare',      cat: 'tower',   icon: '🔥', name: '重裝火網',   dmgPct: 0.20, weight: 10, desc: () => '本局你的所有防禦塔傷害 +20%' },
+  { id: 'rate_common',   rarity: 'common',    cat: 'tower',   icon: '⚡', name: '快速填裝',   ratePct: 0.10, weight: 12, desc: () => '本局你的所有防禦塔攻速 +10%' },
+  { id: 'range_common',  rarity: 'common',    cat: 'tower',   icon: '🔭', name: '精密光學',   rangePct: 0.10, weight: 10, desc: () => '本局你的所有防禦塔射程 +10%' },
+  { id: 'crit_rare',     rarity: 'rare',      cat: 'tower',   icon: '💥', name: '致命校準',   critChance: 0.08, critDmg: 0.25, weight: 10, desc: () => '本局你的所有防禦塔暴擊率 +8%、暴擊傷害 +25%' },
+  // ⬆️ 升塔與核心類
+  { id: 'upgrade_rare',      rarity: 'rare',      cat: 'upgrade', icon: '⬆️', name: '戰地技師',   freeUpgrades: 1, fallbackGold: 160, weight: 10, desc: () => '隨機免費升級 1 座你場上的防禦塔（無可升改發 +160G）' },
+  { id: 'upgrade_legendary', rarity: 'legendary', cat: 'upgrade', icon: '🌟', name: '宗師改造',   freeUpgrades: 2, fallbackGold: 160, weight: 11, desc: () => '隨機免費升級 2 座你場上的防禦塔（不足每座改發 +160G）' },
+  { id: 'core_repair',       rarity: 'common',    cat: 'core',    icon: '💖', name: '核心修補',   coreHp: 5, weight: 8, desc: () => '基地核心最大生命 +5 並立即回復 +5 生命' },
+  // ✨ 特殊策略效果類
+  { id: 'gold_overdrive', rarity: 'rare',      cat: 'special', icon: '✨', name: '黃金超載',   overdrivePct: 0.50, weight: 9,  desc: () => '下一波結算時，你的挖礦塔產金與三選一金錢卡額外 +50%' },
+  { id: 'frost_domain',   rarity: 'rare',      cat: 'special', icon: '❄️', name: '寒霜領域',   frostSlow: 0.08, weight: 9,  desc: () => '本局全場敵人移動速度額外 -8%（可疊加至 -28%）' },
+  { id: 'armor_pierce',   rarity: 'legendary', cat: 'special', icon: '🗡️', name: '破甲彈藥',   armorPierce: 0.50, weight: 11, desc: () => '本局你的防禦塔與技能無視敵人 50% 護甲（高難度利器）' },
+  { id: 'build_discount', rarity: 'rare',      cat: 'special', icon: '🏷️', name: '工程折扣',   discountPct: 0.12, weight: 9,  desc: () => '本局你建造與升級防禦塔費用 -12%（可疊加至 -36%）' },
+];
+export const WAVE_DRAFT_CARD_MAP = Object.fromEntries(WAVE_DRAFT_CARDS.map((c) => [c.id, c]));
+
+export function computeDraftGoldAmount(card, wave = 1, bountyPct = 0, overdrivePct = 0) {
+  if (!card || !card.baseGold) return 0;
+  const w = Math.max(1, Math.floor(Number(wave) || 1));
+  const raw = card.baseGold + w * (card.perWave || 0);
+  return Math.max(10, Math.round(raw * (1 + Math.max(0, Number(bountyPct) || 0)) * (1 + Math.max(0, Number(overdrivePct) || 0))));
+}
+
+export function materializeDraftCard(card, wave = 1, bountyPct = 0, overdrivePct = 0) {
+  const gold = card.baseGold ? computeDraftGoldAmount(card, wave, bountyPct, overdrivePct) : 0;
+  const rMeta = WAVE_DRAFT_RARITIES[card.rarity] || WAVE_DRAFT_RARITIES.common;
+  const bonusTags = [];
+  if (gold > 0 && bountyPct > 0) bonusTags.push('波末賞金 +' + Math.round(bountyPct * 100) + '%');
+  if (gold > 0 && overdrivePct > 0) bonusTags.push('黃金超載 +' + Math.round(overdrivePct * 100) + '%');
+  return {
+    id: card.id,
+    rarity: card.rarity,
+    rarityLabel: rMeta.label,
+    color: rMeta.color,
+    cat: card.cat,
+    icon: card.icon,
+    name: card.name,
+    gold,
+    desc: typeof card.desc === 'function' ? card.desc({ gold }) : String(card.desc || ''),
+    bonusNote: bonusTags.join(' · '),
+  };
+}
+
+export function rollWaveDraftChoices(wave = 1, isBossWave = false, opts = {}) {
+  const rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
+  const bountyPct = Number(opts.bountyPct) || 0;
+  const overdrivePct = Number(opts.overdrivePct) || 0;
+  const lowFloor = opts.floorQuota !== undefined && opts.floorQuota <= 6;
+
+  const w = Math.max(1, Math.floor(Number(wave) || 1));
+  const legW = Math.min(20, 8 + Math.floor(w / 5) * 2);
+  const rareW = Math.min(40, 30 + Math.floor(w / 4) * 2);
+  const comW = Math.max(40, 100 - legW - rareW);
+
+  const pickRarity = () => {
+    const r = rng() * (comW + rareW + legW);
+    if (r < legW) return 'legendary';
+    if (r < legW + rareW) return 'rare';
+    return 'common';
+  };
+
+  const pickFromRarity = (rarity, usedIds) => {
+    const pool = WAVE_DRAFT_CARDS.filter((c) => c.rarity === rarity && !usedIds.has(c.id));
+    if (!pool.length) return null;
+    let total = 0;
+    const weights = pool.map((c) => {
+      let wt = c.weight || 10;
+      if (lowFloor && c.cat === 'floor') wt *= 1.8;
+      total += wt;
+      return wt;
+    });
+    let r = rng() * total;
+    for (let i = 0; i < pool.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return pool[i];
+    }
+    return pool[pool.length - 1];
+  };
+
+  const chosen = [];
+  const used = new Set();
+  if (isBossWave) {
+    const leg = pickFromRarity('legendary', used);
+    if (leg) { chosen.push(leg); used.add(leg.id); }
+  }
+  while (chosen.length < 3) {
+    const rar = pickRarity();
+    const card = pickFromRarity(rar, used) || pickFromRarity('rare', used) || pickFromRarity('common', used) || pickFromRarity('legendary', used);
+    if (!card) break;
+    chosen.push(card);
+    used.add(card.id);
+  }
+  for (let i = chosen.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
+  }
+  return chosen.map((c) => materializeDraftCard(c, w, bountyPct, overdrivePct));
+}

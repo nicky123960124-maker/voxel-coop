@@ -13,6 +13,7 @@ import {
   normalizePlayerExp, normalizeClaimedMilestones, normalizeTowerMeta,
   computeUnlockedMedals, normalizePinnedMedals,
 } from './shared/progression.js';
+import { normalizeClassProgress } from './shared/class-meta.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
@@ -69,7 +70,8 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS pinned_medals JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS player_exp INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS claimed_level_milestones JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ADD COLUMN IF NOT EXISTS tower_meta JSONB NOT NULL DEFAULT '{}'::jsonb`);
+        ADD COLUMN IF NOT EXISTS tower_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS class_progress JSONB NOT NULL DEFAULT '{}'::jsonb`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -153,6 +155,7 @@ function rowToProfile(r) {
     playerExp: normalizePlayerExp(r.player_exp),
     claimedLevelMilestones: normalizeClaimedMilestones(parseJsonField(r.claimed_level_milestones, [])),
     towerMeta: normalizeTowerMeta(parseJsonField(r.tower_meta, {}), normalizeMastery(parseJsonField(r.mastery, {}))),
+    classProgress: normalizeClassProgress(parseJsonField(r.class_progress, {})),
   };
 }
 
@@ -202,7 +205,7 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined }) {
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
@@ -216,6 +219,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   const hasLv = playerExp !== undefined && playerExp !== null;
   const hasMs = Array.isArray(claimedLevelMilestones);
   const hasTm = towerMeta !== undefined && towerMeta !== null;
+  const hasCp = classProgress !== undefined && classProgress !== null;
   if (mode === 'postgres') {
     await pool.query(
       `UPDATE players SET
@@ -234,6 +238,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         player_exp = CASE WHEN $27::boolean THEN $28::integer ELSE player_exp END,
         claimed_level_milestones = CASE WHEN $29::boolean THEN $30::jsonb ELSE claimed_level_milestones END,
         tower_meta = CASE WHEN $31::boolean THEN $32::jsonb ELSE tower_meta END,
+        class_progress = CASE WHEN $33::boolean THEN $34::jsonb ELSE class_progress END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -252,6 +257,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasLv, hasLv ? normalizePlayerExp(playerExp) : 0,
         hasMs, JSON.stringify(hasMs ? normalizeClaimedMilestones(claimedLevelMilestones) : []),
         hasTm, JSON.stringify(hasTm ? normalizeTowerMeta(towerMeta) : {}),
+        hasCp, JSON.stringify(hasCp ? normalizeClassProgress(classProgress) : {}),
       ]);
     return;
   }
@@ -274,6 +280,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasLv) r.player_exp = normalizePlayerExp(playerExp);
   if (hasMs) r.claimed_level_milestones = normalizeClaimedMilestones(claimedLevelMilestones);
   if (hasTm) r.tower_meta = normalizeTowerMeta(towerMeta);
+  if (hasCp) r.class_progress = normalizeClassProgress(classProgress);
   await saveJson();
 }
 

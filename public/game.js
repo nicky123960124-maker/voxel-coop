@@ -26,6 +26,7 @@ import {
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
 } from '/shared/world.js';
+import { CLASS_WEAPON_SKINS, CLASS_WEAPON_SKIN_MAP, defaultWeaponSkinId, weaponSkinDef, milestoneMet, CLASS_META_TECH_TREES, classMetaTechNodes, classMetaTechSpent, checkClassMetaTechUpgrade, computeClassMetaBonus, normalizeClassProgress, classMetaEntryInfo, CLASS_META_MAX_LEVEL } from '/shared/class-meta.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -1096,7 +1097,7 @@ function glowBox(g, w, h, d, x, y, z, col, inten = 0.85) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: inten }));
   m.position.set(x, y, z); g.add(m); return m;
 }
-function makeClassWeapon(kind) {
+function makeClassWeapon(kind, skin = null) {
   const g = new THREE.Group();
   if (kind === 'swordsman') {
     // ⚔️ 能量巨劍：暗鋼劍身＋赤紅能量刃緣＋龍翼黃金護手＋燃燒核心
@@ -1171,8 +1172,99 @@ function makeClassWeapon(kind) {
     // 尾端發光塊與尾端本體原本前後共面：發光塊前後各加厚 0.008
     glowBox(g, 0.12, 0.12, 0.136, 0, 0, -0.36, 0xfde047, 0.8);
   }
+  if (skin && skin !== kind) decorateWeaponSkin(kind, g, skin);
+  g.userData.weaponSkin = skin || null;
   return g;
 }
+
+// ---------- ⚔️ 職業武器造型：換上造型後改變 3D 手持武器外型（幾何、比例、材質、發光細節） ----------
+const WEAPON_SKIN_LOOK = {
+  sw_veteran: { map: { 0xf59e0b: 0x94a3b8, 0xfbbf24: 0xcbd5e1, 0xb91c1c: 0x1d4ed8, 0x3f1d1d: 0x1e3a8a, 0xef4444: 0x38bdf8, 0xff3b30: 0x60a5fa, 0xff4d3d: 0x38bdf8, 0xff6b4a: 0x7dd3fc, 0xffe4c4: 0xe0f2fe }, bladeScale: 1.08 },
+  sw_emerald: { map: { 0xf59e0b: 0xd4a017, 0xb91c1c: 0x047857, 0x3f1d1d: 0x064e3b, 0xef4444: 0x34d399, 0xff3b30: 0x10b981, 0xff4d3d: 0x34d399, 0xff6b4a: 0x6ee7b7, 0xffe4c4: 0xecfdf5 }, bladeScale: 0.95, wide: 1.25 },
+  sw_void: { map: { 0xf59e0b: 0x6d28d9, 0xfbbf24: 0xa78bfa, 0xb91c1c: 0x4c1d95, 0x3f1d1d: 0x1e1b4b, 0x475569: 0x2e1065, 0x1e293b: 0x0f0720, 0xef4444: 0xa855f7, 0xff3b30: 0xc084fc, 0xff4d3d: 0xa855f7, 0xff6b4a: 0xe879f9, 0xffe4c4: 0xf5d0fe }, bladeScale: 1.18 },
+  sh_veteran: { map: { 0xf59e0b: 0xb45309, 0xfbbf24: 0xd97706, 0x1d4ed8: 0x78350f, 0x1e3a8a: 0x451a03, 0x67e8f9: 0xfbbf24, 0xe0f2fe: 0xfef3c7, 0xfde68a: 0xfcd34d } },
+  sh_rose: { map: { 0xf59e0b: 0xfbcfe8, 0xfbbf24: 0xf9a8d4, 0x1d4ed8: 0xbe185d, 0x1e3a8a: 0x831843, 0x67e8f9: 0xfda4af, 0xe0f2fe: 0xfff1f2, 0xfde68a: 0xfbcfe8 } },
+  sh_abyss: { map: { 0xf59e0b: 0x4c1d95, 0xfbbf24: 0x7c3aed, 0x1d4ed8: 0x1e1b4b, 0x1e3a8a: 0x0f0720, 0x67e8f9: 0x22d3ee, 0xe0f2fe: 0xddd6fe, 0xfde68a: 0xa78bfa } },
+  en_veteran: { map: { 0x0e7490: 0x92400e, 0x64748b: 0xb45309, 0x334155: 0x78350f, 0x94a3b8: 0xd97706, 0xcbd5e1: 0xfcd34d, 0x22d3ee: 0xfacc15, 0x67e8f9: 0xfde047, 0xa5f3fc: 0xfef9c3 } },
+  en_plasma: { map: { 0x0e7490: 0x86198f, 0x64748b: 0x6b21a8, 0x334155: 0x4a044e, 0x94a3b8: 0xa855f7, 0xcbd5e1: 0xe9d5ff, 0x22d3ee: 0xe879f9, 0x67e8f9: 0xf0abfc, 0xa5f3fc: 0xfae8ff } },
+  en_star: { map: { 0x0e7490: 0x7c2d12, 0x64748b: 0x9a3412, 0x334155: 0x431407, 0x94a3b8: 0xfb923c, 0xcbd5e1: 0xfed7aa, 0x22d3ee: 0xfb923c, 0x67e8f9: 0xfdba74, 0xa5f3fc: 0xffedd5 } },
+};
+function recolorWeapon(g, map) {
+  g.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.color) return;
+    const hex = o.material.color.getHex();
+    if (map[hex] === undefined) return;
+    o.material = o.material.clone();
+    o.material.color.setHex(map[hex]);
+    if (o.material.emissive) o.material.emissive.setHex(map[hex]);
+  });
+}
+function decorateWeaponSkin(kind, g, skin) {
+  const look = WEAPON_SKIN_LOOK[skin];
+  if (!look) return;
+  recolorWeapon(g, look.map);
+  if (kind === 'swordsman') {
+    if (look.bladeScale) for (const ch of g.children) if (ch.position.z > 0.5) { ch.scale.z *= look.bladeScale; ch.position.z = 0.16 + (ch.position.z - 0.16) * look.bladeScale; }
+    if (look.wide) for (const ch of g.children) if (ch.position.z > 0.5) ch.scale.x *= look.wide;
+    if (skin === 'sw_veteran') { // 蒼藍：劍格兩側冰藍翼片＋藍色劍柄寶石
+      g.add(voxel(0.06, 0.05, 0.34, 0x7dd3fc, -0.2, 0.09, 0.34)); g.add(voxel(0.06, 0.05, 0.34, 0x7dd3fc, 0.2, 0.09, 0.34));
+      glowBox(g, 0.06, 0.06, 0.06, 0, 0, -0.52, 0xbae6fd, 1.2);
+    } else if (skin === 'sw_emerald') { // 翠玉：寬刃兩側龍牙鋸齒＋綠寶石
+      for (let i = 0; i < 4; i++) { g.add(voxel(0.1, 0.05, 0.12, 0x6ee7b7, -0.2, 0, 0.45 + i * 0.26)); g.add(voxel(0.1, 0.05, 0.12, 0x6ee7b7, 0.2, 0, 0.45 + i * 0.26)); }
+      glowBox(g, 0.1, 0.1, 0.1, 0, 0, -0.5, 0x34d399, 1.3);
+    } else if (skin === 'sw_void') { // 虛空：紫色浮游晶片＋雙層能量環
+      glowBox(g, 0.08, 0.08, 0.16, -0.26, 0.12, 1.0, 0xe879f9, 1.4); glowBox(g, 0.08, 0.08, 0.16, 0.26, -0.12, 1.25, 0xe879f9, 1.4);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 6, 18), new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.85 }));
+      ring.position.set(0, 0, 0.1); g.add(ring);
+      glowBox(g, 0.12, 0.12, 0.12, 0, 0, -0.52, 0xa855f7, 1.5);
+    }
+  } else if (kind === 'shieldbearer') {
+    if (skin === 'sh_veteran') { // 青銅：加厚外緣鉚釘＋中央獅首凸飾
+      for (const [x, y] of [[-0.36, 0.08], [0.36, 0.08], [0, 0.46], [0, -0.36]]) glowBox(g, 0.09, 0.09, 0.05, x, y, 0.225, 0xfde68a, 0.5);
+      g.add(voxel(0.26, 0.22, 0.06, 0xb45309, 0, 0.12, 0.31));
+    } else if (skin === 'sh_rose') { // 薔薇：盾頂花冠＋粉紅花瓣
+      for (let i = -2; i <= 2; i++) glowBox(g, 0.09, 0.14, 0.05, i * 0.13, 0.6 - Math.abs(i) * 0.03, 0.2, i % 2 ? 0xfda4af : 0xfb7185, 0.9);
+      for (const [x, y] of [[-0.22, -0.1], [0.22, -0.1], [0, 0.32]]) g.add(voxel(0.1, 0.1, 0.04, 0xfbcfe8, x, y, 0.25));
+    } else if (skin === 'sh_abyss') { // 深淵：紫色水晶尖刺＋青色符文環
+      for (const [x, y, rz] of [[-0.4, 0.42, 0.6], [0.4, 0.42, -0.6], [-0.3, -0.55, 2.6], [0.3, -0.55, -2.6]]) { const c = glowBox(g, 0.1, 0.3, 0.1, x, y, 0.2, 0xa78bfa, 1.3); c.rotation.z = rz; }
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.025, 6, 20), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9 }));
+      ring.position.set(0, 0.1, 0.31); g.add(ring);
+    }
+  } else if (kind === 'engineer') {
+    if (skin === 'en_veteran') { // 黃銅：齒輪頭＋銅環
+      const gear = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.05, 6, 10), new THREE.MeshLambertMaterial({ color: 0xfcd34d }));
+      gear.position.set(0, 0, 0.72); gear.rotation.x = Math.PI / 2; g.add(gear);
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.add(voxel(0.06, 0.06, 0.08, 0xfcd34d, Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0.72)); }
+    } else if (skin === 'en_plasma') { // 電漿：雙螺旋能量環＋等離子球
+      for (const z of [0.2, 0.45]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 16), new THREE.MeshBasicMaterial({ color: 0xf0abfc, transparent: true, opacity: 0.9 })); ring.position.set(0, 0, z); g.add(ring); }
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0xf5d0fe }));
+      orb.position.set(0, 0, 1.12); g.add(orb);
+    } else if (skin === 'en_star') { // 星核：橙色星形核心＋側翼散熱片
+      glowBox(g, 0.22, 0.06, 0.22, 0, 0, 0.72, 0xffedd5, 1.5); glowBox(g, 0.06, 0.22, 0.22, 0, 0, 0.72, 0xffedd5, 1.5);
+      for (const x of [-0.12, 0.12]) g.add(voxel(0.04, 0.16, 0.4, 0xfdba74, x, 0, 0.3));
+    }
+  }
+  g.userData.weaponSkin = skin;
+}
+function applyAvatarWeaponSkins(av, skins) {
+  if (!av || !av.weapons || !skins) return;
+  av.weaponSkins = av.weaponSkins || {};
+  for (const c of CLASS_IDS) {
+    const want = skins[c] || defaultWeaponSkinId(c);
+    const cur = av.weaponSkins[c] || defaultWeaponSkinId(c);
+    if (want === cur && av.weapons[c]) continue;
+    const old = av.weapons[c];
+    const nw = makeClassWeapon(c, want);
+    if (old) {
+      nw.position.copy(old.position); nw.rotation.copy(old.rotation); nw.visible = old.visible;
+      if (old.parent) { old.parent.add(nw); old.parent.remove(old); }
+    } else av.parts.armR.add(nw);
+    av.weapons[c] = nw;
+    av.weaponSkins[c] = want;
+  }
+  av.weapon = av.weapon;
+}
+const skinFxOf = (cls, skinId) => (weaponSkinDef(validClass(cls), skinId) || {}).fx || { main: 0xffffff, inner: 0xffffff, accent: 0xffffff, spark: 0xffffff };
 
 const SHIRTS = [0xd9534f, 0x4f81d9, 0xd9a44f, 0x9b59b6, 0x3fb5a5, 0xe67e22];
 function makePlayer(name, id, isLocal = false) {
@@ -3460,7 +3552,7 @@ function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; bui
 canvas.addEventListener('mousedown', (e) => {
   if (e.button === 1) { e.preventDefault(); trySendPing(e); return; }
   if (e.button === 2) { orbitPointerDown(e); return; }
-  if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId || playerProfileOpen || tradeOpen) return;
+  if (!me.id || (!locked && hub.phase !== 'hub') || invOpen || settingsOpen || inspectTowerId || playerProfileOpen || tradeOpen) return;
   if (buildMode) {
     if (e.button === 0) {
       tryPlace();
@@ -3470,7 +3562,11 @@ canvas.addEventListener('mousedown', (e) => {
     }
     return;
   }
-  if (e.button === 0) { mouseLeftHeld = true; attack(me.weapon); }
+  if (e.button === 0) {
+    if (hub.phase === 'hub' && e.target === canvas) { tryHubSwing(); return; }
+    if (!locked) return;
+    mouseLeftHeld = true; attack(me.weapon);
+  }
 
 });
 window.addEventListener('mouseup', (e) => {
@@ -3650,10 +3746,10 @@ function spawnCrossSlash(x, y, z, color, size = 1.45) {
   });
 }
 // 盾兵六角能量盾牆柱
-function spawnShieldBarrier(x, y, z, radius) {
+function spawnShieldBarrier(x, y, z, radius, tint = null) {
   const grp = new THREE.Group();
   grp.position.set(x, y + 0.05, z);
-  const postMat = glowMat(0x67e8f9, 0.72);
+  const postMat = glowMat(tint ?? 0x67e8f9, 0.72);
   const trimMat = glowMat(0xfbbf24, 0.85);
   const n = 6;
   const r = Math.min(radius * 0.88, 7.2);
@@ -3756,8 +3852,9 @@ function useClassSkill() {
   const now = performance.now();
   if (hub.phase !== 'combat') { if (hubActive()) showMsg('🏝️ 職業技能要在關卡戰鬥中使用'); return; }
   if (now < (me.classCdEnd[cls] || 0)) return;
-  me.classCdEnd[cls] = now + st.cd * 1000;
-  me.classCdTotal = me.classCdTotal || {}; me.classCdTotal[cls] = st.cd * 1000;
+  const metaCd = st.cd * (1 - (computeClassMetaBonus(cls, cpEntry(cls).tech).cdReduce || 0));
+  me.classCdEnd[cls] = now + metaCd * 1000;
+  me.classCdTotal = me.classCdTotal || {}; me.classCdTotal[cls] = metaCd * 1000;
   const origin = me.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
   const dir = forwardFlat();
   me.yaw = camYaw + Math.PI;
@@ -3846,7 +3943,69 @@ function handleHammerResult(m) {
   floatText(m.reason || '無法升級', px, py + 2.6, pz, '#f87171', false);
   if (m.reason) showMsg('🔨 ' + m.reason);
 }
+
+// ---------- 🏝️ 初始島（主城）安全試揮展示：只播放動畫／特效／音效，不造成傷害、不消耗資源 ----------
+const remoteSkinOf = (id, cls) => { const r = remotes.get(id); return (r && r.avatar && r.avatar.weaponSkins && r.avatar.weaponSkins[validClass(cls)]) || defaultWeaponSkinId(cls); };
+let lastHubSwingAt = 0;
+function hubSwingBlocked() {
+  if (!me.id || !avatar || me.dead > 0) return true;
+  if (hub.phase !== 'hub') return true;
+  if (buildMode || invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen || seedPanelOpen) return true;
+  if (classPanelOpen() || classMetaOverlayOpen()) return true;
+  for (const id of ['harvestModal', 'stageResult', 'chatInputWrap', 'codexPanel', 'lootSpotlightModal', 'gachaModal', 'chestTenModal']) { const el = $(id); if (el && !el.classList.contains('hidden')) return true; }
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return true;
+  return false;
+}
+function tryHubSwing() {
+  if (hubSwingBlocked()) return false;
+  const cls = validClass(me.playerClass);
+  if (me.weapon === 'hammer') return false;
+  const now = performance.now();
+  const cd = Math.max(350, classSkillStats(cls, 1).cd * 1000 * (1 - (computeClassMetaBonus(cls, cpEntry(cls).tech).cdReduce || 0)));
+  if (now - lastHubSwingAt < cd) return true;
+  lastHubSwingAt = now;
+  document.body.dataset.hubSwings = String((Number(document.body.dataset.hubSwings) || 0) + 1);
+  me.yaw = camYaw + Math.PI;
+  avatar.group.rotation.y = me.yaw;
+  avatar.swing = 1;
+  const dir = forwardFlat();
+  send({ type: 'hub_swing', dir: { x: dir.x, z: dir.z } });
+  playHubSwingFx(cls, mySkinOf(cls), me.pos.x, me.pos.y, me.pos.z, { x: dir.x, z: dir.z });
+  return true;
+}
+function playHubSwingFx(cls, skin, x, y, z, dir) {
+  const F = skinFxOf(cls, skin);
+  if (cls === 'swordsman') {
+    audio.playSfx('classSword', { level: 1, hits: 0 });
+    spawnSlashArc(x, y, z, dir, 4.6, F.main, { tilt: 0.14, sweep: 0.72, dur: 0.9, opacity: 0.92, arcDeg: 150 });
+    spawnSlashArc(x, y, z, dir, 4.3, F.inner, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.8, opacity: 0.98, arcDeg: 150 });
+    const baseYaw = Math.atan2(dir.x, dir.z);
+    for (let si = -2; si <= 2; si++) { const a = baseYaw + si * 0.32; const d = 4.2 * (0.65 + (si % 2 ? 0.18 : 0)); burst(x + Math.sin(a) * d, y + 1.05, z + Math.cos(a) * d, si % 2 ? F.accent : F.spark, 3, 3.6); }
+  } else if (cls === 'shieldbearer') {
+    audio.playSfx('classShield', { level: 1 });
+    spawnRing(x, y, z, 4.6, F.main, 0.72);
+    spawnRing(x, y + 0.08, z, 3.3, F.inner, 0.56);
+    shockRing(x, y + 0.04, z, F.accent, 0.6, 4.9, 0.5);
+    spawnShieldBarrier(x, y, z, 4.6, F.main);
+    burst(x, y + 0.9, z, F.spark, 12, 5.5);
+  } else {
+    audio.playSfx('classEngineer', { level: 1 });
+    spawnRing(x, y, z, 5.2, F.main, 0.75);
+    spawnRing(x, y + 0.08, z, 3.2, F.inner, 0.58);
+    shockRing(x, y + 0.04, z, F.accent, 0.5, 5.4, 0.48);
+    burst(x, y + 1.0, z, F.spark, 12, 5.4);
+  }
+}
+function handleHubSwingFx(m) {
+  if (m.id === me.id) return; // 自己的展示特效已在本機立即播放
+  const r = remotes.get(m.id);
+  if (r && r.avatar) r.avatar.swing = 1;
+  playHubSwingFx(validClass(m.cls), m.skin, m.x, m.y, m.z, m.dir || { x: 0, z: -1 });
+}
 function handleClassFx(m) {
+  const FXC = skinFxOf(m.cls, m.skin || (m.id === me.id ? mySkinOf(m.cls) : remoteSkinOf(m.id, m.cls)));
+  const skinThemed = !!(m.skin && CLASS_WEAPON_SKIN_MAP[m.skin] && CLASS_WEAPON_SKIN_MAP[m.skin].source !== 'default');
   const r = m.id === me.id ? null : remotes.get(m.id);
   const av = m.id === me.id ? avatar : r ? r.avatar : null;
   if (av && m.id !== me.id) av.swing = 1;
@@ -3860,39 +4019,39 @@ function handleClassFx(m) {
     const arcK = arcDeg / 150;
     audio.playSfx('classSword', { level: lv, hits: (m.hits || []).length });
     // 雙層交錯發光能量劍氣弧（寬幅熾紅主弧＋內層熾白刃光，以正前方為中心由右往左揮掃）
-    spawnSlashArc(m.x, m.y, m.z, dir, rng, 0xff4d3d, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.92, arcDeg });
-    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, 0xfff7ed, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.98, arcDeg });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng, FXC.main, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.92, arcDeg });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, FXC.inner, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.98, arcDeg });
     if (lv >= 3) {
-      spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, 0xfbbf24, { yOff: 0.28, tilt: 0.22, yawOffset: -0.08, sweep: 0.96, dur: 0.38, opacity: 0.78, arcDeg });
+      spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, FXC.accent, { yOff: 0.28, tilt: 0.22, yawOffset: -0.08, sweep: 0.96, dur: 0.38, opacity: 0.78, arcDeg });
     }
     // 沿揮砍扇形軌跡飛濺能量火星
     const baseYaw = Math.atan2(dir.x, dir.z);
     for (let si = -2; si <= 2; si++) {
       const a = baseYaw + si * 0.32 * arcK;
       const d = rng * (0.65 + (si % 2 ? 0.18 : 0));
-      burst(m.x + Math.sin(a) * d, m.y + 1.05, m.z + Math.cos(a) * d, si % 2 ? 0xfbbf24 : 0xff6b6b, 3, 3.6);
+      burst(m.x + Math.sin(a) * d, m.y + 1.05, m.z + Math.cos(a) * d, si % 2 ? FXC.accent : FXC.spark, 3, 3.6);
     }
     if (m.heal > 0) floatText('❤️ +' + m.heal + ' HP', m.x, m.y + 2.6, m.z, '#fb7185', false);
     for (const h of m.hits || []) {
-      spawnCrossSlash(h.x, h.y, h.z, h.elite ? 0xfbbf24 : 0xff5a45, h.elite ? 1.85 : 1.45);
+      spawnCrossSlash(h.x, h.y, h.z, skinThemed ? (h.elite ? FXC.accent : FXC.main) : (h.elite ? 0xfbbf24 : 0xff5a45), h.elite ? 1.85 : 1.45);
       burst(h.x, h.y + 1.0, h.z, 0xfff7ed, 5, 4.4);
       floatText('-' + h.pct + '%', h.x, h.y + 2.0, h.z, h.elite ? '#fbbf24' : '#ff6b6b', !h.elite, true);
     }
   } else if (m.cls === 'shieldbearer') {
     const rad = m.radius || 5.5;
     audio.playSfx('classShield', { level: lv });
-    spawnRing(m.x, m.y, m.z, rad, 0x67e8f9, 0.72);
-    spawnRing(m.x, m.y + 0.08, m.z, rad * 0.72, 0xfbbf24, 0.56);
-    shockRing(m.x, m.y + 0.04, m.z, 0x38bdf8, 0.6, rad * 1.06, 0.5);
-    spawnShieldBarrier(m.x, m.y, m.z, rad);
+    spawnRing(m.x, m.y, m.z, rad, FXC.main, 0.72);
+    spawnRing(m.x, m.y + 0.08, m.z, rad * 0.72, FXC.inner, 0.56);
+    shockRing(m.x, m.y + 0.04, m.z, FXC.accent, 0.6, rad * 1.06, 0.5);
+    spawnShieldBarrier(m.x, m.y, m.z, rad, skinThemed ? FXC.main : null);
     for (const h of m.healed || []) {
       if (!(h.heal > 0)) continue;
       const rp = h.id === me.id ? me.pos : remotes.get(h.id) && remotes.get(h.id).avatar ? remotes.get(h.id).avatar.group.position : null;
       if (rp) floatText('🏰 +' + h.heal + ' HP', rp.x, rp.y + 2.5, rp.z, '#4ade80', false);
     }
     if ((m.reduce || 0) > 0) floatText('🛡️ 減傷 -' + Math.round(m.reduce * 100) + '%', m.x, m.y + 2.8, m.z, '#fbbf24', false);
-    burst(m.x, m.y + 0.9, m.z, 0x67e8f9, 12, 5.5);
-    burst(m.x, m.y + 0.6, m.z, 0xfbbf24, 8, 4.5);
+    burst(m.x, m.y + 0.9, m.z, FXC.spark, 12, 5.5);
+    burst(m.x, m.y + 0.6, m.z, FXC.inner, 8, 4.5);
     const rDur = m.root || 2.5;
     for (const id of m.rooted || []) {
       const v = mobViews.get(id);
@@ -3909,19 +4068,19 @@ function handleClassFx(m) {
   } else if (m.cls === 'engineer') {
     const rad = m.radius || 6.5;
     audio.playSfx('classEngineer', { level: lv });
-    spawnRing(m.x, m.y, m.z, rad, 0x22d3ee, 0.75);
-    spawnRing(m.x, m.y + 0.08, m.z, rad * 0.62, 0x3b82f6, 0.58);
-    shockRing(m.x, m.y + 0.04, m.z, 0x67e8f9, 0.5, rad * 1.04, 0.48);
-    burst(m.x, m.y + 1.0, m.z, 0x22d3ee, 12, 5.4);
+    spawnRing(m.x, m.y, m.z, rad, FXC.main, 0.75);
+    spawnRing(m.x, m.y + 0.08, m.z, rad * 0.62, FXC.inner, 0.58);
+    shockRing(m.x, m.y + 0.04, m.z, FXC.accent, 0.5, rad * 1.04, 0.48);
+    burst(m.x, m.y + 1.0, m.z, FXC.spark, 12, 5.4);
     if (m.goldGain > 0) floatText('💰 回收 +' + m.goldGain + 'G', m.x, m.y + 2.7, m.z, '#fde047', false);
     const fromP = { x: m.x, y: m.y + 1.35, z: m.z };
     for (const id of m.towers || []) {
       const tv = towerViews.get(id);
       if (tv) {
         const tp = tv.group.position;
-        spawnElectricArc(fromP, { x: tp.x, y: tp.y + 2.0, z: tp.z }, 0x22d3ee);
-        shockRing(tp.x, tp.y + 0.15, tp.z, 0x22d3ee, 0.4, 1.85, 0.42);
-        burst(tp.x, tp.y + 2.1, tp.z, 0x67e8f9, 7, 3.4);
+        spawnElectricArc(fromP, { x: tp.x, y: tp.y + 2.0, z: tp.z }, FXC.main);
+        shockRing(tp.x, tp.y + 0.15, tp.z, FXC.main, 0.4, 1.85, 0.42);
+        burst(tp.x, tp.y + 2.1, tp.z, FXC.accent, 7, 3.4);
         floatText('⚡ +' + Math.round((m.haste || 0.5) * 100) + '% 攻速' + (m.dmgBonus > 0 ? ' · +' + Math.round(m.dmgBonus * 100) + '% 攻擊' : ''), tp.x, tp.y + 3.1, tp.z, '#22d3ee', false);
       }
     }
@@ -4049,6 +4208,240 @@ function bindRunTechEvents(root) {
     if (nd) { e.stopPropagation(); selectRunTechNode(nd.dataset.runnode); }
   });
 }
+
+// ==================== 🎭 職業外部成長 UI：等級／經驗／出征次數／武器造型庫／外部科技樹 ====================
+let classProgressData = null; // { cls: entryInfo }
+let myEquippedSkins = {};
+const cpEntry = (c) => (classProgressData && classProgressData[validClass(c)]) || classMetaEntryInfo(validClass(c), null);
+function mySkinOf(c) { c = validClass(c); return myEquippedSkins[c] || cpEntry(c).equippedWeaponSkin || defaultWeaponSkinId(c); }
+function applyClassProgress(m) {
+  if (!m || !m.classes) return;
+  classProgressData = m.classes;
+  if (m.equippedSkins) myEquippedSkins = { ...m.equippedSkins };
+  if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; if (typeof updateDiamondUI === 'function') updateDiamondUI(); }
+  if (avatar) applyAvatarWeaponSkins(avatar, myEquippedSkins);
+  for (const k of Object.keys(previewCache)) delete previewCache[k];
+  if (m.skinResult) {
+    const r = m.skinResult;
+    showMsg(r.action === 'buy' ? '💎 已購買武器造型「' + r.name + '」' : r.action === 'claim' ? '🎁 已領取里程碑造型「' + r.name + '」' : '⚔️ 已換上武器造型「' + r.name + '」');
+    audio.playSfx && audio.playSfx('classEngineer', { level: 1 });
+  }
+  if (m.techResult) showMsg(m.techResult.action === 'reset' ? '🌲 已重置職業科技，返還 ' + m.techResult.refunded + ' 點' : '🌲 「' + m.techResult.name + '」提升到 ' + m.techResult.rank + ' 級');
+  renderClassUI();
+  renderClassMetaOverlay();
+}
+function applyRemoteWeaponSkins(id, skins, cls, single) {
+  const r = remotes.get(id);
+  if (!r) return;
+  if (skins) applyAvatarWeaponSkins(r.avatar, skins);
+  else if (single) { const c = validClass(cls || r.avatar.playerClass); applyAvatarWeaponSkins(r.avatar, { ...(r.avatar.weaponSkins || {}), [c]: single }); }
+}
+function classMetaCardExtraHtml(c) {
+  const e = cpEntry(c);
+  const skin = weaponSkinDef(c, e.equippedWeaponSkin);
+  const nodes = classMetaTechNodes(c);
+  const lit = nodes.filter((n) => (e.tech[n.id] || 0) > 0).length;
+  const spent = e.spentTechPoints;
+  return '<div class="cpMeta" data-cpmeta="' + c + '">'
+    + '<div class="cpLvRow"><b class="cpLv">Lv.' + e.level + '</b><span class="cpXpTxt">' + (e.maxLevel ? 'MAX' : e.curExp + ' / ' + e.nextExp + ' XP') + '</span><span class="cpUses">🚩 出征 ' + e.uses + ' 次</span></div>'
+    + '<div class="cpXpBar"><i style="width:' + Math.round(e.pct * 100) + '%"></i></div>'
+    + '<div class="cpSkinRow"><span class="cpSkinDot" style="background:' + skin.color + '"></span>武器造型：<b style="color:' + skin.color + '">' + esc(skin.name) + '</b></div>'
+    + '<div class="cpTechRow">🌲 外部科技：<b>' + lit + ' / ' + nodes.length + '</b> 節點 · 可用 <b class="cpPts">' + e.availableTechPoints + '</b> 點</div>'
+    + '<div class="cpBtns"><button type="button" class="cpBtn cpSkinBtn" data-cpskin="' + c + '">⚔️ 武器造型</button><button type="button" class="cpBtn cpTechBtn" data-cptech="' + c + '">🌲 職業科技樹</button></div>'
+    + '</div>';
+}
+// ---------- 彈出面板（武器造型庫 / 職業科技樹） ----------
+let cmOverlay = null, cmMode = null, cmCls = 'swordsman', cmSkinSel = null, cmTechSel = null, cmResetArm = 0;
+function ensureCmOverlay() {
+  if (cmOverlay) return cmOverlay;
+  cmOverlay = document.createElement('div');
+  cmOverlay.id = 'classMetaOverlay';
+  cmOverlay.className = 'classMetaOverlay hidden';
+  document.body.appendChild(cmOverlay);
+  cmOverlay.addEventListener('mousedown', (e) => e.stopPropagation());
+  cmOverlay.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target.closest('[data-cmclose]') || e.target === cmOverlay) { closeClassMetaOverlay(); return; }
+    const tab = e.target.closest('[data-cmtab]');
+    if (tab) { cmCls = validClass(tab.dataset.cmtab); cmSkinSel = null; cmTechSel = null; renderClassMetaOverlay(); return; }
+    const card = e.target.closest('[data-skin]');
+    if (card && !e.target.closest('button')) { cmSkinSel = card.dataset.skin; renderClassMetaOverlay(); return; }
+    const act = e.target.closest('[data-wskinact]');
+    if (act) { send({ type: 'class_skin_action', action: act.dataset.wskinact, cls: cmCls, skinId: act.dataset.sid }); return; }
+    const nd = e.target.closest('[data-cmnode]');
+    if (nd) { cmTechSel = nd.dataset.cmnode; renderClassMetaOverlay(); return; } // 點節點只選取檢視
+    const up = e.target.closest('[data-cmup]');
+    if (up) { send({ type: 'class_meta_tech', action: 'upgrade', cls: cmCls, nodeId: up.dataset.cmup }); return; }
+    const rs = e.target.closest('[data-cmreset]');
+    if (rs) {
+      if (performance.now() > cmResetArm) { cmResetArm = performance.now() + 3000; rs.textContent = '⚠ 再按一次確認重置'; rs.classList.add('arm'); return; }
+      cmResetArm = 0; send({ type: 'class_meta_tech', action: 'reset', cls: cmCls }); return;
+    }
+    const pick = e.target.closest('[data-skinpick]');
+    if (pick) { cmSkinSel = pick.dataset.skinpick; renderClassMetaOverlay(); }
+  });
+  return cmOverlay;
+}
+function openClassMetaOverlay(mode, cls) {
+  ensureCmOverlay();
+  cmMode = mode; cmCls = validClass(cls); cmSkinSel = null; cmTechSel = null; cmResetArm = 0;
+  clearHeldButtons();
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  send({ type: 'class_meta_get' });
+  renderClassMetaOverlay();
+  cmOverlay.classList.remove('hidden');
+}
+function closeClassMetaOverlay() { if (cmOverlay) cmOverlay.classList.add('hidden'); cmMode = null; }
+const classMetaOverlayOpen = () => !!cmOverlay && !cmOverlay.classList.contains('hidden');
+function cmTabsHtml() {
+  return '<div class="cmTabs">' + CLASS_IDS.map((c) => { const d = CLASS_DEFS[c]; const e = cpEntry(c); return '<button type="button" class="cmTab' + (c === cmCls ? ' active' : '') + '" data-cmtab="' + c + '" style="--cc:' + d.color + '">' + d.icon + ' ' + d.name + ' <small>Lv.' + e.level + '</small></button>'; }).join('') + '</div>';
+}
+let cmPreviewRenderer = null;
+function skinPreviewCanvas(cls, skinId, w = 220, h = 200) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h; c.className = 'cmPrevCanvas';
+  try {
+    if (!cmPreviewRenderer) cmPreviewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    cmPreviewRenderer.setSize(w, h, false);
+    const sc = new THREE.Scene();
+    sc.add(new THREE.AmbientLight(0xffffff, 0.95));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.2); dl.position.set(2, 4, 3); sc.add(dl);
+    const wp = makeClassWeapon(cls, skinId);
+    const sh = cls === 'shieldbearer';
+    wp.rotation.set(sh ? 0 : -0.25, sh ? -0.35 : 0.9, sh ? 0 : -0.9);
+    sc.add(wp);
+    const cam = new THREE.PerspectiveCamera(38, w / h, 0.1, 50);
+    cam.position.set(sh ? 0 : 0.15, sh ? 0.05 : 0.45, sh ? 2.0 : 2.5);
+    cam.lookAt(0, 0, sh ? 0.2 : 0.6);
+    cmPreviewRenderer.render(sc, cam);
+    c.getContext('2d').drawImage(cmPreviewRenderer.domElement, 0, 0);
+  } catch (e) { /* 預覽失敗不影響功能 */ }
+  return c;
+}
+const SRC_LABEL = { default: '基礎預設', milestone: '🎁 免費里程碑', diamond: '💎 鑽石商店', bundle: '🎀 禮包' };
+function skinLibraryHtml() {
+  const c = cmCls, e = cpEntry(c);
+  const list = CLASS_WEAPON_SKINS[c];
+  if (!cmSkinSel || !list.some((s) => s.id === cmSkinSel)) cmSkinSel = e.equippedWeaponSkin;
+  const cards = list.map((s) => {
+    const owned = e.weaponSkins.includes(s.id);
+    const equipped = e.equippedWeaponSkin === s.id;
+    const met = milestoneMet(s, e);
+    const state = equipped ? '裝備中' : owned ? '已擁有' : s.source === 'milestone' ? (met ? '可領取' : '未達成') : '💎 ' + s.price;
+    return '<div class="cmSkinCard' + (cmSkinSel === s.id ? ' sel' : '') + (equipped ? ' equipped' : '') + '" data-skin="' + s.id + '" style="--sc:' + s.color + '">'
+      + '<div class="cmSkinIco" data-skinprev="' + s.id + '"></div>'
+      + '<div class="cmSkinName" style="color:' + s.color + '">' + esc(s.name) + '</div>'
+      + '<div class="cmSkinSrc">' + SRC_LABEL[s.source] + (s.bundleEligible ? ' · 🎀 可入禮包' : '') + '</div>'
+      + '<div class="cmSkinState' + (equipped ? ' eq' : owned ? ' own' : '') + '">' + state + '</div></div>';
+  }).join('');
+  const s = list.find((x) => x.id === cmSkinSel);
+  const owned = e.weaponSkins.includes(s.id);
+  const equipped = e.equippedWeaponSkin === s.id;
+  let btn = '';
+  if (equipped) btn = '<button type="button" class="cmActBtn" disabled>✔ 裝備中</button>';
+  else if (owned) btn = '<button type="button" class="cmActBtn" data-wskinact="equip" data-sid="' + s.id + '">⚔️ 裝備此造型</button>';
+  else if (s.source === 'milestone') {
+    const met = milestoneMet(s, e);
+    btn = '<button type="button" class="cmActBtn claim" data-wskinact="claim" data-sid="' + s.id + '"' + (met ? '' : ' disabled') + '>🎁 ' + (met ? '免費領取' : '尚未達成') + '</button>';
+  } else btn = '<button type="button" class="cmActBtn buy" data-wskinact="buy" data-sid="' + s.id + '"' + ((meta.diamonds || 0) >= s.price ? '' : ' disabled') + '>💎 購買（' + s.price + ' 鑽石）</button>';
+  let cond = '';
+  if (s.source === 'milestone') cond = '解鎖條件：' + esc(s.milestoneText || '') + '（目前出征 ' + e.uses + ' 次 · Lv.' + e.level + '）';
+  else if (s.source === 'diamond') cond = '鑽石商店購買 · 可加入之後的主城商店精選禮包';
+  else cond = '職業基礎武器造型';
+  return '<div class="cmSkinLayout"><div class="cmSkinGrid">' + cards + '</div>'
+    + '<div class="cmSkinDetail" style="--sc:' + s.color + '"><div class="cmDetailPrev" data-skindetail="' + s.id + '"></div>'
+    + '<h3 style="color:' + s.color + '">' + esc(s.name) + '</h3><div class="cmSkinSrc">' + SRC_LABEL[s.source] + '</div>'
+    + '<p class="cmCond">' + cond + '</p><p class="cmCond small">換上後 3D 手持武器外型與技能特效顏色會立即改變，其他玩家也看得到。</p>' + btn + '</div></div>';
+}
+function classTechTreeHtml() {
+  const c = cmCls, e = cpEntry(c);
+  const tree = CLASS_META_TECH_TREES[c];
+  const tech = e.tech || {};
+  const avail = e.availableTechPoints;
+  const all = classMetaTechNodes(c);
+  if (!cmTechSel || !all.some((n) => n.id === cmTechSel)) cmTechSel = tree.a[0].id;
+  const info = {};
+  for (const n of all) {
+    const r = tech[n.id] || 0;
+    let state = 'ok', note = '';
+    if (n.branch !== 'u' && n.tier > 1) { const prev = tree[n.branch][n.tier - 2]; if (!((tech[prev.id] || 0) >= 1)) { state = 'locked'; note = '🔒 需先學習「' + prev.name + '」'; } }
+    if (n.branch === 'u') { const t3 = (tech[tree.a[2].id] || 0) + (tech[tree.b[2].id] || 0); if (t3 < 2) { state = 'locked'; note = '🔒 需第 3 層累計投入 2 級（目前 ' + t3 + '）'; } }
+    if (state === 'ok' && r >= n.maxRank) { state = 'maxed'; note = '★ 已滿級'; }
+    else if (state === 'ok' && avail < n.cost) { state = 'poor'; note = '✨ 科技點不足'; }
+    else if (state === 'ok') note = r > 0 ? '可升級 ▲（按下方升級鈕）' : '可學習 ▲（按下方學習鈕）';
+    info[n.id] = { n, r, state, note };
+  }
+  const X = { 1: 130, 2: 380, 3: 630, 4: 875 };
+  const YT = 340, YB = 760;
+  const pos = {};
+  for (let i = 0; i < 3; i++) { pos[tree.a[i].id] = [X[i + 1], YT]; pos[tree.b[i].id] = [X[i + 1], YB]; }
+  pos[tree.ult.id] = [X[4], 550];
+  const ring = (frac, size) => { const rr = size / 2 - 5, cc = 2 * Math.PI * rr, cx = size / 2; return '<svg class="rtRing" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true"><circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" class="rtRingBg"/>' + (frac > 0 ? '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" class="rtRingFg" stroke-dasharray="' + (cc * Math.min(1, frac)).toFixed(2) + ' ' + cc.toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cx + ')"/>' : '') + '</svg>'; };
+  const nodeHtml = (n, tag) => {
+    const { r, state } = info[n.id];
+    const size = n.tier === 4 ? 76 : 62;
+    const [x, y] = pos[n.id];
+    return '<button type="button" class="rtNode ttRn cmNode t' + n.tier + ' ' + (n.branch !== 'u' && n.tier > 1 ? 'rtBranch' : 'rtMain') + ' ' + state + (r > 0 ? ' lit' : '') + (cmTechSel === n.id ? ' sel' : '') + '" data-cmnode="' + n.id + '" style="left:' + (x / 10) + '%;top:' + (y / 10) + '%" title="' + esc(n.name) + '：' + esc(n.desc) + '（點選查看，按下方按鈕升級）">'
+      + '<span class="rtBadge" style="width:' + size + 'px;height:' + size + 'px">' + (n.tier === 4 ? '<span class="ttHalo"></span>' : '') + ring(r / n.maxRank, size)
+      + (n.branch !== 'u' && n.tier > 1 ? '<span class="rtShape rtDiamond"></span>' : '<span class="rtShape rtCircle"></span>')
+      + '<span class="rtIco">' + n.icon + (state === 'locked' ? '<span class="ttLockIco">🔒</span>' : '') + '</span>' + (cmTechSel === n.id ? '<span class="rtSelRing"></span>' : '') + '</span>'
+      + '<span class="rtTag">' + tag + '</span><span class="rtName">' + esc(n.name) + '</span><span class="rtLv' + (r > 0 ? ' on' : '') + '">' + r + '/' + n.maxRank + '</span></button>';
+  };
+  const lit = (cond, d) => cond ? '<path d="' + d + '" class="rtLinkGlow"/><path d="' + d + '" class="rtLinkLit"/>' : '<path d="' + d + '" class="rtLinkDim"/>';
+  const R = (t) => tech[t] || 0;
+  let links = '';
+  for (const b of ['a', 'b']) {
+    const y = b === 'a' ? YT : YB;
+    links += lit(R(tree[b][0].id) > 0, 'M' + (X[1] + 38) + ' ' + y + ' H' + (X[2] - 38));
+    links += lit(R(tree[b][1].id) > 0, 'M' + (X[2] + 38) + ' ' + y + ' H' + (X[3] - 38));
+    links += lit(R(tree[b][2].id) > 0, 'M' + (X[3] + 38) + ' ' + y + ' C' + 740 + ' ' + y + ' ' + 770 + ' 550 ' + (X[4] - 45) + ' 550');
+  }
+  const chip = (x, title, sub) => '<div class="ttTierChip ttTierChipH" style="left:' + (x / 10) + '%"><b>' + title + '</b><small>' + sub + '</small></div>';
+  const color = CLASS_DEFS[c].color;
+  const canvas = '<div class="rtCanvas ttCanvas ttCanvasH cmCanvas" style="--cc:' + color + '">'
+    + chip(X[1], '第 1 層 · 基礎', '各 0～3 級') + chip(X[2], '第 2 層 · 進階', '需前一層') + chip(X[3], '第 3 層 · 流派核心', '需前一層') + chip(X[4], '終極強化', '耗 2 點')
+    + '<div class="cmLane cmLaneA" style="top:' + (YT / 10 - 13) + '%">' + tree.aName + '</div><div class="cmLane cmLaneB" style="top:' + (YB / 10 + 12) + '%">' + tree.bName + '</div>'
+    + '<svg class="rtLinks" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">' + links + '</svg>'
+    + tree.a.map((n, i) => nodeHtml(n, '流派 A · 第 ' + (i + 1) + ' 層')).join('') + tree.b.map((n, i) => nodeHtml(n, '流派 B · 第 ' + (i + 1) + ' 層')).join('') + nodeHtml(tree.ult, '終極')
+    + '</div>';
+  const sel = info[cmTechSel], sn = sel.n;
+  let upBtn;
+  if (sel.state === 'maxed') upBtn = '<button type="button" class="rtUpBtn" disabled>★ 已滿級</button>';
+  else if (sel.state === 'locked') upBtn = '<button type="button" class="rtUpBtn" disabled>' + sel.note + '</button>';
+  else if (sel.state === 'poor') upBtn = '<button type="button" class="rtUpBtn" disabled>✨ 科技點不足<small>需要 ' + sn.cost + ' 點</small></button>';
+  else upBtn = '<button type="button" class="rtUpBtn ttUp" data-cmup="' + sn.id + '">⬆ ' + (sel.r > 0 ? '升級' : '學習') + '（' + sn.cost + ' 點）</button>';
+  const b = computeClassMetaBonus(c, tech);
+  const labels = { dmg: '傷害', crit: '暴擊率', rangeAdd: '距離 +格', halfAngleAdd: '扇形半角 +°', cdReduce: '冷卻縮減', heal: '回血 HP', radiusAdd: '半徑 +格', rootAdd: '定身 +秒', passiveReduce: '受傷減免', shieldReduce: '盾擊減傷', hasteAdd: '塔攻速加成', durationAdd: '持續 +秒', towerDmg: '塔攻擊力' };
+  const pctKeys = ['dmg', 'crit', 'cdReduce', 'passiveReduce', 'shieldReduce', 'hasteAdd', 'towerDmg'];
+  const lines = Object.keys(labels).filter((k) => b[k] > 0).map((k) => labels[k] + ' ' + (pctKeys.includes(k) ? '+' + Math.round(b[k] * 100) + '%' : '+' + (+b[k].toFixed(2))));
+  return canvas
+    + '<div class="rtBar ttBar cmBar"><div class="rtSelInfo"><span class="rtSelBadge">' + sn.icon + '</span><div class="rtSelTxt"><b>' + esc(sn.name) + '</b> <small>' + (sn.branch === 'u' ? '終極強化' : '流派 ' + sn.branch.toUpperCase() + ' · 第 ' + sn.tier + ' 層') + ' · ' + sel.r + '/' + sn.maxRank + '</small>'
+    + '<div class="rtCur"><span class="rtLbl">效果</span><span class="rtStat">' + esc(sn.desc) + '</span></div>'
+    + '<div class="rtNxt"><span class="rtLbl">狀態</span><span class="ttSelNote ' + sel.state + '">' + sel.note + '</span></div></div></div>'
+    + '<div class="rtBarRight"><span class="cmPtsChip">✨ 可用科技點 <b>' + avail + '</b></span>' + upBtn + '<button type="button" class="cmResetBtn" data-cmreset' + (e.spentTechPoints ? '' : ' disabled') + '>↺ 重置科技點</button></div></div>'
+    + '<div class="ttSummary cmSummary">' + (b.active ? '📜 目前生效：' + lines.map(esc).join('、') : '📜 尚未投入科技點：點選節點查看詳情，再按「⬆ 學習／升級」才會消耗科技點。職業每升 1 級獲得 1 點。') + '</div>';
+}
+function renderClassMetaOverlay() {
+  if (!cmOverlay || !cmMode) return;
+  const d = CLASS_DEFS[cmCls], e = cpEntry(cmCls);
+  const title = cmMode === 'skins' ? '⚔️ 武器造型庫' : '🌲 職業外部科技樹';
+  cmOverlay.innerHTML = '<div class="cmCard" style="--cc:' + d.color + '"><div class="classHead"><h2>' + title + ' <small class="cmSub">' + d.icon + ' ' + d.name + ' · Lv.' + e.level + ' · 🚩 出征 ' + e.uses + ' 次</small></h2>'
+    + '<span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span><button type="button" class="clsClose" data-cmclose>✕</button></div>'
+    + cmTabsHtml() + (cmMode === 'skins' ? skinLibraryHtml() : classTechTreeHtml())
+    + '<p class="clsHint small">' + (cmMode === 'skins' ? '點選造型卡查看 · 里程碑造型免費領取 · 鑽石造型購買後可裝備' : '點選節點只會選取查看，按「⬆ 學習／升級」才會升級 · 兩條流派可同時發展') + ' · <kbd>Esc</kbd> 關閉</p></div>';
+  for (const el of cmOverlay.querySelectorAll('[data-skinprev]')) el.appendChild(skinPreviewCanvas(cmCls, el.dataset.skinprev, 170, 140));
+  for (const el of cmOverlay.querySelectorAll('[data-skindetail]')) el.appendChild(skinPreviewCanvas(cmCls, el.dataset.skindetail, 230, 210));
+}
+function bindClassMetaButtons(root) {
+  if (!root || root._cmBound) return;
+  root._cmBound = true;
+  root.addEventListener('click', (e) => {
+    const sb = e.target.closest('[data-cpskin]');
+    if (sb) { e.stopPropagation(); openClassMetaOverlay('skins', sb.dataset.cpskin); return; }
+    const tb = e.target.closest('[data-cptech]');
+    if (tb) { e.stopPropagation(); openClassMetaOverlay('tech', tb.dataset.cptech); }
+  });
+}
 // ---------- 大廳／主城：職業選擇面板 ----------
 function classStatLines(cls, lv) {
   const st = classSkillStats(cls, lv);
@@ -4069,7 +4462,7 @@ function classCardsHtml(mode) {
       : '<button type="button" class="clsBtn" data-clspick="' + c + '">選擇' + d.name + '</button>';
     return '<div class="clsCard' + (sel ? ' sel' : '') + '" style="--cc:' + d.color + '" data-cls="' + c + '"><div class="clsIco">' + d.icon + '</div><h3>' + d.name + '</h3>'
       + '<div class="clsWpn">專屬武器：' + d.weapon + '</div><p>' + d.desc + '</p><ul>' + classStatLines(c, 1).map((x) => '<li>' + x + '</li>').join('') + '</ul>'
-      + '<div class="clsPrev" data-clsprev="' + c + '"></div>' + btn + '</div>';
+      + '<div class="clsPrev" data-clsprev="' + c + '"></div>' + classMetaCardExtraHtml(c) + btn + '</div>';
   }).join('');
 }
 let classPanelEl = null;
@@ -4081,6 +4474,7 @@ function ensureClassPanel() {
   document.body.appendChild(classPanelEl);
   classPanelEl.addEventListener('mousedown', (e) => e.stopPropagation());
   bindRunTechEvents(classPanelEl);
+  bindClassMetaButtons(classPanelEl);
   classPanelEl.addEventListener('click', (e) => {
     e.stopPropagation();
     const pick = e.target.closest('[data-clspick]');
@@ -4151,13 +4545,14 @@ function classPreviewCanvas(cls) {
   const c = document.createElement('canvas');
   c.width = 180; c.height = 120; c.className = 'clsPrevCanvas';
   try {
-    if (previewCache[cls]) { c.getContext('2d').drawImage(previewCache[cls], 0, 0); return c; }
+    const pk = cls + '|' + mySkinOf(cls);
+    if (previewCache[pk]) { c.getContext('2d').drawImage(previewCache[pk], 0, 0); return c; }
     if (!previewRenderer) previewRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     previewRenderer.setSize(180, 120, false);
     const sc = new THREE.Scene();
     sc.add(new THREE.AmbientLight(0xffffff, 0.9));
     const dl = new THREE.DirectionalLight(0xffffff, 1.2); dl.position.set(2, 4, 3); sc.add(dl);
-    const w = makeClassWeapon(cls);
+    const w = makeClassWeapon(cls, mySkinOf(cls));
     w.rotation.set(cls === 'shieldbearer' ? 0 : -0.25, cls === 'shieldbearer' ? 0 : 0.9, cls === 'shieldbearer' ? 0 : -0.9);
     sc.add(w);
     const cam = new THREE.PerspectiveCamera(38, 180 / 120, 0.1, 50);
@@ -4166,7 +4561,7 @@ function classPreviewCanvas(cls) {
     previewRenderer.render(sc, cam);
     c.getContext('2d').drawImage(previewRenderer.domElement, 0, 0);
     const cp = document.createElement('canvas'); cp.width = 180; cp.height = 120; cp.getContext('2d').drawImage(c, 0, 0);
-    previewCache[cls] = cp;
+    previewCache[pk] = cp;
   } catch (e) { /* 預覽失敗不影響功能 */ }
   return c;
 }
@@ -4433,6 +4828,7 @@ function handle(m) {
       me.spawn.copy(me.pos);
       avatar = makePlayer(self.name, self.id, true);
       me.playerClass = validClass(self.playerClass);
+      if (self.equippedSkins) { myEquippedSkins = { ...self.equippedSkins }; applyAvatarWeaponSkins(avatar, myEquippedSkins); }
       if (self.classLevels) me.classLevels = { ...me.classLevels, ...self.classLevels };
       if (self.classTech) me.classTech = normalizeClassTech(self.classTech);
       setAvatarClass(avatar, me.playerClass);
@@ -4700,9 +5096,19 @@ function handle(m) {
     case 'upgrade_rejected': showMsg(m.reason); if (m.quick || pendingQuickUpgrade) { pendingQuickUpgrade = false; showQuickUpgradeFloat('⬆️ ' + m.reason, true); audio.playSfx('buildReject'); } break;
     case 'equip_rejected': case 'sell_rejected': showMsg(m.reason); break;
     case 'class_state': applyClassState(m); break;
+    case 'class_progress': applyClassProgress(m); break;
+    case 'class_skin_rejected': case 'class_meta_tech_rejected': showMsg('⚠️ ' + m.reason); break;
+    case 'class_meta_levelup': showMsg('🎉 ' + m.name + ' 職業提升到 Lv.' + m.level + '！獲得 ' + m.techPointsGained + ' 點職業科技點', 3500); break;
+    case 'class_sortie': showMsg('🚩 出征！' + CLASS_DEFS[validClass(m.cls)].name + ' 出征次數 +1（累計 ' + m.uses + ' 次）', 3000); break;
+    case 'player_weapon_skin': {
+      if (m.id === me.id) { if (m.equippedSkins) { myEquippedSkins = { ...m.equippedSkins }; if (avatar) applyAvatarWeaponSkins(avatar, myEquippedSkins); } }
+      else applyRemoteWeaponSkins(m.id, m.equippedSkins, m.playerClass, m.equippedWeaponSkin);
+      break;
+    }
+    case 'hub_swing_fx': handleHubSwingFx(m); break;
     case 'player_class': {
       if (m.id === me.id) { me.playerClass = validClass(m.playerClass); if (avatar) setAvatarClass(avatar, me.playerClass); renderClassUI(); updateHud(); }
-      else { const r = remotes.get(m.id); if (r) setAvatarClass(r.avatar, m.playerClass); }
+      else { const r = remotes.get(m.id); if (r) { setAvatarClass(r.avatar, m.playerClass); if (m.equippedWeaponSkin) applyRemoteWeaponSkins(m.id, null, m.playerClass, m.equippedWeaponSkin); } }
       break;
     }
     case 'class_rejected': showMsg('🔒 ' + m.reason); break;
@@ -5675,6 +6081,7 @@ function upsertRemote(p) {
   if (r.weapon !== p.weapon) { r.weapon = p.weapon; setWeaponVisible(r.avatar, p.weapon); }
   if (p.playerClass && r.avatar.playerClass !== p.playerClass) setAvatarClass(r.avatar, p.playerClass);
   r.avatar.group.visible = p.hp > 0;
+  if (p.equippedSkins) applyAvatarWeaponSkins(r.avatar, p.equippedSkins);
   if (p.mounted) { const b = ensureMountMesh(r.avatar, p.mountId || 'sky_bird'); b.group.visible = true; }
   else if (r.avatar.bird) r.avatar.bird.group.visible = false;
   r.mounted = !!p.mounted;
@@ -6029,6 +6436,7 @@ function setLobbyTab(t) {
   $('lobbyErr').textContent = '';
 }
 for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click', () => setLobbyTab(b.dataset.tab));
+bindClassMetaButtons(lobbyEl);
 lobbyEl.addEventListener('click', (e) => { const pick = e.target.closest('[data-clspick]'); if (pick) { e.stopPropagation(); selectClassRequest(pick.dataset.clspick); } });
 function renderLobby() {
   if (!lobbyEl) return;
@@ -8255,9 +8663,8 @@ function renderInventory() {
     bodyHtml = '<h3>' + (runLocked ? '⚙️ 當局武器科技樹' : '🎭 職業選擇') + ' <span class="n">' + cur.icon + ' 目前職業：' + cur.name + '</span></h3>'
       + '<p class="clsHint">' + (inCombat ? '用金幣強化本場選定職業的武器科技（主技能＋兩條分支），升級後立刻套用（每場從頭開始）。' : runLocked ? '🔒 本場職業分工已鎖定；當局武器科技樹只能在關卡戰鬥中使用金幣升級。' : '在主城選擇你的職業，出征進入關卡後本場鎖定；當局武器科技樹在關卡戰鬥中用金幣升級。') + ' 快捷鍵 <kbd>1</kbd> 職業武器 · <kbd>2</kbd> 🔨 升級錘（對著防禦塔左鍵敲擊直接升級） · <kbd>R</kbd> 開啟科技樹</p>'
       + '<div class="' + (runLocked ? 'invRunTreeWrap' : 'clsGrid invClsGrid') + '">' + (runLocked ? runTechTreeHtml() : classCardsHtml('pick')) + '</div>'
-      + '<h3>💎 舊武器收藏 <span class="n">' + weapons.length + '</span></h3><div class="invList">'
-      + (weapons.length ? weapons.map((it) => itemRow(it, null, '')).join('') : '<div class="invEmpty">沒有舊武器收藏（舊武器已停用，賣掉可獲得 💎 鑽石）</div>') + '</div>'
-      + '<div class="invFoot"><span>💎 賣掉舊武器收藏可獲得鑽石，回大廳升級角色科技樹與買造型</span></div>';
+      + (runLocked ? '<div class="cpRunBar"><span>🎭 外部職業成長（跨局保留）</span>' + CLASS_IDS.map((c) => '<button type="button" class="cpBtn cpSkinBtn" data-cpskin="' + c + '">⚔️ ' + CLASS_DEFS[c].name + '造型</button><button type="button" class="cpBtn cpTechBtn" data-cptech="' + c + '">🌲 ' + CLASS_DEFS[c].name + '科技</button>').join('') + '</div>' : '')
+      + (weapons.length ? '<div class="invFoot legacyWeapons"><span>💎 你仍有 ' + weapons.length + ' 件舊版武器</span><button class="sellAllBtn" data-act="sellall">一鍵賣出舊武器換鑽石</button></div>' : '');
   } else {
     const towerStrip = '<div class="invTowerStrip">' + slots.map((tk, i) => {
       const def = TOWER_DEFS[tk];
@@ -8269,11 +8676,11 @@ function renderInventory() {
   }
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
     + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span><span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span>'
-    + (invTab === 'equip' && weapons.length ? '<button class="sellAllBtn" data-act="sellall">一鍵賣出舊武器收藏</button>' : '')
     + '<span class="invClose"><kbd>I</kbd><kbd>Esc</kbd></span><button type="button" class="invCloseBtn" data-act="close" title="關閉背包">✕</button></div></div>'
     + tabBar + bodyHtml + '</div>';
 }
 bindRunTechEvents(invEl);
+bindClassMetaButtons(invEl);
 invEl.addEventListener('click', (e) => {
   const cu = e.target.closest('[data-clsup]');
   if (cu) { send({ type: 'upgrade_class_skill', cls: cu.dataset.clsup }); return; }
@@ -8425,6 +8832,7 @@ function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
   if (seedPanelOpen) { closeSeedPanel(); escJustClosedInv = performance.now(); return; }
   if (!$('harvestModal').classList.contains('hidden')) { hideHarvestModal(); escJustClosedInv = performance.now(); return; }
+  if (classMetaOverlayOpen()) { closeClassMetaOverlay(); escJustClosedInv = performance.now(); return; }
   if (classPanelOpen()) { closeClassPanel(); escJustClosedInv = performance.now(); return; }
   if (tradeOpen) { cancelActiveTrade(); escJustClosedInv = performance.now(); return; }
   if (playerProfileOpen) { closePlayerProfile(); escJustClosedInv = performance.now(); return; }

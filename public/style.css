@@ -4013,3 +4013,75 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
   .waveDraftCards { grid-template-columns: 1fr; }
   .waveDraftCard { min-height: auto; }
 }
+
+/* ===== 🎭 職業外部成長：職業卡片資訊、武器造型庫、外部科技樹 ===== */
+.invCard:has(.cpMeta) { width: min(1120px, 96vw); }
+.classCard:has(.cpMeta) { width: min(1120px, 96vw) !important; }
+.clsCard:has(.cpMeta) { padding: 8px 10px; gap: 4px; }
+.clsCard:has(.cpMeta) p { min-height: 0; font-size: 12px; }
+.clsCard:has(.cpMeta) ul { margin: 2px 0; font-size: 12px; }
+.clsCard:has(.cpMeta) .clsPrevCanvas { width: 120px !important; height: 76px !important; }
+.clsCard:has(.cpMeta) .clsIco { font-size: 26px; }
+.clsCard:has(.cpMeta) h3 { font-size: 19px; }
+.cpMeta { text-align: left; background: rgba(2, 6, 23, .55); border: 1px solid rgba(148,163,184,.28); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #e2e8f0; }
+.cpLvRow { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cpLv { color: #fde047; font-size: 14px; }
+.cpXpTxt { color: #cbd5e1; flex: 1; }
+.cpUses { color: #fcd34d; }
+.cpXpBar { height: 7px; border-radius: 4px; background: rgba(51,65,85,.9); overflow: hidden; }
+.cpXpBar i { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #a78bfa); }
+.cpSkinRow, .cpTechRow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cpSkinDot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; box-shadow: 0 0 6px currentColor; }
+.cpPts { color: #86efac; }
+.cpBtns { display: flex; gap: 6px; }
+.cpBtn { flex: 1; padding: 5px 4px; border-radius: 7px; border: 1px solid rgba(255,255,255,.25); font-weight: 700; font-size: 12px; cursor: pointer; color: #fff; white-space: nowrap; }
+.cpSkinBtn { background: linear-gradient(180deg, #7c3aed, #5b21b6); }
+.cpTechBtn { background: linear-gradient(180deg, #059669, #065f46); }
+.cpBtn:hover { filter: brightness(1.15); }
+.cpRunBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
+.cpRunBar .cpBtn { flex: 0 0 auto; padding: 4px 8px; }
+.legacyWeapons { display: flex; gap: 10px; align-items: center; }
+.classMetaOverlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 23, .62); }
+.classMetaOverlay.hidden { display: none; }
+.cmCard { width: min(1120px, 96vw); max-height: 94vh; overflow: auto; background: linear-gradient(160deg, #0f172a, #1e293b); border: 2px solid var(--cc, #38bdf8); border-radius: 14px; padding: 12px 18px 10px; color: #e2e8f0; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.cmSub { font-size: 14px; color: #cbd5e1; font-weight: 600; margin-left: 8px; }
+.cmTabs { display: flex; gap: 8px; margin: 8px 0; }
+.cmTab { padding: 6px 14px; border-radius: 8px; border: 2px solid #334155; background: #1e293b; color: #e2e8f0; font-weight: 700; cursor: pointer; }
+.cmTab.active { border-color: var(--cc); color: var(--cc); box-shadow: 0 0 12px color-mix(in srgb, var(--cc) 45%, transparent); }
+.cmSkinLayout { display: grid; grid-template-columns: 1fr 270px; gap: 14px; }
+.cmSkinGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.cmSkinCard { background: rgba(15, 23, 42, .85); border: 2px solid #334155; border-left: 5px solid var(--sc); border-radius: 10px; padding: 6px 10px; cursor: pointer; display: grid; grid-template-columns: 124px 1fr; grid-template-rows: auto auto auto; column-gap: 8px; align-items: center; }
+.cmSkinCard.sel { border-color: var(--sc); box-shadow: 0 0 0 2px var(--sc); }
+.cmSkinCard.equipped { background: rgba(30, 41, 59, .95); }
+.cmSkinIco { grid-row: 1 / 4; display: flex; justify-content: center; }
+.cmPrevCanvas { display: block; }
+.cmSkinName { font-weight: 800; font-size: 16px; }
+.cmSkinSrc { font-size: 12px; color: #cbd5e1; }
+.cmSkinState { font-size: 12px; font-weight: 700; color: #fcd34d; }
+.cmSkinState.eq { color: #86efac; }
+.cmSkinState.own { color: #93c5fd; }
+.cmSkinDetail { background: rgba(2, 6, 23, .55); border: 2px solid var(--sc); border-radius: 12px; padding: 8px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.cmSkinDetail h3 { margin: 2px 0; font-size: 20px; }
+.cmCond { margin: 2px 0; font-size: 13px; color: #e2e8f0; }
+.cmCond.small { font-size: 11px; color: #94a3b8; }
+.cmActBtn { margin-top: auto; width: 100%; padding: 9px; border: 0; border-radius: 8px; font-weight: 800; font-size: 15px; cursor: pointer; background: var(--sc); color: #0f172a; }
+.cmActBtn.buy { background: #38bdf8; }
+.cmActBtn.claim { background: #22c55e; }
+.cmActBtn:disabled { background: #475569; color: #cbd5e1; cursor: default; }
+.rtCanvas.ttCanvas.cmCanvas { height: 340px !important; }
+.cmLane { position: absolute; left: 1%; font-size: 12px; font-weight: 800; color: var(--cc); background: rgba(2,6,23,.6); padding: 1px 6px; border-radius: 6px; z-index: 2; }
+.cmBar .rtBarRight { display: flex; align-items: center; gap: 8px; }
+.cmPtsChip { font-weight: 700; color: #fde68a; white-space: nowrap; }
+.cmResetBtn { padding: 8px 10px; border-radius: 8px; border: 1px solid #f87171; background: rgba(127, 29, 29, .7); color: #fecaca; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.cmResetBtn.arm { background: #dc2626; color: #fff; }
+.cmResetBtn:disabled { opacity: .45; cursor: default; }
+.cmNode .rtName { font-size: 12px; }
+.cmSkinGrid { grid-template-columns: repeat(4, 1fr); }
+.cmSkinCard { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 6px 6px 8px; }
+.cmSkinIco { display: flex; justify-content: center; }
+.cmSkinGrid { align-items: start; }
+.cmSkinCard { min-height: 230px; justify-content: flex-start; }
+.cmSkinIco { margin-top: 14px; }
+.invCard:has(.cpRunBar) { max-height: 96vh; }
+.cpRunBar { margin-top: 6px; }
+.invCard:has(.cpRunBar) .runTreeWrap .rtCanvas, .invCard:has(.cpRunBar) .rtCanvas { max-height: 250px; }

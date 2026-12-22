@@ -3474,3 +3474,302 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .mlvTowerSec .mlvHint { margin-top: 1px; line-height: 1.3; }
 .ttCanvasH .ttVsChipH { top: 55.5%; }
 .ttCanvasH .ttVsChipH { display: none; }
+
+
+/* ================= 20261223a 📘 戰術與科技：放大攜帶塔槽、修徽章重疊、新增防禦塔科技樹頁籤 ================= */
+.ttTabBadge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #1c1917; font-size: 11.5px; font-weight: 900;
+  box-shadow: 0 0 10px rgba(251, 191, 36, .65), inset 0 1px 0 rgba(255, 255, 255, .6);
+  vertical-align: middle;
+}
+.lobbyTab.active .ttTabBadge {
+  box-shadow: 0 0 12px rgba(253, 224, 71, .85), 0 0 0 1.5px rgba(255, 255, 255, .45);
+}
+
+/* 戰術與科技頁寬版排版，讓 3 格攜帶槽、塔卡片與 13 座塔科技樹在 1280×720 寬敞無壓迫 */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="loadout"]:not(.hidden)),
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) {
+  width: min(1080px, 95vw);
+  max-height: 94vh;
+  padding: 14px 20px 12px;
+}
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="loadout"]:not(.hidden)) .lobbyHead,
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) .lobbyHead {
+  margin-bottom: 6px;
+}
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="loadout"]:not(.hidden)) .lobbyTabs,
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) .lobbyTabs {
+  margin: 4px 0 10px;
+}
+
+/* 頂部 3 格放大攜帶塔欄位（建造槽 [1]/[2]/[3]） */
+.loadoutSlots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.loadoutSlot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px 11px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--tc, #38bdf8) 52%, rgba(148, 163, 184, .35));
+  background: linear-gradient(155deg, color-mix(in srgb, var(--tc, #38bdf8) 14%, rgba(15, 23, 42, .92)), rgba(15, 23, 42, .94));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .08);
+  color: #f8fafc;
+  text-align: left;
+  transition: transform .12s ease, border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.loadoutSlot.filled {
+  cursor: pointer;
+}
+.loadoutSlot.filled:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #f87171;
+  box-shadow: 0 8px 22px rgba(248, 113, 113, .22), inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+.loadoutSlot.filled:hover:not(:disabled) .lsRemove {
+  background: rgba(239, 68, 68, .28);
+  border-color: rgba(248, 113, 113, .75);
+  color: #fecaca;
+}
+.loadoutSlot.empty {
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, .42);
+  background: rgba(15, 23, 42, .52);
+  box-shadow: none;
+  opacity: .86;
+  cursor: default;
+}
+.loadoutSlot .lsTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.loadoutSlot .lsKey {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #bae6fd;
+  letter-spacing: .02em;
+}
+.loadoutSlot .lsRemove {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #cbd5e1;
+  background: rgba(51, 65, 85, .65);
+  border: 1px solid rgba(148, 163, 184, .35);
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.loadoutSlot .lsEmptyTag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #94a3b8;
+  background: rgba(30, 41, 59, .75);
+  border: 1px dashed rgba(148, 163, 184, .35);
+}
+.loadoutSlot .lsBody {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.loadoutSlot .lsIcoSvg {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  border-radius: 13px;
+}
+.loadoutSlot .lsIcoEmpty {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 800;
+  color: #64748b;
+  border: 1.5px dashed rgba(148, 163, 184, .35);
+  background: rgba(30, 41, 59, .45);
+}
+.loadoutSlot .lsTxt {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.loadoutSlot .lsTxt b {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loadoutSlot .lsMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.loadoutSlot .lsCost {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde047;
+}
+.loadoutSlot .lsMetaLv {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: #fde68a;
+  background: rgba(120, 53, 15, .6);
+  border: 1px solid rgba(251, 191, 36, .62);
+}
+.loadoutSlot .lsEmptyHint {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+/* 下方 13 座塔配裝卡片：SVG 圖示一致化 ＋ 標頭 flex 兩端對齊不壓字 */
+.loadoutGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 9px;
+}
+.loadoutCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 12px;
+}
+.loadoutCard .lcHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.loadoutCard .lcIcoSvg {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 11px;
+}
+.loadoutCard .lcTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.loadoutCard .lcNameRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.loadoutCard .lcName {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.loadoutCard .lcSubRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.loadoutCard .lcCost {
+  font-size: 11.5px;
+  color: #fde047;
+  font-weight: 800;
+}
+.loadoutCard .lcMetaTag {
+  margin-left: 0;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+.loadoutCard .lcGearTag {
+  margin-left: 0;
+}
+/* 取消原本 position:absolute 壓字，改為 flex 右側內嵌徽章 */
+.loadoutCard .lcBadge,
+.loadoutCard .lcLock {
+  position: static;
+  top: auto;
+  right: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.loadoutCard .lcDesc {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.32;
+}
+
+/* 第 3 頁籤「🌲 防禦塔科技樹」容器 */
+.tacTowerTechRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tacTowerTechRoot .mlvTowerSec {
+  margin-top: 0;
+}
+.tacTowerTechRoot .mlvGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+}
+.tacTowerTechRoot .ttWrap.ttRunH {
+  padding: 8px 10px 10px;
+}
+
+.tacTowerTechRoot .mlvTowerHead {
+  justify-content: flex-start;
+  text-align: left;
+  padding-right: 24px;
+}
+.tacTowerTechRoot .mlvTowerTitle {
+  align-items: flex-start;
+  text-align: left;
+}
+.tacTowerTechRoot .mlvTowerSec .mlvHint {
+  margin-top: 6px;
+  margin-bottom: 2px;
+}
+.tacTowerTechRoot .ttCanvas.ttCanvasH {
+  height: 288px !important;
+}
+.tacTowerTechRoot .ttCanvasH .rtNode {
+  transform: translate(-50%, -40%);
+}

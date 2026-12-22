@@ -29,7 +29,9 @@ import audio from '/audio.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
-import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle } from '/shared/tower-tech-trees.js';
+import { towerMetaInfo, normalizeTowerMeta, TOWER_META_MAX_LEVEL } from '/shared/progression.js';
+import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle, sanitizeTowerTechNodes, towerTechSpentCost } from '/shared/tower-tech-trees.js';
+import { renderTowerIconSvg, renderTowerTechTreeHtml, towerThemeColor } from '/tower-tech-ui.js';
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
@@ -4398,7 +4400,7 @@ function handle(m) {
       applyInventory(m);
       accountInfo = m.account || null;
       if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
-      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
       applyMeta({ towerGearBag: m.towerGearBag, towerGearEquipped: m.towerGearEquipped, clearedStages: m.clearedStages, supplyBuffs: m.supplyBuffs });
       applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
       if (m.soldiers) syncSoldiers(m.soldiers);
@@ -4702,7 +4704,7 @@ function handle(m) {
     }
     case 'player_exp': { if (m.playerLevel) setPlayerLevelHud(m.playerLevel); refreshLevelsProfile(m); break; }
     case 'tower_meta_levelup': {
-      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
       audio.playSfx('levelUp');
       showLevelUpToast('🗼 ' + (m.name || '防禦塔') + ' 場外升級！Lv.' + m.level, '✨ 獲得 ' + m.techPointsGained + ' 點專屬科技點（可用 ' + m.availableTechPoints + ' 點）· 場外加成 +' + (Math.round((m.bonus || 0) * 1000) / 10).toFixed(1) + '%', true);
       if (inspectTowerId) renderTowerInspector();
@@ -4710,15 +4712,17 @@ function handle(m) {
       refreshLevelsProfile(m);
       break;
     }
-    case 'tower_meta_exp': { if (m.towerMeta) meta.towerMeta = m.towerMeta; refreshLevelsProfile(m); break; }
+    case 'tower_meta_exp': { if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); } if (lobbyOpen) renderLobby(); refreshLevelsProfile(m); break; }
     case 'tower_tech_updated': {
-      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
+      if (lobbyOpen) renderLobby();
       refreshLevelsProfile(m);
       audio.playSfx(m.action === 'reset' ? 'uiClick' : 'levelUp');
       break;
     }
     case 'tower_tech_rejected': {
-      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
+      if (lobbyOpen) renderLobby();
       refreshLevelsProfile(m);
       showLevelUpToast('🌳 無法點選科技', m.reason || '條件不足');
       break;
@@ -5736,6 +5740,49 @@ function updateDiamondUI() {
   if ($('diamondText')) $('diamondText').textContent = d;
   if ($('lobbyDiaText')) $('lobbyDiaText').textContent = d;
 }
+function normalizeClientTowerMeta(raw) {
+  if (!raw || typeof raw !== 'object') return meta.towerMeta || {};
+  const base = normalizeTowerMeta(raw);
+  const out = {};
+  for (const tk of LOADOUT_TOWERS) {
+    const src = raw[tk];
+    const exp = Math.max(0, Number(src && src.exp !== undefined ? src.exp : (base[tk] && base[tk].exp) || 0) || 0);
+    const techNodes = sanitizeTowerTechNodes(tk, src && src.techNodes);
+    const spent = towerTechSpentCost(tk, techNodes);
+    const computed = towerMetaInfo(exp, spent);
+    out[tk] = (src && typeof src.level === 'number' && typeof src.availableTechPoints === 'number')
+      ? { ...computed, ...src, techNodes, spent }
+      : { ...computed, techNodes, spent };
+  }
+  return out;
+}
+function getTowerMetaEntry(tk) {
+  const src = meta.towerMeta && meta.towerMeta[tk];
+  if (src && typeof src.level === 'number') {
+    const nodes = sanitizeTowerTechNodes(tk, src.techNodes);
+    const spent = towerTechSpentCost(tk, nodes);
+    const total = src.totalTechPoints !== undefined ? src.totalTechPoints : Math.max(0, src.level - 1);
+    const avail = Math.max(0, src.availableTechPoints !== undefined ? src.availableTechPoints : total - spent);
+    return { ...src, techNodes: nodes, spent, avail };
+  }
+  const exp = Math.max(0, Number(src && src.exp) || 0);
+  const nodes = sanitizeTowerTechNodes(tk, src && src.techNodes);
+  const spent = towerTechSpentCost(tk, nodes);
+  const info = towerMetaInfo(exp, spent);
+  return { ...info, techNodes: nodes, spent, avail: Math.max(0, info.availableTechPoints || 0) };
+}
+function computeTotalUnspentTowerTechPoints() {
+  let sum = 0;
+  for (const tk of LOADOUT_TOWERS) sum += getTowerMetaEntry(tk).avail;
+  return sum;
+}
+function updateTowerTechTabBadge() {
+  const badge = $('towerTechTabBadge');
+  if (!badge) return;
+  const total = computeTotalUnspentTowerTechPoints();
+  badge.textContent = String(total);
+  badge.classList.toggle('hidden', total <= 0);
+}
 function applyMeta(m) {
   if (!m) return;
   if (m.playerColor !== undefined) meta.playerColor = resolvePlayerColor(m.playerColor, meta.username || '');
@@ -5756,7 +5803,7 @@ function applyMeta(m) {
   if (m.maxHp) me.maxHp = m.maxHp;
   if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
   if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
-  if (m.towerMeta) meta.towerMeta = m.towerMeta;
+  if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
   if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
   if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs);
   if (avatar && (m.skin || m.appearance)) buildPlayerMesh(avatar, meta.skin, meta.appearance);
@@ -5904,6 +5951,7 @@ function setLobbyTab(t) {
     p.classList.toggle('hidden', !show);
   }
   if (t === 'class') renderLobbyClassPane();
+  if (t === 'tower_tech') renderTacticalTowerTechPane();
   if (isShopTab) {
     if (t === 'shop') setShopSubTab('gacha');
     else setShopSubTab(shopSubTab === 'gacha' || shopSubTab === 'supply' ? 'skins' : shopSubTab);
@@ -5961,7 +6009,7 @@ function renderLobby() {
     loBar.innerHTML = lo.map((tk, i) => '<span class="lTag">[' + (i + 1) + '] ' + icon(TOWER_DEFS[tk].icon) + TOWER_DEFS[tk].name + '</span>').join('')
       + '<button type="button" class="lEditBtn" data-goloadout="1">更換配裝</button>';
   }
-  // loadout pane (5 choose 3)
+  // loadout pane (13 choose 3)
   const slotsEl = $('loadoutSlots'), gridEl = $('loadoutGrid');
   if (slotsEl && gridEl) {
     let slotsHtml = '';
@@ -5969,9 +6017,18 @@ function renderLobby() {
       const tk = draft[i];
       if (tk) {
         const d = TOWER_DEFS[tk];
-        slotsHtml += '<div class="loadoutSlot"><span class="lsIco">' + icon(d.icon) + '</span><span class="lsTxt"><small>建造槽 [' + (i + 1) + ']</small><b>' + d.name + '</b></span></div>';
+        const mInfo = getTowerMetaEntry(tk);
+        const col = towerThemeColor(tk);
+        slotsHtml += '<button type="button" class="loadoutSlot filled" data-ltower="' + tk + '" style="--tc:' + col + '"' + (lobbyBusy ? ' disabled' : '') + ' title="點擊快速卸下「' + esc(d.name) + '」">'
+          + '<div class="lsTop"><span class="lsKey">建造槽 [' + (i + 1) + ']</span><span class="lsRemove">✕ 點擊卸下</span></div>'
+          + '<div class="lsBody">' + renderTowerIconSvg(tk, { cls: 'lsIcoSvg' })
+          + '<div class="lsTxt"><b>' + esc(d.name) + '</b><div class="lsMeta"><span class="lsCost">$' + d.cost + 'G</span><span class="lsMetaLv">場外 Lv.' + mInfo.level + '</span></div></div></div>'
+          + '</button>';
       } else {
-        slotsHtml += '<div class="loadoutSlot empty"><span class="lsIco"></span><span class="lsTxt"><small>建造槽 [' + (i + 1) + ']</small><b>（未選）</b></span></div>';
+        slotsHtml += '<div class="loadoutSlot empty">'
+          + '<div class="lsTop"><span class="lsKey">建造槽 [' + (i + 1) + ']</span><span class="lsEmptyTag">空槽</span></div>'
+          + '<div class="lsBody"><span class="lsIcoEmpty">＋</span><div class="lsTxt"><b>尚未攜帶</b><small class="lsEmptyHint">點擊下方塔卡片加入</small></div></div>'
+          + '</div>';
       }
     }
     slotsEl.innerHTML = slotsHtml;
@@ -5980,13 +6037,22 @@ function renderLobby() {
       const idx = draft.indexOf(tk);
       const unlocked = isTowerUnlocked(tk, hub.cleared);
       const eqN = ((meta.towerGearEquipped && meta.towerGearEquipped[tk]) || []).length;
-      return '<button type="button" class="loadoutCard' + (idx >= 0 ? ' picked' : '') + (unlocked ? '' : ' locked') + '" data-ltower="' + tk + '" data-locked="' + (unlocked ? '0' : '1') + '"' + (lobbyBusy ? ' disabled' : '') + '>'
-        + (!unlocked ? '<span class="lcLock">' + esc(towerUnlockText(tk)) + '</span>' : idx >= 0 ? '<span class="lcBadge">槽 [' + (idx + 1) + '] ✓</span>' : '')
-        + '<div class="lcHead"><span class="lcIco">' + icon(def.icon) + '</span><div class="lcTitle"><b>' + def.name + '<span class="lcMetaTag">場外 Lv.' + ((meta.towerMeta && meta.towerMeta[tk] && meta.towerMeta[tk].level) || 1) + '</span>' + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</b><small>$' + def.cost + 'G</small></div></div>'
+      const mInfo = getTowerMetaEntry(tk);
+      const statusHtml = !unlocked
+        ? '<span class="lcLock">' + esc(towerUnlockText(tk)) + '</span>'
+        : (idx >= 0 ? '<span class="lcBadge">槽 [' + (idx + 1) + '] ✓</span>' : '');
+      return '<button type="button" class="loadoutCard' + (idx >= 0 ? ' picked' : '') + (unlocked ? '' : ' locked') + '" data-ltower="' + tk + '" data-locked="' + (unlocked ? '0' : '1') + '" style="--tc:' + towerThemeColor(tk) + '"' + (lobbyBusy ? ' disabled' : '') + '>'
+        + '<div class="lcHead">' + renderTowerIconSvg(tk, { cls: 'lcIcoSvg' })
+        + '<div class="lcTitle">'
+        + '<div class="lcNameRow"><b class="lcName">' + esc(def.name) + '</b>' + statusHtml + '</div>'
+        + '<div class="lcSubRow"><small class="lcCost">$' + def.cost + 'G</small><span class="lcMetaTag">場外 Lv.' + mInfo.level + '</span>' + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</div>'
+        + '</div></div>'
         + '<div class="lcDesc">' + esc(def.desc || '') + '</div></button>';
     }).join('');
     if ($('loadoutCount')) $('loadoutCount').textContent = String(draft.length);
   }
+  updateTowerTechTabBadge();
+  renderTacticalTowerTechPane();
   for (const id of ['lobbyEnterBtn', 'lobbyNextMatchBtn']) {
     const b = $(id);
     if (b) { b.disabled = !draftFull; b.classList.toggle('needLoadout', !draftFull); b.title = draftFull ? '' : '請先選滿 3 座防禦塔'; }
@@ -6503,9 +6569,66 @@ function renderLobbyGearPane() {
   addReforgeButtons();
 }
 
+let tacTechViewTower = null;
+let tacTechSelNode = null;
+function renderTacticalTowerTechPane() {
+  const root = $('tacticalTowerTechRoot');
+  if (!root) return;
+  if (tacTechViewTower && LOADOUT_TOWERS.includes(tacTechViewTower)) {
+    const tk = tacTechViewTower;
+    const def = TOWER_DEFS[tk] || { name: tk };
+    const tr = _TTT[tk];
+    if (!tr) { tacTechViewTower = null; renderTacticalTowerTechPane(); return; }
+    const m = getTowerMetaEntry(tk);
+    const ids = [tr.t1[0], tr.t1[1], tr.t2.a, tr.t2.b, tr.t3].map((n) => n.id);
+    if (!ids.includes(tacTechSelNode)) {
+      tacTechSelNode = (ids.find((id) => (m.techNodes[id] || 0) > 0) || ids[0]);
+    }
+    const idx = LOADOUT_TOWERS.indexOf(tk);
+    const col = towerThemeColor(tk);
+    root.innerHTML = '<div class="ttWrap runTree ttRun ttRunH" data-tt-tower="' + tk + '" style="--cc:' + col + '">'
+      + '<div class="ttHead">'
+      + '<button type="button" class="ttBack" data-tactt="back">◀ 返回 13 座塔</button>'
+      + '<button type="button" class="ttNav" data-tactt="nav" data-dir="-1" title="上一座">‹</button>'
+      + renderTowerIconSvg(tk, { cls: 'ttHeadIco' })
+      + '<div class="ttTitle"><b>' + esc(def.name) + ' 專屬科技樹</b><span>（' + (idx + 1) + ' / ' + LOADOUT_TOWERS.length + '）</span></div>'
+      + '<button type="button" class="ttNav" data-tactt="nav" data-dir="1" title="下一座">›</button>'
+      + '<span class="ttLv">🗼 場外 Lv.' + m.level + ' / ' + TOWER_META_MAX_LEVEL + '</span>'
+      + '<span class="ttTp' + (m.avail > 0 ? ' hot' : '') + '">✨ 可用科技點 ' + m.avail + ' 點</span>'
+      + '<button type="button" class="ttReset' + (m.spent ? '' : ' off') + '" data-tactt="reset">🔄 免費洗點' + (m.spent ? '（返還 ' + m.spent + '）' : '') + '</button>'
+      + '</div>'
+      + renderTowerTechTreeHtml({ towerId: tk, nodes: m.techNodes, metaLevel: m.level, avail: m.avail, selected: tacTechSelNode, interactive: true, attr: 'data-tactt' })
+      + '</div>';
+    return;
+  }
+  const pctTxtShort = (v) => '+' + (Math.round((v || 0) * 1000) / 10).toFixed(1) + '%';
+  let unspentTotal = 0, unspentTowers = 0;
+  const cards = LOADOUT_TOWERS.map((tk) => {
+    const def = TOWER_DEFS[tk] || { name: tk };
+    const m = getTowerMetaEntry(tk);
+    const label = tk === 'miner' ? '產金' : (tk === 'aura' ? '光環' : (tk === 'barracks' || tk === 'summoner' ? '盟友' : '傷害'));
+    const hasPts = m.avail > 0;
+    if (hasPts) { unspentTotal += m.avail; unspentTowers++; }
+    return '<div class="mlvTower clickable' + (hasPts ? ' hasPts' : '') + '" data-mlv-tower="' + tk + '" style="--tc:' + towerThemeColor(tk) + '" data-tactt="open" data-tower="' + tk + '" title="點擊打開專屬科技樹' + (hasPts ? '（有 ' + m.avail + ' 點未使用）' : '') + '">'
+      + (hasPts ? '<span class="mlvPtsBadge" title="有 ' + m.avail + ' 點未使用的科技點">+' + m.avail + '</span>' : '')
+      + '<div class="mlvTowerHead">' + renderTowerIconSvg(tk, { cls: 'mlvTowerIco' })
+      + '<div class="mlvTowerTitle"><b>' + esc(def.name) + '</b><span class="mlvTowerLv">場外 Lv.<em>' + m.level + '</em> / ' + TOWER_META_MAX_LEVEL + '</span></div></div>'
+      + '<div class="mlvBar"><div style="width:' + Math.round((m.pct || 0) * 100) + '%"></div></div>'
+      + '<div class="mlvTowerFoot"><span class="mlvExpLine">' + (m.maxLevel ? 'MAX' : ('EXP ' + m.curExp + ' / ' + m.nextExp)) + '</span><span class="mlvBonusLine">' + label + ' <b>' + pctTxtShort(m.dmgMult) + '</b></span></div>'
+      + '<div class="mlvTpRow"><span class="mlvTp' + (m.avail > 0 ? ' hot' : '') + '">✨ 科技點 <b>' + m.avail + '</b>' + (m.spent ? '<small class="mlvTpUsed">（已用 ' + m.spent + '）</small>' : '') + '</span>'
+      + '<button type="button" class="mlvTreeBtn' + (hasPts ? ' hot' : '') + '" data-tactt="open" data-tower="' + tk + '">🌳 科技樹</button></div></div>';
+  }).join('');
+  root.innerHTML = '<div class="mlvTowerSec tacTowerTechSec"><div class="mlvSecHead"><h3>🌲 13 座防禦塔專屬科技樹</h3>'
+    + (unspentTowers ? '<span class="mlvUnspentHint">✨ ' + unspentTowers + ' 座塔共有 <b>' + unspentTotal + '</b> 點科技點未使用，金框塔可直接升級</span>' : '<span class="mlvUnspentHint none">✅ 目前沒有未使用的科技點</span>')
+    + '</div><div class="mlvGrid">' + cards + '</div>'
+    + '<div class="mlvHint">✨ 防禦塔每升 1 級獲得 1 點專屬科技點（Lv.20 共 19 點）；點擊任一塔卡片或「🌳 科技樹」即可直接升級或免費洗點，並與個人資料頁即時同步。</div></div>';
+}
+
 function openLobby(opts = {}) {
   lobbyOpen = true;
   loadoutDraft = null; // 每次打開大廳都以已儲存的 3 座配裝為準
+  tacTechViewTower = null;
+  tacTechSelNode = null;
   lobbyFromGame = !!opts.fromGame;
   lobbyPostGame = !!opts.postGame;
   lobbyBannerText = opts.banner || '';
@@ -6591,6 +6714,26 @@ async function lobbyAction(kind, payload) {
   finally { lobbyBusy = false; renderLobby(); }
 }
 lobbyEl.addEventListener('click', (e) => {
+  const tactt = e.target.closest('[data-tactt]');
+  if (tactt) {
+    const act = tactt.dataset.tactt;
+    if (act === 'open') { tacTechViewTower = tactt.dataset.tower; tacTechSelNode = null; audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return; }
+    if (act === 'back') { tacTechViewTower = null; tacTechSelNode = null; audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return; }
+    if (act === 'nav') {
+      const i = LOADOUT_TOWERS.indexOf(tacTechViewTower);
+      const d = Number(tactt.dataset.dir) || 1;
+      tacTechViewTower = LOADOUT_TOWERS[(i + d + LOADOUT_TOWERS.length) % LOADOUT_TOWERS.length];
+      tacTechSelNode = null;
+      audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    }
+    if (act === 'sel') { tacTechSelNode = tactt.dataset.node; audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return; }
+    if (act === 'up') { if (tacTechViewTower && tactt.dataset.node) send({ type: 'upgrade_tower_tech_node', towerType: tacTechViewTower, nodeId: tactt.dataset.node }); return; }
+    if (act === 'reset') {
+      if (tacTechViewTower && getTowerMetaEntry(tacTechViewTower).spent > 0) send({ type: 'reset_tower_tech_tree', towerType: tacTechViewTower });
+      return;
+    }
+    return;
+  }
   const gl = e.target.closest('button[data-goloadout]');
   if (gl) { setLobbyTab('loadout'); return; }
   const lt = e.target.closest('button[data-ltower]');
@@ -8316,7 +8459,7 @@ function findHubTarget() {
 const HUB_PROMPT = {
   blacksmith: '🔨 開啟鐵匠鋪（裝備穿脫・強化・重鑄・分解）',
   shop: '🛒 開啟商店（裝備盲盒・開局補給・造型）',
-  tactics: '📘 開啟戰術台（11 選 3 配裝・角色科技）',
+  tactics: '📘 開啟戰術台（13 選 3 配裝・全域／防禦塔科技樹）',
   core: '💎 選擇關卡出征',
 };
 function showHubPrompt(s) {
@@ -8460,7 +8603,7 @@ let lobbyStation = 'account';
 const STATION_TABS = {
   blacksmith: ['gear'],
   shop: ['shop', 'skins'],
-  tactics: ['loadout', 'tech'],
+  tactics: ['loadout', 'tech', 'tower_tech'],
   core: ['stages'],
   account: ['home', 'class'],
 };
@@ -9222,6 +9365,7 @@ $('openMyProfileBtn')?.addEventListener('click', () => {
 if (params.get('debug') === '1') {
   window.__voxelProfile = {
     openSelf: (tab = 'overview') => requestMyProfile(tab),
+    openStation: (s) => openStation(s),
     setTab: (tab) => { setProfileTab(tab); if (inspectedProfile) showProfileModal(inspectedProfile, tab); },
     showBanner: (item) => showAchievementBanner(item),
     showMastery: (info) => showMasteryBanner(info),

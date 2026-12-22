@@ -699,6 +699,15 @@ function playerLevelPayload(p) {
   ensurePlayerProgression(p);
   return { ...playerLevelInfo(p.playerExp), claimedMilestones: p.claimedLevelMilestones };
 }
+function towerMetaPayloadFromRaw(rawTowerMeta, rawMastery) {
+  const tm = normalizeTowerMeta(rawTowerMeta, normalizeMastery(rawMastery));
+  const out = {};
+  for (const tk of LOADOUT_TOWERS) {
+    const e = tm[tk];
+    out[tk] = { ...towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)), techNodes: e.techNodes };
+  }
+  return out;
+}
 function towerMetaPayload(p) {
   ensurePlayerProgression(p);
   const out = {};
@@ -4774,7 +4783,7 @@ function profileOut(a) {
     mastery: normalizeMastery(a.mastery),
     playerExp: normalizePlayerExp(a.playerExp),
     claimedLevelMilestones: normalizeClaimedMilestones(a.claimedLevelMilestones),
-    towerMeta: normalizeTowerMeta(a.towerMeta, normalizeMastery(a.mastery)),
+    towerMeta: towerMetaPayloadFromRaw(a.towerMeta, a.mastery),
     unlockedMedals: computeUnlockedMedals(a.achievements, a.mastery),
     pinnedMedals: normalizePinnedMedals(a.pinnedMedals, computeUnlockedMedals(a.achievements, a.mastery)),
   };

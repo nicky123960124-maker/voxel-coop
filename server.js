@@ -5981,10 +5981,10 @@ function grantHarvestGears(p, count, wave, hunterExtra = false) {
   } else hunterBonus = null;
   return { gears, autoTotal, hunterBonus };
 }
-function harvestCrop(p, auto = false) {
+function harvestCrop(p, auto = false, remote = false) {
   const reject = (reason) => send(p.ws, { type: 'harvest_rejected', reason });
   if (!game.seedId) return reject('土坑裡還沒有作物');
-  if (!auto && !nearCrop(p)) return reject('請靠近中央作物再按 [E] 收成');
+  if (!auto && !remote && !nearCrop(p)) return reject('請靠近中央作物再按 [E] 收成');
   const st = stageDef();
   const key = cropKey(p);
   if (game.phase === 'harvest' && !game.endlessEnded) {
@@ -6098,6 +6098,19 @@ function finishAutoClaimCountdown() {
 }
 function cropInteract(p, msg) {
   if (game.phase === 'hub' || game.phase === 'launching') return;
+  // 🌳 ESC「自動領大樹獎」：允許遠端領取已成熟的獎勵（不可遠端播種），已領過則靜默忽略、不重開結算
+  if (msg && msg.remote) {
+    if (!game.seedId) return;
+    if (harvestClaimedBy(p) && !(isBeanRun() && game.phase === 'combat')) return;
+    if (isBeanRun() && game.phase === 'combat') {
+      const c = game.harvestClaims.get(cropKey(p));
+      const done = (c && c.done) || new Set();
+      let any = false;
+      for (let k = 1; k <= beanMilestonesReached(); k++) if (!done.has(k * BEAN_MILESTONE)) any = true;
+      if (!any) return;
+    }
+    return harvestCrop(p, false, true);
+  }
   if (!game.seedId) {
     if (game.phase !== 'combat') return;
     if (!nearCrop(p)) return send(p.ws, { type: 'seed_rejected', reason: '請靠近中央沃土土坑再按 [E]' });

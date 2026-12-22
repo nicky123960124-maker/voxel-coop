@@ -3870,3 +3870,19 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .lobbyPane[data-pane="tech"] .rdBoxVal { font-size: 13px; line-height: 1.35; }
 .lobbyPane[data-pane="tech"] .rdUpBtn { padding: 7px; }
 .custSkinWarn { margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; border: 1px solid #facc15; background: rgba(250, 204, 21, 0.12); color: #fde68a; font-size: 12px; font-weight: 700; line-height: 1.4; }
+
+/* 🌳 自動領大樹獎設定 ＋ 稀有裝備彈窗佇列（v20261223j） */
+.setV2 .setTreeBox { padding: 10px 14px; border-radius: 14px; background: rgba(15, 23, 42, .55); border: 1px solid rgba(134, 239, 172, .28); margin-bottom: 12px; }
+.setV2 .setSeg.setSeg3 { grid-template-columns: repeat(3, 1fr); }
+.setV2 .setSeg3 .setSegBtn { font-size: 12.5px; padding: 8px 4px; }
+.spotProgress { align-self: center; padding: 5px 16px; border-radius: 999px; font-size: 15px; font-weight: 900; letter-spacing: 1px; color: #fff; background: rgba(15, 23, 42, .82); border: 1.5px solid var(--spot-color, #fde047); box-shadow: 0 0 14px rgba(0, 0, 0, .45); }
+.spotProgress.hidden { display: none; }
+.spotBtnRow { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.spotSkipAllBtn { padding: 10px 20px; border-radius: 12px; border: 1.5px solid rgba(226, 232, 240, .45); background: rgba(30, 41, 59, .85); color: #e2e8f0; font-size: 14px; font-weight: 800; cursor: pointer; }
+.spotSkipAllBtn:hover { background: rgba(51, 65, 85, .95); }
+.spotSkipAllBtn.hidden { display: none; }
+.spotKeyHint { font-size: 12.5px; color: #cbd5e1; opacity: .9; }
+.spotKeyHint kbd { display: inline-block; padding: 1px 7px; border-radius: 5px; border: 1px solid #94a3b8; background: rgba(15, 23, 42, .8); color: #fef08a; font-weight: 900; }
+#lootSpotlightModal.phase-charge .spotKeyHint, #lootSpotlightModal.phase-charge .spotProgress { opacity: .85; }
+#lootSpotlightModal .spotStage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#lootSpotlightModal .spotProgress { position: relative; z-index: 3; }

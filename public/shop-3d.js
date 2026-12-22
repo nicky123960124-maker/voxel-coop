@@ -388,17 +388,25 @@ export function closeGachaRoulette() {
 // 3. 高稀有裝備「神秘預告＋破光爆開特寫」（#lootSpotlightModal）
 // =========================================================================
 const HIGH_RARITY_ORDER = { mythic: 3, legendary: 2, epic: 1 };
+const SPOT_RARITY_RANK = { uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5 };
 let spotQueue = [];
 let spotIdx = 0;
 let spotTimer = 0;
 let spotOnDone = null;
 let spotPhase = 'idle'; // 'charge' | 'reveal'
+let spotLastActionAt = 0;
+let spotOnSkipAll = null;
 
 export function filterHighRarityGears(gears) {
   if (!Array.isArray(gears)) return [];
   return gears
     .filter((g) => g && HIGH_RARITY_ORDER[g.rarity])
     .sort((a, b) => (HIGH_RARITY_ORDER[b.rarity] || 0) - (HIGH_RARITY_ORDER[a.rarity] || 0));
+}
+
+export function isLootSpotlightOpen() {
+  const modal = $('lootSpotlightModal');
+  return !!modal && !modal.classList.contains('hidden') && spotPhase !== 'idle' && spotQueue.length > 0;
 }
 
 function renderSpotlightItem(skipCharge = false) {
@@ -412,21 +420,34 @@ function renderSpotlightItem(skipCharge = false) {
   const tpl = GEAR_TEMPLATES[g.templateId] || {};
   const tdef = tpl.towerType && TOWER_DEFS[tpl.towerType] ? TOWER_DEFS[tpl.towerType] : null;
   const rarCls = g.rarity;
-  const rarTitle = g.rarity === 'mythic' ? '✨ 神話降臨 ✨' : (g.rarity === 'legendary' ? '🌟 傳說裝備覺醒 🌟' : '💜 史詩裝備現身 💜');
+  const rarTitle = g.rarity === 'mythic' ? '✨ 神話降臨 ✨' : (g.rarity === 'legendary' ? '🌟 傳說裝備覺醒 🌟' : (g.rarity === 'epic' ? '💜 史詩裝備現身 💜' : ((r.name || '稀有') + '裝備入手')));
 
   modal.dataset.rarity = rarCls;
+  modal.dataset.index = String(spotIdx);
   modal.style.setProperty('--spot-color', r.color);
   modal.classList.remove('hidden', 'phase-charge', 'phase-reveal');
 
-  const countBadge = spotQueue.length > 1 ? '（' + (spotIdx + 1) + ' / ' + spotQueue.length + '）' : '';
-  $('spotBadge').textContent = rarTitle + countBadge;
-  $('spotChargeText').textContent = g.rarity === 'mythic' ? '⚡ 偵測到極致神話波動…即將破光！' : (g.rarity === 'legendary' ? '🌟 感應到耀眼傳說光輝…' : '✨ 感應到高稀有史詩能量…');
+  const prog = $('spotProgress');
+  if (prog) {
+    prog.textContent = '第 ' + (spotIdx + 1) + ' / ' + spotQueue.length + ' 件';
+    prog.classList.toggle('hidden', spotQueue.length <= 1);
+  }
+  $('spotBadge').textContent = rarTitle;
+  $('spotChargeText').textContent = g.rarity === 'mythic' ? '⚡ 偵測到極致神話波動…即將破光！' : (g.rarity === 'legendary' ? '🌟 感應到耀眼傳說光輝…' : '✨ 感應到高稀有裝備能量…');
 
   $('spotIco').textContent = tpl.icon || '⚙️';
   $('spotRarity').textContent = '【' + r.name + '】' + (tdef ? ' · ' + tdef.name + '專屬' : '');
   $('spotName').textContent = g.name || tpl.name || '稀有防禦塔裝備';
   $('spotStats').innerHTML = (g.stats || []).map((st) => '<div class="spotStat">' + esc(st.label || st.key) + '<b>' + esc(st.text || st.value) + '</b></div>').join('') || '<div class="spotStat">強大防禦塔屬性加成</div>';
-  $('spotNextBtn').textContent = spotIdx < spotQueue.length - 1 ? '✨ 下一件高稀有裝備' : '✨ 收下裝備';
+  const last = spotIdx >= spotQueue.length - 1;
+  $('spotNextBtn').textContent = last ? '✨ 收下裝備' : '✨ 下一件（第 ' + (spotIdx + 2) + ' / ' + spotQueue.length + ' 件）';
+  const skipAll = $('spotSkipAllBtn');
+  if (skipAll) {
+    skipAll.classList.toggle('hidden', last);
+    skipAll.textContent = '⏩ 全部略過（剩 ' + (spotQueue.length - spotIdx) + ' 件）';
+  }
+  const hint = modal.querySelector('.spotKeyHint');
+  if (hint) hint.innerHTML = last ? '按 <kbd>E</kbd> 收下並關閉' : '按 <kbd>E</kbd> 看下一件';
 
   // 生成 28 顆破光爆開粒子
   const partsEl = $('spotParticles');
@@ -459,17 +480,49 @@ function renderSpotlightItem(skipCharge = false) {
   }
 }
 
+// opts: skipCharge, prefiltered（呼叫端已自行篩選稀有度，佇列原樣使用）, onSkipAll(remainingCount)
 export function openLootSpotlight(gears, onDone = null, opts = {}) {
-  const high = filterHighRarityGears(gears);
-  if (!high.length) {
+  const list = opts.prefiltered ? (Array.isArray(gears) ? gears.filter(Boolean) : []) : filterHighRarityGears(gears);
+  if (!list.length) {
     if (typeof onDone === 'function') onDone();
     return false;
   }
-  spotQueue = high;
+  // 若上一個展示還開著，先結束它的回呼，避免新佇列被舊回呼干擾
+  if (isLootSpotlightOpen()) {
+    const prev = spotOnDone; spotOnDone = null;
+    if (typeof prev === 'function') { try { prev(); } catch {} }
+  }
+  spotQueue = list.slice().sort((a, b) => (SPOT_RARITY_RANK[b.rarity] || 0) - (SPOT_RARITY_RANK[a.rarity] || 0));
   spotIdx = 0;
   spotOnDone = onDone;
+  spotOnSkipAll = typeof opts.onSkipAll === 'function' ? opts.onSkipAll : null;
+  spotLastActionAt = performance.now();
   renderSpotlightItem(!!opts.skipCharge);
   return true;
+}
+
+// 前進到下一件；最後一件則關閉。回傳 'next' | 'closed' | 'ignored'
+export function advanceLootSpotlight(fromKey = false) {
+  if (!isLootSpotlightOpen()) return 'ignored';
+  const now = performance.now();
+  if (fromKey && now - spotLastActionAt < 220) return 'ignored'; // 防連點
+  spotLastActionAt = now;
+  if (spotIdx < spotQueue.length - 1) {
+    spotIdx++;
+    renderSpotlightItem(false);
+    return 'next';
+  }
+  closeLootSpotlight();
+  return 'closed';
+}
+
+export function skipAllLootSpotlight() {
+  if (!isLootSpotlightOpen()) return 0;
+  const remaining = spotQueue.length - spotIdx;
+  const cb = spotOnSkipAll;
+  closeLootSpotlight();
+  if (cb) { try { cb(remaining); } catch {} }
+  return remaining;
 }
 
 export function closeLootSpotlight() {
@@ -479,7 +532,9 @@ export function closeLootSpotlight() {
   if (modal) modal.classList.add('hidden', 'phase-charge', 'phase-reveal');
   const cb = spotOnDone;
   spotOnDone = null;
+  spotOnSkipAll = null;
   spotQueue = [];
+  spotIdx = 0;
   if (typeof cb === 'function') cb();
 }
 
@@ -492,16 +547,15 @@ export function initShopOverlays() {
     if (g) openLootSpotlight([g]);
   });
   $('spotSkipBtn')?.addEventListener('click', () => {
-    if (spotPhase === 'charge') renderSpotlightItem(true);
+    if (spotPhase === 'charge') { spotLastActionAt = performance.now(); renderSpotlightItem(true); }
   });
   $('spotNextBtn')?.addEventListener('click', () => {
     audio.playSfx('uiClick');
-    if (spotIdx < spotQueue.length - 1) {
-      spotIdx++;
-      renderSpotlightItem(false);
-    } else {
-      closeLootSpotlight();
-    }
+    advanceLootSpotlight(false);
+  });
+  $('spotSkipAllBtn')?.addEventListener('click', () => {
+    audio.playSfx('uiClick');
+    skipAllLootSpotlight();
   });
   window.addEventListener('resize', () => {
     if (shopTurntable.running) shopTurntable.resize();
@@ -516,4 +570,8 @@ export const shop3dApi = {
   closeGachaRoulette,
   openLootSpotlight,
   closeLootSpotlight,
+  advanceLootSpotlight,
+  skipAllLootSpotlight,
+  isLootSpotlightOpen,
+  spotlightState: () => ({ open: isLootSpotlightOpen(), idx: spotIdx, total: spotQueue.length, phase: spotPhase, names: spotQueue.map((g) => g.name || g.templateId), rarities: spotQueue.map((g) => g.rarity) }),
 };

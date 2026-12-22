@@ -29,7 +29,7 @@ import {
 import audio from '/audio.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
-import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi } from '/shop-3d.js';
+import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi, isLootSpotlightOpen, advanceLootSpotlight } from '/shop-3d.js';
 import { towerMetaInfo, normalizeTowerMeta, TOWER_META_MAX_LEVEL } from '/shared/progression.js';
 import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle, sanitizeTowerTechNodes, towerTechSpentCost } from '/shared/tower-tech-trees.js';
 import { renderTowerIconSvg, renderTowerTechTreeHtml, towerThemeColor } from '/tower-tech-ui.js';
@@ -3361,6 +3361,19 @@ document.addEventListener('keydown', (e) => {
   }
   if (settingsOpen) return;
   if (e.code === 'Space' && !e.repeat && !isTypingTarget(e.target) && stageIntro && stageIntro.isActive()) { e.preventDefault(); stageIntro.skip(); return; }
+  if (e.code === 'KeyE' && !isTypingTarget(e.target) && isLootSpotlightOpen()) {
+    // 🌟 稀有裝備展示彈窗開啟中：E 只負責前進到下一件，不穿透到場景互動（大樹、塔檢視等）
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) advanceLootSpotlight(true);
+    spotlightEGuardUntil = performance.now() + 350;
+    return;
+  }
+  if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && performance.now() < spotlightEGuardUntil) {
+    // 彈窗剛被 E 關閉：短時間內的 E 不再觸發場景互動，避免重開大樹結算
+    e.preventDefault();
+    return;
+  }
   if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !tradeOpen) {
     e.preventDefault();
     if (playerProfileOpen) { closePlayerProfile(); return; }
@@ -8254,9 +8267,11 @@ invEl.addEventListener('click', (e) => { if (e.target === invEl) toggleInventory
 
 // ---------- 設定（滑鼠靈敏度 / 音量）與 Esc 選單 ----------
 const SETTINGS_KEY = 'voxel_coop_settings';
-const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true };
+const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true, autoTreeClaim: false, treePopupMode: 'legend' };
+const TREE_POPUP_MODES = ['all', 'legend', 'silent'];
 let settings = loadSettings();
 let settingsOpen = false;
+let spotlightEGuardUntil = 0;
 let escJustClosedInv = 0, settingsOpenedAt = 0, suppressUnlockMenu = false;
 function loadSettings() {
   const s = { ...SETTINGS_DEF };
@@ -8268,6 +8283,8 @@ function loadSettings() {
       if (typeof raw.muted === 'boolean') s.muted = raw.muted;
       if (raw.quality === 'low' || raw.quality === 'high') s.quality = raw.quality;
       if (typeof raw.showDamage === 'boolean') s.showDamage = raw.showDamage;
+      if (typeof raw.autoTreeClaim === 'boolean') s.autoTreeClaim = raw.autoTreeClaim;
+      if (TREE_POPUP_MODES.includes(raw.treePopupMode)) s.treePopupMode = raw.treePopupMode;
     }
   } catch {}
   return s;
@@ -8289,6 +8306,7 @@ function syncSettingsUI() {
   if ($('setQualityDesc')) $('setQualityDesc').textContent = low ? '降低解析度、關閉陰影並減少戰鬥粒子，畫面更流暢' : '完整解析度、柔和陰影與完整戰鬥特效';
   $('setDmgNum').checked = settings.showDamage !== false;
   $('setDmgNumVal').textContent = settings.showDamage !== false ? '開' : '關';
+  syncAutoTreeSettingsUI();
   applyGraphicsQuality();
   audio.setVolumes(settings);
 }
@@ -8300,6 +8318,32 @@ function onSettingInput() {
   syncSettingsUI(); saveSettings();
   if (!settings.showDamage) clearDamageFloaters();
 }
+const TREE_POPUP_DESC = {
+  all: '🎁 領到的裝備都會依序進入大獎展示視窗（可用 E 連看下一件）。',
+  legend: '🌟 推薦：只有傳說／神話以上才跳大獎展示視窗；史詩以下直接靜默入袋並用小提示通知。',
+  silent: '🔕 所有獎品直接入袋並用小提示通知，完全不打斷操作。',
+};
+function syncAutoTreeSettingsUI() {
+  const on = !!settings.autoTreeClaim;
+  if ($('setAutoTree')) { $('setAutoTree').checked = on; $('setAutoTreeVal').textContent = on ? '開' : '關'; }
+  const mode = TREE_POPUP_MODES.includes(settings.treePopupMode) ? settings.treePopupMode : 'legend';
+  for (const b of document.querySelectorAll('#setTreePopup .setSegBtn')) {
+    const sel = b.dataset.treepopup === mode;
+    b.classList.toggle('on', sel); b.setAttribute('aria-checked', sel ? 'true' : 'false');
+  }
+  if ($('setTreePopupDesc')) $('setTreePopupDesc').textContent = TREE_POPUP_DESC[mode];
+  if ($('setTreeBox')) $('setTreeBox').classList.toggle('treePopupOff', !on);
+}
+if ($('setAutoTree')) $('setAutoTree').addEventListener('change', () => {
+  settings.autoTreeClaim = $('setAutoTree').checked;
+  syncSettingsUI(); saveSettings();
+  showMsg(settings.autoTreeClaim ? '🌳 已開啟自動領大樹獎' : '🌳 已關閉自動領大樹獎');
+  autoTreeCheck();
+});
+for (const b of document.querySelectorAll('#setTreePopup .setSegBtn')) b.addEventListener('click', () => {
+  settings.treePopupMode = TREE_POPUP_MODES.includes(b.dataset.treepopup) ? b.dataset.treepopup : 'legend';
+  syncSettingsUI(); saveSettings();
+});
 for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute', 'setDmgNum']) $(id).addEventListener('input', onSettingInput);
 $('setDmgNum').addEventListener('change', onSettingInput);
 for (const b of document.querySelectorAll('#setQuality .setSegBtn')) b.addEventListener('click', () => {
@@ -10317,18 +10361,30 @@ function handleCropMessages(m) {
       return true;
     case 'harvest_result': {
       applyCropInfo(m);
+      autoTreePendingAt = 0;
       const gearList = (m.gears || []).map((x) => x && (x.gear || x)).filter(Boolean);
-      const shownSpot = openLootSpotlight(gearList, () => showHarvestModal(m));
+      const filtered = treePopupFilter(gearList);
+      if (filtered && !filtered.length) showTreeSilentToast(m, gearList);
+      else if (filtered && filtered.length < gearList.length) showTreeSilentToast(null, gearList.filter((g) => !filtered.includes(g)), true);
+      const shownSpot = filtered
+        ? openLootSpotlight(filtered, () => showHarvestModal(m), { prefiltered: true, onSkipAll: treeSkipAllToast })
+        : openLootSpotlight(gearList, () => showHarvestModal(m), { onSkipAll: treeSkipAllToast });
       if (!shownSpot) showHarvestModal(m);
       return true;
     }
-    case 'harvest_rejected': showMsg(m.reason); return true;
+    case 'harvest_rejected': autoTreePendingAt = 0; showMsg(m.reason); return true;
     case 'auto_claim_countdown':
       applyCropInfo(m);
       return true;
-    case 'auto_tree_claimed':
-      showAutoClaimToast(m);
+    case 'auto_tree_claimed': {
+      const gearList = (m.gears || []).map((x) => x && (x.gear || x)).filter(Boolean);
+      const filtered = treePopupFilter(gearList);
+      if (filtered && filtered.length) {
+        showAutoClaimToast(m);
+        openLootSpotlight(filtered, null, { prefiltered: true, onSkipAll: treeSkipAllToast });
+      } else showAutoClaimToast(m);
       return true;
+    }
     case 'harvest_return_update':
     case 'harvest_return_votes':
       applyCropInfo(m);
@@ -10377,6 +10433,57 @@ function showAutoClaimToast(m) {
   el.classList.remove('acShow'); void el.offsetWidth; el.classList.add('acShow');
   clearTimeout(autoClaimToastTimer);
   autoClaimToastTimer = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('acShow'); }, 6000);
+}
+
+// ==================== 🌳 ESC 設定：自動領大樹獎 ＋ 大獎彈窗稀有度篩選 ====================
+let autoTreePendingAt = 0;
+let autoTreeLastSent = 0;
+function treeRewardAvailable() {
+  if (!me.id || !cropState.seedId) return false;
+  if (hub.phase === 'harvest') return !cropClaimedByMe();
+  if (hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) return true;
+  return false;
+}
+function autoTreeCheck() {
+  if (!settings.autoTreeClaim || !treeRewardAvailable()) return;
+  const now = performance.now();
+  if (autoTreePendingAt && now - autoTreePendingAt < 3000) return; // 已送出請求，等伺服器回應
+  if (now - autoTreeLastSent < 1500) return; // 節流，避免重複送包
+  autoTreeLastSent = now; autoTreePendingAt = now;
+  send({ type: 'crop_interact', remote: true });
+}
+setInterval(autoTreeCheck, 500);
+// 回傳 null = 沿用原本規則（史詩以上展示）；否則回傳要展示的裝備清單
+function treePopupFilter(gearList) {
+  if (!settings.autoTreeClaim) return null;
+  const mode = TREE_POPUP_MODES.includes(settings.treePopupMode) ? settings.treePopupMode : 'legend';
+  if (mode === 'silent') return [];
+  if (mode === 'all') return gearList.slice();
+  return gearList.filter((g) => g && (g.rarity === 'legendary' || g.rarity === 'mythic'));
+}
+function treeGearChip(g) {
+  const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon || { color: '#e2e8f0', name: '' };
+  const tpl = GEAR_TEMPLATES[g.templateId] || {};
+  return '<span class="acGear" style="--rc:' + r.color + '">' + (tpl.icon || '⚙️') + ' ' + esc(g.name || tpl.name || '裝備') + '</span>';
+}
+let treeSilentTimer = 0;
+function showTreeSilentToast(m, silentGears, partial = false) {
+  const el = $('autoClaimToast');
+  if (!el) return;
+  if (partial && (!silentGears || !silentGears.length)) return;
+  const list = partial ? silentGears : ((m && m.gears) || []).map((x) => x && (x.gear || x)).filter(Boolean);
+  const title = partial ? '🎁 ' + list.length + ' 件裝備已直接入袋' : '🌳 大樹獎勵已入袋';
+  const dia = !partial && m ? '<span class="acDia">💎 +' + (m.diamonds || 0) + ' 鑽石</span>' : '';
+  el.innerHTML = '<div class="acToastTitle">' + title + '</div>'
+    + '<div class="acToastRow">' + dia + '<span class="acGearN">🎁 裝備 ×' + list.length + '</span></div>'
+    + '<div class="acToastGears">' + (list.length ? list.map(treeGearChip).join('') : '<span class="acGear acNone">這次沒有掉落裝備</span>') + '</div>';
+  el.classList.remove('hidden');
+  el.classList.remove('acShow'); void el.offsetWidth; el.classList.add('acShow');
+  clearTimeout(autoClaimToastTimer); clearTimeout(treeSilentTimer);
+  treeSilentTimer = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('acShow'); }, 5000);
+}
+function treeSkipAllToast(remaining) {
+  if (remaining > 0) showMsg('⏩ 已略過 ' + remaining + ' 件展示，裝備都已收入背包', 2200);
 }
 
 window.__cropReady = true;

@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222u" />
-<link rel="stylesheet" href="/codex.css?v=20261222u" />
+<link rel="stylesheet" href="/style.css?v=20261222v" />
+<link rel="stylesheet" href="/codex.css?v=20261222v" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222u", "/audio.js": "/audio.js?v=20261222u", "/icons.js": "/icons.js?v=20261222u", "/avatar-models.js": "/avatar-models.js?v=20261222u", "/shop-3d.js": "/shop-3d.js?v=20261222u", "/shared/progression.js": "/shared/progression.js?v=20261222u", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261222u", "/profile-ui.js": "/profile-ui.js?v=20261222u", "/stage-intro.js": "/stage-intro.js?v=20261222u", "/soldier-models.js": "/soldier-models.js?v=20261222u" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222v", "/audio.js": "/audio.js?v=20261222v", "/icons.js": "/icons.js?v=20261222v", "/avatar-models.js": "/avatar-models.js?v=20261222v", "/shop-3d.js": "/shop-3d.js?v=20261222v", "/shared/progression.js": "/shared/progression.js?v=20261222v", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261222v", "/profile-ui.js": "/profile-ui.js?v=20261222v", "/stage-intro.js": "/stage-intro.js?v=20261222v", "/soldier-models.js": "/soldier-models.js?v=20261222v" } }
 </script>
 </head>
 <body>
@@ -133,28 +133,51 @@
 <div id="towerInspector" class="hidden"></div>
 
 <div id="settingsPanel" class="hidden">
-  <div class="settingsCard">
-    <h2>⚙ 設定</h2>
-    <label class="setRow"><span>滑鼠靈敏度</span><input id="setSens" type="range" min="0.2" max="3" step="0.1" value="1" /><b id="setSensVal">1.0</b></label>
-    <label class="setRow"><span>主音量</span><input id="setMaster" type="range" min="0" max="100" step="1" value="75" /><b id="setMasterVal">75%</b></label>
-    <label class="setRow"><span>背景音樂</span><input id="setBgm" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal">45%</b></label>
-    <label class="setRow"><span>遊戲音效</span><input id="setSfx" type="range" min="0" max="100" step="1" value="80" /><b id="setSfxVal">80%</b></label>
-    <label class="setRow muteRow"><span>全部靜音</span><input id="setMute" type="checkbox" /><b id="setMuteVal">關</b></label>
-    <div class="setBtns">
-      <button id="setTest" type="button">測試音效</button>
-      <button id="setReset" type="button">恢復預設</button>
-      
-      <button id="unstuckBtn" type="button" class="lobbyBtn">🧭 脫離卡死（回到初始地）</button>
-      <button id="toLobbyBtn" type="button" class="lobbyBtn">🏠 返回主城安全島</button>
-      <button id="openMyProfileBtn" type="button" class="lobbyBtn">🏅 3D 個人資料與成就</button>
-      <button id="accountInfoBtn" type="button" class="lobbyBtn">👤 帳號資訊</button>
-      <button id="logoutBtn" type="button" class="guestBtn">🚪 登出 / 切換帳號</button>
-      <button id="setClose" type="button" class="primary">繼續遊戲 / 關閉</button>
+  <div class="settingsCard setV2">
+    <div class="setHead">
+      <div class="setHeadL"><span class="setHeadIco">⚙️</span><div><h2>設定</h2><small>音效、操控與畫面顯示</small></div></div>
+      <button id="setX" type="button" class="setX" title="關閉 (Esc)" aria-label="關閉">✕</button>
+    </div>
+
+    <div class="setTop">
+      <section class="setGroup">
+        <h3 class="setGroupTitle"><span>🔊</span>音效與操控</h3>
+        <label class="setRow"><span class="setLbl">滑鼠靈敏度</span><input id="setSens" class="setRange" type="range" min="0.2" max="3" step="0.1" value="1" /><b id="setSensVal" class="setVal">1.0</b></label>
+        <label class="setRow"><span class="setLbl">主音量</span><input id="setMaster" class="setRange" type="range" min="0" max="100" step="1" value="75" /><b id="setMasterVal" class="setVal">75%</b></label>
+        <label class="setRow"><span class="setLbl">背景音樂</span><input id="setBgm" class="setRange" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal" class="setVal">45%</b></label>
+        <label class="setRow"><span class="setLbl">遊戲音效</span><input id="setSfx" class="setRange" type="range" min="0" max="100" step="1" value="80" /><b id="setSfxVal" class="setVal">80%</b></label>
+        <label class="setRow muteRow"><span class="setLbl">全部靜音</span><span class="setCtl"><input id="setMute" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setMuteVal" class="setState">關</b></span></label>
+      </section>
+      <section class="setGroup">
+        <h3 class="setGroupTitle"><span>🖥️</span>畫面與戰鬥顯示</h3>
+        <div class="setRow setRowCol"><span class="setLbl">畫面品質</span>
+          <div class="setSeg" id="setQuality" role="radiogroup" aria-label="畫面品質">
+            <button type="button" class="setSegBtn on" data-quality="high" role="radio" aria-checked="true">✨ 標準畫質</button>
+            <button type="button" class="setSegBtn" data-quality="low" role="radio" aria-checked="false">⚡ 流暢省電</button>
+          </div>
+          <p class="setDesc" id="setQualityDesc">完整解析度、柔和陰影與完整戰鬥特效</p>
+        </div>
+        <label class="setRow"><span class="setLbl">顯示傷害數字</span><span class="setCtl"><input id="setDmgNum" class="setSwitchInput" type="checkbox" checked /><span class="setSwitch" aria-hidden="true"></span><b id="setDmgNumVal" class="setState">開</b></span></label>
+        <p class="setDesc setDescPad">關閉後，攻擊命中與受到傷害時不再跳出傷害數字，畫面更清爽。</p>
+      </section>
+    </div>
+
+    <div class="setSecTitle">系統與遊戲功能</div>
+    <div class="setBtns setGrid">
+      <button id="setTest" type="button" class="setTile"><span class="setTileIco">🔊</span><span>測試音效</span></button>
+      <button id="setReset" type="button" class="setTile"><span class="setTileIco">↺</span><span>恢復預設</span></button>
+      <button id="unstuckBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🧭</span><span>脫離卡死</span></button>
+      <button id="toLobbyBtn" type="button" class="lobbyBtn setTile setTileCyan"><span class="setTileIco">🏠</span><span>返回主城安全島</span></button>
+      <button id="openMyProfileBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🏅</span><span>3D 個人資料與成就</span></button>
+      <button id="accountInfoBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">👤</span><span>帳號資訊</span></button>
+    </div>
+    <div class="setFoot">
+      <button id="logoutBtn" type="button" class="guestBtn setLogout">🚪 登出 / 切換帳號</button>
+      <button id="setClose" type="button" class="primary setResume">▶ 繼續遊戲</button>
     </div>
     <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
   </div>
 </div>
-
 
 <div id="hubBanner" class="hidden"><div id="hubBannerTitle"></div><div id="hubBannerSub"></div><button id="hubBannerCancel" type="button">✖ 取消出征</button></div>
 <div id="cropPrompt" class="hidden"></div>
@@ -482,10 +505,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222u"></script>
-<script type="module" src="/mount-models.js?v=20261222u"></script>
-<script type="module" src="/crop-models.js?v=20261222u"></script>
-<script type="module" src="/game.js?v=20261222u"></script>
-<script type="module" src="/codex.js?v=20261222u"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222v"></script>
+<script type="module" src="/mount-models.js?v=20261222v"></script>
+<script type="module" src="/crop-models.js?v=20261222v"></script>
+<script type="module" src="/game.js?v=20261222v"></script>
+<script type="module" src="/codex.js?v=20261222v"></script>
 </body>
 </html>

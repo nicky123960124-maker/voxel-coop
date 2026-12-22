@@ -2343,7 +2343,8 @@ const partGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
 sharedGeos.add(partGeo);
 
 function burst(x, y, z, color, n = 10, power = 4) {
-  const count = Math.min(n, 16);
+  let count = Math.min(n, 16);
+  if (settings.quality === 'low') count = Math.max(1, Math.ceil(count / 2));
   const mat = sharedLambert(color);
   for (let i = 0; i < count; i++) {
     let p = null;
@@ -2399,7 +2400,8 @@ function getFloatTex(text, color) {
   floatTexCache.set(key, tex);
   return tex;
 }
-function floatText(text, x, y, z, color, crit = false) {
+function floatText(text, x, y, z, color, crit = false, dmg = false) {
+  if (dmg && settings.showDamage === false) return;
   if (!crit && floatersThisFrame >= MAX_FLOATERS_PER_FRAME) return;
   floatersThisFrame++;
   const tex = getFloatTex(text, color);
@@ -2414,7 +2416,7 @@ function floatText(text, x, y, z, color, crit = false) {
     scene.remove(old.sp);
     old.sp.material.dispose();
   }
-  floaters.push({ sp, life: crit ? 1.0 : 0.72, maxLife: crit ? 1.0 : 0.72, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0 });
+  floaters.push({ sp, life: crit ? 1.0 : 0.72, maxLife: crit ? 1.0 : 0.72, crit, vx: crit ? (Math.random() - 0.5) * 1.6 : 0, dmg });
 }
 
 // ---------- 組合效果名稱：畫面層 DOM 標籤，固定排在畫面右側（右上狀態面板下方），避開左側藍色水晶、中央怪物水晶與角色，並彼此錯開 ----------
@@ -3825,7 +3827,7 @@ function handleClassFx(m) {
     for (const h of m.hits || []) {
       spawnCrossSlash(h.x, h.y, h.z, h.elite ? 0xfbbf24 : 0xff5a45, h.elite ? 1.85 : 1.45);
       burst(h.x, h.y + 1.0, h.z, 0xfff7ed, 5, 4.4);
-      floatText('-' + h.pct + '%', h.x, h.y + 2.0, h.z, h.elite ? '#fbbf24' : '#ff6b6b', !h.elite);
+      floatText('-' + h.pct + '%', h.x, h.y + 2.0, h.z, h.elite ? '#fbbf24' : '#ff6b6b', !h.elite, true);
     }
   } else if (m.cls === 'shieldbearer') {
     const rad = m.radius || 5.5;
@@ -5154,7 +5156,7 @@ function handle(m) {
     }
     case 'player_hit': {
       me.hp = m.hp; audio.playSfx('hurt');
-      floatText('-' + (m.dmg || ''), me.pos.x, me.pos.y + 2.2, me.pos.z, '#ff5252');
+      floatText('-' + (m.dmg || ''), me.pos.x, me.pos.y + 2.2, me.pos.z, '#ff5252', false, true);
       if (m.knock) {
         let kx = m.knock.x, kz = m.knock.z; const kl = Math.hypot(kx, kz);
         if (kl < 0.05) { kx = Math.sin(me.yaw); kz = Math.cos(me.yaw); } else { kx /= kl; kz /= kl; }
@@ -5528,7 +5530,7 @@ function handleHit(m) {
   const mv = mobViews.get(m.mobId);
   if (mv) mv.flash = 0.08;
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
-  floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit);
+  floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit, true);
   burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
 }
 function handleSpawnerFx(m) {
@@ -7938,7 +7940,7 @@ invEl.addEventListener('click', (e) => { if (e.target === invEl) toggleInventory
 
 // ---------- 設定（滑鼠靈敏度 / 音量）與 Esc 選單 ----------
 const SETTINGS_KEY = 'voxel_coop_settings';
-const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false };
+const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true };
 let settings = loadSettings();
 let settingsOpen = false;
 let escJustClosedInv = 0, settingsOpenedAt = 0, suppressUnlockMenu = false;
@@ -7950,6 +7952,8 @@ function loadSettings() {
       if (isFinite(raw.sensitivity)) s.sensitivity = Math.max(0.2, Math.min(3, Math.round(raw.sensitivity * 10) / 10));
       for (const k of ['master', 'bgm', 'sfx']) if (isFinite(raw[k])) s[k] = Math.max(0, Math.min(100, Math.round(raw[k])));
       if (typeof raw.muted === 'boolean') s.muted = raw.muted;
+      if (raw.quality === 'low' || raw.quality === 'high') s.quality = raw.quality;
+      if (typeof raw.showDamage === 'boolean') s.showDamage = raw.showDamage;
     }
   } catch {}
   return s;
@@ -7959,15 +7963,62 @@ function syncSettingsUI() {
   $('setSens').value = settings.sensitivity; $('setSensVal').textContent = settings.sensitivity.toFixed(1);
   for (const [id, k] of [['setMaster', 'master'], ['setBgm', 'bgm'], ['setSfx', 'sfx']]) { $(id).value = settings[k]; $(id + 'Val').textContent = settings[k] + '%'; }
   $('setMute').checked = settings.muted; $('setMuteVal').textContent = settings.muted ? '開' : '關';
+  for (const el of document.querySelectorAll('#settingsPanel input.setRange')) {
+    const mn = Number(el.min), mx = Number(el.max);
+    el.style.setProperty('--p', ((Number(el.value) - mn) / (mx - mn) * 100).toFixed(1) + '%');
+  }
+  const low = settings.quality === 'low';
+  for (const b of document.querySelectorAll('#setQuality .setSegBtn')) {
+    const on = (b.dataset.quality === 'low') === low;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  if ($('setQualityDesc')) $('setQualityDesc').textContent = low ? '降低解析度、關閉陰影並減少戰鬥粒子，畫面更流暢' : '完整解析度、柔和陰影與完整戰鬥特效';
+  $('setDmgNum').checked = settings.showDamage !== false;
+  $('setDmgNumVal').textContent = settings.showDamage !== false ? '開' : '關';
+  applyGraphicsQuality();
   audio.setVolumes(settings);
 }
 function onSettingInput() {
   settings.sensitivity = Math.round(Number($('setSens').value) * 10) / 10;
   settings.master = Number($('setMaster').value); settings.bgm = Number($('setBgm').value); settings.sfx = Number($('setSfx').value);
   settings.muted = $('setMute').checked;
+  settings.showDamage = $('setDmgNum').checked;
   syncSettingsUI(); saveSettings();
+  if (!settings.showDamage) clearDamageFloaters();
 }
-for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute']) $(id).addEventListener('input', onSettingInput);
+for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute', 'setDmgNum']) $(id).addEventListener('input', onSettingInput);
+$('setDmgNum').addEventListener('change', onSettingInput);
+for (const b of document.querySelectorAll('#setQuality .setSegBtn')) b.addEventListener('click', () => {
+  settings.quality = b.dataset.quality === 'low' ? 'low' : 'high';
+  syncSettingsUI(); saveSettings();
+});
+$('setX').addEventListener('click', () => $('setClose').click());
+
+// 畫面品質：標準 = 完整解析度(上限 2x) + 陰影 + 完整粒子；流暢省電 = 解析度上限 1x + 關閉陰影 + 粒子減半
+function applyGraphicsQuality() {
+  const low = settings.quality === 'low';
+  const dpr = window.devicePixelRatio || 1;
+  const want = low ? Math.min(dpr, 1) : Math.min(dpr, 2);
+  let changed = false;
+  if (Math.abs(renderer.getPixelRatio() - want) > 1e-3) { renderer.setPixelRatio(want); changed = true; }
+  if (renderer.shadowMap.enabled === low) {
+    renderer.shadowMap.enabled = !low;
+    scene.traverse((o) => {
+      if (!o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) if (m) m.needsUpdate = true;
+    });
+    changed = true;
+  }
+  if (changed) renderer.setSize(window.innerWidth, window.innerHeight);
+}
+function clearDamageFloaters() {
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    if (!f.dmg) continue;
+    scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1);
+  }
+}
 $('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
 if ($('restartGameBtn')) $('restartGameBtn').addEventListener('click', () => { if (hub.phase === 'combat') send({ type: 'return_hub' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
@@ -8001,7 +8052,7 @@ function handleEscapeKey() {
 }
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
-window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state() });
+window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state(), pixelRatio: renderer.getPixelRatio(), shadows: renderer.shadowMap.enabled, activeParticles: particles.filter((p) => p.active).length, floaters: floaters.length, dmgFloaters: floaters.filter((f) => f.dmg).length });
 
 // ==================== 主城安全島 / 主題關卡（前端）====================
 const hub = { phase: 'hub', stage: null, biome: 'hub', landmarkSeed: 0, launchStage: null, launchLeft: 0, launchSeen: 0, result: null, resultLeft: 0, resultSeen: 0, cleared: [], supply: { hammer: 0, gold: 0 }, retreatVotes: [] };

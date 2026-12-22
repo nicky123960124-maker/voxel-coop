@@ -2950,3 +2950,20 @@ body.stageIntroActive #hotbar {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ===== 🏝️ 關卡出征海圖：環形群島分布＋深海角 ===== */
+.stageMap .islandNode .islArt svg { animation: smIslandFloat var(--fd, 5s) ease-in-out var(--fdelay, 0s) infinite alternate; transform-origin: 50% 80%; }
+@keyframes smIslandFloat { from { transform: translateY(0) scale(var(--isz, 1)); } to { transform: translateY(-5px) scale(var(--isz, 1)); } }
+.stageMap .islandNode.deepSea .islArt { filter: drop-shadow(0 0 12px rgba(167, 139, 250, .55)); }
+.stageMap .islandNode.deepSea .islTitle { border-color: #c084fc; box-shadow: 0 0 12px rgba(168, 85, 247, .55), 0 3px 10px rgba(0,0,0,.45); }
+.stageMap .islandNode.deepSea .islDrop { color: #f3e8ff; background: rgba(59, 7, 100, .82); border-color: rgba(192, 132, 252, .7); }
+.smRoute .routeDeep { stroke: rgba(216, 180, 254, .5); stroke-width: 3; stroke-dasharray: 2 9; stroke-linecap: round; fill: none; }
+.smCompass { left: 47%; top: 47%; right: auto; width: 58px; height: 58px; transform: translate(-50%, -50%); opacity: .7; }
+.smDeepLabel { position: absolute; right: 12px; top: 10px; pointer-events: none; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #f3e8ff; padding: 2px 10px; border-radius: 999px; background: rgba(46, 16, 101, .75); border: 1px solid rgba(192, 132, 252, .6); white-space: nowrap; box-shadow: 0 0 14px rgba(147, 51, 234, .45); }
+.stageMap .smCloud.c2 { right: auto; left: 80%; top: 46%; width: 80px; opacity: .35; }
+.stageMap .smCloud.c4 { right: auto; left: 30%; top: 44%; width: 80px; opacity: .35; }
+.stageMap .smCloud.c3 { left: 63%; bottom: 2%; width: 90px; opacity: .4; }
+.stageMap .smCloud.c3 { left: 47%; top: 3%; bottom: auto; width: 84px; opacity: .45; }
+.stageMap .smCloud.c2 { left: 79%; top: 40%; width: 70px; opacity: .3; }
+.stageMap .smCloud.c3 { left: 62.5%; top: 2%; width: 76px; opacity: .4; }
+.stageMap .smCloud.c2 { display: none; }

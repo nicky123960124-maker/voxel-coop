@@ -7624,7 +7624,18 @@ function renderShopPane() {
 
 // ---------- 關卡選擇：方塊浮島世界地圖 ----------
 const STAGE_COLORS = { plains: '#4ade80', tundra: '#7dd3fc', hell: '#fb7185', sky_islands: '#38bdf8', boss_rush: '#f43f5e', canyon: '#f59e0b', ruins: '#a3b18a', storm: '#818cf8', graveyard: '#a78bfa', endless: '#c084fc' };
-const STAGE_MAP_POS = { sky_islands: [11, 22], hell: [36, 21], ruins: [61, 22], boss_rush: [86, 21], tundra: [11, 57], storm: [36, 57], graveyard: [61, 57], plains: [11, 84], canyon: [36, 84], endless: [86, 57] };
+// 🗺️ 環形群島：主線與支線島高低錯落圍繞中央海域，Boss 連戰與無盡在右側最深海角
+const STAGE_MAP_POS = { plains: [11, 70], canyon: [23, 25], tundra: [33, 82], ruins: [41, 18], hell: [55, 74], storm: [56, 25], graveyard: [71, 81], sky_islands: [73, 20], boss_rush: [89, 27], endless: [89, 73] };
+// 島嶼尺寸與微浮動節奏略作變化（[縮放, 浮動秒數, 延遲秒數]）
+const STAGE_MAP_FLOAT = { plains: [1.06, 4.6, 0], canyon: [0.94, 5.4, 1.1], tundra: [1.0, 4.9, 0.6], ruins: [1.02, 5.8, 1.8], hell: [1.05, 4.3, 2.3], storm: [0.96, 5.1, 0.3], graveyard: [0.93, 5.6, 1.5], sky_islands: [1.0, 4.7, 2.7], boss_rush: [1.04, 6.2, 0.9], endless: [1.04, 6.6, 2.1] };
+// 主打掉落精簡標籤（完整說明仍在關卡詳情抽屜）
+const DROP_SHORT_NAMES = { mg: '機槍', barracks: '士兵', spikes: '地刺', ice: '寒冰', aura: '光環', cannon: '加農砲', flamethrower: '噴火槍', sky_cannon: '天空砲', charm: '迷惑', sniper: '狙擊', tesla: '雷電' };
+function featuredDropShort(id) {
+  const st = STAGES[id];
+  if (!st || !Array.isArray(st.featuredTowers) || !st.featuredTowers.length) return '';
+  if (st.featuredAll) return id === 'endless' ? '全塔均衡＋高階' : '全塔均衡';
+  return st.featuredTowers.map((tk) => DROP_SHORT_NAMES[tk] || tk).join('・');
+}
 // 等角方塊：cx, cy 為頂面中心
 function isoCube(cx, cy, w, h, colTop, colL, colR) {
   const hw = w / 2, qh = w / 4;
@@ -7757,38 +7768,57 @@ function stageStateInfo(id, cleared) {
 }
 function stageMapBackground() {
   const cloud = '<svg viewBox="0 0 120 48" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="26" width="100" height="14" fill="#f8fafc" opacity=".9"/><rect x="26" y="14" width="30" height="14" fill="#ffffff"/><rect x="58" y="8" width="26" height="20" fill="#f1f5f9"/><rect x="4" y="32" width="112" height="8" fill="#dbeafe" opacity=".8"/></svg>';
+  // 小礁岩（不可點擊）：深色岩塊＋浪花圈
+  const reef = (x, y, s) => '<g transform="translate(' + x + ',' + y + ') scale(' + s + ')"><ellipse cx="0" cy="6" rx="30" ry="11" fill="none" stroke="#e0f2fe" stroke-opacity=".35" stroke-width="1.5"/><ellipse cx="0" cy="4" rx="20" ry="7" fill="#0c4a6e" opacity=".55"/><polygon points="-16,4 -12,-8 -4,-12 2,-4 6,4" fill="#475569"/><polygon points="2,-4 6,-12 14,-9 18,4" fill="#64748b"/><polygon points="-12,-8 -4,-12 -2,-7 -10,-4" fill="#94a3b8"/></g>';
+  // 迷你沙洲
+  const sandbar = (x, y, s, r) => '<g transform="translate(' + x + ',' + y + ') scale(' + s + ') rotate(' + r + ')"><ellipse cx="0" cy="3" rx="34" ry="12" fill="none" stroke="#e0f2fe" stroke-opacity=".3" stroke-width="1.5"/><ellipse cx="0" cy="0" rx="28" ry="9" fill="#fde68a" opacity=".75"/><ellipse cx="-3" cy="-2" rx="18" ry="5" fill="#fef3c7" opacity=".8"/><polygon points="8,-3 11,-12 14,-3" fill="#4ade80"/><rect x="10.2" y="-4" width="1.6" height="3" fill="#854d0e"/></g>';
   let bg = '<svg class="smBg" viewBox="0 0 1000 560" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">'
-    + '<defs><pattern id="smGrid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#bae6fd" stroke-opacity=".08" stroke-width="1"/></pattern></defs>'
+    + '<defs><pattern id="smGrid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#bae6fd" stroke-opacity=".06" stroke-width="1"/></pattern>'
+    + '<radialGradient id="smDeep" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#3b0764" stop-opacity=".78"/><stop offset="55%" stop-color="#2e1065" stop-opacity=".5"/><stop offset="100%" stop-color="#1e1b4b" stop-opacity="0"/></radialGradient>'
+    + '<radialGradient id="smLagoon" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#22d3ee" stop-opacity=".16"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></radialGradient></defs>'
     + '<rect width="1000" height="560" fill="url(#smGrid)"/>'
-    + '<g fill="none" stroke="#e0f2fe" stroke-opacity=".13" stroke-width="1.5"><ellipse cx="500" cy="300" rx="420" ry="220"/><ellipse cx="500" cy="300" rx="330" ry="170"/><ellipse cx="500" cy="300" rx="230" ry="115"/><ellipse cx="180" cy="470" rx="160" ry="70"/><ellipse cx="840" cy="120" rx="150" ry="70"/></g>'
-    + '<g stroke="#e0f2fe" stroke-opacity=".22" stroke-width="2" stroke-linecap="round"><path d="M60 200q15-8 30 0t30 0"/><path d="M860 470q15-8 30 0t30 0"/><path d="M470 520q15-8 30 0t30 0"/><path d="M300 60q15-8 30 0t30 0"/><path d="M640 300q15-8 30 0t30 0"/></g>'
+    + '<ellipse cx="470" cy="285" rx="230" ry="120" fill="url(#smLagoon)"/>'
+    + '<ellipse cx="900" cy="285" rx="190" ry="290" fill="url(#smDeep)"/>'
+    + '<g fill="none" stroke="#e0f2fe" stroke-opacity=".14" stroke-width="1.5"><ellipse cx="470" cy="285" rx="200" ry="100"/><ellipse cx="470" cy="285" rx="140" ry="68"/><ellipse cx="470" cy="285" rx="80" ry="38"/></g>'
+    + '<g fill="none" stroke="#c4b5fd" stroke-opacity=".28" stroke-width="2" stroke-linecap="round" stroke-dasharray="10 9"><path d="M800 120 C850 150 880 110 940 140 S985 170 960 210"/><path d="M790 420 C840 390 880 440 940 410 S990 380 970 340"/><path d="M830 285 C870 270 910 300 960 282"/></g>'
+    + '<g stroke="#e0f2fe" stroke-opacity=".22" stroke-width="2" stroke-linecap="round"><path d="M60 200q15-8 30 0t30 0"/><path d="M420 520q15-8 30 0t30 0"/><path d="M300 40q15-8 30 0t30 0"/><path d="M440 300q15-8 30 0t30 0"/><path d="M520 250q15-8 30 0t30 0"/></g>'
+    + reef(455, 215, 0.9) + reef(520, 350, 0.75) + sandbar(395, 330, 0.9, -12) + reef(330, 250, 0.6) + sandbar(610, 300, 0.7, 10) + reef(690, 470, 0.55)
     + '</svg>';
   bg += ['c1', 'c2', 'c3', 'c4'].map((c) => '<div class="smCloud ' + c + '">' + cloud + '</div>').join('');
   const sparks = [[8, 52], [36, 10], [62, 90], [90, 62], [70, 8], [30, 90], [55, 50], [92, 20]];
   bg += sparks.map((p, i) => '<i class="smSpark" style="left:' + p[0] + '%;top:' + p[1] + '%;animation-delay:' + (i * 0.4).toFixed(1) + 's"></i>').join('');
-  bg += '<svg class="smCompass" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="40" fill="rgba(8,20,40,.45)" stroke="#fde68a" stroke-opacity=".7"/><circle cx="50" cy="50" r="32" fill="none" stroke="#fde68a" stroke-opacity=".35" stroke-dasharray="2 4"/>'
+  bg += '<svg class="smCompass" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="40" fill="rgba(8,20,40,.35)" stroke="#fde68a" stroke-opacity=".6"/><circle cx="50" cy="50" r="32" fill="none" stroke="#fde68a" stroke-opacity=".35" stroke-dasharray="2 4"/>'
     + '<polygon points="50,8 56,50 50,44 44,50" fill="#f87171"/><polygon points="50,92 56,50 50,56 44,50" fill="#fef3c7"/><polygon points="92,50 50,56 56,50 50,44" fill="#fde68a"/><polygon points="8,50 50,56 44,50 50,44" fill="#fef3c7"/>'
     + '<text x="50" y="7" font-size="11" fill="#fef3c7" text-anchor="middle" font-weight="bold">N</text></svg>';
+  bg += '<div class="smDeepLabel">深海角・高階挑戰</div>';
   return bg;
 }
 function buildStageMap(map) {
   const p = STAGE_MAP_POS;
+  // 彎曲航道：二次／三次貝茲曲線
   const seg = (a, b, cx, cy) => 'M' + a[0] + ',' + a[1] + ' Q' + cx + ',' + cy + ' ' + b[0] + ',' + b[1];
+  const main = [
+    ['plains', seg(p.plains, p.tundra, 17, 84)],
+    ['tundra', seg(p.tundra, p.hell, 44, 90)],
+    ['hell', 'M' + p.hell[0] + ',' + p.hell[1] + ' C64,60 64,38 ' + p.sky_islands[0] + ',' + p.sky_islands[1]],
+  ];
+  const branch = [seg(p.sky_islands, p.boss_rush, 81, 20), seg(p.boss_rush, p.endless, 95, 50)];
   let h = stageMapBackground();
   h += '<svg class="smRoute" viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">'
-    + '<path class="routeBase" vector-effect="non-scaling-stroke" d="' + seg(p.plains, p.tundra, 12, 62) + '"/>'
-    + '<path class="routeBase" vector-effect="non-scaling-stroke" d="' + seg(p.tundra, p.hell, 30, 30) + '"/>'
-    + '<path class="routeLit hidden" data-route="plains" vector-effect="non-scaling-stroke" d="' + seg(p.plains, p.tundra, 12, 62) + '"/>'
-    + '<path class="routeLit hidden" data-route="tundra" vector-effect="non-scaling-stroke" d="' + seg(p.tundra, p.hell, 30, 30) + '"/>'
+    + branch.map((d) => '<path class="routeDeep" vector-effect="non-scaling-stroke" d="' + d + '"/>').join('')
+    + main.map((m) => '<path class="routeBase" vector-effect="non-scaling-stroke" d="' + m[1] + '"/>').join('')
+    + main.map((m) => '<path class="routeLit hidden" data-route="' + m[0] + '" vector-effect="non-scaling-stroke" d="' + m[1] + '"/>').join('')
     + '</svg>';
   h += STAGE_IDS.map((id) => {
     const pos = p[id];
-    return '<button type="button" class="islandNode" data-island="' + id + '" style="left:' + pos[0] + '%;top:' + pos[1] + '%;--sc:' + STAGE_COLORS[id] + '">'
+    const fl = STAGE_MAP_FLOAT[id] || [1, 5, 0];
+    const deep = id === 'boss_rush' || id === 'endless' ? ' deepSea' : '';
+    return '<button type="button" class="islandNode' + deep + '" data-island="' + id + '" style="left:' + pos[0] + '%;top:' + pos[1] + '%;--sc:' + STAGE_COLORS[id] + ';--isz:' + fl[0] + ';--fd:' + fl[1] + 's;--fdelay:-' + fl[2] + 's">'
       + '<span class="islQuick"></span>'
       + '<span class="islArt"><span class="islBeacon"></span><span class="islRing"></span>' + stageIslandSvg(id) + '</span>'
       + '<span class="islTitle">' + esc(STAGES[id].name) + '</span>'
       + '<span class="islState"></span>'
-      + '<span class="islDrop">🎯 主打掉落：' + esc(featuredDropText(id)) + '</span></button>';
+      + '<span class="islDrop" title="主打掉落：' + esc(featuredDropText(id)) + '">🎯 ' + esc(featuredDropShort(id)) + '</span></button>';
   }).join('');
   h += '<aside class="stageDrawer" id="stageDrawer" aria-hidden="true"></aside>';
   map.innerHTML = h;

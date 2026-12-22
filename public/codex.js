@@ -263,11 +263,17 @@ function towerDetailHtml(k) {
   if (d.critChance) stats.push(['天生暴擊', pct(d.critChance)]);
   if (d.bossBonus) stats.push(['對 Boss', '+' + pct(d.bossBonus)]);
   if (d.chainJumps) stats.push(['連鎖', d.chainJumps + ' 名']);
-  if (d.soldierCount) stats.push(['士兵', d.soldierCount + ' 名']);
+  if (k === 'miner') {
+    stats.push(['基礎產金', (d.mineGold || 14) + 'G / 次']);
+    stats.push(['金礦加成', '3 格內效率 ×2 ＋ 掉地板']);
+  } else if (k === 'summoner') {
+    stats.push(['盟友上限', (d.soldierCount || 3) + ' 名（逆向推進）']);
+    stats.push(['等級進階', 'Lv1 盾衛 → Lv2 劍士 → Lv3 聖騎士']);
+  } else if (d.soldierCount) stats.push(['士兵', d.soldierCount + ' 名']);
   if (d.burnDur) stats.push(['燃燒', d.burnDmg + '/秒・' + d.burnDur + '秒']);
   if (d.charmDur) stats.push(['魅惑', d.charmDur + ' 秒']);
   if (d.auraRate) stats.push(['光環', '攻速+' + pct(d.auraRate) + ' 暴擊+' + pct(d.auraCrit)]);
-  stats.push(['對空攻擊', noAir ? (k === 'aura' ? '— 不攻擊' : '🚫 無法對空') : '✅ 可以']);
+  stats.push(['對空攻擊', noAir ? ((k === 'aura' || k === 'miner') ? '— 不攻擊' : '🚫 無法對空') : '✅ 可以']);
   const unlock = TOWER_UNLOCK_STAGE[k] ? '<span class="cxBadge lock">🔒 通關' + esc(STAGE_SHORT_NAMES[TOWER_UNLOCK_STAGE[k]] || '') + '解鎖</span>' : '<span class="cxBadge">預設解鎖</span>';
 
   const setVars = TOWER_EXCLUSIVE_SET_VARIANTS[k];
@@ -296,14 +302,14 @@ function towerDetailHtml(k) {
       : '<p class="cxMuted">目前沒有相關組合效果。</p>')
     + '</section>'
     + setVarHtml
-    + '<section class="cxBlock"><h3 class="cxSec">⚙️ 專屬裝備（5 選 3 配裝）</h3>'
+    + (gears.length ? '<section class="cxBlock"><h3 class="cxSec">⚙️ 專屬裝備（5 選 3 配裝）</h3>'
     + '<div class="cxGears">' + gears.map((g, idx) => {
         const trait = g.trait && GEAR_TRAIT_DESC[g.trait] ? GEAR_TRAIT_DESC[g.trait] : '';
         const badge = idx < 3 ? '<span class="cxGearTag orig">原版</span>' : '<span class="cxGearTag ext">擴充</span>';
         return '<div class="cxGear"><div class="cxGearHead"><b>' + g.icon + ' ' + esc(g.name) + '</b>' + badge + '</div>'
           + (trait ? '<p class="cxGearTrait">✨ ' + esc(trait) + '</p>' : '')
           + '<p class="cxGearDesc">' + esc(g.desc) + '</p></div>';
-      }).join('') + '</div></section>'
+      }).join('') + '</div></section>' : '')
     + (pairs.length ? '<section class="cxBlock"><h3 class="cxSec">🔗 兩件專屬配合（指定 2 件同時裝備即觸發）</h3><div class="cxCombos">'
       + pairs.map((pr) => '<div class="cxCombo" style="--cc:#38bdf8"><div class="cxComboHead"><b>' + pr.icon + ' ' + esc(pr.name) + '</b><span>'
         + esc((GEAR_TEMPLATES[pr.items[0]]?.name || pr.items[0]) + ' ＋ ' + (GEAR_TEMPLATES[pr.items[1]]?.name || pr.items[1])) + '</span></div><p>' + esc(pr.desc) + '</p></div>').join('') + '</div></section>' : '');

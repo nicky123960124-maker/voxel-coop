@@ -58,6 +58,7 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
+  '/soldier-models.js': ['public/soldier-models.js', 'text/javascript; charset=utf-8'],
   '/mount-models.js': ['public/mount-models.js', 'text/javascript; charset=utf-8'],
   '/crop-models.js': ['public/crop-models.js', 'text/javascript; charset=utf-8'],
   '/avatar-models.js': ['public/avatar-models.js', 'text/javascript; charset=utf-8'],
@@ -515,9 +516,11 @@ function publicTower(t) {
     techBonus: t.techBonus || undefined,
     warGod: (t.warGodUntil || 0) > Date.now() || undefined,
     guardTile: t.type === 'barracks' && t.guardTile ? { gx: t.guardTile.gx, gz: t.guardTile.gz, x: t.guardTile.x, z: t.guardTile.z } : undefined,
+    mineTarget: t.type === 'miner' && t.mineTarget ? { id: t.mineTarget.id, x: r2(t.mineTarget.x), z: r2(t.mineTarget.z) } : undefined,
+    mineBoosted: t.type === 'miner' ? !!t.mineBoosted : undefined,
   };
 }
-function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, level: s.level || 1 }; }
+function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item, targetPlayerId: d.targetPlayerId ?? null, phase: d.phase || 'idle' }; }
 // 光環輔助：每次塔資料變動（建造／拆除／升級／換裝）時重算，戰鬥 tick 只讀快取
 function recomputeAuras() { auraBuffs = computeAuraBuffs(towers); auraVersion++; }
@@ -1782,7 +1785,8 @@ function upgradeTower(p, msg, onReject = null) {
   recomputeAuras();
   if (t.type === 'barracks') syncBarracksSoldiers(t);
   send(p.ws, invPayload(p));
-  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), towers: towers.map(publicTower) });
+  if (t.type === 'miner') refreshMinerOreTarget(t);
+  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
 }
 
 
@@ -2016,7 +2020,8 @@ function chooseTowerBranch(p, msg) {
   recomputeAuras();
   if (t.type === 'barracks') syncBarracksSoldiers(t);
   if (t.type === 'aura') syncAuraBarracks();
-  broadcast({ type: 'tower_branch_chosen', tower: publicTower(t), branch: br, branchName: bDef.name, by: p.id, name: p.name, towers: towers.map(publicTower) });
+  if (t.type === 'miner') refreshMinerOreTarget(t);
+  broadcast({ type: 'tower_branch_chosen', tower: publicTower(t), branch: br, branchName: bDef.name, by: p.id, name: p.name, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
 }
 
 // ---------- 防禦塔攻擊目標優先設定 ----------
@@ -2682,6 +2687,8 @@ function spawnOneSoldier(t, slotIdx) {
     id: nextSoldierId++, towerId: t.id, ownerId: t.ownerId, slotIdx,
     homeX: home.x, homeZ: home.z, x: home.x, y: FLOOR_Y, z: home.z, yaw: guardIdleYaw(t),
     hp: maxHp, maxHp, dmg, atkCd: 0.2, engagedMobId: null,
+    kind: 'barracks',
+    branch: t.branch || null,
     level: t.level || 1,
   };
   soldiers.push(s);
@@ -2697,6 +2704,8 @@ function syncBarracksSoldiers(t) {
     s.maxHp = newMaxHp;
     s.hp = Math.min(newMaxHp, Math.max(1, Math.round(newMaxHp * ratio)));
     s.dmg = soldierSlotDmg(t, st, s.slotIdx || 0);
+    s.kind = 'barracks';
+    s.branch = t.branch || null;
     s.level = t.level || 1;
   }
   const want = barracksMaxSoldiers(t);
@@ -2720,7 +2729,7 @@ function removeTower(p, msg) {
   const refund = isFree ? 0 : towerRefundGold(base, p.techTree);
   towers.splice(idx, 1); towerById.delete(t.id);
   recomputeAuras();
-  if (t.type === 'barracks') soldiers = soldiers.filter((s) => s.towerId !== t.id);
+  if (t.type === 'barracks' || t.type === 'summoner') soldiers = soldiers.filter((s) => s.towerId !== t.id);
   // 拆塔退費與退還的強化鎚歸還給建造該塔的玩家（建塔者已離線時才退給拆除者）
   const twOwner = players.get(t.ownerId);
   const recv = twOwner || p;
@@ -2797,6 +2806,8 @@ function placeTower(p, msg) {
   towers.push(t); towerById.set(t.id, t);
   recomputeAuras();
   if (type === 'barracks') syncBarracksSoldiers(t);
+  if (type === 'miner') { t.mineCd = 2.0; t.mineCycles = 0; refreshMinerOreTarget(t); }
+  if (type === 'summoner') { t.spawnCd = 1.2; }
   if (type === 'aura') syncAuraBarracks();
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold, towers: towers.map(publicTower) });
   recomputePath();
@@ -3249,7 +3260,7 @@ function towerTick(dt, now) {
         }
       }
     }
-    if (t.type === 'barracks' || t.type === 'aura') continue;
+    if (t.type === 'barracks' || t.type === 'aura' || t.type === 'miner' || t.type === 'summoner') continue;
     if (t.stunLeft > 0) continue;
     const def = TOWER_DEFS[t.type];
     const st = towerStatsOf(t);
@@ -3835,7 +3846,7 @@ function towerTick(dt, now) {
       let ally = null, ad = Infinity;
       for (const tw of towers) {
         if (tw === t || tw.stunLeft > 0) continue;
-        if (tw.type === 'aura' || tw.type === 'barracks' || tw.type === 'spikes') continue;
+        if (tw.type === 'aura' || tw.type === 'barracks' || tw.type === 'spikes' || tw.type === 'miner' || tw.type === 'summoner') continue;
         const dTow = Math.hypot(tw.x - t.x, tw.z - t.z);
         if (dTow > 7.5) continue;
         const aSt = towerStatsOf(tw);
@@ -3962,7 +3973,7 @@ function soldierTick(sdt) {
               if (st.exclusiveSetKey === 'hybrid' && qHits > 0) s.hp = Math.min(s.maxHp, s.hp + Math.round(s.maxHp * 0.08 * qHits));
             }
           }
-          emitSoldierHit({ soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) });
+          emitSoldierHit({ soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z), kind: 'barracks', branch: t.branch || null, level: t.level || 1, cleave: !!isAssaultCleave });
         }
       } else {
         if (s.engagedMobId) s.yaw = guardIdleYaw(t);
@@ -3994,6 +4005,277 @@ function soldierTick(sdt) {
     }
   }
 }
+// ---------- ⛏️ 挖礦塔：金礦石鄰近連線＋波次自動採礦 ----------
+function isCombatWaveActive() {
+  if (game.phase !== 'combat' || game.crystalState !== 'active' || game.gameover) return false;
+  if (mobs.some((m) => !m._dead)) return true;
+  if (Array.isArray(game.activeSpawners) && game.activeSpawners.some((sp) => sp && sp.queue && sp.queue.length > 0)) return true;
+  return false;
+}
+
+function refreshMinerOreTarget(t) {
+  if (!t || t.type !== 'miner') return false;
+  const st = towerStatsOf(t);
+  const rad = st.oreRadius || 6.0;
+  let best = null, bestD = Infinity;
+  for (const ore of (game.goldOres || [])) {
+    if (!ore || ore.broken) continue;
+    const d = Math.hypot(ore.x - t.x, ore.z - t.z);
+    if (d <= rad && d < bestD) { bestD = d; best = ore; }
+  }
+  const prevId = t.mineTarget ? t.mineTarget.id : null;
+  const nextId = best ? best.id : null;
+  t.mineTarget = best ? { id: best.id, x: best.x, z: best.z } : null;
+  t.mineBoosted = !!best;
+  return prevId !== nextId;
+}
+
+function refreshAllMinerTargets() {
+  let changed = false;
+  for (const t of towers) {
+    if (t.type === 'miner' && refreshMinerOreTarget(t)) changed = true;
+  }
+  return changed;
+}
+
+function minerTick(sdt) {
+  const changed = refreshAllMinerTargets();
+  if (changed) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+  if (!isCombatWaveActive()) return;
+  for (const t of towers) {
+    if (t.type !== 'miner') continue;
+    if (t.stunLeft > 0) continue;
+    const st = towerStatsOf(t);
+    const cd = Math.max(1.2, st.cooldown || 5.5);
+    if (!(t.mineCd > 0)) t.mineCd = cd;
+    const speedMult = (t.frosted ? (1 - FROST_TOWER_SLOW) : 1) * overclockFactor(t) * mapHasteFactor(t);
+    t.mineCd -= sdt * speedMult;
+    if (t.mineCd > 0) continue;
+    t.mineCd = cd;
+    t.mineCycles = (t.mineCycles || 0) + 1;
+    const baseGold = Math.max(4, st.mineGold || 14);
+    const boosted = !!t.mineBoosted;
+    const goldGain = boosted ? baseGold * 2 : baseGold;
+    const owner = players.get(t.ownerId) || null;
+    if (owner) {
+      owner.gold = (owner.gold || 0) + goldGain;
+      send(owner.ws, invPayload(owner));
+    } else {
+      for (const q of players.values()) {
+        q.gold = (q.gold || 0) + goldGain;
+        send(q.ws, invPayload(q));
+      }
+    }
+    let floorBonus = 0;
+    if (boosted) {
+      const chance = st.oreFloorChance || 0.45;
+      // 保底每 2 次有金礦加成採礦必掉 1 次地板建材，避免體感太看臉
+      if (Math.random() < chance || (t.mineCycles % 2 === 0)) {
+        floorBonus = grantFloorQuota(st.oreFloorAmount || 1);
+      }
+    } else if (t.branch === 'b' && Math.random() < 0.25) {
+      floorBonus = grantFloorQuota(1);
+    }
+    broadcast({
+      type: 'miner_extract',
+      towerId: t.id,
+      x: r2(t.x), y: r2(t.y), z: r2(t.z),
+      gold: goldGain,
+      boosted,
+      floorBonus,
+      floorQuota: game.floorQuota,
+      floorQuotaMax: FLOOR_MAX_QUOTA,
+      ore: t.mineTarget ? { id: t.mineTarget.id, x: r2(t.mineTarget.x), z: r2(t.mineTarget.z) } : null,
+      ownerId: t.ownerId,
+      ownerGold: owner ? Math.floor(owner.gold || 0) : undefined,
+    });
+  }
+}
+
+// ---------- 🛡️ 召喚塔：盟友逆向沿最短路徑推向怪物塔並迎擊敵怪 ----------
+const SUMMONER_MAX_ALLIES = 3;
+function summonerTierFor(level) {
+  const lv = Number(level) || 1;
+  return lv >= 3 ? 'paladin' : lv === 2 ? 'blademaster' : 'vanguard';
+}
+function summonerMoveSpeed(tier, branch) {
+  const base = tier === 'blademaster' ? 3.7 : tier === 'paladin' ? 3.2 : 2.9;
+  return branch === 'a' ? base * 1.15 : base;
+}
+function buildSummonerMarchPath(t) {
+  // 找一條從怪物水晶(0)到主堡核心(end)的路徑，反轉後讓盟友從塔附近一路逆向推進至怪物水晶
+  let raw = null;
+  if (Array.isArray(game.currentPath) && game.currentPath.length >= 2) raw = game.currentPath;
+  else {
+    for (const pth of Object.values(game.islandPaths || {})) {
+      if (Array.isArray(pth) && pth.length >= 2) { raw = pth; break; }
+    }
+  }
+  if (!raw) {
+    const prev = computePreviewPaths();
+    for (const pth of Object.values(prev || {})) {
+      if (Array.isArray(pth) && pth.length >= 2) { raw = pth; break; }
+    }
+  }
+  if (!raw || raw.length < 2) {
+    const isl = (MONSTER_ISLANDS && MONSTER_ISLANDS[0]) || { x: CRYSTAL_POS.x, z: CRYSTAL_POS.z };
+    return [{ x: t.x, z: t.z }, { x: isl.x, z: isl.z }];
+  }
+  const rev = [...raw].reverse();
+  let bestIdx = 0, bestD = Infinity;
+  for (let i = 0; i < rev.length; i++) {
+    const d = Math.hypot(rev[i].x - t.x, rev[i].z - t.z);
+    if (d < bestD) { bestD = d; bestIdx = i; }
+  }
+  const slice = rev.slice(bestIdx).map((pt) => ({ x: pt.x, z: pt.z }));
+  return slice.length >= 1 ? slice : [{ x: raw[0].x, z: raw[0].z }];
+}
+
+function spawnSummonerAlly(t) {
+  const st = towerStatsOf(t);
+  const tier = st.allyTier || summonerTierFor(t.level || 1);
+  const marchPath = buildSummonerMarchPath(t);
+  const first = marchPath[0] || { x: t.x, z: t.z };
+  const ang = Math.atan2(first.x - t.x, first.z - t.z);
+  const sx = t.x + Math.sin(ang) * 0.9;
+  const sz = t.z + Math.cos(ang) * 0.9;
+  const s = {
+    id: nextSoldierId++,
+    towerId: t.id,
+    ownerId: t.ownerId,
+    kind: 'summoner',
+    tier,
+    branch: t.branch || null,
+    level: t.level || 1,
+    x: sx, y: FLOOR_Y, z: sz, yaw: ang,
+    hp: st.soldierHp, maxHp: st.soldierHp,
+    dmg: st.soldierDmg,
+    atkCd: 0.25,
+    engagedMobId: null,
+    hitCount: 0,
+    marchPath,
+    marchIdx: marchPath.length > 1 ? 1 : 0,
+  };
+  soldiers.push(s);
+  broadcast({ type: 'ally_summoned', towerId: t.id, soldierId: s.id, tier, branch: s.branch, level: s.level, x: r2(sx), y: r2(FLOOR_Y), z: r2(sz) });
+  return s;
+}
+
+function summonerTick(sdt) {
+  const waveActive = isCombatWaveActive();
+  const towerMap = new Map(towers.map((t) => [t.id, t]));
+  // 1. 波次中定時召喚盟友（每塔嚴格上限 <= 3 隻）
+  if (waveActive) {
+    for (const t of towers) {
+      if (t.type !== 'summoner') continue;
+      if (t.stunLeft > 0) continue;
+      const mine = soldiers.filter((s) => s.towerId === t.id && s.kind === 'summoner' && s.hp > 0);
+      if (mine.length >= SUMMONER_MAX_ALLIES) { t.spawnCd = 0; continue; }
+      const st = towerStatsOf(t);
+      const cd = Math.max(1.8, st.cooldown || 6.0);
+      if (!(t.spawnCd > 0)) t.spawnCd = cd;
+      const speedMult = (t.frosted ? (1 - FROST_TOWER_SLOW) : 1) * overclockFactor(t) * mapHasteFactor(t);
+      t.spawnCd -= sdt * speedMult;
+      if (t.spawnCd <= 0) {
+        spawnSummonerAlly(t);
+        t.spawnCd = (mine.length + 1) < SUMMONER_MAX_ALLIES ? cd : 0;
+      }
+    }
+  }
+
+  // 2. 盟友推進與迎擊 AI
+  const hostiles = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0));
+  for (const s of [...soldiers]) {
+    if (s.kind !== 'summoner' || s.hp <= 0) continue;
+    const t = towerMap.get(s.towerId);
+    if (!t) { s.hp = 0; continue; }
+    const st = towerStatsOf(t);
+    const by = 'tower:' + t.id;
+    s.atkCd = Math.max(0, (s.atkCd || 0) - sdt);
+
+    // 偵測附近敵怪（4.8 格內，地面優先，其次附近飛行怪）
+    let target = null, bestD = 4.8;
+    for (const m of hostiles) {
+      if (m._dead) continue;
+      const d = Math.hypot(m.x - s.x, m.z - s.z);
+      const effD = m.flying ? d + 0.8 : d;
+      if (d <= 4.8 && effD < bestD) { bestD = effD; target = m; }
+    }
+
+    const spd = summonerMoveSpeed(s.tier, t.branch);
+    if (target) {
+      s.engagedMobId = target.id;
+      const dx = target.x - s.x, dz = target.z - s.z;
+      const dist = Math.hypot(dx, dz) || 0.001;
+      s.yaw = Math.atan2(dx, dz);
+      if (dist > 1.55) {
+        const step = Math.min(dist - 1.35, spd * sdt);
+        s.x += (dx / dist) * step;
+        s.z += (dz / dist) * step;
+      }
+      if (dist <= 1.95 && s.atkCd <= 0) {
+        s.atkCd = Math.max(0.22, st.soldierAtkCd || 0.8);
+        s.hitCount = (s.hitCount || 0) + 1;
+        const hitDmg = s.dmg || st.soldierDmg || 14;
+        const isHolyWave = t.branch === 'a' && s.tier === 'paladin' && (s.hitCount % 3 === 0);
+        applyTowerHit(t, st, target, isHolyWave ? Math.round(hitDmg * 1.35) : hitDmg, by, false);
+        if (isHolyWave) {
+          emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.6), z: r2(target.z) });
+          for (const om of hostiles) {
+            if (!om._dead && Math.hypot(om.x - target.x, om.z - target.z) <= 2.4) {
+              om.slowLeft = Math.max(om.slowLeft || 0, 1.5);
+            }
+          }
+        }
+        emitSoldierHit({ soldierId: s.id, x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z), kind: 'summoner', tier: s.tier, branch: t.branch || null, cleave: !!isHolyWave });
+      }
+    } else {
+      s.engagedMobId = null;
+      // 沿逆向最短路徑往怪物水晶推進
+      if (!Array.isArray(s.marchPath) || !s.marchPath.length) {
+        s.marchPath = buildSummonerMarchPath(t);
+        s.marchIdx = 0;
+      }
+      if (s.marchIdx < s.marchPath.length) {
+        const wp = s.marchPath[s.marchIdx];
+        const dx = wp.x - s.x, dz = wp.z - s.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.35) {
+          s.marchIdx = Math.min(s.marchPath.length - 1, s.marchIdx + 1);
+        } else {
+          s.yaw = Math.atan2(dx, dz);
+          const step = Math.min(dist, spd * sdt);
+          s.x += (dx / dist) * step;
+          s.z += (dz / dist) * step;
+        }
+      }
+      // 非戰鬥狀態微幅回血
+      if (s.hp < s.maxHp) s.hp = Math.min(s.maxHp, s.hp + s.maxHp * 0.04 * sdt);
+    }
+  }
+
+  // 3. 怪物近距離反擊召喚盟友（盟友會扛傷並可能陣亡）
+  const aliveAllies = soldiers.filter((s) => s.kind === 'summoner' && s.hp > 0);
+  if (aliveAllies.length) {
+    for (const m of hostiles) {
+      if (m._dead) continue;
+      let victim = null, vd = 1.95;
+      for (const s of aliveAllies) {
+        if (s.hp <= 0) continue;
+        const d = Math.hypot(m.x - s.x, m.z - s.z);
+        if (d < vd) { vd = d; victim = s; }
+      }
+      if (!victim) continue;
+      m.allyHitCd = (m.allyHitCd || 0) - sdt;
+      if (m.allyHitCd > 0) continue;
+      m.allyHitCd = m.boss ? 0.9 : 1.15;
+      const mDmg = m.boss ? 24 : m.kind === 'golem' ? 12 : 7;
+      victim.hp -= mDmg;
+      if (victim.hp <= 0) soldiers = soldiers.filter((x) => x.id !== victim.id);
+    }
+  }
+}
+
 function statusTick(sdt) {
   // 🦅 浮空群島試飛：沒有坐騎的玩家騎乘時消耗試飛時間，用完自動降落
   if (game.stage === 'sky_islands' && game.phase === 'combat') {
@@ -6208,7 +6490,7 @@ setInterval(() => {
     if (game.activeSpawners.some((sp) => !sp.queue.length)) game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   }
 
-  if (!game.gameover) soldierTick(sdt);
+  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); }
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   tickNewMobs(sdt);
@@ -6837,6 +7119,7 @@ function damageGoldOre(p, ore, dmg = 1) {
     if (diaRoll > 0) { send(q.ws, metaPayload(q)); scheduleSave(q, 200); }
   }
   const floorBonus = grantFloorQuota(FLOOR_ORE_BONUS);
+  if (refreshAllMinerTargets()) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
   broadcast({ type: 'gold_ore_broken', id: ore.id, x: r2(ore.x), z: r2(ore.z), gold: goldGain, diamonds: diaRoll, floorBonus, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, by: p.id, byName: p.name, ...mapInfo() });
   return true;
 }

@@ -140,6 +140,16 @@ const DRAW = {
   charmTower: () => glow('#e879f9', 22, 0.45) + cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#6b21a8')
     + cube(-1.5, 1.2, -1.5, 3.0, 3.0, 3.0, '#9333ea', { top: '#c084fc' })
     + cube(-1.3, 4.8, -1.3, 2.6, 2.6, 2.6, '#f472b6', { top: '#fbcfe8', left: '#db2777', right: '#ec4899' }),
+  minerTower: () => glow('#fbbf24', 20, 0.4) + cube(-3.2, 0, -3.2, 6.4, 1.3, 6.4, '#1f2937', { top: '#374151' })
+    + cube(-2.6, 1.3, -2.6, 5.2, 1.0, 5.2, '#f59e0b', { top: '#fbbf24', left: '#d97706', right: '#b45309' })
+    + cube(-2.2, 2.3, -2.2, 1.0, 4.0, 1.0, '#475569') + cube(1.2, 2.3, -2.2, 1.0, 4.0, 1.0, '#475569')
+    + cube(-0.9, 1.4, -0.9, 1.8, 3.8, 1.8, '#cbd5e1', { top: '#f8fafc', left: '#64748b', right: '#94a3b8' })
+    + cube(-1.5, 6.0, -1.5, 3.0, 1.6, 3.0, '#fde047', { top: '#fef9c3', left: '#facc15', right: '#eab308' }),
+  summonerTower: () => glow('#38bdf8', 22, 0.45) + cube(-3.2, 0, -3.2, 6.4, 1.2, 6.4, '#334155', { top: '#475569' })
+    + cube(-2.4, 1.2, -2.4, 1.1, 4.6, 1.1, '#1d4ed8', { top: '#60a5fa' }) + cube(1.3, 1.2, -2.4, 1.1, 4.6, 1.1, '#1d4ed8', { top: '#60a5fa' })
+    + cube(-1.4, 2.4, -0.6, 2.8, 3.4, 1.2, '#38bdf8', { top: '#bae6fd', stroke: false })
+    + cube(-2.6, 5.8, -2.6, 5.2, 1.0, 5.2, '#fbbf24', { top: '#fef08a', left: '#d97706', right: '#f59e0b' })
+    + cube(-0.9, 6.8, -0.9, 1.8, 2.0, 1.8, '#e0f2fe', { top: '#ffffff' }),
   tile_remove: () => cube(-3, 0, -3, 6, 3.2, 6, '#7d7f85', { top: '#a3a6ad', left: '#5f6168', right: '#6f727a' })
     + '<path d="M22 27l5 4-3 4 5 3" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>'
     + '<path d="M36 40l-3-4 4-2" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>' + badge('x'),

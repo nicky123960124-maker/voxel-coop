@@ -590,6 +590,40 @@ const SFX = {
     tone({ type: 'sine', freq: 1174.7, t: t + 0.22, dur: 0.32, vol: 0.12 });
     noise({ t: t + 0.08, dur: 0.24, vol: 0.09, filter: 'bandpass', freq: 2400, slideTo: 4800, q: 1.6 });
   },
+  // ⛏️ 挖礦塔產金／建材：清脆鑽礦敲擊＋金幣連響（有金礦加成時更亮）
+  minerExtract(t, o) {
+    const boosted = !!(o && o.boosted);
+    const hasFloor = !!(o && o.floor);
+    tone({ type: 'triangle', freq: boosted ? 620 : 480, t, dur: 0.08, vol: 0.16, slideTo: boosted ? 920 : 680 });
+    const seq = boosted ? [1318, 1760, 2093, 2637] : [1174, 1568, 1976];
+    seq.forEach((f, i) => {
+      tone({ type: 'sine', freq: f, t: t + 0.03 + i * 0.045, dur: 0.15, vol: 0.11 - i * 0.01 });
+    });
+    if (hasFloor) {
+      tone({ type: 'triangle', freq: 523.25, t: t + 0.16, dur: 0.16, vol: 0.14, slideTo: 783.99 });
+      noise({ t: t + 0.16, dur: 0.08, vol: 0.06, filter: 'bandpass', freq: 2400, q: 1.5 });
+    }
+  },
+  // 🛡️ 召喚塔盟友現身：傳送門能量展開＋短促進軍號角
+  allySummon(t, o) {
+    const tier = (o && o.tier) || 'vanguard';
+    const base = tier === 'paladin' ? 67 : tier === 'blademaster' ? 64 : 60;
+    noise({ t, dur: 0.2, vol: 0.08, filter: 'bandpass', freq: 1100, slideTo: 3200, q: 1.6 });
+    [base, base + 7, base + 12].forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + i * 0.065, dur: 0.22, vol: 0.16 });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + i * 0.065 + 0.01, dur: 0.16, vol: 0.06 });
+    });
+  },
+  // ⚔️ 士兵塔選分支／場上小兵即時換裝光環：聖光共鳴升階和弦
+  soldierEvolve(t, o) {
+    const br = (o && o.branch) || 'a';
+    const notes = br === 'b' ? [64, 68, 71, 76, 80] : [60, 64, 67, 72, 79];
+    noise({ t, dur: 0.34, vol: 0.1, filter: 'bandpass', freq: 1400, slideTo: 4600, q: 1.3 });
+    notes.forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + i * 0.055, dur: 0.34, vol: 0.17 });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + i * 0.055 + 0.01, dur: 0.24, vol: 0.07 });
+    });
+  },
   // 💎 金礦石／黃金怪擊破：晶體碎裂＋清脆爆幣連響
   oreBreak(t) {
     noise({ t, dur: 0.14, vol: 0.18, filter: 'highpass', freq: 1800, slideTo: 4200, q: 1.2 });

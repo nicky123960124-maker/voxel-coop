@@ -80,8 +80,10 @@ export const TOWER_DEFS = {
   sky_cannon: { key: 'sky_cannon', name: '天空砲', icon: 'skyCannonTower', cost: 260, range: 999, globalRange: true, cooldown: 2.4, damage: 42, splash: 3.4, desc: '全地圖高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸（對飛行怪 +35% 傷害；砲彈依距離有 0.35～2 秒飛行時間）' },
   flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
   charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）；被魅惑的敵人每秒流失 6% 最大生命，魅惑結束後 6 秒內免疫魅惑' },
+  miner: { key: 'miner', name: '挖礦塔', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 5.5, damage: 0, support: true, mineGold: 14, oreRadius: 6.0, oreFloorChance: 0.45, desc: '戰鬥波次中定時自動採礦產金幣；蓋在發光金礦石旁（3 格內）會射出金色採礦光束，產金效率 ×2 並額外機率產出地板建材' },
+  summoner: { key: 'summoner', name: '召喚塔', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
 };
-export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm'];
+export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm', 'miner', 'summoner'];
 export const LOADOUT_SIZE = 3; // 11 選 3：一次帶 3 座防禦塔上陣
 export const DEFAULT_LOADOUT = ['mg', 'ice', 'cannon'];
 // 通關解鎖的新防禦塔（未列出的原本 5 座預設解鎖）
@@ -876,10 +878,18 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   let coneAngle = def.coneAngle || 0;
   let slowTime = def.slowTime || 0;
 
-  let soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : 0;
-  let soldierHp = towerType === 'barracks' ? Math.max(10, Math.round((def.soldierHp || 70) * lm.dmg * (1 + soldierHpPct))) : 0;
-  let soldierDmg = towerType === 'barracks' ? damage : 0;
-  let soldierAtkCd = towerType === 'barracks' ? Math.max(0.28, +((def.soldierAtkCd || 0.85) / Math.min(2.6, totalRate)).toFixed(3)) : 0;
+  const allyTier = towerType === 'summoner' ? (lv >= 3 ? 'paladin' : lv === 2 ? 'blademaster' : 'vanguard') : null;
+  const tierHpMult = allyTier === 'paladin' ? 1.45 : allyTier === 'blademaster' ? 1.15 : 1.0;
+  const tierDmgMult = allyTier === 'paladin' ? 1.50 : allyTier === 'blademaster' ? 1.30 : 1.0;
+  const tierAtkCdMult = allyTier === 'blademaster' ? 0.78 : allyTier === 'paladin' ? 0.92 : 1.0;
+  let soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : towerType === 'summoner' ? (def.soldierCount || 3) : 0;
+  let soldierHp = (towerType === 'barracks' || towerType === 'summoner') ? Math.max(10, Math.round((def.soldierHp || 70) * lm.dmg * tierHpMult * (1 + soldierHpPct))) : 0;
+  let soldierDmg = towerType === 'barracks' ? damage : towerType === 'summoner' ? Math.max(1, Math.round(damage * tierDmgMult)) : 0;
+  let soldierAtkCd = (towerType === 'barracks' || towerType === 'summoner') ? Math.max(0.24, +(((def.soldierAtkCd || 0.85) * tierAtkCdMult) / Math.min(2.6, totalRate)).toFixed(3)) : 0;
+  let mineGold = towerType === 'miner' ? Math.max(4, Math.round((def.mineGold || 14) * lm.dmg * (1 + dmgPct) * (1 + techDmg))) : 0;
+  let oreRadius = towerType === 'miner' ? +(def.oreRadius || 6.0) : 0;
+  let oreFloorChance = towerType === 'miner' ? +(def.oreFloorChance || 0.45) : 0;
+  let oreFloorAmount = towerType === 'miner' ? 1 : 0;
 
   // 套用 Lv5 升級分支數值調整（核心玩法機制在伺服器戰鬥迴圈生效）
   if (activeBranch) {
@@ -917,6 +927,19 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       burnDur = +(burnDur + 1.5).toFixed(2);
     } else if (towerType === 'flamethrower' && activeBranch === 'b') {
       range = +(range + 1.8).toFixed(2);
+    } else if (towerType === 'miner' && activeBranch === 'a') {
+      mineGold = Math.round(mineGold * 1.45);
+      cooldown = Math.max(1.8, +(cooldown * 0.82).toFixed(3));
+      oreRadius = 7.0;
+    } else if (towerType === 'miner' && activeBranch === 'b') {
+      oreFloorChance = 0.80;
+      oreFloorAmount = 2;
+    } else if (towerType === 'summoner' && activeBranch === 'a') {
+      soldierHp = Math.round(soldierHp * 1.45);
+    } else if (towerType === 'summoner' && activeBranch === 'b') {
+      cooldown = Math.max(2.0, +(cooldown * 0.70).toFixed(3));
+      soldierDmg = Math.round(soldierDmg * 1.30);
+      soldierAtkCd = Math.max(0.20, +(soldierAtkCd * 0.80).toFixed(3));
       coneAngle = +(coneAngle * 1.25).toFixed(3);
     } else if (towerType === 'charm' && activeBranch === 'a') {
       charmDur = +(charmDur + 2.0).toFixed(2);
@@ -962,7 +985,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     chainChance, chainTargets, chainDmgRatio,
     freezeChance, freezeDur,
     killGold, execBonus,
-    soldierCount, soldierHp, soldierDmg, soldierAtkCd, thornsPct,
+    soldierCount, soldierHp, soldierDmg, soldierAtkCd, allyTier, mineGold, oreRadius, oreFloorChance, oreFloorAmount, thornsPct,
     slow: def.slow || 0, slowTime,
     burnDmg, burnDur, charmDur, coneAngle,
     effects,
@@ -1871,7 +1894,7 @@ export const TARGET_PRIORITIES = [
   { id: 'strongest', label: '血量最高', icon: '💪', desc: '破甲標記：優先高血量目標，命中附加 3 秒破甲與全隊 +12% 暴擊率' },
   { id: 'flying',    label: '飛行中',   icon: '🕊️', desc: '防空擊墜：對空射程 +15%，命中飛行怪氣流減速並彈跳另一名飛行怪' },
 ];
-export const TOWER_NO_ANTI_AIR = new Set(['spikes', 'barracks', 'aura']);
+export const TOWER_NO_ANTI_AIR = new Set(['spikes', 'barracks', 'aura', 'miner', 'summoner']);
 export function isValidTargetPriority(v) {
   return v === 'default' || v === 'first' || v === 'strongest' || v === 'flying';
 }
@@ -1920,6 +1943,14 @@ export const TOWER_BRANCHES = {
   charm: {
     a: { id: 'a', name: '狂亂支配', shortName: '狂亂', icon: '😈', color: '#f472b6', tag: '強化叛徒', desc: '魅惑時間 +2.0 秒，被魅惑敵人攻速 +35% 且傷害 +40%；對 Boss 改為 4 倍精神傷害' },
     b: { id: 'b', name: '心靈震盪', shortName: '震盪', icon: '🔮', color: '#c084fc', tag: '群體易傷', desc: '命中時釋放半徑 3.5 格心靈衝擊波，範圍敵人減速 2.0 秒並附加 3.5 秒易傷（受全傷害 +20%）' },
+  },
+  miner: {
+    a: { id: 'a', name: '深層鑽探', shortName: '鑽探', icon: '⛏️', color: '#fbbf24', tag: '高產金幣', desc: '採礦產金量 +45%、冷卻縮短 18%，金礦鄰近連線範圍擴大至 3.5 格' },
+    b: { id: 'b', name: '建材精煉', shortName: '建材', icon: '🧱', color: '#38bdf8', tag: '穩定建材', desc: '金礦旁採礦掉地板建材機率升至 80% 且改為 +2 塊，無金礦時也有 25% 機率產出 +1 塊地板' },
+  },
+  summoner: {
+    a: { id: 'a', name: '聖光軍團', shortName: '聖光', icon: '🛡️', color: '#60a5fa', tag: '重裝坦線', desc: '盟友最大血量 +45%、推進速度 +15%，聖騎士每第 3 刀釋放聖光震波減速周圍敵人' },
+    b: { id: 'b', name: '狂風先鋒', shortName: '先鋒', icon: '⚔️', color: '#f43f5e', tag: '極速推進', desc: '召喚冷卻縮短 30%、盟友傷害 +30%、攻速 +20%，快速壓境反推怪物潮' },
   },
 };
 
@@ -1980,6 +2011,22 @@ export const TOWER_COMBOS = [
     desc: '受迷惑塔心靈震盪或與叛徒交戰的敵人被士兵／地刺命中：傷害 +35% 並為附近士兵回復 10% 血量（冷卻 2.0s）',
   },
   {
+    id: 'overclock_vein',
+    name: '超頻礦脈',
+    icon: '⛏️✨',
+    color: '#fbbf24',
+    towers: ['miner', 'aura'],
+    desc: '挖礦塔位於光環輔助塔範圍內時，採礦冷卻進一步縮短並提升產金效率，搭配金礦石可快速累積經濟與地板建材',
+  },
+  {
+    id: 'twin_legion',
+    name: '雙線軍團',
+    icon: '🛡️⚔️',
+    color: '#60a5fa',
+    towers: ['summoner', 'barracks'],
+    desc: '召喚塔盟友前線主動逆推攔截、士兵塔重裝駐守後防要道，形成前後雙層近戰防線',
+  },
+  {
     id: 'aura_resonance',
     name: '光環共鳴',
     icon: '✨🔗',
@@ -2000,7 +2047,7 @@ export function getCombosForTower(towerType) {
 // ---------- 實體戰術障礙柱子系統（1×1 與 2×2 混合，全海域隨機分布） ----------
 // 可越過柱子視線的防禦塔（高拋／迫擊砲／全圖空襲／範圍法術／光環／駐守與地面陷阱）
 // 其餘直線射擊塔（mg, ice, sniper, flamethrower, charm）會被柱子擋住視線
-export const TOWER_IGNORES_PILLAR_LOS = new Set(['cannon', 'sky_cannon', 'tesla', 'aura', 'barracks', 'spikes']);
+export const TOWER_IGNORES_PILLAR_LOS = new Set(['cannon', 'sky_cannon', 'tesla', 'aura', 'barracks', 'spikes', 'miner', 'summoner']);
 
 export function pillarBounds(p) {
   const size = p && p.size === 2 ? 2 : 1;

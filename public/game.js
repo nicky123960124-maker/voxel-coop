@@ -26,6 +26,7 @@ import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, 
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
+import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
 let stageIntro = null;
 
@@ -1864,6 +1865,18 @@ function makeTower(t) {
     }
     head.add(spikeGroup);
     g.add(head);
+  } else if (t.type === 'miner') {
+    const mp = buildMinerTowerParts(g, head, t.branch || null);
+    spinParts.push({ mesh: mp.drill, speed: 4.5, axis: 'y' });
+    spinParts.push({ mesh: mp.halo, speed: 2.2, axis: 'z' });
+    g.add(head);
+    g.userData.minerParts = mp;
+  } else if (t.type === 'summoner') {
+    const sp = buildSummonerTowerParts(g, head, t.branch || null);
+    spinParts.push({ mesh: sp.portal, speed: 2.0, axis: 'z' });
+    spinParts.push({ mesh: sp.crystal, speed: 1.8, axis: 'y' });
+    g.add(head);
+    g.userData.summonerParts = sp;
   } else if (t.type === 'barracks') {
     // 士兵塔：體素小堡壘 + 城垛 + 旗幟
     const base = lambert(0x8d8f96);
@@ -2128,6 +2141,8 @@ function syncTowers(list) {
     tv.techBonus = t.techBonus || null;
     tv.warGod = !!t.warGod;
     tv.overclock = !!t.overclock;
+    tv.mineTarget = t.mineTarget || null;
+    tv.mineBoosted = !!t.mineBoosted;
     if (tv.overclock && !tv.ocRing) {
       const grp = new THREE.Group();
       const outer = new THREE.Mesh(VFX_GEO.torus, sharedGlow(0x22d3ee, 0.9));
@@ -2151,7 +2166,7 @@ function syncTowers(list) {
     if (tv.ocRing) tv.ocRing.visible = tv.overclock;
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { if (tv.minerBeam) { scene.remove(tv.minerBeam.group); disposeObject3D(tv.minerBeam.group); tv.minerBeam = null; } scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
   _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
@@ -2159,44 +2174,82 @@ function syncTowers(list) {
   if (inspectTowerId) renderTowerInspector();
 }
 
-// ---------------- barracks soldiers ----------------
+// ---------------- barracks soldiers & summoner allies ----------------
 const soldierViews = new Map();
+const soldierEvolveRings = [];
+function spawnSoldierEvolveRing(x, y, z, colorHex = 0xfde047) {
+  const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 24), mat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(x, y + 0.15, z);
+  scene.add(ring);
+  soldierEvolveRings.push({ mesh: ring, life: 0.65, maxLife: 0.65 });
+  burst(x, y + 0.85, z, colorHex, 10, 3.6);
+}
+function updateSoldierEvolveRings(dt) {
+  for (let i = soldierEvolveRings.length - 1; i >= 0; i--) {
+    const r = soldierEvolveRings[i];
+    r.life -= dt;
+    if (r.life <= 0) {
+      scene.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose();
+      soldierEvolveRings.splice(i, 1);
+      continue;
+    }
+    const p = 1 - r.life / r.maxLife;
+    r.mesh.scale.setScalar(1 + p * 2.1);
+    r.mesh.position.y += dt * 2.0;
+    r.mesh.material.opacity = (1 - p) * 0.95;
+  }
+}
 function makeSoldier(s) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.34), lambert(0x2563eb)); body.position.y = 0.56; body.castShadow = true; g.add(body);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), lambert(0xfde68a)); head.position.y = 1.02; head.castShadow = true; g.add(head);
-  const helm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.42), lambert(0x94a3b8)); helm.position.y = 1.18; g.add(helm);
-  const plume = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.24), lambert(0xef4444)); plume.position.set(0, 1.32, -0.04); g.add(plume);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.3, 0.18), lambert(0x1e293b)); legL.position.set(-0.12, 0.15, 0); g.add(legL);
-  const legR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.3, 0.18), lambert(0x1e293b)); legR.position.set(0.12, 0.15, 0); g.add(legR);
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.36), lambert(0xfacc15)); shield.position.set(-0.3, 0.58, 0.12); g.add(shield);
-  const swordArm = new THREE.Group(); swordArm.position.set(0.3, 0.62, 0.08);
-  const sword = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.58, 0.08), lambert(0xe2e8f0)); sword.position.set(0, 0.22, 0.18); sword.rotation.x = 0.55; swordArm.add(sword);
-  g.add(swordArm);
+  const built = s.kind === 'summoner' ? buildSummonerAllyModel(s) : buildBarracksSoldierModel(s);
+  const g = built.group;
   // 血條
-  const bar = new THREE.Group(); bar.position.y = 1.56;
-  const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.11), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
-  const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.71, 0.07), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }));
+  const bar = new THREE.Group(); bar.position.y = (s.tier === 'paladin' || s.branch === 'a') ? 1.72 : 1.58;
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.11), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
+  const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.07), new THREE.MeshBasicMaterial({ color: s.kind === 'summoner' ? 0xfacc15 : 0x38bdf8, side: THREE.DoubleSide }));
   fill.position.z = 0.005;
   bar.add(bg, fill);
   g.add(bar);
   g.position.set(s.x, s.y, s.z);
+  g.rotation.y = s.yaw || 0;
   scene.add(g);
-  return { id: s.id, group: g, target: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw || 0, bar, fill, swordArm, legL, legR, swing: 0, bob: Math.random() * 6 };
+  return {
+    id: s.id, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, level: s.level || 1,
+    visualKey: soldierVisualKey(s),
+    group: g, target: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw || 0,
+    bar, fill, swordArm: built.swordArm, offArm: built.offArm, legL: built.legL, legR: built.legR, auraRing: built.auraRing,
+    swing: 0, bob: Math.random() * 6,
+  };
 }
 function syncSoldiers(list) {
   if (!list) return;
   const seen = new Set();
   for (const s of list) {
     seen.add(s.id);
+    const nextKey = soldierVisualKey(s);
     let sv = soldierViews.get(s.id);
-    if (!sv) { sv = makeSoldier(s); soldierViews.set(s.id, sv); }
+    if (!sv) {
+      sv = makeSoldier(s);
+      soldierViews.set(s.id, sv);
+    } else if (sv.visualKey !== nextKey) {
+      // ⭐ 士兵塔升級／選分支瞬間原地換裝煥新＋播放升級光環！
+      const prevPos = sv.group.position.clone();
+      const prevYaw = sv.group.rotation.y;
+      scene.remove(sv.group);
+      disposeObject3D(sv.group);
+      sv = makeSoldier({ ...s, x: prevPos.x, y: prevPos.y, z: prevPos.z, yaw: prevYaw });
+      soldierViews.set(s.id, sv);
+      const ringCol = s.branch === 'b' ? 0xf43f5e : s.branch === 'a' ? 0x60a5fa : 0xfde047;
+      spawnSoldierEvolveRing(prevPos.x, prevPos.y, prevPos.z, ringCol);
+    }
     sv.target.set(s.x, s.y, s.z);
     sv.yaw = s.yaw || 0;
     const ratio = Math.max(0, Math.min(1, s.maxHp > 0 ? s.hp / s.maxHp : 1));
     sv.fill.scale.x = Math.max(0.001, ratio);
-    sv.fill.position.x = -(1 - ratio) * 0.355;
-    sv.fill.material.color.setHex(ratio > 0.5 ? 0x38bdf8 : ratio > 0.25 ? 0xfacc15 : 0xef4444);
+    sv.fill.position.x = -(1 - ratio) * 0.37;
+    const baseCol = s.kind === 'summoner' ? (s.tier === 'paladin' ? 0xfde047 : 0x38bdf8) : (s.branch === 'b' ? 0xfb7185 : s.branch === 'a' ? 0x60a5fa : 0x38bdf8);
+    sv.fill.material.color.setHex(ratio > 0.5 ? baseCol : ratio > 0.25 ? 0xfacc15 : 0xef4444);
   }
   for (const [id, sv] of soldierViews) if (!seen.has(id)) { scene.remove(sv.group); disposeObject3D(sv.group); soldierViews.delete(id); }
 }
@@ -2805,7 +2858,7 @@ const rangeGlowMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent:
 rangeRing.visible = false;
 rangeRing.renderOrder = 2;
 scene.add(rangeRing);
-const RANGE_COLORS = { mg: 0x7cfc00, ice: 0x22d3ee, cannon: 0xfb923c, barracks: 0xfbbf24, spikes: 0xe2e8f0 };
+const RANGE_COLORS = { mg: 0x7cfc00, ice: 0x22d3ee, cannon: 0xfb923c, barracks: 0xfbbf24, spikes: 0xe2e8f0, miner: 0xfacc15, summoner: 0x38bdf8 };
 function showRangeRing(x, z, radius, color, invalid = false) {
   const c = invalid ? 0xff1744 : color;
   rangeDiscMat.color.setHex(c); rangeEdgeMat.color.setHex(c); rangeGlowMat.color.setHex(c);
@@ -4690,6 +4743,7 @@ function handle(m) {
       const tv = towerViews.get(m.tower.id);
       if (tv) applyTowerLook(tv, m.tower);
       if (m.towers) syncTowers(m.towers);
+      if (m.soldiers) syncSoldiers(m.soldiers);
       else if (tv) { tv.aura = m.tower.aura || null; tv.auraStats = m.tower.auraStats || null; }
       if (inspectTowerId) renderTowerInspector();
       floatText('升級 Lv' + m.tower.level, m.tower.x, m.tower.y + 3.6, m.tower.z, '#ffe082');
@@ -4700,8 +4754,10 @@ function handle(m) {
       break;
     }
     case 'tower_branch_chosen': {
-      audio.playSfx('socketCore');
+      if (m.tower && m.tower.type === 'barracks') audio.playSfx('soldierEvolve', { branch: m.branch });
+      else audio.playSfx('socketCore');
       if (m.towers) syncTowers(m.towers);
+      if (m.soldiers) syncSoldiers(m.soldiers);
       if (m.tower) floatText('⭐ ' + (m.branchName || '升級分支'), m.tower.x, m.tower.y + 2.1, m.tower.z, '#fde047', false);
       if (inspectTowerId) renderTowerInspector();
       showMsg((m.by === me.id ? '⭐ 已選擇升級分支：' : (m.name || '隊友') + ' 選擇了分支：') + (m.branchName || ''));
@@ -4719,6 +4775,25 @@ function handle(m) {
       break;
     }
     case 'gear_fx': handleGearFx(m); break;
+    case 'towers_sync': if (m.towers) syncTowers(m.towers); break;
+    case 'miner_extract': {
+      audio.playSfx('minerExtract', { boosted: !!m.boosted, floor: (m.floorBonus || 0) > 0 });
+      if (m.ownerId === me.id && m.ownerGold !== undefined) { me.gold = m.ownerGold; updateGoldUI(); }
+      floatText((m.boosted ? '⛏️ +' : '+') + m.gold + 'G' + (m.boosted ? ' ×2' : ''), m.x, (m.y || FLOOR_Y) + 3.2, m.z, '#fde047');
+      burst(m.x, (m.y || FLOOR_Y) + 2.8, m.z, 0xfacc15, m.boosted ? 8 : 5, 3.0);
+      if (m.ore) burst(m.ore.x, FLOOR_Y + 0.9, m.ore.z, 0xfde047, 6, 2.8);
+      if (m.floorBonus > 0) {
+        if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(m.floorBonus || 0); }
+        floatText('🧱 +' + m.floorBonus + ' 地板', m.x, (m.y || FLOOR_Y) + 3.9, m.z, '#38bdf8');
+      }
+      break;
+    }
+    case 'ally_summoned': {
+      audio.playSfx('allySummon', { tier: m.tier || 'vanguard' });
+      const col = m.tier === 'paladin' ? 0xfde047 : m.tier === 'blademaster' ? 0x38bdf8 : 0x60a5fa;
+      spawnSoldierEvolveRing(m.x, m.y || FLOOR_Y, m.z, col);
+      break;
+    }
     case 'melee': {
       if (m.id === me.id && takeLocal(localMelees, performance.now(), (x) => x)) break;
       audio.playSfx('melee');
@@ -5173,7 +5248,27 @@ function handleTowerShot(m) {
 function handleSoldierHit(m) {
   const sv = soldierViews.get(m.soldierId);
   if (sv) sv.swing = 1.0;
-  burst(m.x, m.y, m.z, 0x93c5fd, 3, 2.0);
+  const kind = m.kind || (sv && sv.kind) || 'barracks';
+  const br = m.branch || (sv && sv.branch) || null;
+  const tier = m.tier || (sv && sv.tier) || null;
+  if (kind === 'barracks' && br === 'a') {
+    burst(m.x, m.y, m.z, 0x60a5fa, 6, 3.0);
+    burst(m.x, m.y + 0.2, m.z, 0xe0f2fe, 3, 2.2);
+    spawnSoldierEvolveRing(m.x, m.y - 0.5, m.z, 0x38bdf8);
+  } else if (kind === 'barracks' && br === 'b') {
+    burst(m.x, m.y, m.z, 0xf43f5e, m.cleave ? 10 : 6, m.cleave ? 4.2 : 2.8);
+    burst(m.x, m.y + 0.15, m.z, 0xfde047, m.cleave ? 7 : 3, 3.0);
+    if (m.cleave) spawnSoldierEvolveRing(m.x, m.y - 0.45, m.z, 0xf97316);
+  } else if (kind === 'summoner' && tier === 'paladin') {
+    burst(m.x, m.y, m.z, 0xfde047, m.cleave ? 10 : 6, 3.5);
+    burst(m.x, m.y + 0.2, m.z, 0xffffff, 4, 2.4);
+    if (m.cleave) spawnSoldierEvolveRing(m.x, m.y - 0.45, m.z, 0xfde047);
+  } else if (kind === 'summoner' && tier === 'blademaster') {
+    burst(m.x, m.y, m.z, 0x38bdf8, 5, 2.8);
+    burst(m.x, m.y + 0.15, m.z, 0xfde047, 4, 2.6);
+  } else {
+    burst(m.x, m.y, m.z, 0x93c5fd, 4, 2.2);
+  }
 }
 function handleGearFx(m) {
   if (m.kind === 'chain' && m.from && m.to) {
@@ -6731,6 +6826,46 @@ function tick() {
         for (let ci = 0; ci < ch.length; ci++) ch[ci].position.y = Math.sin(elapsed * 9 + ci * 2) * 0.15;
       }
       if (tv.frostFx) tv.frostFx.rotation.z += dt * 1.2;
+      // ⛏️ 挖礦塔：對鄰近金礦石拉出脈動金色 3D 採礦光束
+      if (tv.type === 'miner') {
+        if (tv.mineTarget) {
+          if (!tv.minerBeam) {
+            const bg = new THREE.Group();
+            const outer = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.16, 0.16, 1, 8, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.52, side: THREE.DoubleSide })
+            );
+            const inner = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.065, 0.065, 1, 8, 1, true),
+              new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.96 })
+            );
+            const tipRing = new THREE.Mesh(
+              new THREE.TorusGeometry(0.48, 0.07, 6, 18),
+              new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 })
+            );
+            tipRing.rotation.x = Math.PI / 2;
+            bg.add(outer, inner, tipRing);
+            scene.add(bg);
+            tv.minerBeam = { group: bg, outer, inner, tipRing };
+          }
+          const mb = tv.minerBeam;
+          mb.group.visible = true;
+          const sx = tv.group.position.x, sy = tv.group.position.y + 2.95, sz = tv.group.position.z;
+          const ex = tv.mineTarget.x, ey = FLOOR_Y + 0.75, ez = tv.mineTarget.z;
+          const dx = ex - sx, dy2 = ey - sy, dz = ez - sz;
+          const len = Math.hypot(dx, dy2, dz) || 0.1;
+          const midX = (sx + ex) * 0.5, midY = (sy + ey) * 0.5, midZ = (sz + ez) * 0.5;
+          const dir = new THREE.Vector3(dx, dy2, dz).normalize();
+          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          const pulse = 0.88 + Math.sin(elapsed * 10 + tv.id) * 0.22;
+          mb.outer.position.set(midX, midY, midZ); mb.outer.quaternion.copy(q); mb.outer.scale.set(pulse, len, pulse);
+          mb.inner.position.set(midX, midY, midZ); mb.inner.quaternion.copy(q); mb.inner.scale.set(1, len, 1);
+          mb.tipRing.position.set(ex, FLOOR_Y + 0.65 + Math.sin(elapsed * 6) * 0.12, ez);
+          mb.tipRing.rotation.z = elapsed * 3.2;
+        } else if (tv.minerBeam) {
+          tv.minerBeam.group.visible = false;
+        }
+      }
     }
     for (const sv of soldierViews.values()) {
       _tmpPrevPos.copy(sv.group.position);
@@ -6750,8 +6885,13 @@ function tick() {
       }
       sv.swing = Math.max(0, sv.swing - dt * 4.5);
       sv.swordArm.rotation.x = sv.swing > 0 ? -Math.sin(sv.swing * Math.PI) * 1.3 : 0;
+      if (sv.offArm && (sv.branch === 'b' || sv.tier === 'blademaster')) {
+        sv.offArm.rotation.x = sv.swing > 0 ? -Math.sin(Math.min(1, sv.swing * 1.25) * Math.PI) * 1.15 : 0;
+      }
+      if (sv.auraRing) sv.auraRing.rotation.z += dt * 1.6;
       sv.bar.quaternion.copy(camera.quaternion);
     }
+    updateSoldierEvolveRings(dt);
     updateBossFx(dt);
     for (const mv of mobViews.values()) {
       const g = mv.group;
@@ -7105,7 +7245,22 @@ function renderTowerInspector() {
   const refundRate = computeTechBonuses(meta.techTree).refundRate;
   const refundGold = Math.round((tv.paidCost || def.cost || 0) * refundRate);
 
-  const statCards = tv.type === 'barracks'
+  const tierLabel = st.allyTier === 'paladin' ? '👑 聖騎士' : st.allyTier === 'blademaster' ? '⚔️ 雙持劍士' : '🛡️ 盾衛';
+  const statCards = tv.type === 'miner'
+    ? [
+        ['基礎產金', (st.mineGold || 14) + 'G / 次'],
+        ['採礦冷卻', (st.cooldown || 5.5).toFixed(2) + ' 秒'],
+        ['金礦加成', tv.mineBoosted ? '✅ ×2 生效中' : '靠近金礦 ×2'],
+        ['建材機率', Math.round((st.oreFloorChance || 0.45) * 100) + '% (+' + (st.oreFloorAmount || 1) + ')'],
+      ]
+    : tv.type === 'summoner'
+    ? [
+        ['當前兵種', tierLabel],
+        ['盟友上限', (st.soldierCount || 3) + ' 名（逆推）'],
+        ['盟友血量', st.soldierHp],
+        ['盟友傷害', st.soldierDmg],
+      ]
+    : tv.type === 'barracks'
     ? [
         ['士兵數量', st.soldierCount + ' 名'],
         ['士兵血量', st.soldierHp],
@@ -7158,7 +7313,11 @@ function renderTowerInspector() {
   else if (maxed) upSub = '已達最高等級 Lv.' + TOWER_MAX_LEVEL;
   else if (!hc) upSub = '沒有強化鎚：本次改花 💰120G 升級（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < 120 ? '，金幣不足' : '');
   else {
-    const previews = tv.type === 'barracks'
+    const previews = tv.type === 'miner'
+      ? ['產金 ' + st.mineGold + '→' + nextSt.mineGold + 'G', '冷卻 ' + st.cooldown + '→' + nextSt.cooldown + '秒']
+      : tv.type === 'summoner'
+      ? ['盟友血 ' + st.soldierHp + '→' + nextSt.soldierHp, '盟友傷 ' + st.soldierDmg + '→' + nextSt.soldierDmg]
+      : tv.type === 'barracks'
       ? ['士兵血 ' + st.soldierHp + '→' + nextSt.soldierHp, '士兵傷 ' + st.soldierDmg + '→' + nextSt.soldierDmg]
       : ['傷害 ' + st.damage + '→' + nextSt.damage, '攻速 ' + st.aps + '→' + nextSt.aps + '/秒', '射程 ' + (st.globalRange ? '全圖' : st.range + '→' + nextSt.range)];
     upSub = '使用強化鎚 ×1（持有 ×' + hc + '） · ' + previews.join(' · ');
@@ -8021,7 +8180,7 @@ const STAGE_MAP_POS = { plains: [11, 70], canyon: [23, 25], tundra: [33, 82], ru
 // 島嶼尺寸與微浮動節奏略作變化（[縮放, 浮動秒數, 延遲秒數]）
 const STAGE_MAP_FLOAT = { plains: [1.06, 4.6, 0], canyon: [0.94, 5.4, 1.1], tundra: [1.0, 4.9, 0.6], ruins: [1.02, 5.8, 1.8], hell: [1.05, 4.3, 2.3], storm: [0.96, 5.1, 0.3], graveyard: [0.93, 5.6, 1.5], sky_islands: [1.0, 4.7, 2.7], boss_rush: [1.04, 6.2, 0.9], endless: [1.04, 6.6, 2.1] };
 // 主打掉落精簡標籤（完整說明仍在關卡詳情抽屜）
-const DROP_SHORT_NAMES = { mg: '機槍', barracks: '士兵', spikes: '地刺', ice: '寒冰', aura: '光環', cannon: '加農砲', flamethrower: '噴火槍', sky_cannon: '天空砲', charm: '迷惑', sniper: '狙擊', tesla: '雷電' };
+const DROP_SHORT_NAMES = { mg: '機槍', barracks: '士兵', spikes: '地刺', ice: '寒冰', aura: '光環', cannon: '加農砲', flamethrower: '噴火槍', sky_cannon: '天空砲', charm: '迷惑', sniper: '狙擊', tesla: '雷電', miner: '挖礦', summoner: '召喚' };
 function featuredDropShort(id) {
   const st = STAGES[id];
   if (!st || !Array.isArray(st.featuredTowers) || !st.featuredTowers.length) return '';

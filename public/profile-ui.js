@@ -9,6 +9,7 @@ import {
   MEDALS, MEDAL_IDS, MEDAL_RARITIES, ACHIEVEMENTS,
   masteryProgressInfo, maxMasteryLevelOf, masteryFrameTier,
   normalizeCareerStats, normalizeMastery, normalizeAchievements,
+  playerLevelInfo, towerMetaInfo, normalizeTowerMeta, PLAYER_MAX_LEVEL, TOWER_META_MAX_LEVEL,
   computeUnlockedMedals, normalizePinnedMedals, buildEvalContext,
 } from '/shared/progression.js';
 import { createShowcaseAvatar, applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -276,7 +277,7 @@ export function initProfileUI({ onPinMedals, onTrade, onClose } = {}) {
 }
 
 export function setProfileTab(tab) {
-  if (tab === 'overview' || tab === 'mastery' || tab === 'achievements') activeTab = tab;
+  if (tab === 'overview' || tab === 'mastery' || tab === 'achievements' || tab === 'levels') activeTab = tab;
 }
 
 export function showProfileModal(profile, initialTab = null) {
@@ -483,7 +484,7 @@ function renderActiveProfile() {
       + '<div class="ppMasteryGrid cols3">' + classCards + '</div>'
       + '<div class="ppSecTitle">🗼 防禦塔熟練度（11 座防禦塔）</div>'
       + '<div class="ppMasteryGrid cols4">' + towerCards + '</div>';
-  } else {
+  } else if (activeTab !== 'levels') {
     // achievements & medals wall
     turntable.stop();
     const unlockedSet = new Set(unlockedMedals);
@@ -556,6 +557,10 @@ function renderActiveProfile() {
       + '</div>'
       + '<div class="ppAchList">' + achHtml + '</div>';
   }
+  else if (activeTab === 'levels') {
+    turntable.stop();
+    bodyEl.innerHTML = renderLevelsTab(p);
+  }
 
   // Footer trade button
   const tradeBtn = $('ppTradeBtn');
@@ -567,6 +572,36 @@ function renderActiveProfile() {
   if (hintEl) {
     hintEl.textContent = p.isSelf ? '💡 熟練度與成就進度會自動同步保存' : (p.canTrade ? '' : ('🔒 ' + (p.tradeDisabledReason || '目前無法發起交易')));
   }
+}
+
+// ⭐ 角色等級 ＋ 🗼 防禦塔場外等級
+function pctTxtShort(x) { return '+' + (Math.round((Number(x) || 0) * 1000) / 10) + '%'; }
+function pctTxt(x) { return '+' + (Math.round((Number(x) || 0) * 1000) / 10).toFixed(1) + '%'; }
+function renderLevelsTab(p) {
+  const pl = p.playerLevel && typeof p.playerLevel === 'object' ? p.playerLevel : playerLevelInfo(p.playerExp || 0);
+  const tm = normalizeTowerMeta(null, normalizeMastery(p.mastery));
+  const ms = pl.nextMilestone;
+  const plHtml = '<div class="mlvCard"><h3>⭐ 角色等級</h3>'
+    + '<div class="mlvTop"><span class="mlvBig">Lv.' + pl.level + ' / ' + PLAYER_MAX_LEVEL + '</span>'
+    + '<div class="mlvBar"><div style="width:' + Math.round(pl.pct * 100) + '%"></div></div>'
+    + '<span class="mlvExpTxt">' + (pl.maxLevel ? 'MAX（累計 ' + pl.exp + ' EXP）' : ('EXP ' + pl.curExp + ' / ' + pl.nextExp)) + '</span></div>'
+    + '<div class="mlvStats"><span class="mlvStat">❤️ 最大血量 <b>+' + pl.hpBonus + '</b></span>'
+    + '<span class="mlvStat">⚔️ 武器／技能傷害 <b>' + pctTxt(pl.dmgMult) + '</b></span>'
+    + '<span class="mlvStat">👟 移動速度 <b>' + pctTxt(pl.speedBonus) + '</b></span></div>'
+    + '<div class="mlvNext">' + (ms ? ('🎁 下一個里程碑：Lv.' + ms.level + ' 獎勵 💎 ' + ms.diamonds) : '🏆 已達成最高等級里程碑') + '</div>'
+    + '<div class="mlvHint">經驗來源：擊殺怪物 +8、擊殺 Boss +60、完成一波 +25（無盡 +35）、通關 +120。等級只能靠戰鬥累積，不能用鑽石購買。</div></div>';
+  const cards = LOADOUT_TOWERS.map((tk) => {
+    const def = TOWER_DEFS[tk] || { name: tk, icon: '' };
+    const src = p.towerMeta && p.towerMeta[tk];
+    const info = src && typeof src.level === 'number' ? src : towerMetaInfo(tm[tk].exp);
+    const label = tk === 'miner' ? '產金' : (tk === 'aura' ? '光環' : (tk === 'barracks' || tk === 'summoner' ? '盟友' : '傷害'));
+    return '<div class="mlvTower" data-mlv-tower="' + tk + '"><div class="mlvTowerHead"><b>' + esc(def.name) + '</b><span class="mlvTowerLv">場外 Lv.' + info.level + ' / ' + TOWER_META_MAX_LEVEL + '</span></div>'
+      + '<div class="mlvBar"><div style="width:' + Math.round(info.pct * 100) + '%"></div></div>'
+      + '<div class="mlvTowerFoot"><span>' + (info.maxLevel ? 'MAX' : ('EXP ' + info.curExp + '/' + info.nextExp)) + ' · ' + label + ' ' + pctTxtShort(info.dmgMult) + '</span><span class="mlvTp">✨ 科技點 ' + info.availableTechPoints + ' 點</span></div></div>';
+  }).join('');
+  return '<div class="mlvWrap">' + plHtml
+    + '<div class="mlvTowerSec"><h3>🗼 防禦塔場外等級（13 座）</h3><div class="mlvGrid">' + cards + '</div>'
+    + '<div class="mlvHint">✨ 每升 1 級 +1 點該塔專屬科技點（Lv.20 共 19 點），專屬科技樹即將開放。場外經驗來源：蓋塔 +15、該塔擊殺 +10（Boss +60）、攜帶完成波次 +20、通關 +80。</div></div></div>';
 }
 
 // =========================================================================

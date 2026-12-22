@@ -2219,6 +2219,7 @@ function syncTowers(list) {
     tv.overclock = !!t.overclock;
     tv.mineTarget = t.mineTarget || null;
     tv.mineBoosted = !!t.mineBoosted;
+    tv.metaLv = Math.max(1, Math.floor(Number(t.metaLv) || 1));
     if (tv.overclock && !tv.ocRing) {
       const grp = new THREE.Group();
       const outer = new THREE.Mesh(VFX_GEO.torus, sharedGlow(0x22d3ee, 0.9));
@@ -4391,6 +4392,8 @@ function handle(m) {
       renderClassUI();
       applyInventory(m);
       accountInfo = m.account || null;
+      if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
+      if (m.towerMeta) meta.towerMeta = m.towerMeta;
       applyMeta({ towerGearBag: m.towerGearBag, towerGearEquipped: m.towerGearEquipped, clearedStages: m.clearedStages, supplyBuffs: m.supplyBuffs });
       applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
       if (m.soldiers) syncSoldiers(m.soldiers);
@@ -4679,6 +4682,30 @@ function handle(m) {
       openPlayerProfile(m.profile);
       break;
     }
+    case 'player_levelup': {
+      if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
+      if (m.maxHp) me.maxHp = m.maxHp;
+      if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
+      if (m.diamonds !== undefined) { meta.diamonds = m.diamonds; updateDiamondUI(); }
+      audio.playSfx('levelUp', { milestone: !!(m.milestones && m.milestones.length) });
+      {
+        const ms = (m.milestones || []).map((x) => '🎁 Lv.' + x.level + ' 里程碑 💎 +' + x.diamonds).join('　');
+        showLevelUpToast('🎉 角色升級！Lv.' + m.level + '（最大血量 +' + m.hpGain + '、攻擊 +' + m.dmgGain + '%、移速 +' + m.speedGain + '%）', ms, false);
+      }
+      refreshLevelsProfile(m);
+      break;
+    }
+    case 'player_exp': { if (m.playerLevel) setPlayerLevelHud(m.playerLevel); refreshLevelsProfile(m); break; }
+    case 'tower_meta_levelup': {
+      if (m.towerMeta) meta.towerMeta = m.towerMeta;
+      audio.playSfx('levelUp');
+      showLevelUpToast('🗼 ' + (m.name || '防禦塔') + ' 場外升級！Lv.' + m.level, '✨ 獲得 ' + m.techPointsGained + ' 點專屬科技點（可用 ' + m.availableTechPoints + ' 點）· 場外加成 +' + (Math.round((m.bonus || 0) * 1000) / 10).toFixed(1) + '%', true);
+      if (inspectTowerId) renderTowerInspector();
+      if (lobbyOpen) renderLobby();
+      refreshLevelsProfile(m);
+      break;
+    }
+    case 'tower_meta_exp': { if (m.towerMeta) meta.towerMeta = m.towerMeta; refreshLevelsProfile(m); break; }
     case 'achievement_unlocked': {
       if (Array.isArray(m.items)) {
         for (const it of m.items) showAchievementBanner(it);
@@ -5711,6 +5738,8 @@ function applyMeta(m) {
   if (m.towerGearEquipped) meta.towerGearEquipped = normalizeTowerGearEquipped(m.towerGearEquipped, meta.towerGearBag);
   if (m.maxHp) me.maxHp = m.maxHp;
   if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
+  if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
+  if (m.towerMeta) meta.towerMeta = m.towerMeta;
   if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages);
   if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs);
   if (avatar && (m.skin || m.appearance)) buildPlayerMesh(avatar, meta.skin, meta.appearance);
@@ -5936,7 +5965,7 @@ function renderLobby() {
       const eqN = ((meta.towerGearEquipped && meta.towerGearEquipped[tk]) || []).length;
       return '<button type="button" class="loadoutCard' + (idx >= 0 ? ' picked' : '') + (unlocked ? '' : ' locked') + '" data-ltower="' + tk + '" data-locked="' + (unlocked ? '0' : '1') + '"' + (lobbyBusy ? ' disabled' : '') + '>'
         + (!unlocked ? '<span class="lcLock">' + esc(towerUnlockText(tk)) + '</span>' : idx >= 0 ? '<span class="lcBadge">槽 [' + (idx + 1) + '] ✓</span>' : '')
-        + '<div class="lcHead"><span class="lcIco">' + icon(def.icon) + '</span><div class="lcTitle"><b>' + def.name + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</b><small>$' + def.cost + 'G</small></div></div>'
+        + '<div class="lcHead"><span class="lcIco">' + icon(def.icon) + '</span><div class="lcTitle"><b>' + def.name + '<span class="lcMetaTag">場外 Lv.' + ((meta.towerMeta && meta.towerMeta[tk] && meta.towerMeta[tk].level) || 1) + '</span>' + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</b><small>$' + def.cost + 'G</small></div></div>'
         + '<div class="lcDesc">' + esc(def.desc || '') + '</div></button>';
     }).join('');
     if ($('loadoutCount')) $('loadoutCount').textContent = String(draft.length);
@@ -7546,10 +7575,11 @@ function renderTowerInspector() {
   const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
   inspectorEl.innerHTML = '<div class="tiCard">'
     + '<div class="tiHead"><div class="tiIco">' + icon(def.icon) + '</div>'
-    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span></h2>'
+    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span><span class="tiMetaLv">🗼 場外 Lv.' + metaLvOf(tv) + '</span></h2>'
     + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
     + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
     + '<div class="tiBody">'
+    + '<div class="tiMetaNote">🗼 場外等級 Lv.' + metaLvOf(tv) + ' / 20：' + (tv.type === 'miner' ? '產金' : tv.type === 'aura' ? '光環加成' : (tv.type === 'barracks' || tv.type === 'summoner') ? '盟友能力' : '基礎傷害') + ' +' + ((metaLvOf(tv) - 1) * 1.5).toFixed(1) + '%（純戰鬥累積經驗）</div>'
     + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
     + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
     + '</div>'
@@ -7681,7 +7711,7 @@ function renderTowerInspector() {
       ? '<button type="button" class="tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" aria-disabled="true">🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支<small>' + esc(upSub) + '</small></button>'
       : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>')
 
-    + multiUpgradeBtnHtml(tv, isMineOwn = tv.ownerId === me.id)
+    + multiUpgradeBtnHtml(tv, tv.ownerId === me.id)
     + towerRemoveBtnHtml(tv, refundGold)
     + '</div>'
     + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p></div>'
@@ -10552,4 +10582,33 @@ function towerMvpHtml(list, total) {
       + '</div>';
   }).join('');
   return h + '</div>';
+}
+
+
+// ==================== ⭐ 角色等級 HUD 與升級提示 ====================
+function metaLvOf(tv) { return Math.max(1, Math.floor(Number(tv && tv.metaLv) || 1)); }
+function setPlayerLevelHud(pl) {
+  if (!pl) return;
+  meta.playerLevel = pl;
+  const b = $('plvBadge'); if (b) b.textContent = 'Lv.' + pl.level;
+  const f = $('plvFill'); if (f) f.style.width = Math.round((pl.pct || 0) * 100) + '%';
+  const e = $('plvExp'); if (e) e.textContent = pl.maxLevel ? 'MAX' : (pl.curExp + '/' + pl.nextExp);
+}
+function showLevelUpToast(title, sub, tower) {
+  const host = $('levelUpHost'); if (!host) return;
+  while (host.children.length >= 2) host.firstChild.remove();
+  const el = document.createElement('div');
+  el.className = 'levelUpToast' + (tower ? ' tower' : '');
+  el.textContent = title;
+  if (sub) { const sm = document.createElement('small'); sm.textContent = sub; el.appendChild(sm); }
+  host.appendChild(el);
+  setTimeout(() => el.remove(), 3700);
+}
+function refreshLevelsProfile(m) {
+  if (!(playerProfileOpen && inspectedProfile && inspectedProfile.isSelf)) return;
+  const patch = {};
+  if (m.playerLevel) patch.playerLevel = m.playerLevel;
+  if (m.towerMeta) patch.towerMeta = m.towerMeta;
+  if (m.diamonds !== undefined) patch.diamonds = m.diamonds;
+  if (Object.keys(patch).length) updateOpenProfileData(patch);
 }

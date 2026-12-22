@@ -40,6 +40,8 @@ import {
   masteryLevelFromExp, masteryDamageBonus, masteryFrameTier,
   normalizeCareerStats, normalizeMastery, normalizeAchievements,
   computeUnlockedMedals, normalizePinnedMedals, evaluateAchievements,
+  PLAYER_EXP_GAIN, TOWER_META_EXP_GAIN, playerLevelInfo, playerLevelFromExp, playerMilestoneReward,
+  normalizePlayerExp, normalizeClaimedMilestones, towerMetaInfo, towerMetaLevelFromExp, normalizeTowerMeta,
 } from './shared/progression.js';
 import { SPAWNER_TYPES, SPAWNER_TYPE_IDS, NEW_MOB_TYPES, isSkyMob, isMagmaMob, isNewMob, isNewBossKind, pickLineageKind } from './shared/new-mobs.js';
 
@@ -578,7 +580,7 @@ function publicTower(t) {
     targetPriority: normalizeTargetPriority(t.targetPriority),
     gears,
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, overclock: (t.overclockLeft || 0) > 0 || undefined,
-    damage: r2(towerDamage(t)), paidCost: t.paidCost,
+    damage: r2(towerDamage(t)), paidCost: t.paidCost, metaLv: Math.max(1, Math.floor(Number(t.metaLv) || 1)),
     aura: auraBuffs.get(t.id) || undefined,
     auraStats: t.type === 'aura' ? computeAuraStats(t.level || 1, t.gears || [], t.techBonus || null, t.branch || null) : undefined,
     techBonus: t.techBonus || undefined,
@@ -591,7 +593,16 @@ function publicTower(t) {
 function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item, targetPlayerId: d.targetPlayerId ?? null, phase: d.phase || 'idle' }; }
 // 光環輔助：每次塔資料變動（建造／拆除／升級／換裝）時重算，戰鬥 tick 只讀快取
-function recomputeAuras() { auraBuffs = computeAuraBuffs(towers); auraVersion++; }
+function recomputeAuras() {
+  auraBuffs = computeAuraBuffs(towers);
+  // 🗼 光環塔場外等級：微幅提升光環攻速／暴擊加成
+  for (const [tid, b] of auraBuffs) {
+    const au = towerById.get(b.mainId);
+    const k = au ? towerMetaMultOf(au) : 1;
+    if (k > 1) auraBuffs.set(tid, { ...b, rate: +(b.rate * k).toFixed(3), crit: +(b.crit * k).toFixed(3), critDmg: +(b.critDmg * k).toFixed(3) });
+  }
+  auraVersion++;
+}
 function towerStatsOf(t) {
   const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland, t.branch || null);
   const b = auraBuffs.get(t.id);
@@ -602,7 +613,23 @@ function towerStatsOf(t) {
     const mMult = 1 + masteryDamageBonus(mlv);
     out = { ...out, damage: +(out.damage * mMult).toFixed(2) };
   }
+  // 🗼 場外等級：每級 +1.5% 傷害／士兵與盟友能力／挖礦產金
+  const metaLv = Math.max(1, Math.floor(Number(t.metaLv) || 1));
+  if (metaLv > 1) {
+    const k = 1 + towerMetaInfo(towerMetaExpForLv(metaLv)).dmgMult;
+    out = { ...out, damage: +(out.damage * k).toFixed(2) };
+    if (out.soldierHp) out.soldierHp = Math.round(out.soldierHp * k);
+    if (out.soldierDmg) out.soldierDmg = +(out.soldierDmg * k).toFixed(2);
+    if (out.mineGold) out.mineGold = +(out.mineGold * k).toFixed(2);
+  }
   return out;
+}
+function towerMetaExpForLv(lv) { // 反查該等級的累計 EXP（僅用於取加成）
+  const n = Math.max(0, lv - 1); return 120 * n + 25 * n * (n - 1);
+}
+function towerMetaMultOf(t) {
+  const metaLv = Math.max(1, Math.floor(Number(t && t.metaLv) || 1));
+  return metaLv > 1 ? 1 + towerMetaInfo(towerMetaExpForLv(metaLv)).dmgMult : 1;
 }
 const techOf = (p) => computeTechBonuses(p && p.techTree);
 function preferredLoadoutFor(by) {
@@ -658,6 +685,80 @@ function ensurePlayerProgression(p) {
   p.mastery = normalizeMastery(p.mastery);
   p.achievements = normalizeAchievements(p.achievements);
   p.pinnedMedals = normalizePinnedMedals(p.pinnedMedals, computeUnlockedMedals(p.achievements, p.mastery));
+  p.playerExp = normalizePlayerExp(p.playerExp);
+  p.claimedLevelMilestones = normalizeClaimedMilestones(p.claimedLevelMilestones);
+  p.towerMeta = normalizeTowerMeta(p.towerMeta, p.mastery);
+}
+// ==================== ⭐ 玩家角色等級 / 🗼 防禦塔場外等級 ====================
+function playerLevelPayload(p) {
+  ensurePlayerProgression(p);
+  return { ...playerLevelInfo(p.playerExp), claimedMilestones: p.claimedLevelMilestones };
+}
+function towerMetaPayload(p) {
+  ensurePlayerProgression(p);
+  const out = {};
+  for (const tk of LOADOUT_TOWERS) {
+    const e = p.towerMeta[tk];
+    out[tk] = { ...towerMetaInfo(e.exp, towerMetaSpent(e.techNodes)), techNodes: e.techNodes };
+  }
+  return out;
+}
+function towerMetaSpent(nodes) { let s = 0; for (const v of Object.values(nodes || {})) s += Math.max(0, Math.floor(Number(v) || 0)); return s; }
+function playerTowerMetaLevel(p, tk) {
+  if (!p) return 1;
+  ensurePlayerProgression(p);
+  return p.towerMeta[tk] ? towerMetaLevelFromExp(p.towerMeta[tk].exp) : 1;
+}
+function claimPlayerMilestones(p, level) {
+  const got = [];
+  for (let l = 5; l <= level; l += 5) {
+    if (p.claimedLevelMilestones.includes(l)) continue;
+    p.claimedLevelMilestones.push(l);
+    const dia = playerMilestoneReward(l);
+    p.diamonds = Math.max(0, Math.round((p.diamonds || 0) + dia));
+    got.push({ level: l, diamonds: dia });
+  }
+  p.claimedLevelMilestones.sort((a, b) => a - b);
+  return got;
+}
+function grantPlayerExp(p, amount, reason = '') {
+  if (!p || !(amount > 0)) return;
+  ensurePlayerProgression(p);
+  const prevLv = playerLevelFromExp(p.playerExp);
+  p.playerExp += Math.round(amount);
+  const nextLv = playerLevelFromExp(p.playerExp);
+  if (nextLv > prevLv) {
+    applyTech(p, p.techTree);
+    const milestones = claimPlayerMilestones(p, nextLv);
+    scheduleSave(p, 500);
+    if (p.ws) {
+      const info = playerLevelInfo(p.playerExp);
+      send(p.ws, { type: 'player_levelup', level: nextLv, prevLevel: prevLv, hpGain: (nextLv - prevLv) * 4, dmgGain: +((nextLv - prevLv) * 1.5).toFixed(1), speedGain: +((nextLv - prevLv) * 0.4).toFixed(1), milestones, diamonds: p.diamonds || 0, playerLevel: playerLevelPayload(p), maxHp: p.maxHp, moveSpeedMult: r2(p.speedMult || 1) });
+      if (milestones.length) send(p.ws, metaPayload(p));
+    }
+  } else if (p.ws && (reason === 'wave' || reason === 'clear' || Math.random() < 0.34)) {
+    send(p.ws, { type: 'player_exp', playerLevel: playerLevelPayload(p) });
+  }
+}
+function grantTowerMetaExp(p, tk, amount, reason = '') {
+  if (!p || !(amount > 0) || !LOADOUT_TOWERS.includes(tk)) return;
+  ensurePlayerProgression(p);
+  const e = p.towerMeta[tk];
+  const prevLv = towerMetaLevelFromExp(e.exp);
+  e.exp += Math.round(amount);
+  const nextLv = towerMetaLevelFromExp(e.exp);
+  if (nextLv > prevLv) {
+    let ch = false;
+    for (const t of towers) if (t.ownerId === p.id && t.type === tk) { t.metaLv = nextLv; ch = true; }
+    if (ch) { recomputeAuras(); broadcast({ type: 'towers_sync', towers: towers.map(publicTower) }); }
+    scheduleSave(p, 500);
+    if (p.ws) {
+      const info = towerMetaInfo(e.exp, towerMetaSpent(e.techNodes));
+      send(p.ws, { type: 'tower_meta_levelup', key: tk, name: TOWER_DEFS[tk]?.name || tk, level: nextLv, prevLevel: prevLv, techPointsGained: nextLv - prevLv, availableTechPoints: info.availableTechPoints, bonus: info.dmgMult, towerMeta: towerMetaPayload(p) });
+    }
+  } else if (p.ws && reason === 'wave') {
+    send(p.ws, { type: 'tower_meta_exp', towerMeta: towerMetaPayload(p) });
+  }
 }
 function checkAndAwardAchievements(p, opts = {}) {
   if (!p) return null;
@@ -733,7 +834,8 @@ function applyTech(p, tree) {
   const b = techBonuses(p.techTree);
   const oldMax = p.maxHp || 100;
   const clsBonus = 1 + masteryDamageBonus(playerClassMasteryLevel(p));
-  p.maxHp = b.maxHp; p.dmgMult = +(b.dmgMult * clsBonus).toFixed(4); p.speedMult = b.speedMult; p.startGold = b.startGold; p.luckMult = b.luckMult;
+  const plv = playerLevelInfo(normalizePlayerExp(p.playerExp));
+  p.maxHp = b.maxHp + plv.hpBonus; p.dmgMult = +(b.dmgMult * clsBonus * (1 + plv.dmgMult)).toFixed(4); p.speedMult = +(b.speedMult * (1 + plv.speedBonus)).toFixed(4); p.startGold = b.startGold; p.luckMult = b.luckMult;
   if (p.maxHp > oldMax && p.hp > 0) p.hp += p.maxHp - oldMax;
   if (p.hp > p.maxHp) p.hp = p.maxHp;
 }
@@ -753,6 +855,7 @@ function metaPayload(p) {
     playerColor: playerColorOf(p), ownedMounts: normalizeOwnedMounts(p.ownedMounts), equippedMount: validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)),
     mailbox: Array.isArray(p.mailbox) ? p.mailbox : [],
     careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery,
+    playerLevel: playerLevelPayload(p), towerMeta: towerMetaPayload(p),
     unlockedMedals, pinnedMedals: normalizePinnedMedals(p.pinnedMedals, unlockedMedals),
   };
 }
@@ -1494,6 +1597,8 @@ function endlessWaveCleared() {
     p.bestWave = Math.max(p.bestWave || 0, w);
     grantMasteryExp(p, 'class', validClass(p.playerClass), 25);
     for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantMasteryExp(p, 'tower', tk, 15);
+    grantPlayerExp(p, isBeanRun() ? PLAYER_EXP_GAIN.endlessWave : PLAYER_EXP_GAIN.wave, 'wave');
+    for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantTowerMetaExp(p, tk, TOWER_META_EXP_GAIN.wave, 'wave');
     checkAndAwardAchievements(p);
   }
   if (isBeanRun() && game.seedId && w >= BEAN_MILESTONE && w % BEAN_MILESTONE === 0 && w > (game.beanMilestone || 0)) {
@@ -2260,6 +2365,7 @@ function killMob(m, by) {
     killer.careerStats.totalKills += 1;
     if (m.boss) killer.careerStats.bossKills += 1;
     grantMasteryExp(killer, 'class', validClass(killer.playerClass), m.boss ? 35 : 6);
+    grantPlayerExp(killer, m.boss ? PLAYER_EXP_GAIN.bossKill : PLAYER_EXP_GAIN.kill, 'kill');
     checkAndAwardAchievements(killer);
   } else if (towerOwner && players.get(towerOwner.id) === towerOwner) {
     towerOwner.kills++;
@@ -2268,6 +2374,8 @@ function killMob(m, by) {
     if (m.boss) towerOwner.careerStats.bossKills += 1;
     const killTower = towerById.get(Number(by.slice(6)));
     if (killTower && killTower.type) grantMasteryExp(towerOwner, 'tower', killTower.type, m.boss ? 40 : 8);
+    if (killTower && killTower.type) grantTowerMetaExp(towerOwner, killTower.type, m.boss ? TOWER_META_EXP_GAIN.bossKill : TOWER_META_EXP_GAIN.kill, 'kill');
+    grantPlayerExp(towerOwner, m.boss ? PLAYER_EXP_GAIN.bossKill : PLAYER_EXP_GAIN.kill, 'kill');
     grantMasteryExp(towerOwner, 'class', validClass(towerOwner.playerClass), m.boss ? 20 : 3);
     checkAndAwardAchievements(towerOwner);
   }
@@ -2963,10 +3071,11 @@ function placeTower(p, msg) {
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const onHighland = game.highlandTiles.has(tKey);
-  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type) };
+  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type), metaLv: playerTowerMetaLevel(p, type) };
   ensurePlayerProgression(p);
   p.careerStats.towersBuilt += 1;
   grantMasteryExp(p, 'tower', type, 12);
+  grantTowerMetaExp(p, type, TOWER_META_EXP_GAIN.build, 'build');
   checkAndAwardAchievements(p);
   towers.push(t); towerById.set(t.id, t);
   recomputeAuras();
@@ -4570,6 +4679,9 @@ function profileOut(a) {
     careerStats: normalizeCareerStats(a.careerStats),
     achievements: normalizeAchievements(a.achievements),
     mastery: normalizeMastery(a.mastery),
+    playerExp: normalizePlayerExp(a.playerExp),
+    claimedLevelMilestones: normalizeClaimedMilestones(a.claimedLevelMilestones),
+    towerMeta: normalizeTowerMeta(a.towerMeta, normalizeMastery(a.mastery)),
     unlockedMedals: computeUnlockedMedals(a.achievements, a.mastery),
     pinnedMedals: normalizePinnedMedals(a.pinnedMedals, computeUnlockedMedals(a.achievements, a.mastery)),
   };
@@ -4904,7 +5016,7 @@ async function savePlayer(p) {
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
     ensurePlayerProgression(p);
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -5041,6 +5153,8 @@ function handleInspectPlayer(me, msg) {
       careerStats: target.careerStats,
       achievements: target.achievements,
       mastery: target.mastery,
+      playerLevel: playerLevelPayload(target),
+      towerMeta: towerMetaPayload(target),
       unlockedMedals,
       pinnedMedals,
       ownedSkinsCount: Array.isArray(target.ownedSkins) ? target.ownedSkins.length : 1,
@@ -5857,6 +5971,8 @@ function stageVictory() {
     if (game.randomEventCount > 0 || game.goldOresBroken > 0 || game.goldenRunnersKilled > 0) p.careerStats.mutatorClears += 1;
     grantMasteryExp(p, 'class', validClass(p.playerClass), 80);
     for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantMasteryExp(p, 'tower', tk, 50);
+    grantPlayerExp(p, PLAYER_EXP_GAIN.clear, 'clear');
+    for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantTowerMetaExp(p, tk, TOWER_META_EXP_GAIN.clear, 'clear');
     checkAndAwardAchievements(p);
     // 🌱 通關鑽石與防禦塔裝備改為玩家走到成熟作物按 E 收成時才發放
     scheduleSave(p, 200);
@@ -6350,7 +6466,7 @@ wss.on('connection', (ws) => {
               pending.supplyBuffs = normalizeSupplyBuffs(profile.supplyBuffs);
               pending.playerClass = validClass(profile.playerClass);
               pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount; pending.mailbox = Array.isArray(profile.mailbox) ? profile.mailbox : []; pending.appearance = normalizeAppearance(profile.appearance);
-              pending.careerStats = normalizeCareerStats(profile.careerStats); pending.achievements = normalizeAchievements(profile.achievements); pending.mastery = normalizeMastery(profile.mastery); pending.pinnedMedals = normalizePinnedMedals(profile.pinnedMedals, computeUnlockedMedals(pending.achievements, pending.mastery));
+              pending.careerStats = normalizeCareerStats(profile.careerStats); pending.achievements = normalizeAchievements(profile.achievements); pending.mastery = normalizeMastery(profile.mastery); pending.pinnedMedals = normalizePinnedMedals(profile.pinnedMedals, computeUnlockedMedals(pending.achievements, pending.mastery)); pending.playerExp = normalizePlayerExp(profile.playerExp); pending.claimedLevelMilestones = normalizeClaimedMilestones(profile.claimedLevelMilestones); pending.towerMeta = normalizeTowerMeta(profile.towerMeta, pending.mastery); claimPlayerMilestones(pending, playerLevelFromExp(pending.playerExp));
               checkAndAwardAchievements(pending, { silent: true });
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;
@@ -6393,7 +6509,7 @@ wss.on('connection', (ws) => {
           towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
           maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
           reconnectToken: pending.reconnectToken, runRestored: restored || undefined,
-          careerStats: pending.careerStats, achievements: pending.achievements, mastery: pending.mastery, unlockedMedals: playerUnlockedMedals(pending), pinnedMedals: playerPinnedMedals(pending),
+          careerStats: pending.careerStats, achievements: pending.achievements, mastery: pending.mastery, playerLevel: playerLevelPayload(pending), towerMeta: towerMetaPayload(pending), unlockedMedals: playerUnlockedMedals(pending), pinnedMedals: playerPinnedMedals(pending),
           playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '', appearance: normalizeAppearance(pending.appearance) });
         if (pending.accountKey || restored) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點；訪客重連也同步還原的大廳資料
         if (restored) {

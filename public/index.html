@@ -4,14 +4,15 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222r" />
-<link rel="stylesheet" href="/codex.css?v=20261222r" />
+<link rel="stylesheet" href="/style.css?v=20261222s" />
+<link rel="stylesheet" href="/codex.css?v=20261222s" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222r", "/audio.js": "/audio.js?v=20261222r", "/icons.js": "/icons.js?v=20261222r", "/avatar-models.js": "/avatar-models.js?v=20261222r", "/shop-3d.js": "/shop-3d.js?v=20261222r", "/shared/progression.js": "/shared/progression.js?v=20261222r", "/profile-ui.js": "/profile-ui.js?v=20261222r", "/stage-intro.js": "/stage-intro.js?v=20261222r", "/soldier-models.js": "/soldier-models.js?v=20261222r" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222s", "/audio.js": "/audio.js?v=20261222s", "/icons.js": "/icons.js?v=20261222s", "/avatar-models.js": "/avatar-models.js?v=20261222s", "/shop-3d.js": "/shop-3d.js?v=20261222s", "/shared/progression.js": "/shared/progression.js?v=20261222s", "/profile-ui.js": "/profile-ui.js?v=20261222s", "/stage-intro.js": "/stage-intro.js?v=20261222s", "/soldier-models.js": "/soldier-models.js?v=20261222s" } }
 </script>
 </head>
 <body>
 <div id="achToastHost" class="achToastHost" aria-live="polite"></div>
+<div id="levelUpHost" class="levelUpHost" aria-live="polite"></div>
 <div id="stageIntroHud" class="stageIntroHud hidden">
   <div id="stageIntroTitle" class="stageIntroTitle">🌊 島嶼升起中…</div>
   <button type="button" id="stageIntroSkipBtn" class="stageIntroSkipBtn">⏭ 按空白鍵或點擊跳過 (Skip)</button>
@@ -44,6 +45,7 @@
 
   <div class="panel glass top-left">
     <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
+    <div class="row plvRow" id="plvRow" title="角色等級：戰鬥擊殺、完成波次與通關可獲得經驗（不能用鑽石購買）"><span class="plvBadge" id="plvBadge">Lv.1</span><div class="plvBar"><div id="plvFill"></div></div><span class="plvExp" id="plvExp">0/100</span></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
     <div class="row diaRow" title="鑽石：賣武器或分解防禦塔裝備獲得，可在大廳強化防禦塔裝備、升級科技樹或買造型"><span class="diaIco">💎</span><b id="diamondText" class="dia">0</b></div>
     <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 28 塊，每波 +8、敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">28</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
@@ -329,6 +331,7 @@
       <button type="button" class="ppTab active" data-pptab="overview">👤 3D 總覽</button>
       <button type="button" class="ppTab" data-pptab="mastery">⭐ 職業與防禦塔等級</button>
       <button type="button" class="ppTab" data-pptab="achievements">🏆 成就與勳章牆</button>
+      <button type="button" class="ppTab" data-pptab="levels">🌟 角色與塔場外等級</button>
     </div>
     <div id="ppBodyContent" class="ppBodyContent"></div>
     <div class="ppFoot">
@@ -479,10 +482,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222r"></script>
-<script type="module" src="/mount-models.js?v=20261222r"></script>
-<script type="module" src="/crop-models.js?v=20261222r"></script>
-<script type="module" src="/game.js?v=20261222r"></script>
-<script type="module" src="/codex.js?v=20261222r"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222s"></script>
+<script type="module" src="/mount-models.js?v=20261222s"></script>
+<script type="module" src="/crop-models.js?v=20261222s"></script>
+<script type="module" src="/game.js?v=20261222s"></script>
+<script type="module" src="/codex.js?v=20261222s"></script>
 </body>
 </html>

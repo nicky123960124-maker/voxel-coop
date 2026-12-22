@@ -504,6 +504,17 @@ const SFX = {
     tone({ type: 'sine', freq: 2349, t: t + 0.035, dur: 0.24, vol: 0.13 });
     tone({ type: 'sine', freq: 3136, t: t + 0.07, dur: 0.28, vol: 0.08 });
   },
+  // 🎉 角色／防禦塔場外等級升級：明亮上行琶音
+  levelUp(t, o) {
+    const big = !!(o && o.milestone);
+    const notes = big ? [67, 72, 76, 79, 84, 88] : [64, 67, 72, 76, 79];
+    tone({ type: 'sine', freq: 220, t, dur: 0.3, vol: 0.18, slideTo: 330 });
+    notes.forEach((n, i) => {
+      tone({ type: 'triangle', freq: midi(n), t: t + i * 0.07, dur: 0.3, vol: 0.16 });
+      tone({ type: 'sine', freq: midi(n + 12), t: t + i * 0.07 + 0.01, dur: 0.22, vol: 0.06 });
+    });
+    if (big) noise({ t: t + 0.3, dur: 0.3, vol: 0.08, filter: 'bandpass', freq: 3000, slideTo: 6000, q: 1.5 });
+  },
   // ⭐ 熟練度升級：上行和弦（Lv.5/10/20 里程碑更華麗）
   masteryLevelUp(t, o) {
     const lv = Math.max(2, Number(o && o.level) || 2);
@@ -688,7 +699,7 @@ const SFX = {
     tone({ type: 'sawtooth', freq: 130, t: t + 0.085, dur: 0.11, vol: 0.16, slideTo: 95 });
   },
 };
-const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, levelUp: 200, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

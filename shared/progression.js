@@ -245,3 +245,115 @@ export function evaluateAchievements(src) {
   const newMedals = unlockedMedals.filter((m) => !prevMedals.has(m));
   return { newlyUnlocked, diamondGain, newMedals, achievements, unlockedMedals, careerStats: ctx.careerStats };
 }
+
+// ==================== ⭐ 玩家角色等級（Lv.1～50）＋ 🗼 防禦塔場外等級（Lv.1～20）====================
+// 純戰鬥累積 EXP，不能用鑽石購買。
+export const PLAYER_MAX_LEVEL = 50;
+export const PLAYER_HP_PER_LEVEL = 4;
+export const PLAYER_DMG_PER_LEVEL = 0.015;
+export const PLAYER_SPEED_PER_LEVEL = 0.004;
+export const PLAYER_EXP_GAIN = { kill: 8, bossKill: 60, wave: 25, endlessWave: 35, clear: 120 };
+
+// 累計 EXP：到達 Lv.L 所需 = 100(L-1) + 10(L-1)(L-2)  → Lv2=100, Lv3=220, Lv5=520, Lv10=1620, Lv20=5320, Lv50=28420
+export function playerExpForLevel(level) {
+  const lv = Math.max(1, Math.min(PLAYER_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  const n = lv - 1;
+  return 100 * n + 10 * n * (n - 1);
+}
+export function playerLevelFromExp(exp) {
+  const e = Math.max(0, Math.floor(Number(exp) || 0));
+  let lv = 1;
+  for (let i = 2; i <= PLAYER_MAX_LEVEL; i++) { if (e >= playerExpForLevel(i)) lv = i; else break; }
+  return lv;
+}
+// 每 5 級里程碑鑽石：Lv.5=15、Lv.10=25 … Lv.50=105
+export function playerMilestoneReward(lv) {
+  const l = Math.floor(Number(lv) || 0);
+  if (l < 5 || l > PLAYER_MAX_LEVEL || l % 5 !== 0) return 0;
+  return 15 + (l / 5 - 1) * 10;
+}
+export function playerLevelInfo(exp) {
+  const e = Math.max(0, Math.floor(Number(exp) || 0));
+  const level = playerLevelFromExp(e);
+  const curBase = playerExpForLevel(level);
+  const maxLevel = level >= PLAYER_MAX_LEVEL;
+  const nextBase = maxLevel ? curBase : playerExpForLevel(level + 1);
+  const curExp = maxLevel ? 0 : Math.max(0, e - curBase);
+  const nextExp = maxLevel ? 0 : Math.max(1, nextBase - curBase);
+  const pct = maxLevel ? 1 : Math.max(0, Math.min(1, curExp / nextExp));
+  let nextMilestone = null;
+  for (let l = 5; l <= PLAYER_MAX_LEVEL; l += 5) if (l > level) { nextMilestone = { level: l, diamonds: playerMilestoneReward(l) }; break; }
+  return {
+    level, exp: e, curExp, nextExp, pct, maxLevel,
+    hpBonus: (level - 1) * PLAYER_HP_PER_LEVEL,
+    dmgMult: +((level - 1) * PLAYER_DMG_PER_LEVEL).toFixed(4),
+    speedBonus: +((level - 1) * PLAYER_SPEED_PER_LEVEL).toFixed(4),
+    nextMilestone,
+  };
+}
+export function normalizePlayerExp(v) { return Math.max(0, Math.floor(Number(v) || 0)); }
+export function normalizeClaimedMilestones(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const v of arr) { const n = Math.floor(Number(v) || 0); if (n >= 5 && n <= PLAYER_MAX_LEVEL && n % 5 === 0 && !out.includes(n)) out.push(n); }
+  return out.sort((a, b) => a - b);
+}
+
+export const TOWER_META_MAX_LEVEL = 20;
+export const TOWER_META_BONUS_PER_LEVEL = 0.015;
+export const TOWER_META_EXP_GAIN = { build: 15, kill: 10, bossKill: 60, wave: 20, clear: 80 };
+// 累計 EXP：到達 Lv.L 所需 = 120(L-1) + 25(L-1)(L-2) → Lv2=120, Lv3=290, Lv5=780, Lv10=2880, Lv20=10830
+export function towerMetaExpForLevel(level) {
+  const lv = Math.max(1, Math.min(TOWER_META_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  const n = lv - 1;
+  return 120 * n + 25 * n * (n - 1);
+}
+export function towerMetaLevelFromExp(exp) {
+  const e = Math.max(0, Math.floor(Number(exp) || 0));
+  let lv = 1;
+  for (let i = 2; i <= TOWER_META_MAX_LEVEL; i++) { if (e >= towerMetaExpForLevel(i)) lv = i; else break; }
+  return lv;
+}
+export function towerMetaSpentPoints(techNodes) {
+  if (!techNodes || typeof techNodes !== 'object') return 0;
+  let s = 0;
+  for (const v of Object.values(techNodes)) s += Math.max(0, Math.floor(Number(v) || 0));
+  return s;
+}
+export function towerMetaInfo(exp, spentPoints = 0) {
+  const e = Math.max(0, Math.floor(Number(exp) || 0));
+  const level = towerMetaLevelFromExp(e);
+  const curBase = towerMetaExpForLevel(level);
+  const maxLevel = level >= TOWER_META_MAX_LEVEL;
+  const nextBase = maxLevel ? curBase : towerMetaExpForLevel(level + 1);
+  const curExp = maxLevel ? 0 : Math.max(0, e - curBase);
+  const nextExp = maxLevel ? 0 : Math.max(1, nextBase - curBase);
+  const pct = maxLevel ? 1 : Math.max(0, Math.min(1, curExp / nextExp));
+  const totalTechPoints = level - 1;
+  const spent = Math.max(0, Math.floor(Number(spentPoints) || 0));
+  const bonus = +((level - 1) * TOWER_META_BONUS_PER_LEVEL).toFixed(4);
+  return {
+    level, exp: e, curExp, nextExp, pct, maxLevel,
+    totalTechPoints, availableTechPoints: Math.max(0, totalTechPoints - spent),
+    dmgMult: bonus, economyMult: bonus,
+  };
+}
+// 相容舊存檔：還沒有 towerMeta 的塔，直接承接既有 mastery.towers 經驗
+export function normalizeTowerMeta(raw, mastery = null) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const mT = mastery && typeof mastery === 'object' && mastery.towers && typeof mastery.towers === 'object' ? mastery.towers : null;
+  const out = {};
+  for (const tk of LOADOUT_TOWERS) {
+    const e = r[tk];
+    if (e && typeof e === 'object') {
+      const nodes = {};
+      if (e.techNodes && typeof e.techNodes === 'object') for (const [k, v] of Object.entries(e.techNodes)) { const n = Math.floor(Number(v) || 0); if (n > 0) nodes[k] = n; }
+      out[tk] = { exp: Math.max(0, Math.floor(Number(e.exp) || 0)), techNodes: nodes };
+    } else if (typeof e === 'number') {
+      out[tk] = { exp: Math.max(0, Math.floor(e)), techNodes: {} };
+    } else {
+      out[tk] = { exp: mT ? Math.max(0, Math.floor(Number(mT[tk]) || 0)) : 0, techNodes: {} };
+    }
+  }
+  return out;
+}

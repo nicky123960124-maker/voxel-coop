@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223k" />
-<link rel="stylesheet" href="/codex.css?v=20261223k" />
+<link rel="stylesheet" href="/style.css?v=20261223l" />
+<link rel="stylesheet" href="/codex.css?v=20261223l" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223k", "/audio.js": "/audio.js?v=20261223k", "/icons.js": "/icons.js?v=20261223k", "/avatar-models.js": "/avatar-models.js?v=20261223k", "/shop-3d.js": "/shop-3d.js?v=20261223k", "/shared/progression.js": "/shared/progression.js?v=20261223k", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223k", "/profile-ui.js": "/profile-ui.js?v=20261223k", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223k", "/stage-intro.js": "/stage-intro.js?v=20261223k", "/soldier-models.js": "/soldier-models.js?v=20261223k" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223l", "/audio.js": "/audio.js?v=20261223l", "/icons.js": "/icons.js?v=20261223l", "/avatar-models.js": "/avatar-models.js?v=20261223l", "/shop-3d.js": "/shop-3d.js?v=20261223l", "/shared/progression.js": "/shared/progression.js?v=20261223l", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223l", "/profile-ui.js": "/profile-ui.js?v=20261223l", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223l", "/stage-intro.js": "/stage-intro.js?v=20261223l", "/soldier-models.js": "/soldier-models.js?v=20261223l" } }
 </script>
 </head>
 <body>
@@ -163,18 +163,17 @@
       </section>
     </div>
 
-    <div class="setSecTitle">🌳 大樹獎勵</div>
     <div class="setTreeBox" id="setTreeBox">
-      <label class="setRow muteRow"><span class="setLbl">🌳 自動領大樹獎</span><span class="setCtl"><input id="setAutoTree" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setAutoTreeVal" class="setState">關</b></span></label>
-      <p class="setDesc setDescPad">開啟後，大樹有可領的豐收獎勵時會自動幫你領取，不用走過去按 E。</p>
-      <div class="setRow setRowCol"><span class="setLbl">大獎展示彈窗</span>
+      <label class="setTreeToggle" title="開啟後，大樹有可領的豐收獎勵時會自動幫你領取，不用走過去按 E。"><span class="setLbl">🌳 自動領大樹獎</span><span class="setCtl"><input id="setAutoTree" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setAutoTreeVal" class="setState">關</b></span></label>
+      <span class="setTreeSep" aria-hidden="true"></span>
+      <div class="setTreeModes"><span class="setTreeModeLbl">大獎彈窗</span>
         <div class="setSeg setSeg3" id="setTreePopup" role="radiogroup" aria-label="大獎展示彈窗">
-          <button type="button" class="setSegBtn" data-treepopup="all" role="radio" aria-checked="false">🎁 全部彈窗</button>
-          <button type="button" class="setSegBtn on" data-treepopup="legend" role="radio" aria-checked="true">🌟 僅傳說／神話彈窗</button>
-          <button type="button" class="setSegBtn" data-treepopup="silent" role="radio" aria-checked="false">🔕 全部靜默入袋</button>
+          <button type="button" class="setSegBtn" data-treepopup="all" role="radio" aria-checked="false" title="全部彈窗：領到的裝備都會依序進入大獎展示視窗（可用 E 連看下一件）。">🎁 全部</button>
+          <button type="button" class="setSegBtn on" data-treepopup="legend" role="radio" aria-checked="true" title="僅傳說／神話彈窗（推薦）：只有傳說／神話以上才跳大獎展示視窗；史詩以下直接靜默入袋並用小提示通知。">🌟 傳說以上</button>
+          <button type="button" class="setSegBtn" data-treepopup="silent" role="radio" aria-checked="false" title="全部靜默入袋：所有獎品直接入袋並用小提示通知，完全不打斷操作。">🔕 靜默</button>
         </div>
-        <p class="setDesc" id="setTreePopupDesc"></p>
       </div>
+      <span class="setTreeHint" id="setTreePopupDesc" hidden></span>
     </div>
 
     <div class="setSecTitle">系統與遊戲功能</div>
@@ -562,10 +561,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223k"></script>
-<script type="module" src="/mount-models.js?v=20261223k"></script>
-<script type="module" src="/crop-models.js?v=20261223k"></script>
-<script type="module" src="/game.js?v=20261223k"></script>
-<script type="module" src="/codex.js?v=20261223k"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223l"></script>
+<script type="module" src="/mount-models.js?v=20261223l"></script>
+<script type="module" src="/crop-models.js?v=20261223l"></script>
+<script type="module" src="/game.js?v=20261223l"></script>
+<script type="module" src="/codex.js?v=20261223l"></script>
 </body>
 </html>

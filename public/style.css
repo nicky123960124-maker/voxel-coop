@@ -3872,9 +3872,32 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .custSkinWarn { margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; border: 1px solid #facc15; background: rgba(250, 204, 21, 0.12); color: #fde68a; font-size: 12px; font-weight: 700; line-height: 1.4; }
 
 /* 🌳 自動領大樹獎設定 ＋ 稀有裝備彈窗佇列（v20261223j） */
-.setV2 .setTreeBox { padding: 10px 14px; border-radius: 14px; background: rgba(15, 23, 42, .55); border: 1px solid rgba(134, 239, 172, .28); margin-bottom: 12px; }
+/* 🌳 大樹獎勵：超緊湊單排（左：自動領取開關，右：大獎彈窗三段） v20261223l */
+.setV2 .setTreeBox { display: flex; align-items: center; gap: 14px; padding: 6px 12px; margin: 10px 0 0; border-radius: 12px;
+  background: rgba(15, 23, 42, .55); border: 1px solid rgba(134, 239, 172, .28); }
+.setV2 .setTreeToggle { display: inline-flex; align-items: center; gap: 12px; margin: 0; cursor: pointer; font-size: 14.5px; font-weight: 700; color: #e2e8f0; white-space: nowrap; flex: none; }
+.setV2 .setTreeToggle .setLbl { white-space: nowrap; }
+.setV2 .setTreeToggle .setCtl { margin-left: 0; gap: 8px; }
+.setV2 .setTreeSep { width: 1px; align-self: stretch; margin: 4px 0; background: rgba(148, 163, 184, .25); flex: none; }
+.setV2 .setTreeModes { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.setV2 .setTreeModeLbl { font-size: 13px; font-weight: 700; color: #cbd5e1; white-space: nowrap; flex: none; }
+.setV2 .setTreeModes .setSeg { flex: 1; min-width: 0; padding: 3px; border-radius: 10px; }
+.setV2 .setTreeBox.treePopupOff .setTreeModes { opacity: .55; }
 .setV2 .setSeg.setSeg3 { grid-template-columns: repeat(3, 1fr); }
-.setV2 .setSeg3 .setSegBtn { font-size: 12.5px; padding: 8px 4px; }
+.setV2 .setSeg3 .setSegBtn { font-size: 12.5px; padding: 5px 4px; }
+/* 設定面板：矮視窗保護 + 垂直留白微調 */
+.settingsCard.setV2 { max-height: min(92vh, calc(100vh - 24px)); overflow-y: auto; overflow-x: hidden; padding-bottom: 16px; }
+.setV2 .setSecTitle { margin: 10px 2px 7px; }
+/* 矮視窗（高度 <= 700px，如 1280x680）：再收緊垂直留白，維持不需捲動 */
+@media (max-height: 700px) {
+  .settingsCard.setV2 { padding-bottom: 12px; }
+  .setV2 .setHead { padding: 10px 0 8px; }
+  .setV2 .setTop { margin-top: 10px; }
+  .setV2 .setTreeBox { margin-top: 8px; }
+  .setV2 .setSecTitle { margin: 8px 2px 6px; }
+  .setV2 .setFoot { margin-top: 10px; padding-top: 10px; }
+  .setV2 .setHint { margin-top: 6px; }
+}
 .spotProgress { align-self: center; padding: 5px 16px; border-radius: 999px; font-size: 15px; font-weight: 900; letter-spacing: 1px; color: #fff; background: rgba(15, 23, 42, .82); border: 1.5px solid var(--spot-color, #fde047); box-shadow: 0 0 14px rgba(0, 0, 0, .45); }
 .spotProgress.hidden { display: none; }
 .spotBtnRow { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }

@@ -4320,3 +4320,21 @@ body:has(#lobby:not(.hidden)) #codexBtn { display: none; }
 .promoNote .curIco { margin-right: 2px; }
 .bannerRedDia { display: inline-flex; width: 1em; height: 1em; }
 .bannerRedDia svg { width: 100%; height: 100%; }
+
+/* T-127：新怪物塔升起警訊橫幅（螢幕最上方，不擋操作） */
+#islandSpawnBanner {
+  position: fixed; top: 318px; left: 50%; transform: translateX(-50%) translateY(-14px);
+  z-index: 40; pointer-events: none; text-align: center;
+  padding: 9px 26px 10px; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(48, 6, 40, 0.94), rgba(22, 4, 26, 0.94));
+  border: 3px solid var(--isc, #ff5ce1);
+  box-shadow: 0 0 26px var(--isc, #ff5ce1), 0 8px 26px rgba(0,0,0,0.55);
+  color: #fff; font-weight: 900; opacity: 0;
+  transition: opacity .25s ease, transform .25s ease;
+  max-width: min(92vw, 760px);
+}
+#islandSpawnBanner.show { opacity: 1; transform: translateX(-50%) translateY(0); animation: isbPulse 0.9s ease-in-out infinite alternate; }
+#islandSpawnBanner.fadeOut { opacity: 0; transform: translateX(-50%) translateY(-14px); animation: none; }
+#islandSpawnBanner .isbTitle { font-size: 21px; color: #fff; text-shadow: 0 0 10px var(--isc, #ff5ce1), 1px 2px 0 #000; letter-spacing: 1px; white-space: nowrap; }
+#islandSpawnBanner .isbSub { margin-top: 3px; font-size: 14px; font-weight: 700; color: #fde7ff; text-shadow: 1px 1px 0 #000; white-space: nowrap; }
+@keyframes isbPulse { from { box-shadow: 0 0 14px var(--isc, #ff5ce1), 0 8px 26px rgba(0,0,0,0.55); } to { box-shadow: 0 0 34px var(--isc, #ff5ce1), 0 8px 26px rgba(0,0,0,0.55); } }

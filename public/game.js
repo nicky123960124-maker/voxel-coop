@@ -354,7 +354,7 @@ function rebuildTileInstanced() {
   _tileBatchDirty = false;
   for (const c of [...tileInstGroup.children]) { tileInstGroup.remove(c); if (c.dispose) c.dispose(); }
   const visibleTiles = [];
-  for (const [k, t] of tileMeshes.entries()) if (!freePathHidden.has(k)) visibleTiles.push(t);
+  for (const [k, t] of tileMeshes.entries()) if (!freePathHidden.has(k) && !islandRiseHidden.has(k)) visibleTiles.push(t);
   const count = visibleTiles.length;
   if (!count) return;
   const offs = TILE_SIZE === 2 ? [-0.5, 0.5] : [-1, 0, 1];
@@ -406,6 +406,7 @@ function makeTileMesh(gx, gz, kind) {
 let freePathTiles = new Set();
 let freePathOrder = [];
 let freePathHidden = new Set();
+let islandRiseHidden = new Set();
 
 function buildInitialTiles() {
   for (const k of playerTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, freePathTiles.has(k) ? 'freepath' : 'island'); }
@@ -2741,9 +2742,28 @@ let pathRevealSfxOk = null;
 let pathRevealCount = 0;
 const PATH_REVEAL_DUR = 0.85; // 免費石板路逐格鋪出時間（秒）
 
-function setMobPaths(pathsList) {
-  mobPaths = (pathsList || []).filter((p) => p && p.length >= 2).map((p) => p.map((q) => ({ x: q.x, z: q.z })));
+let mobPathIds = []; // 與 mobPaths 對應的怪物島 id（決定專屬顏色）
+let mobPathSig = '';
+function setMobPaths(pathsList, ids) {
+  const list = [], idl = [];
+  (pathsList || []).forEach((p, i) => {
+    if (!p || p.length < 2) return;
+    list.push(p.map((q) => ({ x: q.x, z: q.z })));
+    idl.push(ids && ids[i] !== undefined ? Number(ids[i]) : i);
+  });
+  mobPaths = list; mobPathIds = idl;
   mobPath = mobPaths.length ? mobPaths[0] : null;
+  const sig = JSON.stringify([idl, list]);
+  if (sig !== mobPathSig) { mobPathSig = sig; rebuildIslandPathLines(); }
+}
+function setIslandPathsFromMsg(m) {
+  // 🧭 優先用 previewPaths（含尚未連通的新怪物島建議最短路線），沒有才退回 paths
+  const src = (m.previewPaths && typeof m.previewPaths === 'object' && Object.keys(m.previewPaths).length) ? m.previewPaths
+    : ((m.paths && typeof m.paths === 'object') ? m.paths : null);
+  if (!src) return false;
+  const ids = Object.keys(src).map(Number).filter((k) => Number.isInteger(k)).sort((a, b) => a - b);
+  setMobPaths(ids.map((k) => src[k]), ids);
+  return true;
 }
 function setMobPath(pth) {
   setMobPaths(pth && pth.length >= 2 ? [pth] : []);
@@ -2758,13 +2778,355 @@ function syncLocalPath() {
   if (sig === localPathSig) return;
   localPathSig = sig;
   const blocked = blockingTowerTilesOf(tl);
-  const all = [];
+  const all = [], ids = [];
   for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
-    const p = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked);
-    if (p) all.push(p);
+    const real = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked);
+    const p = real && real.length >= 2 ? real : suggestIslandPathLocal(MONSTER_ISLANDS[i], blocked);
+    if (p && p.length >= 2) { all.push(p); ids.push(MONSTER_ISLANDS[i].id); }
   }
-  setMobPaths(all);
+  setMobPaths(all, ids);
 }
+// ---------- T-127：每座已解鎖怪物塔的專屬亮色最短路徑 ----------
+const ISLAND_PATH_COLORS = [
+  { line: 0xffc233, glow: 0xfff6cc, arrow: 0xffe082, name: '金黃', css: '#ffd54f' },
+  { line: 0xff2bd6, glow: 0xffd6f7, arrow: 0xff7ae8, name: '紫紅', css: '#ff5ce1' },
+  { line: 0xff8a1c, glow: 0xffe0b2, arrow: 0xffb74d, name: '琥珀', css: '#ffb74d' },
+  { line: 0x1de9b6, glow: 0xd6fff5, arrow: 0x64ffda, name: '青綠', css: '#64ffda' },
+];
+const islandPathColor = (id) => ISLAND_PATH_COLORS[((id % ISLAND_PATH_COLORS.length) + ISLAND_PATH_COLORS.length) % ISLAND_PATH_COLORS.length];
+const islandPathGroup = new THREE.Group();
+islandPathGroup.visible = false;
+scene.add(islandPathGroup);
+const islandPathLineMats = ISLAND_PATH_COLORS.map((c) => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.9 }, uColor: { value: new THREE.Color(c.line) }, uGlow: { value: new THREE.Color(c.glow) } },
+  vertexShader: 'attribute float aDist; varying float vDist; varying vec2 vUv; void main(){ vDist = aDist; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uTime; uniform float uOpacity; uniform vec3 uColor; uniform vec3 uGlow; varying float vDist; varying vec2 vUv;
+    void main(){
+      float f = fract(vDist * 0.55 - uTime * 0.85);
+      float dash = smoothstep(0.0, 0.1, f) * (1.0 - smoothstep(0.5, 0.62, f));
+      float across = abs(vUv.y - 0.5) * 2.0;
+      float core = 1.0 - smoothstep(0.45, 0.85, across);
+      float glow = (1.0 - smoothstep(0.1, 1.0, across)) * 0.55;
+      float a = (0.42 * core + dash * core * 0.58 + glow * (0.4 + 0.6 * dash)) * uOpacity;
+      if (a < 0.01) discard;
+      gl_FragColor = vec4(mix(uColor, uGlow, dash * core * 0.6), min(1.0, a));
+    }`,
+}));
+const islandPathArrowGeo = (() => {
+  const g = new THREE.BufferGeometry();
+  const v = new Float32Array([0.62, 0, 0, -0.3, 0, 0.5, -0.06, 0, 0, -0.3, 0, -0.5, -0.06, 0, 0, 0.62, 0, 0]);
+  g.setAttribute('position', new THREE.BufferAttribute(v, 3));
+  return g;
+})();
+const islandPathArrowMats = ISLAND_PATH_COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c.arrow, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+const islandPathDotGeo = new THREE.SphereGeometry(0.26, 8, 6);
+const islandPathDots = [];
+let islandPathOpacity = 0;
+let islandPathLineCount = 0;
+function islandPathGroundY(x, z) {
+  const { gx, gz } = worldToTile(x, z);
+  const k = tkey(gx, gz);
+  return (playerTiles.has(k) || monsterTiles.has(k) || isStarterPlayerTile(gx, gz)) ? FLOOR_Y : 0.35;
+}
+function islandTilesOfLocal(isl) {
+  const out = [];
+  for (let gx = isl.tile.gx - 1; gx <= isl.tile.gx + 1; gx++) for (let gz = isl.tile.gz - 1; gz <= isl.tile.gz + 1; gz++) out.push(tkey(gx, gz));
+  return out;
+}
+function suggestIslandPathLocal(isl, blocked) {
+  const b = { gxMin: -18, gxMax: 18, gzMin: -18, gzMax: 18 };
+  const start = tkey(isl.tile.gx, isl.tile.gz), goal = tkey(CORE_TILE.gx, CORE_TILE.gz);
+  const otherMonster = new Set();
+  for (const o of MONSTER_ISLANDS) {
+    if (o.id === isl.id) continue;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) otherMonster.add(tkey(o.tile.gx + dx, o.tile.gz + dz));
+  }
+  const passable = (gx, gz, k) => {
+    if (gx < b.gxMin || gx > b.gxMax || gz < b.gzMin || gz > b.gzMax) return false;
+    if (canyonWalls.has(k) || pillarTileSetLocal.has(k) || otherMonster.has(k)) return false;
+    if (blocked && blocked.has(k)) return false;
+    if (highlandTiles.has(k) && !playerTiles.has(k)) return false;
+    return true;
+  };
+  const prev = new Map([[start, null]]);
+  const q = [start];
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    if (cur === goal) break;
+    const [gx, gz] = cur.split(',').map(Number);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = gx + dx, nz = gz + dz, nk = tkey(nx, nz);
+      if (prev.has(nk)) continue;
+      if (nk !== goal && !passable(nx, nz, nk)) continue;
+      prev.set(nk, cur);
+      q.push(nk);
+    }
+  }
+  if (!prev.has(goal)) return null;
+  const out = [];
+  for (let k = goal; k !== null; k = prev.get(k)) { const [gx, gz] = k.split(',').map(Number); out.push({ x: gx * TILE_SIZE, z: gz * TILE_SIZE }); }
+  return out.reverse();
+}
+function rebuildIslandPathLines() {
+  for (const c of [...islandPathGroup.children]) { islandPathGroup.remove(c); if (c.geometry && c.geometry !== islandPathArrowGeo && c.geometry !== islandPathDotGeo) c.geometry.dispose(); }
+  islandPathDots.length = 0;
+  islandPathLineCount = 0;
+  if (!mobPaths.length) { islandPathGroup.visible = false; return; }
+  const W = 0.62;
+  mobPaths.forEach((pts, pi) => {
+    const id = mobPathIds[pi] !== undefined ? mobPathIds[pi] : pi;
+    const ci = ((id % 4) + 4) % 4;
+    const yOff = 0.05 + pi * 0.035;
+    const pos = [], uv = [], dist = [], idx = [];
+    let acc = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len * W / 2, nz = dx / len * W / 2;
+      const ya = islandPathGroundY(a.x, a.z) + yOff, yb = islandPathGroundY(b.x, b.z) + yOff;
+      const base = pos.length / 3;
+      pos.push(a.x + nx, ya, a.z + nz, a.x - nx, ya, a.z - nz, b.x + nx, yb, b.z + nz, b.x - nx, yb, b.z - nz);
+      uv.push(0, 0, 0, 1, 1, 0, 1, 1);
+      dist.push(acc, acc, acc + len, acc + len);
+      idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+      acc += len;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
+    geo.setIndex(idx);
+    const line = new THREE.Mesh(geo, islandPathLineMats[ci]);
+    line.renderOrder = 6 + pi; line.frustumCulled = false;
+    islandPathGroup.add(line);
+    islandPathLineCount++;
+    let next = 1.6, run = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+      while (next <= run + len) {
+        const t = (next - run) / len;
+        const x = a.x + dx * t, z = a.z + dz * t;
+        const ar = new THREE.Mesh(islandPathArrowGeo, islandPathArrowMats[ci]);
+        ar.position.set(x, islandPathGroundY(x, z) + yOff + 0.012, z);
+        ar.rotation.y = Math.atan2(-dz, dx);
+        ar.renderOrder = 8 + pi;
+        islandPathGroup.add(ar);
+        next += 3;
+      }
+      run += len;
+    }
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+    const total = cum[cum.length - 1];
+    const dotN = Math.max(2, Math.min(6, Math.round(total / 7)));
+    for (let d = 0; d < dotN; d++) {
+      const dot = new THREE.Mesh(islandPathDotGeo, islandPathArrowMats[ci]);
+      dot.renderOrder = 9 + pi;
+      islandPathGroup.add(dot);
+      islandPathDots.push({ mesh: dot, pts, cum, total, off: d / dotN, yOff });
+    }
+  });
+}
+function updateIslandPathLines(dt, t) {
+  const introOn = !!(stageIntro && stageIntro.isActive());
+  let target = 0;
+  if (mobPaths.length && me.id && !hubActive() && !introOn && !gs.over) {
+    target = (buildMode || gs.awaitingIslandLink) ? 1.0 : (gs.crystalState === 'active' ? 0.72 : 0.92);
+  }
+  islandPathOpacity += (target - islandPathOpacity) * Math.min(1, dt * 6);
+  for (const m of islandPathLineMats) { m.uniforms.uTime.value = t; m.uniforms.uOpacity.value = islandPathOpacity; }
+  for (const m of islandPathArrowMats) m.opacity = Math.min(1, islandPathOpacity * 1.05);
+  for (const d of islandPathDots) {
+    const f = ((t * 0.16 + d.off) % 1) * d.total;
+    let i = 1;
+    while (i < d.cum.length - 1 && d.cum[i] < f) i++;
+    const a = d.pts[i - 1], b = d.pts[i];
+    const seg = (d.cum[i] - d.cum[i - 1]) || 1, k = Math.max(0, Math.min(1, (f - d.cum[i - 1]) / seg));
+    const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k;
+    d.mesh.position.set(x, islandPathGroundY(x, z) + d.yOff + 0.3 + Math.sin(t * 5 + d.off * 6) * 0.06, z);
+    const edge = Math.min(f, d.total - f);
+    d.mesh.scale.setScalar(Math.max(0.05, Math.min(1, edge / 1.5)) * (1 + 0.15 * Math.sin(t * 7 + d.off * 9)));
+  }
+  islandPathGroup.visible = mobPaths.length > 0 && islandPathOpacity > 0.02;
+}
+
+// ---------- T-127：第 2 座（及後續）怪物塔「海面升起＋光柱爆發＋震波」生成動畫 ----------
+const islandSpawnAnims = [];
+const islandSpawnSeen = new Set([0]);
+let islandSpawnBaselining = true; // 進場／重連／開局的第一次同步只記錄，不播動畫
+let islandSpawnAnimCount = 0;
+const ISLAND_SPAWN_DUR = 1.9;
+const easeOutBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+let islandSpawnBannerTimer = 0;
+function showIslandSpawnBanner(id) {
+  const isl = MONSTER_ISLANDS[id] || MONSTER_ISLANDS[1];
+  const c = islandPathColor(id);
+  let el = document.getElementById('islandSpawnBanner');
+  if (!el) { el = document.createElement('div'); el.id = 'islandSpawnBanner'; el.className = 'hidden'; document.body.appendChild(el); }
+  el.style.setProperty('--isc', c.css);
+  el.innerHTML = '<div class="isbTitle">⚠️ 第 ' + (id + 1) + ' 座怪物塔已從海面升起！</div><div class="isbSub">新出怪路線已標記（<span style="color:' + c.css + '">' + c.name + '路徑</span>）· 出現在' + isl.label + '，請鋪地板連上它</div>';
+  el.classList.remove('hidden', 'fadeOut');
+  void el.offsetWidth;
+  el.classList.add('show');
+  clearTimeout(islandSpawnBannerTimer);
+  islandSpawnBannerTimer = setTimeout(() => { el.classList.add('fadeOut'); islandSpawnBannerTimer = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('show', 'fadeOut'); }, 600); }, 4500);
+}
+function hideIslandSpawnBanner() {
+  clearTimeout(islandSpawnBannerTimer);
+  const el = document.getElementById('islandSpawnBanner');
+  if (el) { el.classList.add('hidden'); el.classList.remove('show', 'fadeOut'); }
+}
+const islandSpawnDeferred = [];
+function waveDraftModalOpen() { const el = document.getElementById('waveDraftModal'); return !!el && !el.classList.contains('hidden'); }
+function flushDeferredIslandSpawns() {
+  if (!islandSpawnDeferred.length || waveDraftModalOpen()) return;
+  if (hubActive()) { islandSpawnDeferred.length = 0; return; }
+  for (const id of islandSpawnDeferred.splice(0)) startIslandSpawnAnim(id);
+}
+function startIslandSpawnAnim(id) {
+  // 波末三選一彈窗蓋住畫面時先排隊，等玩家選完卡（或超時自動選）關閉彈窗後再播放升起動畫與警訊
+  if (waveDraftModalOpen()) { if (!islandSpawnDeferred.includes(id)) islandSpawnDeferred.push(id); return; }
+  const isl = MONSTER_ISLANDS[id];
+  const view = monsterCrystalViews.get(id);
+  if (!isl || !view || id <= 0) return;
+  if (islandSpawnAnims.some((a) => a.id === id)) return;
+  const c = islandPathColor(id);
+  const M = isl.pos;
+  const fx = new THREE.Group();
+  fx.position.set(M.x, 0, M.z);
+  const proxy = new THREE.Group();
+  const topMat = new THREE.MeshLambertMaterial({ color: 0x3a3340 });
+  const topMat2 = new THREE.MeshLambertMaterial({ color: 0x2a2430 });
+  const sideMat = new THREE.MeshLambertMaterial({ color: 0x1d1822 });
+  for (const k of islandTilesOfLocal(isl)) {
+    const [gx, gz] = k.split(',').map(Number);
+    const w = tileToWorld(gx, gz);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 1, TILE_SIZE), ((gx + gz) % 2 === 0) ? topMat : topMat2);
+    top.position.set(w.x - M.x, FLOOR_Y - 0.5, w.z - M.z); top.castShadow = true;
+    const side = new THREE.Mesh(new THREE.BoxGeometry(TILE_SIZE, 2.2, TILE_SIZE), sideMat);
+    side.position.set(w.x - M.x, FLOOR_Y - 2.1, w.z - M.z);
+    proxy.add(top, side);
+  }
+  fx.add(proxy);
+  const beamMat = new THREE.MeshBasicMaterial({ color: c.line, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 46, 20, 1, true), beamMat);
+  beam.position.y = 23;
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.7, 46, 12, 1, true), coreMat);
+  core.position.y = 23;
+  fx.add(beam, core);
+  const beamLight = new THREE.PointLight(c.line, 0, 30);
+  beamLight.position.y = 5;
+  fx.add(beamLight);
+  const rings = [];
+  for (let i = 0; i < 3; i++) {
+    const rm = new THREE.MeshBasicMaterial({ color: i === 1 ? 0xffffff : c.line, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 48), rm);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.12 + i * 0.02;
+    fx.add(ring);
+    rings.push(ring);
+  }
+  const parts = [];
+  const pGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+  for (let i = 0; i < 34; i++) {
+    const pm = new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xffffff : (i % 3 === 1 ? c.line : c.arrow), transparent: true, opacity: 0.95, depthWrite: false });
+    const p = new THREE.Mesh(pGeo, pm);
+    const ang = Math.random() * Math.PI * 2, rad = 1.2 + Math.random() * 3.2;
+    p.position.set(Math.cos(ang) * rad, -1 + Math.random() * 1.5, Math.sin(ang) * rad);
+    p.userData = { vy: 4 + Math.random() * 6, spin: (Math.random() - 0.5) * 8, delay: Math.random() * 0.5 };
+    fx.add(p);
+    parts.push(p);
+  }
+  scene.add(fx);
+  const hidden = islandTilesOfLocal(isl).filter((k) => tileMeshes.has(k));
+  for (const k of hidden) islandRiseHidden.add(k);
+  if (hidden.length) { markTilesDirty(); rebuildTileInstanced(); }
+  const riseDepth = 11;
+  view.root.position.y = -riseDepth;
+  proxy.position.y = -riseDepth;
+  islandSpawnAnims.push({ id, t: 0, fx, proxy, beam, core, beamMat, coreMat, beamLight, rings, parts, view, hidden, riseDepth, burstDone: false });
+  islandSpawnAnimCount++;
+  audio.playSfx('islandRise');
+  showIslandSpawnBanner(id);
+}
+function finishIslandSpawnAnim(a) {
+  scene.remove(a.fx);
+  disposeObject3D(a.fx);
+  for (const k of a.hidden) islandRiseHidden.delete(k);
+  if (a.view && a.view.root) a.view.root.position.y = 0;
+  markTilesDirty(); rebuildTileInstanced();
+}
+function clearIslandSpawnAnims() {
+  for (const a of islandSpawnAnims) finishIslandSpawnAnim(a);
+  islandSpawnAnims.length = 0;
+  if (islandRiseHidden.size) { islandRiseHidden.clear(); markTilesDirty(); }
+  islandSpawnSeen.clear(); islandSpawnSeen.add(0);
+  islandSpawnDeferred.length = 0;
+  hideIslandSpawnBanner();
+}
+function updateIslandSpawnAnims(dt) {
+  if (!islandSpawnAnims.length) return;
+  if (hubActive()) { clearIslandSpawnAnims(); return; }
+  for (let i = islandSpawnAnims.length - 1; i >= 0; i--) {
+    const a = islandSpawnAnims[i];
+    a.t += dt;
+    const t = a.t, D = ISLAND_SPAWN_DUR;
+    const riseK = Math.min(1, t / (D * 0.72));
+    const y = -a.riseDepth * (1 - easeOutBack(riseK));
+    if (a.view && a.view.root && monsterCrystalViews.get(a.id) === a.view) a.view.root.position.y = y;
+    a.proxy.position.y = y;
+    const bIn = Math.max(0, Math.min(1, (t - 0.15) / 0.3));
+    const bOut = t > D * 0.75 ? Math.max(0, 1 - (t - D * 0.75) / (D * 0.55)) : 1;
+    const flick = 0.85 + 0.15 * Math.sin(t * 28);
+    a.beamMat.opacity = 0.42 * bIn * bOut * flick;
+    a.coreMat.opacity = 0.55 * bIn * bOut;
+    a.beam.scale.set(0.6 + 0.4 * easeOutCubic(bIn), 1, 0.6 + 0.4 * easeOutCubic(bIn));
+    a.beam.rotation.y += dt * 1.6;
+    a.beamLight.intensity = 40 * bIn * bOut;
+    if (!a.burstDone && t >= D * 0.72) {
+      a.burstDone = true;
+      const c = islandPathColor(a.id);
+      const P = a.fx.position;
+      burst(P.x, FLOOR_Y + 3, P.z, c.line, 30, 9);
+      burst(P.x, FLOOR_Y + 4.5, P.z, 0xffffff, 16, 6);
+    }
+    a.rings.forEach((r, ri) => {
+      const rt = t - 0.1 - ri * 0.28;
+      if (rt <= 0) { r.material.opacity = 0; return; }
+      const k = Math.min(1, rt / 1.25);
+      const s = 1.5 + easeOutCubic(k) * (9 + ri * 2.5);
+      r.scale.set(s, s, 1);
+      r.material.opacity = 0.9 * (1 - k);
+    });
+    for (const p of a.parts) {
+      const pt = t - p.userData.delay;
+      if (pt <= 0) { p.visible = false; continue; }
+      p.visible = true;
+      p.position.y += p.userData.vy * dt;
+      p.rotation.x += p.userData.spin * dt; p.rotation.y += p.userData.spin * dt;
+      p.material.opacity = Math.max(0, 0.95 * (1 - pt / 2.0));
+    }
+    if (t >= D + 1.0) {
+      finishIslandSpawnAnim(a);
+      islandSpawnAnims.splice(i, 1);
+    }
+  }
+}
+function checkIslandSpawnAnims(prevCount) {
+  const n = Math.max(1, gs.unlockedIslands || 1);
+  for (let id = 1; id < n; id++) {
+    if (islandSpawnSeen.has(id)) continue;
+    islandSpawnSeen.add(id);
+    if (!islandSpawnBaselining && !hubActive() && gameEnteredNow()) startIslandSpawnAnim(id);
+  }
+  for (const id of [...islandSpawnSeen]) if (id >= n) islandSpawnSeen.delete(id);
+}
+
 function beginPathRevealWait() {
   pathRevealState = 'waiting';
   pathRevealT = 0;
@@ -4663,6 +5025,7 @@ function syncTiles(m, animate) {
 }
 
 function applyGame(m) {
+  const _prevUnlockedIslands = Math.max(1, gs.unlockedIslands || 1);
   if (m.unlockedIslands !== undefined && m.unlockedIslands !== gs.unlockedIslands) { gs.unlockedIslands = m.unlockedIslands; _pathDirty = true; }
   if (m.awaitingIslandLink !== undefined) gs.awaitingIslandLink = !!m.awaitingIslandLink;
   if (m.nextWaveBlockedByIsland !== undefined) gs.nextWaveBlockedByIsland = !!m.nextWaveBlockedByIsland;
@@ -4672,7 +5035,8 @@ function applyGame(m) {
   if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds);
   if (m.monsterTiles || m.playerTiles || m.freePathTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
-  if (m.paths && typeof m.paths === 'object') setMobPaths(Object.values(m.paths).filter(Boolean));
+  if (m.unlockedIslands !== undefined) checkIslandSpawnAnims(_prevUnlockedIslands);
+  if ((m.previewPaths && typeof m.previewPaths === 'object') || (m.paths && typeof m.paths === 'object')) setIslandPathsFromMsg(m);
   else if (m.path !== undefined) setMobPath(m.path);
   if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; }
   if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(); }
@@ -4805,6 +5169,7 @@ function handle(m) {
     case 'pong': updatePingBadge(Math.max(0, performance.now() - Number(m.t || 0))); break;
     case 'tower_stats': myTowerStats = m.stats || {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); break;
     case 'welcome': {
+      islandSpawnBaselining = true;
       hasJoined = true; updateMailBadges();
       if (reconnecting) {
         reconnecting = false; setConnToast(null); showMsg('已重新連線！');
@@ -4855,6 +5220,7 @@ function handle(m) {
       for (const p of m.players) if (p.id !== m.id) upsertRemote(p);
       for (const mb of m.mobs) upsertMob(mb);
       applyGame(m);
+      islandSpawnBaselining = false;
       if (m.crystalState === 'shattered') setMonsterCrystalVisible(false);
       if (accountInfo && !reconnecting) showMsg('歡迎，' + accountInfo.username + '！最高波數 ' + accountInfo.bestWave + ' · 最高傷害 ' + Number(accountInfo.bestDamage).toLocaleString(), 2800, true);
       // 預設面向東方，看向怪物水晶
@@ -5351,7 +5717,9 @@ function handle(m) {
       break;
     }
     case 'stage_started': {
+      clearIslandSpawnAnims(); islandSpawnBaselining = true;
       applyGame(m);
+      islandSpawnBaselining = false;
       syncMonsterIslands(gs.unlockedIslands, gs.islands);
       for (const v of monsterCrystalViews.values()) v.root.visible = true;
       setMonsterCrystalVisible(true);
@@ -5416,6 +5784,7 @@ function handle(m) {
       monsterCrystalGroup = null;
       localPathSig = '';
       setMobPaths([]);
+      clearIslandSpawnAnims();
       me.hp = me.maxHp || 100; me.dead = 0; $('dead').classList.add('hidden');
       hub.result = null;
       applyGame(m);
@@ -5611,6 +5980,7 @@ function handle(m) {
       syncMonsterIslands(1, []);
       localPathSig = '';
       setMobPaths([]);
+      clearIslandSpawnAnims();
       setMonsterCrystalVisible(true);
       me.hp = me.maxHp || 100; me.dead = 0; $('dead').classList.add('hidden');
       me.pos.copy(me.spawn);
@@ -8020,6 +8390,9 @@ function tick() {
   updateSniperFx(dt);
   updateEnvironment(dt, elapsed);
   updatePathPreview(dt, elapsed);
+  updateIslandPathLines(dt, elapsed);
+  updateIslandSpawnAnims(dt);
+  flushDeferredIslandSpawns();
   if (me.id) updateOverheadLabels();
   animateTowerStatusBadges();
   renderer.render(scene, camera);
@@ -10420,7 +10793,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

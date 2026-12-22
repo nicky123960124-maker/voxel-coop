@@ -566,6 +566,16 @@ const SFX = {
     tone({ type: 'sine', freq: midi(88), t: t + 0.44, dur: 0.5, vol: 0.08 });
   },
   // ☁️ 天空怪物塔甦醒／空軍出擊：清亮風鈴＋上升氣流聲
+  // 🌋 T-127：新怪物塔從海面升起：深海隆隆聲＋水花＋上升音＋爆發和弦
+  islandRise(t) {
+    tone({ type: 'sine', freq: 42, t, dur: 1.5, vol: 0.34, slideTo: 30 });
+    noise({ t, dur: 1.3, vol: 0.2, filter: 'lowpass', freq: 420, slideTo: 140, q: 0.8 });
+    noise({ t: t + 0.1, dur: 1.0, vol: 0.12, filter: 'bandpass', freq: 600, slideTo: 3200, q: 1.0 });
+    tone({ type: 'sawtooth', freq: 90, t: t + 0.15, dur: 1.1, vol: 0.07, slideTo: 420 });
+    tone({ type: 'sine', freq: 55, t: t + 1.3, dur: 0.7, vol: 0.34, slideTo: 26 });
+    noise({ t: t + 1.3, dur: 0.5, vol: 0.2, filter: 'lowpass', freq: 1800, slideTo: 200, q: 0.9 });
+    [64, 67, 71, 76].forEach((n, i) => tone({ type: 'triangle', freq: midi(n), t: t + 1.32 + i * 0.03, dur: 0.8, vol: 0.08 }));
+  },
   skySpireAwake(t) {
     noise({ t, dur: 0.9, vol: 0.09, filter: 'bandpass', freq: 900, slideTo: 5200, q: 1.1 });
     [88, 91, 93, 96, 100].forEach((n, i) => {

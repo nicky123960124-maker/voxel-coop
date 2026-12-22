@@ -2208,6 +2208,28 @@ function rebuildBlockCells() {
     blockCells.add(Math.round(tv.group.position.x) + ',' + Math.round(tv.group.position.z));
   }
 }
+// ⛏️ 挖礦塔採礦光束／金礦鎖定圈是直接加在 scene 上的獨立物件（不屬於塔的 group），
+// 清塔時若只移除塔 group 會殘留，因此統一由這裡移除並釋放資源（含沒有對應塔的孤兒光束）
+function disposeMinerBeam(tv) {
+  if (!tv || !tv.minerBeam) return;
+  scene.remove(tv.minerBeam.group);
+  disposeObject3D(tv.minerBeam.group);
+  tv.minerBeam = null;
+}
+function clearAllMinerBeams() {
+  for (const tv of towerViews.values()) disposeMinerBeam(tv);
+  for (const o of [...scene.children]) {
+    if (o.userData && o.userData.minerBeam) { scene.remove(o); disposeObject3D(o); }
+  }
+  hideBuildBonusPreview();
+}
+function countMinerBeams() {
+  let n = 0;
+  for (const o of scene.children) if (o.userData && o.userData.minerBeam) n++;
+  return n;
+}
+const minerLockAllowed = () => hub.phase === 'combat' && !gs.over;
+
 function syncTowers(list) {
   if (!list) return;
   const seen = new Set();
@@ -2249,7 +2271,7 @@ function syncTowers(list) {
     if (tv.ocRing) tv.ocRing.visible = tv.overclock;
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { if (tv.minerBeam) { scene.remove(tv.minerBeam.group); disposeObject3D(tv.minerBeam.group); tv.minerBeam = null; } scene.remove(tv.group); disposeSprite(tv.badge); disposeSprite(tv.statusBadge); disposeSprite(tv.prioBadge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { disposeMinerBeam(tv); scene.remove(tv.group); disposeSprite(tv.badge); disposeSprite(tv.statusBadge); disposeSprite(tv.prioBadge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
   _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
@@ -4376,7 +4398,10 @@ function handle(m) {
         for (const r of remotes.values()) { scene.remove(r.avatar.group); disposeObject3D(r.avatar.group); }
         remotes.clear();
         for (const mv of mobViews.values()) { scene.remove(mv.group); disposeObject3D(mv.group); }
-        mobViews.clear(); bossState.clear(); updateBossHud();
+        mobViews.clear(); bossState.clear();
+        clearAllMinerBeams();
+        for (const tv of towerViews.values()) { scene.remove(tv.group); disposeObject3D(tv.group); }
+        towerViews.clear(); updateBossHud();
       }
       me.id = m.id; seed = m.seed;
       if (m.reconnectToken) setReconnectToken(m.reconnectToken);
@@ -4929,6 +4954,7 @@ function handle(m) {
       $('gameover').classList.add('hidden');
       $('stageResult').classList.add('hidden');
       showVictoryChest(false);
+      clearAllMinerBeams();
       for (const [, tv] of towerViews) { scene.remove(tv.group); disposeObject3D(tv.group); }
       towerViews.clear();
       for (const [, sv] of soldierViews) { scene.remove(sv.group); disposeObject3D(sv.group); }
@@ -5128,6 +5154,7 @@ function handle(m) {
     case 'game_restart': myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false); {
       gs.over = false;
       $('gameover').classList.add('hidden');
+      clearAllMinerBeams();
       for (const [, tv] of towerViews) scene.remove(tv.group);
       towerViews.clear();
       for (const [, sv] of soldierViews) scene.remove(sv.group);
@@ -7356,7 +7383,7 @@ function tick() {
       if (tv.frostFx) tv.frostFx.rotation.z += dt * 1.2;
       // ⛏️ 挖礦塔：對鄰近金礦石拉出脈動金色 3D 採礦光束
       if (tv.type === 'miner') {
-        if (tv.mineTarget) {
+        if (tv.mineTarget && minerLockAllowed()) {
           if (!tv.minerBeam) {
             const bg = new THREE.Group();
             const outer = new THREE.Mesh(
@@ -7372,6 +7399,7 @@ function tick() {
               new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 })
             );
             tipRing.rotation.x = Math.PI / 2;
+            bg.userData.minerBeam = true;
             bg.add(outer, inner, tipRing);
             scene.add(bg);
             tv.minerBeam = { group: bg, outer, inner, tipRing };
@@ -7391,7 +7419,7 @@ function tick() {
           mb.tipRing.position.set(ex, FLOOR_Y + 0.65 + Math.sin(elapsed * 6) * 0.12, ez);
           mb.tipRing.rotation.z = elapsed * 3.2;
         } else if (tv.minerBeam) {
-          tv.minerBeam.group.visible = false;
+          disposeMinerBeam(tv);
         }
       }
     }
@@ -9671,7 +9699,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

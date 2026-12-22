@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS,
+  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS, setMonsterIslandPositions,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
@@ -91,7 +91,7 @@ function sharedGlow(color, opacity = 0.85) {
   const k = color + '|' + opacity;
   let m = sharedGlowCache.get(k);
   if (!m) {
-    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     m.userData.shared = true;
     sharedGlowCache.set(k, m);
   }
@@ -250,7 +250,7 @@ buildClouds();
 let seaTex = null, seaMesh = null;
 const foamGroup = new THREE.Group();
 scene.add(foamGroup);
-const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false });
+const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, depthTest: false });
 const foamGlowMat = new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
 const foamGeo = new THREE.PlaneGeometry(1, 1);
 function makeSeaTexture() {
@@ -618,6 +618,7 @@ function buildSolidPillars(pillars = solidPillars, biome = currentBiome) {
 function syncSolidPillars(pillars) {
   solidPillars = Array.isArray(pillars) ? pillars : [];
   pillarTileSetLocal = pillarTileSet(solidPillars);
+  _pathDirty = true;
   buildSolidPillars(solidPillars, currentBiome);
 }
 
@@ -681,10 +682,16 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
       addBox(0.5, 1.9, 0.5, 0x1c1417, CORE_POS.x + ox, CORE_POS.y + 0.95, CORE_POS.z + oz);
       addBox(0.36, 0.45, 0.36, 0xff5722, CORE_POS.x + ox, CORE_POS.y + 2.1, CORE_POS.z + oz, 0xd84315);
     }
-    addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z - 2.3);
-    addBox(0.95, 6.0, 0.95, 0x1f1418, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 3.0, CRYSTAL_POS.z + 2.3);
-    addBox(0.9, 0.9, 5.8, 0x2a181e, CRYSTAL_POS.x + 2.6, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z);
-    addBox(0.5, 0.5, 4.6, 0xff6d00, CRYSTAL_POS.x + 2.5, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z, 0xe65100);
+    {
+      const L = Math.hypot(CRYSTAL_POS.x, CRYSTAL_POS.z) || 1;
+      const ux = CRYSTAL_POS.x / L, uz = CRYSTAL_POS.z / L, px = -uz, pz = ux;
+      const gx0 = CRYSTAL_POS.x + ux * 2.6, gz0 = CRYSTAL_POS.z + uz * 2.6;
+      const ry = Math.atan2(ux, uz) - Math.PI / 2; // 門框橫樑原本沿 Z 軸
+      addBox(0.95, 6.0, 0.95, 0x1f1418, gx0 + px * -2.3, CRYSTAL_POS.y + 3.0, gz0 + pz * -2.3);
+      addBox(0.95, 6.0, 0.95, 0x1f1418, gx0 + px * 2.3, CRYSTAL_POS.y + 3.0, gz0 + pz * 2.3);
+      addBox(0.9, 0.9, 5.8, 0x2a181e, gx0, CRYSTAL_POS.y + 6.2, gz0, 0, ry);
+      addBox(0.5, 0.5, 4.6, 0xff6d00, CRYSTAL_POS.x + ux * 2.5, CRYSTAL_POS.y + 6.2, CRYSTAL_POS.z + uz * 2.5, 0xe65100, ry);
+    }
     for (const { x, z } of pickHorizonSpots(8)) {
       const w = 4.6 + rng() * 1.8, h = 6.5 + rng() * 3.5;
       addBox(w, 1.8, w, 0x1c1417, x, FLOOR_Y - 1.2, z);
@@ -741,7 +748,7 @@ function makeMonsterIslandLandmark(isl) {
   light.position.y = M.y + 4.2;
   mg.add(light);
   // 新怪物島未連接時的沖天警示光柱（讓玩家從本島任何角度一眼看出方向）
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5252, transparent: true, opacity: 0.38, depthWrite: false });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5252, transparent: true, opacity: 0.38, depthWrite: false, depthTest: false });
   const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.15, 28, 12, 1, true), beaconMat);
   beacon.position.y = M.y + 15;
   beacon.visible = isl.id > 0;
@@ -754,7 +761,7 @@ function makeMonsterIslandLandmark(isl) {
   mg.add(label);
   mg.position.set(M.x, 0, M.z);
   scene.add(mg);
-  const view = { id: isl.id, root: mg, crystalGroup: cg, ring, light, beacon, label, pos: M, connected: isl.id === 0 };
+  const view = { id: isl.id, root: mg, labelText: isl.label + '怪物島', crystalGroup: cg, ring, light, beacon, label, pos: M, connected: isl.id === 0 };
   monsterCrystalViews.set(isl.id, view);
   if (isl.id === 0) {
     monsterCrystalGroup = cg;
@@ -764,7 +771,37 @@ function makeMonsterIslandLandmark(isl) {
   }
   return view;
 }
+let crystalLayoutSig = '';
+function applyMonsterIslandLayout(islandsList) {
+  // 🎲 同步伺服器本局隨機生成的怪物水晶位置
+  if (!Array.isArray(islandsList) || !islandsList.length) return;
+  const changed = setMonsterIslandPositions(islandsList);
+  const sig = MONSTER_ISLANDS.map((m) => m.tile.gx + ',' + m.tile.gz).join(';');
+  if (sig === crystalLayoutSig) return;
+  crystalLayoutSig = sig;
+  for (const isl of MONSTER_ISLANDS) {
+    const v = monsterCrystalViews.get(isl.id);
+    if (!v) continue;
+    v.root.position.x = isl.pos.x;
+    v.root.position.z = isl.pos.z;
+    v.pos = isl.pos;
+    const txt = isl.label + '怪物島';
+    if (v.label && v.labelText !== txt) {
+      const vis = v.label.visible;
+      v.root.remove(v.label); disposeSprite(v.label);
+      v.label = makeCapsuleLabel(txt, isl.id > 0 ? '#ffd54f' : '#ff8a80');
+      v.label.position.y = isl.pos.y + 7.4; v.label.scale.set(3.8, 1.15, 1); v.label.visible = vis;
+      v.root.add(v.label); v.labelText = txt;
+    }
+  }
+  if (changed) {
+    rebuildBlockCells();
+    _pathDirty = true;
+    if (typeof buildBiomeLandmarks === 'function' && currentBiome && currentBiome !== 'hub') buildBiomeLandmarks(currentBiome);
+  }
+}
 function syncMonsterIslands(count, islandsList) {
+  applyMonsterIslandLayout(islandsList);
   const n = Math.max(1, Math.min(MONSTER_ISLANDS.length, count || (islandsList ? islandsList.length : 1) || 1));
   const statusMap = new Map();
   if (Array.isArray(islandsList)) for (const it of islandsList) statusMap.set(it.id, !!it.connected);
@@ -1288,7 +1325,7 @@ function addFx(mesh, life, update) {
   scene.add(mesh);
   bossFx.push({ mesh, life, max: life, t: 0, update });
 }
-function glowMat(color, opacity = 0.8) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }); }
+function glowMat(color, opacity = 0.8) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide }); }
 function shockRing(x, y, z, color, from, to, life, vertical = false) {
   const m = new THREE.Mesh(VFX_GEO.ring, glowMat(color, 0.9));
   if (!vertical) m.rotation.x = -Math.PI / 2;
@@ -2351,9 +2388,9 @@ pathPreview.visible = false;
 scene.add(pathPreview);
 const pathLineMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.8 }, uColor: { value: new THREE.Color(0xffb020) }, uGlow: { value: new THREE.Color(0xfff3c4) } },
+  uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.8 }, uReveal: { value: 1e9 }, uColor: { value: new THREE.Color(0xffb020) }, uGlow: { value: new THREE.Color(0xfff3c4) } },
   vertexShader: 'attribute float aDist; varying float vDist; varying vec2 vUv; void main(){ vDist = aDist; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform float uTime; uniform float uOpacity; uniform vec3 uColor; uniform vec3 uGlow; varying float vDist; varying vec2 vUv;
+  fragmentShader: `uniform float uTime; uniform float uOpacity; uniform float uReveal; uniform vec3 uColor; uniform vec3 uGlow; varying float vDist; varying vec2 vUv;
     void main(){
       float f = fract(vDist * 0.75 - uTime * 0.9);
       float dash = smoothstep(0.02, 0.12, f) * (1.0 - smoothstep(0.48, 0.6, f));
@@ -2361,11 +2398,12 @@ const pathLineMat = new THREE.ShaderMaterial({
       float core = 1.0 - smoothstep(0.35, 0.7, across);
       float glow = (1.0 - smoothstep(0.2, 1.0, across)) * 0.45;
       float a = (dash * core + glow * (0.35 + 0.65 * dash)) * uOpacity;
+      if (vDist > uReveal) a = 0.0;
       if (a < 0.01) discard;
       gl_FragColor = vec4(mix(uColor, uGlow, dash * core * 0.55), a);
     }`,
 });
-const pathArrowMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+const pathArrowMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
 const pathArrowGeo = (() => {
   const g = new THREE.BufferGeometry();
   // 平面箭頭（指向 +X），之後旋轉到 XZ 平面
@@ -2374,18 +2412,28 @@ const pathArrowGeo = (() => {
   return g;
 })();
 let pathOpacityCur = 0;
+// 🧭 最短路徑光帶：開局地形升起動畫結束（或跳過）後，由怪物水晶往主堡逐步鋪出
+let pathRevealState = 'idle'; // idle | waiting（動畫播放中，隱藏）| revealing | shown
+let pathRevealT = 0;
+let pathRevealSfxOk = null;
+let pathRevealCount = 0;
+const PATH_REVEAL_DUR = 1.25;
+const pathTileMat = new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false });
+const pathTileGeo = new THREE.PlaneGeometry(1.9, 1.9);
+const pathTileEdgeGeo = new THREE.RingGeometry(1.25, 1.5, 4);
+const pathTileEdgeMat = new THREE.MeshBasicMaterial({ color: 0xfff8d6, transparent: true, opacity: 1.0, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+let pathRevealTiles = []; // { mesh, edge, d }（d = 從水晶起算的距離）
 function setMobPaths(pathsList) {
   mobPaths = (pathsList || []).filter((p) => p && p.length >= 2).map((p) => p.map((q) => ({ x: q.x, z: q.z })));
   mobPath = mobPaths.length ? mobPaths[0] : null;
   rebuildPathPreview();
 }
 function setMobPath(pth) {
-  const one = pth && pth.length >= 2 ? [pth] : [];
-  if (gs.unlockedIslands > 1) { localPathSig = ''; syncLocalPath(); return; }
-  setMobPaths(one);
+  localPathSig = ''; _pathDirty = true;
 }
 function rebuildPathPreview() {
-  for (const c of [...pathPreview.children]) { pathPreview.remove(c); if (c.geometry && c.geometry !== pathArrowGeo) c.geometry.dispose(); }
+  for (const c of [...pathPreview.children]) { pathPreview.remove(c); if (c.geometry && c.geometry !== pathArrowGeo && c.geometry !== pathTileGeo && c.geometry !== pathTileEdgeGeo) c.geometry.dispose(); }
+  pathRevealTiles = [];
   if (!mobPaths.length) { pathPreview.visible = false; return; }
   const W = 0.46;
   for (const pts of mobPaths) {
@@ -2411,6 +2459,21 @@ function rebuildPathPreview() {
     const line = new THREE.Mesh(geo, pathLineMat);
     line.renderOrder = 3; line.frustumCulled = false;
     pathPreview.add(line);
+    // 🧭 地面發光方塊光帶：沿路線每一格鋪一片（含水面上的建議路線）
+    {
+      let runD = 0;
+      for (let i = 0; i < pts.length; i++) {
+        if (i > 0) runD += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+        const onLand = heightAt(pts[i].x, pts[i].z) > 0;
+        const y = onLand ? FLOOR_Y + 0.06 : 0.75;
+        const tile = new THREE.Mesh(pathTileGeo, pathTileMat);
+        tile.rotation.x = -Math.PI / 2; tile.position.set(pts[i].x, y, pts[i].z); tile.renderOrder = 2;
+        const edge = new THREE.Mesh(pathTileEdgeGeo, pathTileEdgeMat);
+        edge.rotation.x = -Math.PI / 2; edge.rotation.z = Math.PI / 4; edge.position.set(pts[i].x, y + 0.012, pts[i].z); edge.renderOrder = 2;
+        pathPreview.add(tile); pathPreview.add(edge);
+        pathRevealTiles.push({ mesh: tile, edge, d: runD });
+      }
+    }
     // 方向箭頭：沿路線每 ~3 格一個
     let next = 1.5, run = 0;
     for (let i = 0; i < pts.length - 1; i++) {
@@ -2422,6 +2485,7 @@ function rebuildPathPreview() {
         ar.position.set(a.x + dx * t, FLOOR_Y + 0.07, a.z + dz * t);
         ar.rotation.y = Math.atan2(-dz, dx);
         ar.renderOrder = 4;
+        ar.userData.pathD = next;
         pathPreview.add(ar);
         next += 3;
       }
@@ -2437,30 +2501,98 @@ function syncLocalPath() {
   _pathDirty = false;
   const tl = towerList();
   const n = Math.max(1, gs.unlockedIslands || 1);
-  const sig = n + '|' + monsterTiles.size + '|' + [...playerTiles].sort().join(';') + '#' + tl.filter((t) => !(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)).map((t) => t.x + ',' + t.z).sort().join(';');
+  const sig = n + '|' + MONSTER_ISLANDS.map((m) => m.tile.gx + ',' + m.tile.gz).join('/') + '|' + pillarTileSetLocal.size + '|' + monsterTiles.size + '|' + [...playerTiles].sort().join(';') + '#' + tl.filter((t) => !(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].walkable)).map((t) => t.x + ',' + t.z).sort().join(';');
   if (sig === localPathSig) return;
   localPathSig = sig;
   const blocked = blockingTowerTilesOf(tl);
   const all = [];
   for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) {
-    const p = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked);
+    const p = findPathFrom(MONSTER_ISLANDS[i].tile, playerTiles, monsterTiles, blocked) || suggestedRouteFrom(MONSTER_ISLANDS[i], blocked);
     if (p) all.push(p);
   }
   setMobPaths(all);
 }
+// 尚未連橋時：在可鋪地板的格子上 BFS，找出水晶 → 主堡的最短建議連接路線（避開柱子、岩壁、其他怪物島）
+function suggestedRouteFrom(isl, blocked) {
+  const B = { gxMin: -18, gxMax: 18, gzMin: -18, gzMax: 18 };
+  const start = tkey(isl.tile.gx, isl.tile.gz), goal = '0,0';
+  const other = new Set();
+  for (const o of MONSTER_ISLANDS) { if (o.id === isl.id) continue; for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) other.add(tkey(o.tile.gx + dx, o.tile.gz + dz)); }
+  const prev = new Map([[start, null]]);
+  const q = [start];
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    if (cur === goal) break;
+    const [gx, gz] = cur.split(',').map(Number);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = gx + dx, nz = gz + dz, nk = tkey(nx, nz);
+      if (prev.has(nk)) continue;
+      if (nk !== goal) {
+        if (nx < B.gxMin || nx > B.gxMax || nz < B.gzMin || nz > B.gzMax) continue;
+        if (canyonWalls.has(nk) || pillarTileSetLocal.has(nk) || other.has(nk)) continue;
+        if (blocked && blocked.has(nk)) continue;
+        if (highlandTiles.has(nk) && !playerTiles.has(nk)) continue;
+      }
+      prev.set(nk, cur); q.push(nk);
+    }
+  }
+  if (!prev.has(goal)) return null;
+  const out = [];
+  for (let k = goal; k !== null; k = prev.get(k)) { const [gx, gz] = k.split(',').map(Number); out.push({ x: gx * TILE_SIZE, z: gz * TILE_SIZE }); }
+  return out.reverse();
+}
+function beginPathRevealWait() { pathRevealState = 'waiting'; pathRevealT = 0; }
+function startPathReveal() {
+  if (pathRevealState !== 'waiting') return;
+  pathRevealState = 'revealing'; pathRevealT = 0;
+  _pathDirty = true;
+  pathRevealSfxOk = audio.playSfx('pathReveal');
+  pathRevealCount++;
+}
+function pathRevealFront() {
+  if (pathRevealState === 'waiting') return -1;
+  if (pathRevealState !== 'revealing') return 1e9;
+  let maxD = 0;
+  for (const t of pathRevealTiles) if (t.d > maxD) maxD = t.d;
+  const k = Math.min(1, pathRevealT / PATH_REVEAL_DUR);
+  return k * (maxD + 1.5);
+}
+function updatePathRevealTiles(front, opacity, t) {
+  for (const rt of pathRevealTiles) {
+    const on = rt.d <= front;
+    rt.mesh.visible = on; rt.edge.visible = on;
+    if (!on) continue;
+    const fresh = pathRevealState === 'revealing' ? Math.max(0, 1 - (front - rt.d) / 4) : 0;
+    const pulse = 0.85 + 0.15 * Math.sin(t * 3 - rt.d * 0.6);
+    rt.mesh.material.opacity = Math.min(1, Math.pow(opacity, 0.45) * (0.86 * pulse + fresh * 0.14));
+    rt.edge.material.opacity = Math.min(1, Math.pow(opacity, 0.45) * (0.98 + fresh * 0.02));
+    const sc = 1 + fresh * 0.18;
+    rt.mesh.scale.set(sc, sc, 1); rt.edge.scale.set(sc, sc, 1);
+  }
+}
 function updatePathPreview(dt, t) {
   syncLocalPath();
   pathLineMat.uniforms.uTime.value = t;
+  const introOn = !!(stageIntro && stageIntro.isActive());
+  if (pathRevealState === 'waiting' && !introOn) startPathReveal(); // 動畫結束（或跳過）的當下立刻鋪出
+  if (pathRevealState === 'revealing') { pathRevealT += dt; if (pathRevealT >= PATH_REVEAL_DUR) pathRevealState = 'shown'; }
   let target = 0;
-  if (mobPaths.length && me.id) {
-    if (buildMode || gs.awaitingIslandLink) target = 0.92;
-    else if (gs.crystalState === 'active') target = 0.16;
-    else target = 0.42;
+  if (mobPaths.length && me.id && !hubActive()) {
+    if (buildMode || gs.awaitingIslandLink) target = 0.95;
+    else if (gs.crystalState === 'active') target = 0.2;
+    else target = 0.8;
   }
-  pathOpacityCur += (target - pathOpacityCur) * Math.min(1, dt * 6);
+  if (pathRevealState === 'waiting' || introOn) target = 0;
+  if (pathRevealState === 'revealing') pathOpacityCur = target;
+  else pathOpacityCur += (target - pathOpacityCur) * Math.min(1, dt * 6);
+  const front = pathRevealFront();
   pathLineMat.uniforms.uOpacity.value = pathOpacityCur;
+  pathLineMat.uniforms.uReveal.value = front;
   pathArrowMat.opacity = pathOpacityCur * 0.95;
-  pathPreview.visible = mobPaths.length > 0 && pathOpacityCur > 0.02;
+  for (const c of pathPreview.children) if (c.userData && c.userData.pathD !== undefined) c.visible = c.userData.pathD <= front;
+  updatePathRevealTiles(front, pathOpacityCur, t);
+  pathPreview.visible = mobPaths.length > 0 && pathOpacityCur > 0.02 && front >= 0;
 }
 
 // ---------- 視覺升級：頭頂標籤依距離淡出 + Lv1 砲台標籤規則 ----------
@@ -2545,7 +2677,7 @@ function updateEnvironment(dt, t) {
 let buildMode = false, buildType = 'mg'; // mg | ice | cannon | floor | remove | removeTower
 
 const ghost = new THREE.Group();
-const ghostMat = new THREE.MeshLambertMaterial({ color: 0x00ff00, transparent: true, opacity: 0.45, depthWrite: false });
+const ghostMat = new THREE.MeshLambertMaterial({ color: 0x00ff00, transparent: true, opacity: 0.45, depthWrite: false, depthTest: false });
 const ghostTower = new THREE.Group();
 {
   const b = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.15, 1.9), ghostMat); b.position.y = 0.08; ghostTower.add(b);
@@ -2563,8 +2695,8 @@ scene.add(ghost);
 let ghostCell = null, ghostValid = false, ghostAutoFloor = false;
 // ---------- 建造模式：防禦塔攻擊範圍圈 ----------
 const rangeRing = new THREE.Group();
-const rangeDiscMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide });
-const rangeEdgeMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+const rangeDiscMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.13, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+const rangeEdgeMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
 const rangeGlowMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
 {
   const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 72), rangeDiscMat); disc.rotation.x = -Math.PI / 2; rangeRing.add(disc);
@@ -3771,6 +3903,7 @@ function applyGame(m) {
   if (m.nextWaveBlockedByIsland !== undefined) gs.nextWaveBlockedByIsland = !!m.nextWaveBlockedByIsland;
   if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
   if (Array.isArray(m.islands)) gs.islands = m.islands;
+  if (Array.isArray(m.islandLayout)) applyMonsterIslandLayout(m.islandLayout);
   if (m.monsterTiles || m.playerTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
   if (m.paths && typeof m.paths === 'object') setMobPaths(Object.values(m.paths).filter(Boolean));
@@ -3886,7 +4019,7 @@ function handle(m) {
       playerTiles = new Set(m.playerTiles || []); monsterTiles = new Set(m.monsterTiles || []);
       if (!playerTiles.size) { const t = createInitialTiles(); playerTiles = t.playerTiles; monsterTiles = t.monsterTiles; }
       buildSea(); buildInitialTiles(); buildLandmarks(); buildFlowers(currentBiome); buildBiomeLandmarks(currentBiome);
-      blockCells = new Set(['0,0', '27,0']);
+      blockCells = new Set(['0,0', CRYSTAL_POS.x + ',' + CRYSTAL_POS.z]);
       const self = m.players.find((p) => p.id === m.id);
       me.name = self.name;
       me.pos.set(self.x, self.y, self.z);
@@ -4330,9 +4463,11 @@ function handle(m) {
       setMonsterCrystalVisible(true);
       if (_tileBatchDirty) rebuildTileInstanced();
       if (_foamDirty) rebuildFoam();
+      beginPathRevealWait();
       if (stageIntro) {
         stageIntro.start({ stageId: hub.stage, biome: currentBiome, icon: m.icon || '', stageName: m.stageName || '' });
       }
+      if (!(stageIntro && stageIntro.isActive())) startPathReveal();
       audio.playSfx('victory');
       const mine = (m.supplies || []).find((s) => s.id === me.id);
       showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！鋪地板連通怪物水晶後按 [G] 開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
@@ -6600,7 +6735,7 @@ function makeLootView(d) {
   spinner.position.y = 0.85;
   grp.add(spinner);
   // 柔和細光柱
-  const pillarMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: it.level === 1 && !isHammer && !isGear ? 0.14 : 0.24, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const pillarMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: it.level === 1 && !isHammer && !isGear ? 0.14 : 0.24, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
   const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 4.2, 12, 1, true), pillarMat);
   pillar.position.y = 2.1; grp.add(pillar);
   // 地面發光環
@@ -6616,7 +6751,7 @@ function makeLootView(d) {
   grp.position.set(d.x, d.y, d.z);
   scene.add(grp);
   // 吸附飛行時的拖尾光點
-  const trailMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const trailMat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
   const trail = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), trailMat);
   trail.position.y = 0.9; grp.add(trail);
   return { group: grp, spinner, pillar, orbit, trail, flying: d.phase === 'fly', level: it.level, phase: Math.random() * 6 };
@@ -7243,7 +7378,7 @@ const weather = (() => {
   for (let i = 0; i < WEATHER_N; i++) { pos[i * 3] = (Math.random() - 0.5) * 70; pos[i * 3 + 1] = Math.random() * 30; pos[i * 3 + 2] = (Math.random() - 0.5) * 70; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.85, depthWrite: false });
+  const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.28, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false });
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
   pts.visible = false;
@@ -8437,6 +8572,7 @@ stageIntro = createStageIntro({
   getDesiredCamera: () => computeDesiredCamera(),
   onComplete: () => {
     updateMapHud();
+    startPathReveal();
   },
 });
 if ($('stageIntroSkipBtn')) {
@@ -8448,7 +8584,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { pathRibbon: () => ({ state: pathRevealState, visible: pathPreview.visible, opacity: +pathOpacityCur.toFixed(3), tiles: pathRevealTiles.length, tilesVisible: pathRevealTiles.filter((t) => t.mesh.visible).length, introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------
@@ -8857,7 +8993,7 @@ const cropGuideMats = new Map();
 function cropGuideMat(op) {
   const k = Math.round(op * 20);
   let m = cropGuideMats.get(k);
-  if (!m) { m = new THREE.MeshBasicMaterial({ color: 0x86efac, transparent: true, opacity: k / 20, depthWrite: false, side: THREE.DoubleSide }); m.userData.shared = true; cropGuideMats.set(k, m); }
+  if (!m) { m = new THREE.MeshBasicMaterial({ color: 0x86efac, transparent: true, opacity: k / 20, depthWrite: false, depthTest: false, side: THREE.DoubleSide }); m.userData.shared = true; cropGuideMats.set(k, m); }
   return m;
 }
 
@@ -9317,7 +9453,7 @@ function rebuildMapMechanics() {
     mapBox(crate, 1.32, 0.18, 0.28, 0xfef08a, 0, 0, 0, 0xfacc15);
     mapBox(crate, 0.28, 0.18, 1.32, 0xfef08a, 0, 0, 0, 0xfacc15);
     const beamGeo = new THREE.CylinderGeometry(0.45, 0.85, 22, 16, 1, true);
-    const beamMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, depthTest: false });
     const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.position.set(0, FLOOR_Y + 11.2, 0);
     g.add(beam);

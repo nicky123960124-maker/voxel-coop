@@ -544,6 +544,16 @@ const SFX = {
       tone({ type: 'sine', freq: midi(n + 12), t: t + 0.05 + i * 0.05, dur: 0.42, vol: 0.055 * inten });
     });
   },
+  // 🧭 最短路徑光帶鋪出：清脆上行水晶琶音＋輕柔光帶流動聲
+  pathReveal(t) {
+    noise({ t, dur: 0.55, vol: 0.07, filter: 'bandpass', freq: 1400, slideTo: 5200, q: 1.3 });
+    [76, 79, 83, 86, 88, 91].forEach((n, i) => {
+      tone({ type: 'sine', freq: midi(n), t: t + i * 0.07, dur: 0.26, vol: 0.16 - i * 0.012 });
+      tone({ type: 'triangle', freq: midi(n + 12), t: t + i * 0.07 + 0.01, dur: 0.14, vol: 0.045 });
+    });
+    tone({ type: 'sine', freq: midi(95), t: t + 0.44, dur: 0.5, vol: 0.12 });
+    tone({ type: 'sine', freq: midi(88), t: t + 0.44, dur: 0.5, vol: 0.08 });
+  },
   // 🚨 突發隨機事件：戲劇性降臨警報雙音＋微光上揚
   eventAlert(t) {
     tone({ type: 'triangle', freq: 587.3, t, dur: 0.14, vol: 0.22, slideTo: 659.3 });
@@ -588,7 +598,7 @@ const SFX = {
     }
   },
 };
-const THROTTLE = { eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

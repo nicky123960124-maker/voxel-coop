@@ -10,7 +10,7 @@ import {
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
-  monsterTilesForCount, isAnyMonsterCrystalTile,
+  monsterTilesForCount, isAnyMonsterCrystalTile, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins, normalizeAppearance,
@@ -146,6 +146,8 @@ function initWorld() {
   resetMapMechanics();
   game.monsterTiles = new Set();
   game.difficulty = null;
+  resetMonsterIslandPositions();
+  game.previewPaths = {};
 }
 const inHub = () => game.phase === 'hub' || game.phase === 'launching';
 const stageDef = () => STAGES[game.stage] || null;
@@ -451,6 +453,7 @@ const publicIslands = () => activeIslands().map((isl) => ({
   id: isl.id, dir: isl.dir, label: isl.label, gx: isl.tile.gx, gz: isl.tile.gz, x: isl.pos.x, z: isl.pos.z,
   connected: !!game.islandPaths[isl.id], path: game.islandPaths[isl.id] || null,
 }));
+const monsterIslandLayout = () => MONSTER_ISLANDS.map((isl) => ({ id: isl.id, gx: isl.tile.gx, gz: isl.tile.gz }));
 const lightIslands = () => activeIslands().map((isl) => ({
   id: isl.id, dir: isl.dir, label: isl.label, gx: isl.tile.gx, gz: isl.tile.gz, x: isl.pos.x, z: isl.pos.z,
   connected: !!game.islandPaths[isl.id],
@@ -678,7 +681,7 @@ function gameInfo() {
   return {
     playerTiles: [...game.playerTiles], monsterTiles: [...game.monsterTiles], highlandTiles: [...game.highlandTiles], canyonWalls: [...game.canyonWalls],
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
-    allIslandsConnected: allIslandsConnected(), islands: publicIslands(), paths: game.islandPaths,
+    allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), paths: game.islandPaths, previewPaths: computePreviewPaths(),
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover,
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
@@ -840,7 +843,7 @@ function recomputePath() {
     remapMobsToPath();
   }
   if (game.currentPath || Object.values(game.islandPaths).some(Boolean)) {
-    broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink });
+    broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, previewPaths: computePreviewPaths(), islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink });
   }
 }
 function placeMob(m, facingDir = 1) {
@@ -2621,7 +2624,7 @@ function placeTower(p, msg) {
   if (type === 'aura') syncAuraBarracks();
   broadcast({ type: 'tower_placed', tower: publicTower(t), by: p.id, gold: p.gold, towers: towers.map(publicTower) });
   recomputePath();
-  broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink, towers: towers.map(publicTower) });
+  broadcast({ type: 'path_updated', path: game.currentPath, paths: game.islandPaths, previewPaths: computePreviewPaths(), islands: publicIslands(), allIslandsConnected: allIslandsConnected(), awaitingIslandLink: game.awaitingIslandLink, towers: towers.map(publicTower) });
   markCrystalReadyIfConnected(wasAllConnected);
 }
 function markCrystalReadyIfConnected(wasAllConnected = false) {
@@ -4897,8 +4900,9 @@ function beginStageCombat() {
   game.biome = st.biome;
   game.landmarkSeed = carryLandmarkSeed || nextLandmarkSeed();
   game.launchStage = null; game.launchLeft = 0;
-  game.monsterTiles = monsterTilesForCount(1);
   game.unlockedIslands = 1;
+  randomizeMonsterCrystals(st); // 🎲 先隨機決定本局怪物水晶位置
+  game.monsterTiles = monsterTilesForCount(1);
   game.difficulty = 'endless'; // 關卡沿用無盡模式的波次系統（自動倒數進下一波）
   game.crystalState = 'dormant';
   if (st.id === 'boss_rush' || st.id === 'sky_islands') {
@@ -4932,6 +4936,7 @@ function beginStageCombat() {
     game.highlandTiles = lay.highlandTiles;
     game.canyonWalls = lay.canyonWalls;
   }
+  rotateStageLayoutForCrystal(st); // 🔄 機關地圖／預鋪通道跟著新水晶方位旋轉
   if (st.ruinsMap) game.pillars = []; else generatePillars(game.landmarkSeed);
   if (st.ruinsMap) game.pillarTiles = new Set();
   if (game.stormRods.length || game.lanterns.length) {
@@ -5788,7 +5793,7 @@ wss.on('connection', (ws) => {
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
   if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
-  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
+  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
   if (DEBUG && msg.type === 'debug_trigger_event') { triggerRandomEvent(msg.kind, msg.weather || null); return; }
   if (DEBUG && msg.type === 'debug_force_storm') { game.stormActive = !!msg.active; broadcast({ type: 'storm_event', active: game.stormActive, wave: game.endlessWave, ...mapInfo() }); return; }
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
@@ -6252,6 +6257,105 @@ setInterval(() => {
 await db.initDb();
 server.listen(PORT, () => console.log('voxel-coop crystal TD server listening on http://localhost:' + PORT));
 
+// ==================== 🎲 每局開局怪物水晶安全距離外隨機生成 ＋ 最短路徑預覽 ====================
+const OPEN_CRYSTAL_SLOTS = [
+  [14, 0], [0, -14], [-14, 0], [0, 14],
+  [10, -10], [-10, -10], [-10, 10], [10, 10],
+  [13, -6], [13, 6], [6, -13], [-6, -13], [-13, 6], [-13, -6], [-6, 13], [6, 13],
+];
+const CARDINAL_CRYSTAL_SLOTS = OPEN_CRYSTAL_SLOTS.slice(0, 4);
+const CRYSTAL_MIN_SEPARATION = 9; // 多座怪物水晶彼此最小距離（格）
+let lastPrimaryCrystalKey = '';
+const stageHasFixedLayout = (st) => !!(st && (st.ruinsMap || st.stormMap || st.graveyardMap || st.canyonMap || st.id === 'boss_rush' || st.id === 'sky_islands'));
+function randomizeMonsterCrystals(st) {
+  const slots = (stageHasFixedLayout(st) ? CARDINAL_CRYSTAL_SLOTS : OPEN_CRYSTAL_SLOTS)
+    .filter(([gx, gz]) => Math.hypot(gx, gz) >= CRYSTAL_SAFE_DIST);
+  let pool = slots.filter(([gx, gz]) => tkey(gx, gz) !== lastPrimaryCrystalKey);
+  if (!pool.length) pool = slots;
+  const first = pool[Math.floor(Math.random() * pool.length)];
+  lastPrimaryCrystalKey = tkey(first[0], first[1]);
+  const chosen = [first];
+  // 其餘怪物島（無盡模式 30/60/90 波、地獄第 10 波）從四正方位剩下的位置安排，彼此保持間距
+  const rest = shuffleArr(CARDINAL_CRYSTAL_SLOTS.filter(([gx, gz]) => !(gx === first[0] && gz === first[1])));
+  for (const c of rest) {
+    if (chosen.length >= MONSTER_ISLANDS.length) break;
+    if (chosen.every(([gx, gz]) => Math.hypot(gx - c[0], gz - c[1]) >= CRYSTAL_MIN_SEPARATION)) chosen.push(c);
+  }
+  for (const c of rest) { if (chosen.length >= MONSTER_ISLANDS.length) break; if (!chosen.includes(c)) chosen.push(c); }
+  setMonsterIslandPositions(chosen.map(([gx, gz], id) => ({ id, gx, gz })));
+}
+function rotTileN(gx, gz, turns) {
+  let x = gx, z = gz;
+  for (let i = 0; i < turns; i++) { const nx = -z; z = x; x = nx; } // 每次順時針 90°：(x,z)->(-z,x)
+  return [x, z];
+}
+function rotateStageLayoutForCrystal(st) {
+  if (!stageHasFixedLayout(st)) return;
+  const c = MONSTER_ISLANDS[0].tile;
+  const turns = c.gx === 14 ? 0 : c.gz === 14 ? 1 : c.gx === -14 ? 2 : c.gz === -14 ? 3 : 0;
+  if (!turns) return;
+  const rk = (k) => { const [gx, gz] = k.split(',').map(Number); const [x, z] = rotTileN(gx, gz, turns); return tkey(x, z); };
+  const rset = (set) => new Set([...set].map(rk));
+  const outside = [...game.playerTiles].filter((k) => { const [gx, gz] = k.split(',').map(Number); return !isStarterPlayerTile(gx, gz); });
+  for (const k of outside) game.playerTiles.delete(k);
+  for (const k of outside) game.playerTiles.add(rk(k));
+  game.canyonWalls = rset(game.canyonWalls);
+  game.highlandTiles = rset(game.highlandTiles);
+  game.ruinsLeftGate = game.ruinsLeftGate.map(rk);
+  game.ruinsRightGate = game.ruinsRightGate.map(rk);
+  const rp = (o) => { const [gx, gz] = rotTileN(o.gx, o.gz, turns); return { ...o, gx, gz }; };
+  game.stormRods = game.stormRods.map(rp);
+  game.lanterns = game.lanterns.map(rp);
+}
+
+// 建議／最短進攻路線：已連橋時就是 BFS 最短路徑；尚未連橋時在「可鋪地板的格子」上做 BFS（避開柱子、岩壁、高地、其他怪物島），畫出最短建議連接路線
+function findSuggestedPath(isl, blocked) {
+  const b = BUILD_BOUNDS;
+  const start = tkey(isl.tile.gx, isl.tile.gz), goal = tkey(CORE_TILE.gx, CORE_TILE.gz);
+  const otherMonster = new Set();
+  for (const o of MONSTER_ISLANDS) {
+    if (o.id === isl.id) continue;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) otherMonster.add(tkey(o.tile.gx + dx, o.tile.gz + dz));
+  }
+  const passable = (gx, gz, k) => {
+    if (gx < b.gxMin || gx > b.gxMax || gz < b.gzMin || gz > b.gzMax) return false;
+    if (game.canyonWalls.has(k) || game.pillarTiles.has(k) || otherMonster.has(k)) return false;
+    if (blocked && blocked.has(k)) return false;
+    if (game.highlandTiles.has(k) && !game.playerTiles.has(k)) return false;
+    return true;
+  };
+  const prev = new Map([[start, null]]);
+  const q = [start];
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    if (cur === goal) break;
+    const [gx, gz] = cur.split(',').map(Number);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = gx + dx, nz = gz + dz, nk = tkey(nx, nz);
+      if (prev.has(nk)) continue;
+      if (nk !== goal && !passable(nx, nz, nk)) continue;
+      prev.set(nk, cur);
+      q.push(nk);
+    }
+  }
+  if (!prev.has(goal)) return null;
+  const out = [];
+  for (let k = goal; k !== null; k = prev.get(k)) { const [gx, gz] = k.split(',').map(Number); out.push({ x: gx * TILE_SIZE, z: gz * TILE_SIZE }); }
+  return out.reverse();
+}
+function computePreviewPaths() {
+  if (game.phase !== 'combat' || inHub()) return {};
+  const out = {};
+  const blocked = blockingTowerTileSet();
+  for (const isl of activeIslands()) {
+    const real = game.islandPaths[isl.id];
+    const pth = real && real.length >= 2 ? real : findSuggestedPath(isl, blocked);
+    if (pth) out[isl.id] = pth.map((p) => ({ x: p.x, z: p.z }));
+  }
+  return out;
+}
+
 // ==================== 🗺️ 新機制地圖 ＋ 🎲 每局隨機特殊地形格 ＋ 戰鬥突發隨機事件 ====================
 let nextGoldOreId = 1;
 let nextAirdropId = 1;
@@ -6391,6 +6495,8 @@ function pathTileKeySet() {
   const s = new Set();
   const paths = Object.values(game.islandPaths || {});
   if (game.currentPath) paths.push(game.currentPath);
+  // 開闊島尚未連橋時，也把「建議最短路線」視為路徑，避免隨機高地／超頻格壓在預告路線上
+  for (const p of Object.values(computePreviewPaths() || {})) if (p) paths.push(p);
   for (const p of paths) {
     if (!Array.isArray(p)) continue;
     for (const pt of p) {
@@ -6415,15 +6521,16 @@ function generateRandomTerrain() {
     if (game.stormRods.some((r) => r.gx === gx && r.gz === gz)) return true;
     if (game.lanterns.some((l) => l.gx === gx && l.gz === gz)) return true;
     if (game.ruinsLeftGate.includes(k) || game.ruinsRightGate.includes(k)) return true;
-    if (gx >= 12) return true;
+    if (MONSTER_ISLANDS.some((isl) => Math.max(Math.abs(gx - isl.tile.gx), Math.abs(gz - isl.tile.gz)) <= 2)) return true;
     return false;
   };
 
   // 1. 🔮 詛咒沼澤（1～2 格）：優先放在怪物主路徑中段；若為未連橋開闊島，則放在東側怪物進攻走廊
   const pathCands = [];
-  if (Array.isArray(game.currentPath) && game.currentPath.length > 4) {
-    for (let i = 2; i < game.currentPath.length - 2; i++) {
-      const pt = game.currentPath[i];
+  const curseRoute = Array.isArray(game.currentPath) && game.currentPath.length > 4 ? game.currentPath : ((computePreviewPaths() || {})[0] || null);
+  if (Array.isArray(curseRoute) && curseRoute.length > 4) {
+    for (let i = 2; i < curseRoute.length - 2; i++) {
+      const pt = curseRoute[i];
       const tile = (pt.gx !== undefined && pt.gz !== undefined) ? pt : worldToTile(pt.x, pt.z);
       const k = tkey(tile.gx, tile.gz);
       if (!game.playerTiles.has(k) || isReserved(tile.gx, tile.gz, k) || game.highlandTiles.has(k)) continue;
@@ -6435,7 +6542,8 @@ function generateRandomTerrain() {
       if (game.highlandTiles.has(k)) continue;
       const [gx, gz] = k.split(',').map(Number);
       if (isReserved(gx, gz, k)) continue;
-      if (gx >= 2 && Math.abs(gz) <= 2) pathCands.push(k);
+      const c0 = MONSTER_ISLANDS[0].tile;
+      if (gx * c0.gx + gz * c0.gz >= 2 * Math.max(1, Math.hypot(c0.gx, c0.gz) * 0.3) && Math.abs(gx * c0.gz - gz * c0.gx) <= 2.2 * Math.hypot(c0.gx, c0.gz)) pathCands.push(k);
     }
   }
   if (!pathCands.length) {

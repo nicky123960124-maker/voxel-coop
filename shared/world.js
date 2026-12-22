@@ -23,6 +23,36 @@ export const CRYSTAL_TILE = MONSTER_ISLANDS[0].tile;
 export const CORE_POS = { x: 0, y: FLOOR_Y, z: 0 };
 export const CRYSTAL_POS = MONSTER_ISLANDS[0].pos;
 
+// 🎲 每局開局怪物水晶隨機位置：MONSTER_ISLANDS 內容會被伺服器／客戶端同步改寫（物件本身不變，CRYSTAL_TILE/CRYSTAL_POS 會跟著變）
+export const MONSTER_ISLAND_DEFAULTS = MONSTER_ISLANDS.map((m) => ({ id: m.id, dir: m.dir, label: m.label, gx: m.tile.gx, gz: m.tile.gz }));
+export const CRYSTAL_SAFE_DIST = 12; // 怪物水晶與主堡核心的最小距離（格，歐氏距離）
+export function monsterIslandDirLabel(gx, gz) {
+  const ns = gz < 0 ? '北' : gz > 0 ? '南' : '';
+  const ew = gx > 0 ? '東' : gx < 0 ? '西' : '';
+  const d = (Math.abs(gx) >= Math.abs(gz) * 2 ? ew : Math.abs(gz) >= Math.abs(gx) * 2 ? ns : ns + ew) || '東';
+  return { dir: d, label: d + '方' };
+}
+export function setMonsterIslandPositions(list) {
+  if (!Array.isArray(list)) return false;
+  let changed = false;
+  for (const it of list) {
+    if (!it || !Number.isInteger(it.id) || !MONSTER_ISLANDS[it.id]) continue;
+    const gx = Number.isInteger(it.gx) ? it.gx : Math.round(Number(it.x) / TILE_SIZE);
+    const gz = Number.isInteger(it.gz) ? it.gz : Math.round(Number(it.z) / TILE_SIZE);
+    if (!Number.isInteger(gx) || !Number.isInteger(gz)) continue;
+    const isl = MONSTER_ISLANDS[it.id];
+    if (isl.tile.gx !== gx || isl.tile.gz !== gz) changed = true;
+    isl.tile.gx = gx; isl.tile.gz = gz;
+    isl.pos.x = gx * TILE_SIZE; isl.pos.z = gz * TILE_SIZE;
+    const dl = monsterIslandDirLabel(gx, gz);
+    isl.dir = dl.dir; isl.label = dl.label;
+  }
+  return changed;
+}
+export function resetMonsterIslandPositions() {
+  return setMonsterIslandPositions(MONSTER_ISLAND_DEFAULTS);
+}
+
 // 擴建範圍（四方向對稱，涵蓋東西南北 4 座怪物島）
 export const BUILD_BOUNDS = { gxMin: -18, gxMax: 18, gzMin: -18, gzMax: 18 };
 

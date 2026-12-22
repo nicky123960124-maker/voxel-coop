@@ -672,6 +672,17 @@ const SFX = {
     tone({ type: 'sine', freq: 1975.5, t: t + 0.085, dur: 0.2, vol: 0.24 });
     tone({ type: 'triangle', freq: 2637, t: t + 0.09, dur: 0.12, vol: 0.06 });
   },
+  quickUpgrade(t) {
+    tone({ type: 'triangle', freq: 880, t, dur: 0.07, vol: 0.16 });
+    tone({ type: 'triangle', freq: 1174.7, t: t + 0.055, dur: 0.07, vol: 0.16 });
+    tone({ type: 'sine', freq: 1760, t: t + 0.11, dur: 0.16, vol: 0.18 });
+    tone({ type: 'sine', freq: 2637, t: t + 0.12, dur: 0.12, vol: 0.06 });
+  },
+  earlyWave(t) {
+    [0, 5, 9].forEach((smp, i) => tone({ type: 'square', freq: midi(64 + smp), t: t + i * 0.06, dur: 0.1, vol: 0.09 }));
+    tone({ type: 'sawtooth', freq: 220, t, dur: 0.28, vol: 0.07, slideTo: 880 });
+    tone({ type: 'sine', freq: midi(88), t: t + 0.2, dur: 0.32, vol: 0.14 });
+  },
   buildReject(t) {
     tone({ type: 'sawtooth', freq: 170, t, dur: 0.09, vol: 0.18, slideTo: 120 });
     tone({ type: 'sawtooth', freq: 130, t: t + 0.085, dur: 0.11, vol: 0.16, slideTo: 95 });

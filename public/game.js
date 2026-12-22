@@ -2078,6 +2078,67 @@ function setTowerBadge(tv) {
   tv.badge.userData.baseScale = { x: bw, y: 0.45 };
   tv.group.add(tv.badge);
 }
+// ---------- ⭐ 塔頂狀態徽章（Lv5 待選分支 ★分支／滿級 MAX）＋ 🎯 非預設鎖定目標迷你徽章 ----------
+const PRIO_BADGE = { strong: ['💪血多', '#fb923c'], air: ['🕊️對空', '#38bdf8'], boss: ['👹Boss', '#f43f5e'] };
+function makeStatusBadge(text, fg, bg, border) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 80;
+  const g = c.getContext('2d');
+  g.font = 'bold 36px "Microsoft JhengHei", "Segoe UI Emoji", sans-serif';
+  const tw = g.measureText(text).width;
+  const h = 62, w = Math.min(248, Math.max(96, tw + 44));
+  const x = (256 - w) / 2, y = (80 - h) / 2, r = 18;
+  g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h);
+  g.fillStyle = bg; g.fill();
+  g.lineWidth = 5; g.strokeStyle = border; g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(text, 128, 41);
+  g.fillStyle = fg; g.fillText(text, 128, 41);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  sp.renderOrder = 40;
+  return sp;
+}
+function updateTowerStatusBadges(tv) {
+  const lv = tv.level || 1;
+  const brPair = TOWER_BRANCHES[tv.type];
+  const wantsBranch = lv >= TOWER_BRANCH_LEVEL && lv < TOWER_MAX_LEVEL && !tv.branch && !!(brPair && brPair.a && brPair.b);
+  const want = lv >= TOWER_MAX_LEVEL ? 'max' : (wantsBranch ? 'branch' : '');
+  if ((tv.statusKind || '') !== want) {
+    if (tv.statusBadge) { tv.group.remove(tv.statusBadge); disposeSprite(tv.statusBadge); tv.statusBadge = null; }
+    tv.statusKind = want;
+    if (want === 'branch') tv.statusBadge = makeStatusBadge('★ 分支', '#fff7c2', 'rgba(120, 72, 0, 0.92)', '#fde047');
+    else if (want === 'max') tv.statusBadge = makeStatusBadge('MAX', '#3b2600', 'rgba(253, 224, 71, 0.96)', '#fff7c2');
+    if (tv.statusBadge) { tv.statusBadge.scale.set(want === 'max' ? 1.25 : 1.55, 0.48, 1); tv.group.add(tv.statusBadge); }
+  }
+  if (tv.statusBadge) {
+    const by = tv.badge ? tv.badge.position.y : 3.1;
+    tv.statusBadge.position.set(0, by + 0.62, 0);
+  }
+  let prio = normalizeTargetPriority(tv.targetPriority);
+  if (tv.type === 'aura' || tv.type === 'miner') prio = 'first';
+  if (prio === 'air' && TOWER_NO_ANTI_AIR.has(tv.type)) prio = 'first';
+  const pk = PRIO_BADGE[prio] ? prio : '';
+  if ((tv.prioKind || '') !== pk) {
+    if (tv.prioBadge) { tv.group.remove(tv.prioBadge); disposeSprite(tv.prioBadge); tv.prioBadge = null; }
+    tv.prioKind = pk;
+    if (pk) { tv.prioBadge = makeStatusBadge(PRIO_BADGE[pk][0], '#ffffff', 'rgba(8, 12, 24, 0.9)', PRIO_BADGE[pk][1]); tv.prioBadge.scale.set(1.35, 0.42, 1); tv.group.add(tv.prioBadge); }
+  }
+  if (tv.prioBadge) {
+    const by = tv.badge ? tv.badge.position.y : 3.1;
+    tv.prioBadge.position.set(1.25, by - 0.05, 0);
+  }
+}
+function animateTowerStatusBadges() {
+  const t = performance.now() / 1000;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+  for (const tv of towerViews.values()) {
+    if (tv.statusBadge && tv.statusKind === 'branch') {
+      tv.statusBadge.material.opacity = 0.55 + 0.45 * pulse;
+      const k = 1 + 0.1 * pulse;
+      tv.statusBadge.scale.set(1.55 * k, 0.48 * k, 1);
+    }
+  }
+  animateOreBeam();
+}
 function applyTowerOwnerColor(tv, c) {
   const hex = validPlayerColor(c);
   if (!tv.ownerBase || tv.ownerColor === hex) return;
@@ -2097,6 +2158,7 @@ function applyTowerLook(tv, t) {
   const targetPriority = normalizeTargetPriority(t.targetPriority);
   tv.targetPriority = targetPriority;
   tv.onHighland = !!t.onHighland;
+  updateTowerStatusBadges(tv);
   const topR = topGearRarityOf(gears);
   const bDef = getTowerBranchDef(tv.type, branch);
   const sig = level + '|' + (branch || '') + '|' + gears.map((x) => x.id + ':' + (x.level || 0)).join(',');
@@ -2113,6 +2175,7 @@ function applyTowerLook(tv, t) {
   tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082)));
   applyBranchTowerModel(tv);
   if (tv.badge) tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : (tv.type === 'spikes' ? 1.35 : 3.1);
+  updateTowerStatusBadges(tv);
   if (!prevBranch && branch) burst(tv.group.position.x, tv.group.position.y + 1.8, tv.group.position.z, bHex || 0x38bdf8, 26, 5.5);
   tv.coreGem.material.color.setHex(topR ? topR.hex : (level >= 2 ? 0xffe082 : 0xffffff));
   tv.coreGem.material.emissive.setHex(topR ? topR.hex : (level >= 2 ? 0xffc107 : 0x333333));
@@ -2171,7 +2234,7 @@ function syncTowers(list) {
     if (tv.ocRing) tv.ocRing.visible = tv.overclock;
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { if (tv.minerBeam) { scene.remove(tv.minerBeam.group); disposeObject3D(tv.minerBeam.group); tv.minerBeam = null; } scene.remove(tv.group); disposeSprite(tv.badge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { if (tv.minerBeam) { scene.remove(tv.minerBeam.group); disposeObject3D(tv.minerBeam.group); tv.minerBeam = null; } scene.remove(tv.group); disposeSprite(tv.badge); disposeSprite(tv.statusBadge); disposeSprite(tv.prioBadge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
   _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
@@ -3135,7 +3198,71 @@ orePreviewRing.rotation.x = -Math.PI / 2;
 orePreviewRing.renderOrder = 30;
 orePreviewRing.visible = false;
 scene.add(orePreviewRing);
+// ⛏️ 加粗發光的金色預覽光束：多段亮金方柱＋外層光暈，沿線流動
+const oreBeamGroup = new THREE.Group();
+oreBeamGroup.visible = false;
+scene.add(oreBeamGroup);
+const oreBeamSegs = [];
+const _beamA = new THREE.Vector3(), _beamB = new THREE.Vector3(), _beamUp = new THREE.Vector3(0, 1, 0), _beamDir = new THREE.Vector3();
+let oreBeamTex = null;
+function getOreBeamTex() {
+  if (oreBeamTex) return oreBeamTex;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+  rr(2, 4, 124, 56, 26); g.fillStyle = 'rgba(59, 34, 0, 0.92)'; g.fill();
+  rr(8, 10, 112, 44, 22); g.fillStyle = 'rgba(255, 179, 0, 0.95)'; g.fill();
+  rr(16, 18, 96, 28, 14); g.fillStyle = '#fff6b0'; g.fill();
+  oreBeamTex = new THREE.CanvasTexture(c);
+  return oreBeamTex;
+}
+function ensureOreBeamSegs(n) {
+  while (oreBeamSegs.length < n) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: getOreBeamTex(), transparent: true, depthTest: false }));
+    sp.renderOrder = 32;
+    sp.frustumCulled = false;
+    sp.scale.set(0.9, 0.45, 1);
+    oreBeamGroup.add(sp);
+    oreBeamSegs.push(sp);
+  }
+}
+function setOreBeam(a, b) {
+  _beamA.copy(a); _beamB.copy(b);
+  const len = _beamA.distanceTo(_beamB);
+  const n = Math.max(2, Math.round(len / 0.62));
+  ensureOreBeamSegs(n);
+  _beamDir.subVectors(_beamB, _beamA).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), _beamDir);
+  const step = 1 / n;
+  oreBeamSegs.forEach((seg, i) => {
+    seg.visible = i < n;
+    if (i >= n) return;
+    const tm = (i + 0.5) * step;
+    seg.position.lerpVectors(_beamA, _beamB, tm);
+    const segLen = Math.max(0.7, len * step * 0.72);
+    seg.scale.set(segLen * 1.35, 0.5, 1);
+    seg.userData.baseLen = segLen;
+    seg.userData.tm = tm;
+  });
+  oreBeamGroup.userData.n = n;
+  oreBeamGroup.visible = true;
+}
+function animateOreBeam() {
+  if (!oreBeamGroup.visible) return;
+  const t = performance.now() / 1000;
+  const n = oreBeamGroup.userData.n || 1;
+  for (let i = 0; i < Math.min(n, oreBeamSegs.length); i++) {
+    const seg = oreBeamSegs[i];
+    const flow = 0.5 + 0.5 * Math.sin((seg.userData.tm || 0) * 14 - t * 7);
+    const bl = seg.userData.baseLen || 0.8;
+    seg.scale.set(bl * (1.25 + 0.2 * flow), 0.44 + 0.12 * flow, 1);
+    seg.material.opacity = 0.8 + 0.2 * flow;
+  }
+  const rs = 1 + 0.08 * Math.sin(t * 4);
+  orePreviewRing.scale.set(rs, rs, 1);
+}
 function hideBuildBonusPreview() {
+  oreBeamGroup.visible = false;
   if (buildBonusEl) buildBonusEl.style.display = 'none';
   orePreviewLine.visible = false;
   orePreviewRing.visible = false;
@@ -3163,10 +3290,12 @@ function updateBuildBonusPreview() {
     const y = FLOOR_Y + 0.9;
     orePreviewLine.geometry.setFromPoints([new THREE.Vector3(ghostCell.x, y, ghostCell.z), new THREE.Vector3(ore.x, FLOOR_Y + 1.3, ore.z)]);
     orePreviewLine.computeLineDistances();
-    orePreviewLine.visible = true;
+    orePreviewLine.visible = false;
+    setOreBeam(new THREE.Vector3(ghostCell.x, FLOOR_Y + 1.15, ghostCell.z), new THREE.Vector3(ore.x, FLOOR_Y + 1.45, ore.z));
     orePreviewRing.position.set(ore.x, FLOOR_Y + 0.12, ore.z);
     orePreviewRing.visible = true;
   } else {
+    oreBeamGroup.visible = false;
     orePreviewLine.visible = false;
     orePreviewRing.visible = false;
   }
@@ -3239,7 +3368,19 @@ function tryPlace(quiet = false) {
   send({ type: 'place_tower', x: ghostCell.x, z: ghostCell.z, towerType: buildType });
 }
 
-function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over && !gs.awaitingIslandLink && !gs.nextWaveBlockedByIsland; }
+// ⏩ 提前呼叫下一波：伺服器權威判定 earlyWaveReady（波間倒數，或本波出完怪且只剩 ≤ 3 隻殘留怪）
+function canCallNextWave() { return gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over && !gs.awaitingIslandLink && !!gs.earlyWaveReady; }
+function earlyWaveLeft() { return gs.nextWaveIn ? Math.max(0, gs.nextWaveIn - (performance.now() - (gs.nextWaveSeen || performance.now())) / 1000) : 0; }
+function refreshEarlyWaveBtn() {
+  const b = $('nextWaveBtn');
+  const show = canCallNextWave();
+  b.classList.toggle('hidden', !show);
+  if (!show) return;
+  const bonus = gs.earlyWaveMode === 'break' ? 25 + Math.min(5, Math.ceil(earlyWaveLeft())) : (gs.earlyWaveBonus || 25);
+  const txt = '⏩ 提前呼叫下一波 [' + (gs.earlyWaveNext || (gs.endlessWave + 1)) + ']（+' + bonus + 'G）';
+  const t = b.querySelector('.nwTxt');
+  if (t.textContent !== txt) t.textContent = txt;
+}
 function canContinueIsland() { return gs.crystalState === 'active' && gs.awaitingIslandLink && gs.allIslandsConnected && !gs.over; }
 function continueAfterIsland() {
   if (!me.id || gs.over) return;
@@ -3249,7 +3390,7 @@ function continueAfterIsland() {
 }
 function callNextWave() {
   if (!me.id) return;
-  if (!canCallNextWave()) { showMsg('無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
+  if (!canCallNextWave()) { if (gs.crystalState === 'active' && gs.difficulty === 'endless' && !gs.over) showMsg('⏩ 本波剩 3 隻以下殘留怪、或波次結束倒數時，才能按 [N] 提前呼叫下一波'); else showMsg('無盡模式開戰中才能按 [N] 呼叫下一波'); return; }
   send({ type: 'next_wave' });
 }
 function canPickDifficulty() { return (gs.crystalState === 'ready' || gs.crystalState === 'shattered') && !gs.over; }
@@ -3352,6 +3493,7 @@ document.addEventListener('keydown', (e) => {
   }
   // 無盡開戰中按 N：把下一波疊加進來一起打（建造模式中也有效）
   if (e.code === 'KeyN' && !e.repeat) { e.preventDefault(); callNextWave(); }
+  if (e.code === 'KeyU' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !settingsOpen && !inspectTowerId && !tradeOpen) { e.preventDefault(); quickUpgradeAimedTower(); }
   if (buildMode) {
     const sl = activeSlots();
     if (e.code === 'Digit1') { buildHold = false; buildType = sl[0]; updateBuildBar(); }
@@ -3696,6 +3838,30 @@ function useClassSkill() {
 
 // 🔨 敲擊升級錘
 let lastHammerAt = 0;
+// ---------- ⬆️ [U] 免開面板快速升級自己的防禦塔 ----------
+let quickUpEl = null, quickUpTimer = 0, lastQuickUpAt = 0, pendingQuickUpgrade = false;
+function showQuickUpgradeFloat(text, bad = false) {
+  if (!quickUpEl) { quickUpEl = document.createElement('div'); quickUpEl.id = 'quickUpFloat'; document.body.appendChild(quickUpEl); }
+  quickUpEl.textContent = text;
+  quickUpEl.classList.toggle('bad', !!bad);
+  quickUpEl.classList.remove('show'); void quickUpEl.offsetWidth; quickUpEl.classList.add('show');
+  clearTimeout(quickUpTimer);
+  quickUpTimer = setTimeout(() => quickUpEl.classList.remove('show'), 1700);
+}
+function quickUpgradeAimedTower() {
+  if (!me.id || hub.phase !== 'combat' || buildMode) return;
+  const now = performance.now();
+  if (now - lastQuickUpAt < 220) return;
+  lastQuickUpAt = now;
+  const aimedId = aimedTowerId();
+  let tv = aimedId ? towerViews.get(aimedId) : null;
+  if (tv && Math.hypot(me.pos.x - tv.group.position.x, me.pos.z - tv.group.position.z) > SOCKET_RANGE + 3.5) tv = null;
+  if (!tv) tv = hammerTargetTower();
+  if (!tv) { showQuickUpgradeFloat('⬆️ 請用準心瞄準要升級的防禦塔', true); audio.playSfx('buildReject'); return; }
+  if (tv.ownerId !== me.id) { showQuickUpgradeFloat('只能快速升級自己建造的防禦塔', true); audio.playSfx('buildReject'); return; }
+  pendingQuickUpgrade = true;
+  send({ type: 'upgrade_tower', towerId: tv.id, quick: true });
+}
 function hammerTargetTower() {
   const aimedId = aimedTowerId();
   if (aimedId) {
@@ -4187,6 +4353,7 @@ function applyGame(m) {
   if (m.spawningWaves !== undefined) gs.spawningWaves = m.spawningWaves;
   updateDmgBoard(m);
   if (m.nextWaveIn !== undefined) { gs.nextWaveIn = m.nextWaveIn; gs.nextWaveSeen = performance.now(); }
+  if (m.earlyWaveReady !== undefined) { gs.earlyWaveReady = !!m.earlyWaveReady; gs.earlyWaveBonus = m.earlyWaveBonus || 0; gs.earlyWaveMode = m.earlyWaveMode || null; gs.earlyWaveNext = m.earlyWaveNext || 0; }
   if (m.towers) syncTowers(m.towers);
   const self = m.players && m.players.find((p) => p.id === me.id);
   if (self && self.gold !== undefined) me.gold = self.gold;
@@ -4291,7 +4458,7 @@ function updateTopHud() {
       ib.classList.add('hidden');
     }
   }
-  $('nextWaveBtn').classList.toggle('hidden', !canCallNextWave());
+  refreshEarlyWaveBtn();
 }
 
 function handle(m) {
@@ -4467,10 +4634,12 @@ function handle(m) {
     case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + (m.stageName || m.label) + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
     case 'next_wave_called':
       applyGame(m);
-      showMsg('⏩ ' + (m.byName ? m.byName + ' ' : '') + '已呼叫第 ' + m.wave + ' 波一起進攻！(+' + (m.bonus || 20) + 'G)');
+      audio.playSfx('earlyWave');
+      showMsg('⏩ ' + (m.byName ? m.byName + ' ' : '') + '提前呼叫第 ' + m.wave + ' 波！全隊 +' + (m.bonus || 25) + 'G');
       burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff9800, 30, 6);
       break;
-    case 'next_wave_rejected': showMsg(m.reason); break;
+    case 'next_wave_rejected': showMsg(m.reason); audio.playSfx('buildReject'); break;
+    case 'tail_rush': showMsg('🏃 殘留的 ' + (m.count || '') + ' 隻尾怪開始急行收尾！'); break;
     case 'challenge_rejected': showMsg(m.reason); break;
     case 'crystal_shattered': audio.setMode('peace'); audio.playSfx('victory'); applyGame(m); shatterMonsterCrystal(); showMsg('🎉 挑戰成功！全員獲得 ' + m.reward + 'G'); break;
     case 'crystal_reset': applyGame(m); setMonsterCrystalVisible(true); break;
@@ -4554,7 +4723,8 @@ function handle(m) {
       }
       break;
     }
-    case 'equip_rejected': case 'upgrade_rejected': case 'sell_rejected': showMsg(m.reason); break;
+    case 'upgrade_rejected': showMsg(m.reason); if (m.quick || pendingQuickUpgrade) { pendingQuickUpgrade = false; showQuickUpgradeFloat('⬆️ ' + m.reason, true); audio.playSfx('buildReject'); } break;
+    case 'equip_rejected': case 'sell_rejected': showMsg(m.reason); break;
     case 'class_state': applyClassState(m); break;
     case 'player_class': {
       if (m.id === me.id) { me.playerClass = validClass(m.playerClass); if (avatar) setAvatarClass(avatar, me.playerClass); renderClassUI(); updateHud(); }
@@ -4840,7 +5010,7 @@ function handle(m) {
       break;
     }
     case 'tower_upgraded': {
-      audio.playSfx('socketCore');
+      audio.playSfx(m.quick || m.multi ? 'quickUpgrade' : 'socketCore');
       const tv = towerViews.get(m.tower.id);
       if (tv) applyTowerLook(tv, m.tower);
       if (m.towers) syncTowers(m.towers);
@@ -4848,6 +5018,13 @@ function handle(m) {
       else if (tv) { tv.aura = m.tower.aura || null; tv.auraStats = m.tower.auraStats || null; }
       if (inspectTowerId) renderTowerInspector();
       floatText('升級 Lv' + m.tower.level, m.tower.x, m.tower.y + 3.6, m.tower.z, '#ffe082');
+      if (m.by === me.id && (m.quick || m.multi)) {
+        pendingQuickUpgrade = false;
+        const nm = (TOWER_DEFS[m.tower.type] && TOWER_DEFS[m.tower.type].name) || '防禦塔';
+        const cost = (m.usedHammers ? '🔨×' + m.usedHammers : '') + (m.usedHammers && m.paidGold ? '＋' : '') + (m.paidGold ? '-' + m.paidGold + 'G' : '');
+        const brHint = (m.tower.level === TOWER_BRANCH_LEVEL && !m.tower.branch && TOWER_BRANCHES[m.tower.type]) ? ' ⭐ 可選分支' : '';
+        showQuickUpgradeFloat('⬆️ ' + nm + (m.steps > 1 ? ' 連升 ' + m.steps + ' 級，' : ' ') + '升至 Lv.' + m.tower.level + (cost ? '（' + cost + '）' : '') + brHint);
+      }
       if (m.by === me.id) {
         const brHint = (m.tower.level === TOWER_BRANCH_LEVEL && !m.tower.branch) ? ' ⭐ 已解鎖 Lv5 升級分支！' : '';
         showMsg((m.paidGold ? '💰 花費 ' + m.paidGold + 'G ' : '🔨 ') + '防禦塔升級到 Lv' + m.tower.level + '！' + brHint);
@@ -5502,6 +5679,11 @@ function upsertMob(m) {
   mv.yaw = m.yaw;
   mv.alive = m.alive !== false;
   mv.slowed = !!m.slowed;
+  if (!!m.tailRush !== !!mv.tailRush) {
+    mv.tailRush = !!m.tailRush;
+    if (mv.tailRush && !mv.rushLabel) { mv.rushLabel = makeCapsuleLabel('🏃 急行', '#fde047'); mv.rushLabel.position.y = (mv.boss ? 4.2 : 2.3); mv.rushLabel.scale.set(1.3, 0.4, 1); mv.group.add(mv.rushLabel); }
+    if (mv.rushLabel) mv.rushLabel.visible = mv.tailRush;
+  }
   mv.rooted = !!m.rooted;
   if (mv.rooted) ensureMobRootFx(mv).visible = true;
   mv.burn = !!m.burning || !!m.burn; mv.poison = !!m.poison;
@@ -7095,6 +7277,7 @@ function tick() {
   updateEnvironment(dt, elapsed);
   updatePathPreview(dt, elapsed);
   if (me.id) updateOverheadLabels();
+  animateTowerStatusBadges();
   renderer.render(scene, camera);
   if (window.__perfHook) window.__perfHook(renderer.info, { bossFx: bossFx.length, fxRings: fxRings.length, fxArcs: fxArcs.length, sniperFx: sniperFx.length, floaters: floaters.length });
 }
@@ -7229,6 +7412,37 @@ function updateLootViews(dt, t) {
 
 // ---------- 面對防禦塔按 E 查看詳情與數值介面 ----------
 let inspectTarget = null;
+// ⚡ 面板「直上 Lv5／一鍵連升」按鈕：預估花費只做顯示，實際扣款由伺服器逐級計算
+function multiUpgradePlan(tv) {
+  const from = tv.level || 1;
+  const brPair = TOWER_BRANCHES[tv.type];
+  const hasBr = !!(brPair && brPair.a && brPair.b);
+  let target = from < TOWER_BRANCH_LEVEL ? TOWER_BRANCH_LEVEL : TOWER_MAX_LEVEL;
+  if (!tv.branch && hasBr) target = Math.min(target, TOWER_BRANCH_LEVEL);
+  let hammers = hammerCount(), gold = Math.floor(me.gold || 0), uh = 0, pg = 0, steps = 0;
+  for (let lv = from; lv < target; lv++) {
+    if (hammers > 0) { hammers--; uh++; }
+    else if (gold >= 120) { gold -= 120; pg += 120; }
+    else break;
+    steps++;
+  }
+  return { from, target, steps, uh, pg, locked: from === TOWER_BRANCH_LEVEL && !tv.branch && hasBr };
+}
+function multiUpgradeBtnHtml(tv, isMine) {
+  if ((tv.level || 1) >= TOWER_MAX_LEVEL) return '';
+  const pl = multiUpgradePlan(tv);
+  const toFive = pl.from < TOWER_BRANCH_LEVEL;
+  const title = toFive ? '⚡ 直上 Lv.' + TOWER_BRANCH_LEVEL : '⚡ 一鍵連升';
+  let sub, disabled = false;
+  if (!isMine) { sub = '限建塔者升級'; disabled = true; }
+  else if (pl.locked) { sub = '請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支'; disabled = true; }
+  else if (!pl.steps) { sub = '資源不足（需 ' + (pl.target - pl.from) * 120 + 'G 到 Lv.' + pl.target + '）'; disabled = true; }
+  else {
+    const reach = pl.from + pl.steps;
+    sub = (pl.uh ? '🔨×' + pl.uh : '') + (pl.uh && pl.pg ? ' ＋ ' : '') + (pl.pg ? '💰' + pl.pg + 'G' : '') + ' → Lv.' + reach + (reach < pl.target ? '（資源不足，升到這裡）' : '');
+  }
+  return '<button type="button" class="tiMultiUpBtn" data-ti="upgrade_multi"' + (disabled ? ' disabled' : '') + '>' + title + '<small>' + esc(sub) + '</small></button>';
+}
 let inspectTowerId = null;
 let pendingBranchPick = null; // Lv5 分支：點卡片後先確認 { towerId, branch }
 let comboSecOpen = false;
@@ -7293,11 +7507,13 @@ function updateTowerPrompt() {
   const def = TOWER_DEFS[tv.type] || TOWER_DEFS.mg;
   const topR = topGearRarityOf(tv.gears);
   const gearCnt = (tv.gears || []).length;
-  const pSig = tv.id + '|' + tv.type + '|' + tv.level + '|' + gearCnt + '|' + (topR ? topR.color : '');
+  const canQuick = tv.ownerId === me.id && !buildMode && hub.phase === 'combat';
+  const pSig = tv.id + '|' + tv.type + '|' + tv.level + '|' + gearCnt + '|' + (topR ? topR.color : '') + '|' + (canQuick ? 1 : 0);
   if (pSig !== _promptSig) {
     _promptSig = pSig;
     promptEl.innerHTML = '<div class="pRow"><span class="pItem"><span class="pIco">' + icon(def.icon) + '</span><kbd>E</kbd><b>查看 ' + esc(def.name) + '</b><b class="lv">Lv.' + tv.level + '</b>'
       + (gearCnt ? '<span style="font-size:12px;color:' + (topR ? topR.color : '#7dd3fc') + '">⚙' + gearCnt + '/3</span>' : '')
+      + (canQuick ? '<span class="pQuick"><kbd>U</kbd>快速升級</span>' : '')
       + '</span></div>';
     promptEl.style.borderColor = topR ? topR.color : '#38bdf8';
   }
@@ -7564,6 +7780,7 @@ function renderTowerInspector() {
       ? '<button type="button" class="tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" aria-disabled="true">🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支<small>' + esc(upSub) + '</small></button>'
       : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>')
 
+    + multiUpgradeBtnHtml(tv, isMineOwn = tv.ownerId === me.id)
     + '<button type="button" class="tiRemoveBtn" data-ti="remove">🗑️ 拆除防禦塔<br><small>退還 $' + refundGold + 'G</small></button>'
     + '</div>'
     + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p></div>'
@@ -7580,6 +7797,7 @@ if (inspectorEl) {
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
+    else if (b.dataset.ti === 'upgrade_multi') send({ type: 'upgrade_tower_multi', towerId: inspectTowerId });
     else if (b.dataset.ti === 'upgrade_locked') {
       inspectorTab = 'combat'; renderTowerInspector();
       const pick = inspectorEl.querySelector('.tiBranchPick');

@@ -482,6 +482,7 @@ function publicMob(m) {
   if (m.boss) { o.boss = true; o.bossName = m.bossName; o.tier = m.tier; if (m.finalBoss) o.finalBoss = true; o.wave = m.wave || 0; }
   if (m.boss || m.shieldMax > 0) { o.shield = Math.round(m.shield || 0); o.shieldMax = Math.round(m.shieldMax || 0); }
   if (m.slowLeft > 0) o.slowed = true;
+  if (m.tailRush) o.tailRush = true;
   if (m.freezeLeft > 0) o.frozen = true;
   if (m.burnLeft > 0) o.burning = true;
   if (m.charmedLeft > 0) o.charmed = true;
@@ -703,6 +704,7 @@ function gameInfo() {
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: MAX_TOWERS, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
+    ...earlyWaveInfo(),
     ...phaseInfo(), ...mapInfo(),
   };
 }
@@ -717,7 +719,7 @@ function lightGameInfo() {
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
     floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA,
-    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(),
+    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...earlyWaveInfo(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
   };
   if (game.phase === 'launching') { out.launchLeft = launchLeftSec(); out.launchStage = game.launchStage; }
@@ -1356,6 +1358,37 @@ function startEndlessWave(w) {
 // 開戰中呼叫下一波：新增一個「並行」的出怪器，和還在出怪的波次同時出怪（不會排隊等待、也不會跳過）
 let lastNextWaveAt = 0;
 const NEXT_WAVE_BONUS = 20;
+const EARLY_WAVE_BASE_BONUS = 25;
+const EARLY_WAVE_TAIL_MAX = 3;
+const TAIL_RUSH_AFTER = 15;
+const TAIL_RUSH_SPEED = 1.9;
+// ⏩ 提前呼叫下一波：只在「波間倒數」或「本波已出完怪且場上只剩 ≤ 3 隻」時開放
+function earlyWaveInfo() {
+  const none = { earlyWaveReady: false, earlyWaveBonus: 0, earlyWaveMode: null };
+  if (!(isEndless() && game.crystalState === 'active' && !game.gameover && game.phase === 'combat')) return none;
+  if (game.awaitingIslandLink) return none;
+  if (targetIslandsForWave(game.endlessWave) > game.unlockedIslands) return none;
+  const stN = stageDef();
+  if (stN && isStageRun() && game.endlessWave >= stN.waves) return none;
+  if (game.nextWaveIn > 0) return { earlyWaveReady: true, earlyWaveBonus: EARLY_WAVE_BASE_BONUS + Math.min(5, Math.ceil(game.nextWaveIn)), earlyWaveMode: 'break', earlyWaveNext: game.endlessWave + 1 };
+  if (game.endlessWave < 1 || queuedCount() > 0) return none;
+  const alive = mobs.filter((m) => !m.isGoldenRunner && !m._dead);
+  if (alive.length < 1 || alive.length > EARLY_WAVE_TAIL_MAX) return none;
+  return { earlyWaveReady: true, earlyWaveBonus: EARLY_WAVE_BASE_BONUS, earlyWaveMode: 'tail', earlyWaveNext: game.endlessWave + 1 };
+}
+// 🏃 尾怪急行收尾：本波出完怪且只剩 ≤ 3 隻非 Boss 殘留怪超過 15 秒，讓牠們加速（無視緩速）走完
+let tailRushSince = 0, tailRushAnnounced = false;
+function tailRushTick(sdt) {
+  const alive = mobs.filter((m) => !m.isGoldenRunner && !m._dead);
+  const cond = isEndless() && game.crystalState === 'active' && !game.gameover && !(game.nextWaveIn > 0) && game.endlessWave >= 1
+    && queuedCount() === 0 && alive.length >= 1 && alive.length <= EARLY_WAVE_TAIL_MAX && alive.every((m) => !m.boss);
+  if (!cond) { tailRushSince = 0; tailRushAnnounced = false; for (const m of mobs) if (m.tailRush) m.tailRush = false; return; }
+  tailRushSince += sdt;
+  if (tailRushSince >= TAIL_RUSH_AFTER) {
+    for (const m of alive) m.tailRush = true;
+    if (!tailRushAnnounced) { tailRushAnnounced = true; broadcast({ type: 'tail_rush', count: alive.length }); }
+  }
+}
 function callNextWave(p) {
   const reject = (reason) => send(p.ws, { type: 'next_wave_rejected', reason });
   if (!(isEndless() && game.crystalState === 'active' && !game.gameover)) return reject('無盡模式開戰中才能呼叫下一波');
@@ -1363,9 +1396,13 @@ function callNextWave(p) {
   if (targetIslandsForWave(game.endlessWave) > game.unlockedIslands) return reject('本波結束後將出現新怪物島！請先清除本波怪物等待新怪物島刷出');
   const stN = stageDef();
   if (stN && isStageRun() && game.endlessWave >= stN.waves) return reject('已經是本關最終波了');
+  const ew = earlyWaveInfo();
+  if (!ew.earlyWaveReady) return reject(game.nextWaveIn > 0 ? '目前無法提前呼叫下一波' : '本波還有太多怪物，剩 ' + EARLY_WAVE_TAIL_MAX + ' 隻以下殘留怪或波次結束倒數時才能提前呼叫下一波');
   const now = Date.now();
   if (now - lastNextWaveAt < 800) return;
   lastNextWaveAt = now;
+  const bonus = ew.earlyWaveBonus;
+  const earlyMode = ew.earlyWaveMode;
   const w = game.endlessWave + 1;
   game.endlessWave = w;
   updateStormForWave(w);
@@ -1377,8 +1414,9 @@ function callNextWave(p) {
   game.activeSpawners.push(makeSpawner(w, add, endlessSpawnInterval(w)));
   game.totalMobs += add.length;
   spawnWaveBoss(w);
-  for (const q of players.values()) q.gold += NEXT_WAVE_BONUS;
-  broadcast({ type: 'next_wave_called', wave: w, added: add.length, bonus: NEXT_WAVE_BONUS, by: p.id, byName: p.name, ...gameInfo() });
+  for (const q of players.values()) q.gold += bonus;
+  tailRushSince = 0; tailRushAnnounced = false;
+  broadcast({ type: 'next_wave_called', wave: w, added: add.length, bonus, early: true, mode: earlyMode, by: p.id, byName: p.name, ...gameInfo() });
 }
 function endlessWaveCleared() {
   if (game.phase !== 'combat') return;
@@ -1758,12 +1796,13 @@ function equipWeapon(p, msg) {
 }
 // 在防禦塔詳情介面 [E] 中用強化鎚升級指定防禦塔等級
 function upgradeTower(p, msg, onReject = null) {
-  const reject = (reason) => { if (onReject) onReject(reason); send(p.ws, { type: 'upgrade_rejected', reason }); };
+  const reject = (reason) => { if (onReject) onReject(reason); send(p.ws, { type: 'upgrade_rejected', reason, quick: !!msg.quick }); };
   if (game.gameover) return reject('遊戲已結束');
   const maxDist = SOCKET_RANGE + 3.5;
   const t = msg.towerId ? towers.find((tw) => tw.id === msg.towerId) : null;
   if (!t) return reject('找不到這座防禦塔');
   if (Math.hypot(p.x - t.x, p.z - t.z) > maxDist) return reject('離防禦塔太遠，請靠近後再強化');
+  if (msg.quick && t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能快速升級自己建造的防禦塔');
   if ((t.level || 1) >= TOWER_MAX_LEVEL) return reject('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL);
   // Lv5 有升級分支的塔種：必須先選定五級分支，才能繼續升級到 Lv6（拒絕時不扣強化鎚／金幣）
   if ((t.level || 1) === TOWER_BRANCH_LEVEL && !t.branch && TOWER_BRANCHES[t.type] && TOWER_BRANCHES[t.type].a && TOWER_BRANCHES[t.type].b) {
@@ -1786,7 +1825,42 @@ function upgradeTower(p, msg, onReject = null) {
   if (t.type === 'barracks') syncBarracksSoldiers(t);
   send(p.ws, invPayload(p));
   if (t.type === 'miner') refreshMinerOreTarget(t);
-  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
+  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), quick: !!msg.quick, fromLevel: t.level - 1, steps: 1, usedHammers: paidGold ? 0 : 1, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
+}
+const GOLD_UPGRADE_COST = 120;
+const towerHasBranchChoice = (t) => !!(TOWER_BRANCHES[t.type] && TOWER_BRANCHES[t.type].a && TOWER_BRANCHES[t.type].b);
+// 連升／直上 Lv5：伺服器權威逐級計算強化鎚與金幣花費（先用強化鎚，用完才花 120G／級），絕不採用前端金額
+function upgradeTowerMulti(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'upgrade_rejected', reason, quick: true });
+  if (game.gameover) return reject('遊戲已結束');
+  const t = msg.towerId ? towers.find((tw) => tw.id === msg.towerId) : null;
+  if (!t) return reject('找不到這座防禦塔');
+  if (t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能升級自己建造的防禦塔');
+  if (Math.hypot(p.x - t.x, p.z - t.z) > SOCKET_RANGE + 3.5) return reject('離防禦塔太遠，請靠近後再強化');
+  const from = t.level || 1;
+  if (from >= TOWER_MAX_LEVEL) return reject('這座防禦塔已經是最高等級 Lv' + TOWER_MAX_LEVEL);
+  if (from === TOWER_BRANCH_LEVEL && !t.branch && towerHasBranchChoice(t)) return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級');
+  let target = from < TOWER_BRANCH_LEVEL ? TOWER_BRANCH_LEVEL : TOWER_MAX_LEVEL;
+  if (!t.branch && towerHasBranchChoice(t)) target = Math.min(target, TOWER_BRANCH_LEVEL);
+  let hammers = p.inventory.filter((it) => it.kind === 'hammer').length;
+  let goldLeft = p.gold || 0;
+  let usedHammers = 0, paidGold = 0, steps = 0;
+  for (let lv = from; lv < target; lv++) {
+    if (hammers > 0) { hammers--; usedHammers++; }
+    else if (goldLeft >= GOLD_UPGRADE_COST) { goldLeft -= GOLD_UPGRADE_COST; paidGold += GOLD_UPGRADE_COST; }
+    else break;
+    steps++;
+  }
+  if (!steps) return reject('資源不足：升級一級需要 1 把強化鎚或 ' + GOLD_UPGRADE_COST + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
+  for (let i = 0; i < usedHammers; i++) { const hi = p.inventory.findIndex((it) => it.kind === 'hammer'); if (hi >= 0) p.inventory.splice(hi, 1); }
+  t.hammersUsed = (t.hammersUsed || 0) + usedHammers;
+  p.gold = (p.gold || 0) - paidGold;
+  t.level = from + steps;
+  recomputeAuras();
+  if (t.type === 'barracks') syncBarracksSoldiers(t);
+  send(p.ws, invPayload(p));
+  if (t.type === 'miner') refreshMinerOreTarget(t);
+  broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, usedHammers, gold: Math.floor(p.gold || 0), multi: true, fromLevel: from, steps, reachedTarget: t.level >= target, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
 }
 
 
@@ -6341,6 +6415,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }
     if (msg.type === 'upgrade_tower') { upgradeTower(me, msg); return; }
+    if (msg.type === 'upgrade_tower_multi') { upgradeTowerMulti(me, msg); return; }
     if (msg.type === 'choose_tower_branch') { chooseTowerBranch(me, msg); return; }
     if (msg.type === 'set_tower_target' || msg.type === 'set_tower_priority') { setTowerTarget(me, msg); return; }
     if (msg.type === 'move_tower') { moveTower(me, msg); return; }
@@ -6656,7 +6731,9 @@ setInterval(() => {
     let slow = (m.freezeLeft > 0 || m.rootLeft > 0) ? 0 : (m.slowLeft > 0 ? (0.45 + (m.slowResist || 0) * 0.55) : 1);
     if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z) && !NEW_MOB_TYPES[m.kind]?.curseImmune) slow *= (1 - CURSE_TILE_SLOW);
     if (m.faction) { if (NEW_MOB_TYPES[m.kind]?.slowImmune && m.slowLeft > 0 && m.freezeLeft <= 0 && m.rootLeft <= 0) slow = 1; slow *= newMobSpeedMult(m); }
-    const frenzyMult = (m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1) * ((activeWeatherDef() && activeWeatherDef().speedMult) || 1);
+    if (m.tailRush && slow > 0) slow = Math.max(slow, 1);
+    const rushMult = m.tailRush ? TAIL_RUSH_SPEED : 1;
+    const frenzyMult = rushMult * (m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1) * ((activeWeatherDef() && activeWeatherDef().speedMult) || 1);
     if (m.isGoldenRunner) {
       m.escapeLeft = (m.escapeLeft || 18) - sdt;
       if (m.escapeLeft <= 0) {
@@ -6716,6 +6793,7 @@ setInterval(() => {
   }
 
   if (!game.gameover) { bossTick(sdt); towerTick(sdt, now); statusTick(sdt); tickRandomEvents(sdt, now); }
+  tailRushTick(sdt);
   pickupTick(dt);
   phaseTick(dt);
 

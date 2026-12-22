@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222v" />
-<link rel="stylesheet" href="/codex.css?v=20261222v" />
+<link rel="stylesheet" href="/style.css?v=20261222w" />
+<link rel="stylesheet" href="/codex.css?v=20261222w" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222v", "/audio.js": "/audio.js?v=20261222v", "/icons.js": "/icons.js?v=20261222v", "/avatar-models.js": "/avatar-models.js?v=20261222v", "/shop-3d.js": "/shop-3d.js?v=20261222v", "/shared/progression.js": "/shared/progression.js?v=20261222v", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261222v", "/profile-ui.js": "/profile-ui.js?v=20261222v", "/stage-intro.js": "/stage-intro.js?v=20261222v", "/soldier-models.js": "/soldier-models.js?v=20261222v" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222w", "/audio.js": "/audio.js?v=20261222w", "/icons.js": "/icons.js?v=20261222w", "/avatar-models.js": "/avatar-models.js?v=20261222w", "/shop-3d.js": "/shop-3d.js?v=20261222w", "/shared/progression.js": "/shared/progression.js?v=20261222w", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261222w", "/profile-ui.js": "/profile-ui.js?v=20261222w", "/stage-intro.js": "/stage-intro.js?v=20261222w", "/soldier-models.js": "/soldier-models.js?v=20261222w" } }
 </script>
 </head>
 <body>
@@ -182,6 +182,8 @@
 <div id="hubBanner" class="hidden"><div id="hubBannerTitle"></div><div id="hubBannerSub"></div><button id="hubBannerCancel" type="button">✖ 取消出征</button></div>
 <div id="cropPrompt" class="hidden"></div>
 <div id="harvestBanner" class="hidden"></div>
+<div id="autoClaimBar" class="hidden" aria-live="polite"><div class="acText" id="autoClaimText"></div><div class="acTrack"><div class="acFill" id="autoClaimFill"></div></div></div>
+<div id="autoClaimToast" class="hidden" role="status"></div>
 <div id="seedPanel" class="hidden"><div class="seedCard"><button type="button" class="seedClose" id="seedClose">✕</button><h2>🌱 選擇難度種子</h2><p class="seedSub">種下後本場難度即鎖定，作物會隨波次一起長大，過關後回到這裡親手收成！</p><div id="seedList" class="seedList"></div></div></div>
 <div id="harvestModal" class="hidden"><div class="harvestCard"><div class="hvRibbons"></div><h2 id="hvTitle">🌾 豐收大慶典！</h2><div id="hvSeed" class="hvSeed"></div><div class="hvDia" id="hvDia">+0 💎</div><div class="hvGearTitle">🎁 大樹收成的防禦塔裝備</div><div id="hvGears" class="hvGears"></div><div id="hvExtra" class="hvExtra"></div><div class="hvBtns"><button id="hvContinueBtn" type="button" class="hidden">⚔️ 繼續戰鬥</button><button id="hvReturnBtn" type="button">🏠 同意返回主城</button></div><p id="hvWait" class="small"></p></div></div>
 <div id="stageResult" class="hidden"><div class="stageResultCard"><h2 id="srTitle"></h2><div id="srBody"></div><div class="srBtns"><button id="srReturnBtn" type="button" class="lobbyEnter">🏠 返回主城安全島</button></div><p id="srAuto" class="small"></p></div></div>
@@ -505,10 +507,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222v"></script>
-<script type="module" src="/mount-models.js?v=20261222v"></script>
-<script type="module" src="/crop-models.js?v=20261222v"></script>
-<script type="module" src="/game.js?v=20261222v"></script>
-<script type="module" src="/codex.js?v=20261222v"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222w"></script>
+<script type="module" src="/mount-models.js?v=20261222w"></script>
+<script type="module" src="/crop-models.js?v=20261222w"></script>
+<script type="module" src="/game.js?v=20261222w"></script>
+<script type="module" src="/codex.js?v=20261222w"></script>
 </body>
 </html>

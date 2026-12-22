@@ -3342,3 +3342,25 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
   .setV2 .setBtns.setGrid { grid-template-columns: repeat(2, 1fr); }
 }
 
+
+/* ⏱️ 遊戲結束 10 秒自動領獎倒數條 */
+#autoClaimBar { position: fixed; top: 136px; left: 50%; transform: translateX(-50%); z-index: 32; width: min(460px, 88vw); padding: 8px 16px 9px; border-radius: 14px; background: rgba(15, 23, 42, .72); border: 1px solid rgba(196, 181, 253, .45); box-shadow: 0 8px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #f1f5f9; pointer-events: none; text-align: center; transition: border-color .25s, box-shadow .25s; }
+#autoClaimBar.hidden, #autoClaimToast.hidden { display: none; }
+#autoClaimBar .acText { font-weight: 800; font-size: 16px; letter-spacing: .3px; text-shadow: 0 1px 2px rgba(0,0,0,.6); white-space: nowrap; }
+#autoClaimBar .acTrack { margin-top: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.14); overflow: hidden; }
+#autoClaimBar .acFill { height: 100%; width: 100%; border-radius: 999px; background: linear-gradient(90deg, #a78bfa, #f472b6); box-shadow: 0 0 10px rgba(244,114,182,.7); transition: width .1s linear; }
+#autoClaimBar.acUrgent { border-color: rgba(251, 191, 36, .9); box-shadow: 0 0 22px rgba(251,191,36,.55), 0 8px 28px rgba(0,0,0,.35); animation: acPulse .6s ease-in-out infinite; }
+#autoClaimBar.acUrgent .acFill { background: linear-gradient(90deg, #fbbf24, #f97316); }
+@keyframes acPulse { 0%,100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.025); } }
+/* 🌳 回主城後自動領獎入帳通知 */
+#autoClaimToast { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 45; width: min(520px, 90vw); padding: 14px 20px 14px; border-radius: 18px; background: rgba(15, 23, 42, .86); border: 1px solid rgba(250, 204, 21, .55); box-shadow: 0 12px 36px rgba(0,0,0,.45), 0 0 24px rgba(250,204,21,.22); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: #f8fafc; pointer-events: none; text-align: center; }
+#autoClaimToast.acShow { animation: acToastIn .35s cubic-bezier(.2,.9,.3,1.2) both; }
+@keyframes acToastIn { from { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(.96); } to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
+#autoClaimToast .acToastTitle { font-size: 19px; font-weight: 900; color: #fde68a; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+#autoClaimToast .acToastSub { margin-top: 3px; font-size: 13px; color: #cbd5e1; }
+#autoClaimToast .acToastRow { margin-top: 8px; display: flex; justify-content: center; gap: 18px; font-size: 18px; font-weight: 900; }
+#autoClaimToast .acDia { color: #7dd3fc; }
+#autoClaimToast .acGearN { color: #fbcfe8; }
+#autoClaimToast .acToastGears { margin-top: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+#autoClaimToast .acGear { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--rc, #e2e8f0); border: 1px solid var(--rc, #e2e8f0); background: rgba(255,255,255,.06); }
+#autoClaimToast .acGear.acNone { color: #94a3b8; border-color: #475569; }

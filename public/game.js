@@ -9572,8 +9572,10 @@ function applyCropInfo(c) {
     cropState.returnTotal = c.harvestReturnTotal || 0;
     cropState.returnWaiting = c.harvestReturnWaiting || [];
   }
+  if (c.autoClaimDeadline !== undefined) { autoClaim.deadline = c.autoClaimDeadline || 0; autoClaim.offset = c.serverNow ? c.serverNow - Date.now() : 0; autoClaim.total = c.autoClaimMs || 10000; }
   syncCropVisual();
   updateHarvestBanner();
+  updateAutoClaimBar();
   if (!$('harvestModal').classList.contains('hidden')) updateHarvestVoteUi();
 }
 function ensureCropRoot() {
@@ -9931,6 +9933,12 @@ function handleCropMessages(m) {
       return true;
     }
     case 'harvest_rejected': showMsg(m.reason); return true;
+    case 'auto_claim_countdown':
+      applyCropInfo(m);
+      return true;
+    case 'auto_tree_claimed':
+      showAutoClaimToast(m);
+      return true;
     case 'harvest_return_update':
     case 'harvest_return_votes':
       applyCropInfo(m);
@@ -9944,6 +9952,43 @@ function handleCropMessages(m) {
   }
   return false;
 }
+// ==================== ⏱️ 遊戲結束 10 秒自動領獎倒數條 ＋ 回主城入帳通知 ====================
+const autoClaim = { deadline: 0, offset: 0, total: 10000, lastSec: -1 };
+function updateAutoClaimBar() {
+  const el = $('autoClaimBar');
+  if (!el) return;
+  const active = hub.phase === 'harvest' && autoClaim.deadline > 0;
+  if (!active) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); autoClaim.lastSec = -1; return; }
+  const leftMs = Math.max(0, autoClaim.deadline - (Date.now() + autoClaim.offset));
+  const sec = Math.ceil(leftMs / 1000);
+  const claimed = cropClaimedByMe();
+  const txt = (claimed ? '🏠 ' : '🌳 ') + sec + ' 秒後' + (claimed ? '自動返回主城安全島' : '自動領取樹獎勵並返回主城');
+  if (autoClaim.lastSec !== sec || el.dataset.claimed !== String(claimed)) { $('autoClaimText').textContent = txt; autoClaim.lastSec = sec; el.dataset.claimed = String(claimed); }
+  $('autoClaimFill').style.width = (Math.max(0, Math.min(1, leftMs / (autoClaim.total || 10000))) * 100).toFixed(2) + '%';
+  el.classList.toggle('acUrgent', sec <= 3);
+  el.classList.remove('hidden');
+}
+setInterval(updateAutoClaimBar, 100);
+let autoClaimToastTimer = 0;
+function showAutoClaimToast(m) {
+  const el = $('autoClaimToast');
+  if (!el) return;
+  const gears = m.gears || [];
+  const gearHtml = gears.length ? gears.map((g) => {
+    const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon || { color: '#e2e8f0' };
+    const tpl = GEAR_TEMPLATES[g.templateId] || {};
+    return '<span class="acGear" style="--rc:' + r.color + '">' + (tpl.icon || '⚙️') + ' ' + esc(g.name || tpl.name || '裝備') + (g.hunterBonus ? ' 🏆' : '') + (g.autoDismantled ? '（已分解 +' + g.autoDismantled + '💎）' : '') + '</span>';
+  }).join('') : '<span class="acGear acNone">這次沒有掉落裝備</span>';
+  el.innerHTML = '<div class="acToastTitle">🌳 已自動幫你領取樹獎勵並返回主城安全島</div>'
+    + '<div class="acToastSub">10 秒內沒有手動領取，獎勵已自動入帳：</div>'
+    + '<div class="acToastRow"><span class="acDia">💎 +' + (m.diamonds || 0) + ' 鑽石</span><span class="acGearN">🎁 裝備 ×' + gears.length + '</span></div>'
+    + '<div class="acToastGears">' + gearHtml + '</div>';
+  el.classList.remove('hidden');
+  el.classList.remove('acShow'); void el.offsetWidth; el.classList.add('acShow');
+  clearTimeout(autoClaimToastTimer);
+  autoClaimToastTimer = setTimeout(() => { el.classList.add('hidden'); el.classList.remove('acShow'); }, 6000);
+}
+
 window.__cropReady = true;
 
 // ==================== 🗺️ 新機制地圖 3D 機關 ＋ 🎲 每局隨機特殊地形格 ＋ 戰鬥突發隨機事件 ====================

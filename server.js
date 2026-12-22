@@ -123,7 +123,7 @@ const game = {
   result: null, resultLeft: 0, retreatVotes: new Set(),
   // 🌱 難度種子 / 作物成長 / 豐收
   seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
-  harvestClaims: new Map(), harvestReturnVotes: new Set(), // 🏠 豐收後返回主城：全員同意制
+  harvestClaims: new Map(), harvestReturnVotes: new Set(), autoClaimDeadline: 0, // 🏠 豐收後返回主城：全員同意制
   // 🗺️ 新機制地圖、🎲 每局隨機特殊地形格與戰鬥突發隨機事件
   ruinsGate: 'none', ruinsGateCdUntil: 0, ruinsLeftGate: [], ruinsRightGate: [],
   stormRods: [], stormActive: false, lanterns: [],
@@ -219,6 +219,7 @@ function initWorld() {
   game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
   game.seedId = null; game.seedBy = ''; game.cropStage = 0; game.beanMilestone = 0; game.beanBloomUntilWave = 0; game.endlessEnded = false;
+  clearAutoClaimCountdown(); game.autoClaimPending = false;
   game.harvestClaims = new Map(); game.harvestReturnVotes = new Set();
   resetMapMechanics();
   game.monsterTiles = new Set();
@@ -5694,6 +5695,7 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  clearAutoClaimCountdown(); game.autoClaimPending = false;
   clearRunSnapshots(); // 🔁 回主城：清空斷線暫存，避免跨局殘留
   for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); }
   for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; t.overclockDmgMult = 1; }
@@ -5864,6 +5866,7 @@ function cropInfo() {
     seedId: game.seedId, seedBy: game.seedBy || '', seedName: s ? s.name : '', seedIcon: s ? s.icon : '', seedDiff: s ? s.diff : '',
     seedHpMult: s ? s.hpMult : 1, cropStage: game.cropStage || 0, beanMilestone: game.beanMilestone || 0,
     endlessEnded: !!game.endlessEnded, harvestClaims: claims, ...harvestVoteInfo(),
+    autoClaimDeadline: game.autoClaimDeadline || 0, serverNow: Date.now(), autoClaimMs: AUTO_CLAIM_MS,
   };
 }
 function refreshCropStage(reason = '') {
@@ -5920,15 +5923,15 @@ function grantHarvestGears(p, count, wave, hunterExtra = false) {
   } else hunterBonus = null;
   return { gears, autoTotal, hunterBonus };
 }
-function harvestCrop(p) {
+function harvestCrop(p, auto = false) {
   const reject = (reason) => send(p.ws, { type: 'harvest_rejected', reason });
   if (!game.seedId) return reject('土坑裡還沒有作物');
-  if (!nearCrop(p)) return reject('請靠近中央作物再按 [E] 收成');
+  if (!auto && !nearCrop(p)) return reject('請靠近中央作物再按 [E] 收成');
   const st = stageDef();
   const key = cropKey(p);
   if (game.phase === 'harvest' && !game.endlessEnded) {
     const c = game.harvestClaims.get(key);
-    if (c && c.done) { if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
+    if (c && c.done) { if (auto) return null; if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
     const diamonds = harvestDiamondsFor(game.stage, game.seedId);
     const { gears, autoTotal, hunterBonus } = grantHarvestGears(p, seedGearCount(game.seedId), 0, rollHunterBonus(p));
     p.diamonds = (p.diamonds || 0) + diamonds;
@@ -5940,6 +5943,7 @@ function harvestCrop(p) {
     const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
     const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo(), ...towerMvpInfo() };
     claimRec.result = { ...payload };
+    if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, auto: true, ...cropInfo() }); for (const q of players.values()) savePlayer(q); return payload; }
     send(p.ws, { type: 'harvest_result', ...payload });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, ...cropInfo() });
     for (const q of players.values()) savePlayer(q);
@@ -5953,6 +5957,7 @@ function harvestCrop(p) {
     for (let k = 1; k <= reached; k++) if (!claimed.has(k * BEAN_MILESTONE)) pending.push(k * BEAN_MILESTONE);
     const endBonus = game.endlessEnded && !claimed.has(-1);
     if (!pending.length && !endBonus) {
+      if (auto) return null;
       if (reached <= 0 && !game.endlessEnded) return reject('無盡魔豆樹每撐過 5 波（第 5、10、15… 波）開花時才能收成階段豐收獎');
       if (game.phase === 'harvest' && prevRec && prevRec.result) return send(p.ws, { type: 'harvest_result', ...prevRec.result, reopen: true, ...cropInfo() });
       return reject('你已經領取過目前所有的魔豆樹階段豐收獎勵了！');
@@ -5979,12 +5984,59 @@ function harvestCrop(p) {
     send(p.ws, metaPayload(p));
     const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
     beanRec.result = beanPayload;
+    if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', auto: true, ...cropInfo() }); savePlayer(p); return beanPayload; }
     send(p.ws, { type: 'harvest_result', ...beanPayload, ...cropInfo() });
     broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', ...cropInfo() });
     savePlayer(p);
     return;
   }
   return reject('作物還沒成熟，過關後才能收成豐收獎勵');
+}
+
+// ==================== ⏱️ 遊戲結束 10 秒自動領取樹獎勵並返回主城 ====================
+const AUTO_CLAIM_MS = 10000;
+var autoClaimTimer = null;
+function clearAutoClaimCountdown() {
+  if (autoClaimTimer) { clearTimeout(autoClaimTimer); autoClaimTimer = null; }
+  game.autoClaimDeadline = 0;
+}
+function startAutoClaimCountdown() {
+  clearAutoClaimCountdown();
+  if (game.phase !== 'harvest') return;
+  game.autoClaimDeadline = Date.now() + AUTO_CLAIM_MS;
+  const token = game.autoClaimDeadline;
+  autoClaimTimer = setTimeout(() => {
+    autoClaimTimer = null;
+    if (game.phase !== 'harvest' || game.autoClaimDeadline !== token) return;
+    finishAutoClaimCountdown();
+  }, AUTO_CLAIM_MS + 50);
+  autoClaimTimer.unref?.();
+  broadcast({ type: 'auto_claim_countdown', autoClaimDeadline: game.autoClaimDeadline, serverNow: Date.now(), autoClaimMs: AUTO_CLAIM_MS, ...cropInfo() });
+}
+function autoClaimSummary(payload) {
+  const gears = (payload.gears || []).map((g) => ({ name: (g.gear && g.gear.name) || '', rarity: (g.gear && g.gear.rarity) || '', templateId: (g.gear && g.gear.templateId) || '', autoDismantled: g.autoDismantled || 0, hunterBonus: !!g.hunterBonus }));
+  return { kind: payload.kind, diamonds: payload.diamonds || 0, gears, autoDismantled: payload.autoDismantled || 0, milestones: payload.milestones || [], wave: payload.wave || 0, seedName: payload.seed ? payload.seed.name : '', seedIcon: payload.seed ? payload.seed.icon : '', stageName: payload.stageName || '' };
+}
+function finishAutoClaimCountdown() {
+  if (game.phase !== 'harvest') { clearAutoClaimCountdown(); return; }
+  const online = onlinePlayers();
+  if (!online.length) {
+    // 場內沒有人在線：先不結算，等有人重連回來再重新倒數
+    game.autoClaimDeadline = 0;
+    game.autoClaimPending = true;
+    return;
+  }
+  const autoResults = [];
+  for (const q of online) {
+    if (harvestClaimedBy(q)) continue; // 已手動領過：絕不重複發獎
+    let payload = null;
+    try { payload = harvestCrop(q, true); } catch (e) { console.error('auto harvest failed', e); }
+    if (payload) autoResults.push({ p: q, summary: autoClaimSummary(payload) });
+  }
+  for (const q of online) savePlayer(q);
+  clearAutoClaimCountdown();
+  returnToHub('auto_claim');
+  for (const r of autoResults) send(r.p.ws, { type: 'auto_tree_claimed', ...r.summary });
 }
 function cropInteract(p, msg) {
   if (game.phase === 'hub' || game.phase === 'launching') return;
@@ -6075,6 +6127,7 @@ function stageVictory() {
   game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), nextStage: unlockedNow, rewards: perPlayer, ...towerMvpInfo() };
   game.resultLeft = 0;
   game.cropStage = 4;
+  startAutoClaimCountdown();
   broadcast({ type: 'stage_victory', result: game.result, ...gameInfo() });
   for (const p of players.values()) savePlayer(p);
 }
@@ -6088,6 +6141,7 @@ function stageGameOver() {
     game.cropStage = computeCropStage();
     game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true, ...towerMvpInfo() };
     game.resultLeft = 0;
+    startAutoClaimCountdown();
     return;
   }
   game.phase = 'gameover';
@@ -6587,6 +6641,7 @@ wss.on('connection', (ws) => {
         }
         players.set(id, pending);
         const restored = restoreRunSnapshot(pending);
+        if (game.phase === 'harvest' && game.autoClaimPending && !game.autoClaimDeadline) { game.autoClaimPending = false; setTimeout(() => { if (game.phase === 'harvest' && !game.autoClaimDeadline && onlinePlayers().length) startAutoClaimCountdown(); }, 1500); }
         // 戰鬥中途加入：核心加固取房內最高；工匠大師補發 1 把強化鎚
         if (game.phase === 'combat') {
           if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });

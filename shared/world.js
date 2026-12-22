@@ -1180,26 +1180,26 @@ export function sellDiamondPrice(it) {
 // cost(lv) = base + lv*step，lv 為目前等級
 export const TECH_NODES = {
   // ⚔️ 角色戰鬥
-  atk: { id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '職業技能傷害 +6% / 級' },
-  hp: { id: 'hp', group: 'player', branch: 'combat', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
-  spd: { id: 'spd', group: 'player', branch: 'combat', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
-  p_crit: { id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '職業技能暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
-  p_leech: { id: 'p_leech', group: 'player', branch: 'combat', name: '嗜血回復', icon: '❤️', max: 5, base: 20, step: 20, per: 2, desc: '角色親自擊殺怪物回復 +2 HP / 級' },
-  k_wargod: { id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '職業技能命中敵人時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
+  atk: { tier: 1, id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '職業技能傷害 +6% / 級' },
+  hp: { tier: 1, id: 'hp', group: 'player', branch: 'combat', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
+  spd: { tier: 1, id: 'spd', group: 'player', branch: 'combat', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
+  p_crit: { tier: 2, id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '職業技能暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
+  p_leech: { tier: 2, id: 'p_leech', group: 'player', branch: 'combat', name: '嗜血回復', icon: '❤️', max: 5, base: 20, step: 20, per: 2, desc: '角色親自擊殺怪物回復 +2 HP / 級' },
+  k_wargod: { tier: 3, id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '職業技能命中敵人時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
   // 🏰 防禦塔工學
-  t_dmg: { id: 't_dmg', group: 'tower', branch: 'tower', name: '精密砲台', icon: '🔧', max: 10, base: 15, step: 15, per: 0.04, desc: '所有防禦塔基礎傷害 +4% / 級' },
-  t_spd: { id: 't_spd', group: 'tower', branch: 'tower', name: '快速裝填', icon: '⚡', max: 8, base: 15, step: 15, per: 0.03, desc: '所有防禦塔攻擊速度 +3% / 級' },
-  t_rng: { id: 't_rng', group: 'tower', branch: 'tower', name: '鷹眼測距', icon: '🔭', max: 5, base: 20, step: 20, per: 0.03, desc: '所有防禦塔射程 +3% / 級' },
-  t_core: { id: 't_core', group: 'tower', branch: 'tower', name: '核心加固', icon: '💎', max: 5, base: 20, step: 20, per: 3, desc: '基地水晶最大血量 +3 / 級（多人取房內最高等級）' },
-  k_artisan: { id: 'k_artisan', group: 'tower', branch: 'tower', keystone: true, reqBranchPts: 15, name: '終極天賦・工匠大師', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '每場戰鬥開局免費多帶 1 把強化鎚' },
+  t_dmg: { tier: 1, id: 't_dmg', group: 'tower', branch: 'tower', name: '精密砲台', icon: '🔧', max: 10, base: 15, step: 15, per: 0.04, desc: '所有防禦塔基礎傷害 +4% / 級' },
+  t_spd: { tier: 1, id: 't_spd', group: 'tower', branch: 'tower', name: '快速裝填', icon: '⚡', max: 10, base: 15, step: 15, per: 0.03, desc: '所有防禦塔攻擊速度 +3% / 級' },
+  t_rng: { tier: 2, id: 't_rng', group: 'tower', branch: 'tower', name: '鷹眼測距', icon: '🔭', max: 5, base: 20, step: 20, per: 0.03, desc: '所有防禦塔射程 +3% / 級' },
+  t_core: { tier: 2, id: 't_core', group: 'tower', branch: 'tower', name: '核心加固', icon: '💎', max: 5, base: 20, step: 20, per: 3, desc: '基地水晶最大血量 +3 / 級（多人取房內最高等級）' },
+  k_artisan: { tier: 3, id: 'k_artisan', group: 'tower', branch: 'tower', keystone: true, reqBranchPts: 15, name: '終極天賦・工匠大師', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '每場戰鬥開局免費多帶 1 把強化鎚' },
   // 💰 經濟與刷寶
-  gold: { id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '💰', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
-  luck: { id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
-  e_bounty: { id: 'e_bounty', group: 'econ', branch: 'econ', name: '擊殺賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.04, desc: '擊殺怪物獲得的金幣 +4% / 級' },
-  e_refund: { id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
-  e_appraise: { id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
-  e_smith: { id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
-  k_hunter: { id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '豐收結算時 35% 機率額外獲得 1 件防禦塔裝備' },
+  gold: { tier: 1, id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '💰', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
+  luck: { tier: 1, id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
+  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '擊殺賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.04, desc: '擊殺怪物獲得的金幣 +4% / 級' },
+  e_refund: { tier: 2, id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
+  e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
+  e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
+  k_hunter: { tier: 3, id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '豐收結算時 35% 機率額外獲得 1 件防禦塔裝備' },
 };
 export const TECH_BRANCHES = {
   combat: { id: 'combat', name: '角色戰鬥', icon: '⚔️' },
@@ -1273,6 +1273,71 @@ export function techRequirementError(tree, id) {
   const b = TECH_BRANCHES[n.branch];
   return '需要「' + b.name + '」分支點滿 ' + n.reqBranchPts + ' 級才能解鎖（目前 ' + pts + '/' + n.reqBranchPts + '）';
 }
+// ---------- 全域科技樹綁定玩家等級（20261223d）：不再消耗鑽石，每升 1 級 +2 點，每升 1 級節點消耗 1 點 ----------
+export const GLOBAL_TECH_POINTS_PER_LEVEL = 2;
+export const GLOBAL_TECH_MAX_LEVEL = 50;
+export function globalTechTotalPointsForLevel(level) {
+  const lv = Math.max(1, Math.min(GLOBAL_TECH_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  return Math.max(0, (lv - 1) * GLOBAL_TECH_POINTS_PER_LEVEL);
+}
+export const GLOBAL_TECH_MAX_POINTS = globalTechTotalPointsForLevel(GLOBAL_TECH_MAX_LEVEL); // 98
+export function globalTechSpentPoints(tree) {
+  let sum = 0;
+  for (const id of Object.keys(TECH_NODES)) sum += techLevel(tree, id);
+  return sum;
+}
+export function globalTechAvailablePoints(tree, playerLevel) {
+  return Math.max(0, globalTechTotalPointsForLevel(playerLevel) - globalTechSpentPoints(tree));
+}
+export const GLOBAL_TECH_TIER_REQ_LV = { 1: 1, 2: 10, 3: 25 };
+export const GLOBAL_TECH_TIER2_BRANCH_PTS = 6;
+export const GLOBAL_TECH_TIER_NAMES = { 1: '基礎', 2: '中階', 3: '終極' };
+export function globalTechTier(id) { const n = TECH_NODES[id]; return n ? (n.tier || (n.keystone ? 3 : 1)) : 0; }
+// 本分支第 1 層（基礎）節點已投入點數
+export function getBranchTier1Points(tree, branch) {
+  let sum = 0;
+  for (const n of Object.values(TECH_NODES)) if (n.branch === branch && globalTechTier(n.id) === 1) sum += techLevel(tree, n.id);
+  return sum;
+}
+// 前後端共用：檢查某節點能否升級 1 級。回傳 { ok, error, lock, ... }
+export function checkGlobalTechUpgrade(tree, nodeId, playerLevel) {
+  const id = String(nodeId || '');
+  const n = TECH_NODES[id];
+  if (!n) return { ok: false, lock: 'unknown', error: '未知的科技項目' };
+  const lv = techLevel(tree, id);
+  const tier = globalTechTier(id);
+  const reqLv = GLOBAL_TECH_TIER_REQ_LV[tier] || 1;
+  const plv = Math.max(1, Math.floor(Number(playerLevel) || 1));
+  const total = globalTechTotalPointsForLevel(plv);
+  const spent = globalTechSpentPoints(tree);
+  const avail = Math.max(0, total - spent);
+  const b = TECH_BRANCHES[n.branch];
+  const info = { nodeId: id, level: lv, tier, reqLv, playerLevel: plv, total, spent, avail };
+  if (lv >= n.max) return { ...info, ok: false, lock: 'maxed', error: n.name + (n.keystone ? ' 已經啟用了' : ' 已經滿級了') };
+  if (plv < reqLv) return { ...info, ok: false, lock: 'level', error: '需角色 Lv.' + reqLv + ' 才能解鎖' + GLOBAL_TECH_TIER_NAMES[tier] + '節點（目前 Lv.' + plv + '）' };
+  if (tier === 2) {
+    const t1 = getBranchTier1Points(tree, n.branch);
+    if (t1 < GLOBAL_TECH_TIER2_BRANCH_PTS) return { ...info, ok: false, lock: 'branch', error: '需先在「' + b.name + '」基礎節點投入 ' + GLOBAL_TECH_TIER2_BRANCH_PTS + ' 點（目前 ' + t1 + '/' + GLOBAL_TECH_TIER2_BRANCH_PTS + '）' };
+  }
+  if (tier === 3) {
+    const pts = getBranchPoints(tree, n.branch);
+    if (pts < n.reqBranchPts) return { ...info, ok: false, lock: 'branch', error: '需要「' + b.name + '」分支點滿 ' + n.reqBranchPts + ' 級才能解鎖（目前 ' + pts + '/' + n.reqBranchPts + '）' };
+  }
+  if (avail < 1) return { ...info, ok: false, lock: 'points', error: '全域科技點不足（角色每升 1 級可獲得 ' + GLOBAL_TECH_POINTS_PER_LEVEL + ' 點）' };
+  return { ...info, ok: true, lock: null, error: null };
+}
+// 舊版鑽石花費總額（遷移退鑽用）：含殘留的舊玩家塔節點
+export function legacyTechDiamondSpent(tree) {
+  const src = tree && typeof tree === 'object' ? tree : {};
+  let sum = techRefundTotal(src);
+  for (const [id, n] of Object.entries(REMOVED_PTOWER_TECH)) {
+    if (!(id in src)) continue;
+    const lv = Math.max(0, Math.min(n.max, Math.floor(Number(src[id])) || 0));
+    for (let k = 0; k < lv; k++) sum += n.base + k * n.step;
+  }
+  return Math.max(0, Math.round(sum));
+}
+
 // 統一計算目前所有生效科技加成（前後端共用）
 export function computeTechBonuses(tree) {
   const L = (id) => techLevel(tree, id);

@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223c" />
-<link rel="stylesheet" href="/codex.css?v=20261223c" />
+<link rel="stylesheet" href="/style.css?v=20261223d" />
+<link rel="stylesheet" href="/codex.css?v=20261223d" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223c", "/audio.js": "/audio.js?v=20261223c", "/icons.js": "/icons.js?v=20261223c", "/avatar-models.js": "/avatar-models.js?v=20261223c", "/shop-3d.js": "/shop-3d.js?v=20261223c", "/shared/progression.js": "/shared/progression.js?v=20261223c", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223c", "/profile-ui.js": "/profile-ui.js?v=20261223c", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223c", "/stage-intro.js": "/stage-intro.js?v=20261223c", "/soldier-models.js": "/soldier-models.js?v=20261223c" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223d", "/audio.js": "/audio.js?v=20261223d", "/icons.js": "/icons.js?v=20261223d", "/avatar-models.js": "/avatar-models.js?v=20261223d", "/shop-3d.js": "/shop-3d.js?v=20261223d", "/shared/progression.js": "/shared/progression.js?v=20261223d", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223d", "/profile-ui.js": "/profile-ui.js?v=20261223d", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223d", "/stage-intro.js": "/stage-intro.js?v=20261223d", "/soldier-models.js": "/soldier-models.js?v=20261223d" } }
 </script>
 </head>
 <body>
@@ -203,7 +203,7 @@
       <button type="button" class="lobbyTab" data-tab="class">🎭 職業選擇</button>
       <button type="button" class="lobbyTab" data-tab="loadout">🏰 防禦塔配裝</button>
       <button type="button" class="lobbyTab" data-tab="gear">⚙️ 防禦塔裝備</button>
-      <button type="button" class="lobbyTab" data-tab="tech">🧬 全域科技樹</button>
+      <button type="button" class="lobbyTab" data-tab="tech">🧬 全域科技樹<span id="globalTechTabBadge" class="ttTabBadge hidden">0</span></button>
       <button type="button" class="lobbyTab" data-tab="tower_tech">🌲 防禦塔科技樹<span id="towerTechTabBadge" class="ttTabBadge hidden">0</span></button>
       <button type="button" class="lobbyTab" data-tab="skins">🎨 3D 櫥窗商店</button>
       <button type="button" class="lobbyTab" data-tab="shop">🎰 轉蛋與補給</button>
@@ -252,11 +252,12 @@
         <div id="gearBagGrid" class="gearBagGrid"></div>
       </div>
       <div class="lobbyPane hidden" data-pane="tech">
+        <div id="globalTechBar" class="globalTechBar"></div>
         <div class="radialLayout">
           <div id="techBranches" class="radialStage"></div>
           <aside id="techDetail" class="radialDetail"></aside>
         </div>
-        <p class="small">科技樹為永久升級，角色加成在遊戲中自動生效。已點過的舊「玩家塔」科技鑽石會自動全額退還。</p>
+        <p class="small">全域科技樹依角色等級免費配點：每升 1 級獲得 2 點科技點，Lv.50 剛好可點滿全部 98 點。角色加成在遊戲中自動生效。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="tower_tech">
         <div id="tacticalTowerTechRoot" class="tacTowerTechRoot"></div>
@@ -523,10 +524,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223c"></script>
-<script type="module" src="/mount-models.js?v=20261223c"></script>
-<script type="module" src="/crop-models.js?v=20261223c"></script>
-<script type="module" src="/game.js?v=20261223c"></script>
-<script type="module" src="/codex.js?v=20261223c"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223d"></script>
+<script type="module" src="/mount-models.js?v=20261223d"></script>
+<script type="module" src="/crop-models.js?v=20261223d"></script>
+<script type="module" src="/game.js?v=20261223d"></script>
+<script type="module" src="/codex.js?v=20261223d"></script>
 </body>
 </html>

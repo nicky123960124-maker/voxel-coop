@@ -15,6 +15,7 @@ import {
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins, normalizeAppearance,
   validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, validEquippedMount, techRefundTotal, MAX_WAVE_MOBS,
+  checkGlobalTechUpgrade, legacyTechDiamondSpent, globalTechSpentPoints,
   blockingTowerTilesOf, LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
   TOWER_UNLOCK_STAGE, isTowerUnlocked, towerUnlockText,
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, TOWER_EXCLUSIVE_TEMPLATES,
@@ -2800,9 +2801,9 @@ function guestMeta(p, msg) {
       p.diamonds -= mt.cost; p.ownedMounts.push(mt.id); p.equippedMount = mt.id;
     }
   } else if (msg.action === 'reset_tech') {
-    const refund = techRefundTotal(p.techTree);
+    const refund = globalTechSpentPoints(p.techTree);
     if (!Object.keys(p.techTree).length) return send(p.ws, { type: 'meta_rejected', reason: '目前尚未點任何科技' });
-    p.techTree = {}; p.diamonds = (p.diamonds || 0) + refund; applyTech(p, p.techTree);
+    p.techTree = {}; applyTech(p, p.techTree);
     if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
     syncPlayerTowerTech(p);
     send(p.ws, { type: 'tech_reset', refund });
@@ -2844,12 +2845,9 @@ function guestMeta(p, msg) {
     const node = TECH_NODES[String(msg.nodeId || '')];
     if (!node) return send(p.ws, { type: 'meta_rejected', reason: '未知的科技項目' });
     const lv = techLevel(p.techTree, node.id);
-    if (lv >= node.max) return send(p.ws, { type: 'meta_rejected', reason: node.name + (node.keystone ? ' 已經啟用了' : ' 已經滿級了') });
-    const reqErr = techRequirementError(p.techTree, node.id);
-    if (reqErr) return send(p.ws, { type: 'meta_rejected', reason: reqErr });
-    const cost = techCost(node.id, lv);
-    if ((p.diamonds || 0) < cost) return send(p.ws, { type: 'meta_rejected', reason: '鑽石不足（需要 ' + cost + '💎）' });
-    p.diamonds -= cost; p.techTree[node.id] = lv + 1; applyTech(p, p.techTree);
+    const chk = checkGlobalTechUpgrade(p.techTree, node.id, playerLevelFromExp(normalizePlayerExp(p.playerExp)));
+    if (!chk.ok) return send(p.ws, { type: 'meta_rejected', reason: chk.error });
+    p.techTree[node.id] = lv + 1; applyTech(p, p.techTree);
     if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
     syncPlayerTowerTech(p);
   } else {
@@ -4836,14 +4834,16 @@ async function handleAuth(req, res, mode) {
       if (acc) return json(res, 409, { ok: false, error: '這個帳號已經有人用了，請改用「登入」或換個名字' });
       const created = await db.createAccount(key, name, db.hashPassword(pw));
       if (!created) return json(res, 409, { ok: false, error: '這個帳號已經有人用了' });
+      await migrateTechToLevel(key);
       const giftNew = await ensureLoginGiftMail(key);
       return json(res, 200, { ok: true, registered: true, token: db.signToken(key), profile: profileOut(giftNew.profile || created), loginGift: giftNew.delivered });
     }
     // login
     if (!acc) return json(res, 404, { ok: false, error: '找不到這個帳號，請先按「註冊新帳號」' });
     if (!db.verifyPassword(pw, acc.passwordHash)) return json(res, 401, { ok: false, error: '密碼錯誤' });
+    const migLogin = await migrateTechToLevel(key);
     const giftLogin = await ensureLoginGiftMail(key);
-    return json(res, 200, { ok: true, registered: false, token: db.signToken(key), profile: profileOut(giftLogin.profile || acc), loginGift: giftLogin.delivered });
+    return json(res, 200, { ok: true, registered: false, token: db.signToken(key), profile: profileOut(giftLogin.profile || migLogin.profile || acc), loginGift: giftLogin.delivered, techMigrationRefund: takeTechMigNotice(key) });
   } catch (e) {
     console.error('[auth] error:', e.message);
     return json(res, 500, { ok: false, error: '伺服器資料庫暫時無法使用，請稍後再試或用訪客模式' });
@@ -4858,12 +4858,59 @@ async function handleProfile(req, res) {
     if (online && !online.metaBusy) await savePlayer(online); // 大廳顯示最新鑽石
     let acc = await db.getAccount(key);
     if (!acc) return json(res, 404, { ok: false, error: '找不到帳號' });
+    const migProf = await migrateTechToLevel(key);
+    if (migProf.profile) acc = { ...migProf.profile, passwordHash: acc.passwordHash };
     const giftProf = await ensureLoginGiftMail(key); // 記住登入的自動登入也算登入
     if (giftProf.profile) acc = { ...giftProf.profile, passwordHash: acc.passwordHash };
-    return json(res, 200, { ok: true, token: auth.replace(/^Bearer\s+/i, ''), profile: profileOut(acc), loginGift: giftProf.delivered });
+    return json(res, 200, { ok: true, token: auth.replace(/^Bearer\s+/i, ''), profile: profileOut(acc), loginGift: giftProf.delivered, techMigrationRefund: takeTechMigNotice(key) });
   } catch { return json(res, 500, { ok: false, error: '資料庫暫時無法使用' }); }
 }
 
+
+// ---------- 全域科技樹改綁玩家等級（20261223d）：老帳號一次性全額退還舊鑽石並清空舊科技樹 ----------
+const TECH_LEVEL_MIG_FLAG = 'techMigratedToLevelV1';
+const techMigNotices = new Map(); // key -> 退還鑽石數（登入時提示一次）
+async function migrateTechToLevel(key) {
+  if (!key) return { changed: false, refund: 0 };
+  try {
+    let changed = false, refund = 0;
+    const r = await serializeMeta(key, () => db.updateMeta(key, (meta) => {
+      const grants = Array.isArray(meta.mailGrants) ? [...meta.mailGrants] : [];
+      if (grants.includes(TECH_LEVEL_MIG_FLAG)) return { ok: false, error: 'already' };
+      refund = legacyTechDiamondSpent(meta.techTree);
+      meta.diamonds = Math.max(0, Math.round(meta.diamonds || 0)) + refund;
+      meta.techTree = {};
+      grants.push(TECH_LEVEL_MIG_FLAG);
+      if (refund > 0) {
+        const box = Array.isArray(meta.mailbox) ? [...meta.mailbox] : [];
+        const mid = 'tech_level_migration_v1';
+        if (!box.some((m) => m && m.id === mid)) box.unshift({
+          id: mid,
+          title: '🧬 全域科技樹改版：退還 ' + refund + ' 鑽石',
+          body: '全域科技樹已改為依角色等級免費配點（每升 1 級 +2 點，Lv.50 剛好點滿全部）。你之前花在全域科技樹的 ' + refund + ' 鑽石已全額退還到你的帳戶，舊的科技配置已重置，請用角色等級獲得的科技點重新配點。',
+          from: '系統',
+          createdAt: new Date().toISOString(),
+          claimed: true,
+          rewards: {},
+        });
+        meta.mailbox = box;
+      }
+      meta.mailGrants = grants;
+      changed = true;
+      return { ok: true };
+    }));
+    if (!changed || !r || !r.ok) return { changed: false, refund: 0 };
+    if (refund > 0) techMigNotices.set(key, refund);
+    return { changed: true, refund, profile: r.profile || null };
+  } catch (e) {
+    console.error('[tech-migrate] failed:', e.message);
+    return { changed: false, refund: 0 };
+  }
+}
+function takeTechMigNotice(key) {
+  if (!key || !techMigNotices.has(key)) return 0;
+  const v = techMigNotices.get(key); techMigNotices.delete(key); return v;
+}
 
 // ---------- 登入福利郵件：每個帳號登入時自動檢查並補發尚未領發過的活動郵件（每封每帳號限一次） ----------
 const LOGIN_GIFT_MAILS = [
@@ -4936,9 +4983,12 @@ async function handleMeta(req, res, kind) {
   if (!key) return json(res, 401, { ok: false, error: '請先登入帳號才能使用大廳（訪客的鑽石不會永久保存）' });
   const online = [...players.values()].find((q) => q.accountKey === key) || null;
   try {
+    await migrateTechToLevel(key); // 必須在 serializeMeta 之外呼叫，避免同一帳號的序列鎖互相等待
     const result = await serializeMeta(key, async () => {
       // 先把線上玩家尚未寫入的進度（含剛賣武器得到的鑽石）存檔，再以資料庫為準
       if (online) { await savePlayer(online); online.metaBusy = true; }
+      const acctForLv = await db.getAccount(key);
+      const acctPlayerLevel = playerLevelFromExp(normalizePlayerExp(acctForLv && acctForLv.playerExp));
       let outcome = null;
       const r = await db.updateMeta(key, (meta) => {
         meta.ownedSkins = normalizeOwnedSkins(meta.ownedSkins);
@@ -4990,10 +5040,9 @@ async function handleMeta(req, res, kind) {
           return { ok: true };
         }
         if (kind === 'reset_tech') {
-          const refund = techRefundTotal(meta.techTree);
-          if (refund <= 0 && !Object.keys(meta.techTree).length) { outcome = '目前尚未點任何科技'; return { ok: false, error: outcome }; }
+          const refund = globalTechSpentPoints(meta.techTree);
+          if (!Object.keys(meta.techTree).length) { outcome = '目前尚未點任何科技'; return { ok: false, error: outcome }; }
           meta.techTree = {};
-          meta.diamonds += refund;
           outcome = { action: 'reset_tech', refund };
           return { ok: true };
         }
@@ -5027,14 +5076,10 @@ async function handleMeta(req, res, kind) {
           const node = TECH_NODES[id];
           if (!node) { outcome = '未知的科技項目'; return { ok: false, error: outcome }; }
           const lv = techLevel(meta.techTree, id);
-          if (lv >= node.max) { outcome = node.name + (node.keystone ? ' 已經啟用了' : ' 已經滿級了'); return { ok: false, error: outcome }; }
-          const reqErrA = techRequirementError(meta.techTree, id);
-          if (reqErrA) { outcome = reqErrA; return { ok: false, error: outcome }; }
-          const cost = techCost(id, lv);
-          if (meta.diamonds < cost) { outcome = '鑽石不足（需要 ' + cost + '💎）'; return { ok: false, error: outcome }; }
-          meta.diamonds -= cost;
+          const chkA = checkGlobalTechUpgrade(meta.techTree, id, acctPlayerLevel);
+          if (!chkA.ok) { outcome = chkA.error; return { ok: false, error: outcome }; }
           meta.techTree[id] = lv + 1;
-          outcome = { action: 'upgrade', nodeId: id, level: lv + 1, cost };
+          outcome = { action: 'upgrade', nodeId: id, level: lv + 1, cost: 1 };
           return { ok: true };
         }
         const sid = String(body.skinId || '');
@@ -6636,6 +6681,8 @@ wss.on('connection', (ws) => {
           try {
             let acc = await db.getAccount(key);
             if (acc) {
+              const migJoin = await migrateTechToLevel(key);
+              if (migJoin.profile) acc = { ...migJoin.profile, passwordHash: acc.passwordHash };
               const giftJoin = await ensureLoginGiftMail(key);
               if (giftJoin.profile) acc = { ...giftJoin.profile, passwordHash: acc.passwordHash };
               pending.loginGiftDelivered = giftJoin.delivered;

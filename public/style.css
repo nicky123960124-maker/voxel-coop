@@ -3820,3 +3820,52 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .shop3dRight .chestCard .chestBtns button { padding: 6px 9px; font-size: 13px; }
 .shop3dRight .chestPity { margin-top: 6px; font-size: 11.5px; }
 .ctStat { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 🧬 全域科技樹綁定角色等級（20261223d） */
+.lobbyPane[data-pane="tech"] { display: flex; flex-direction: column; gap: 8px; }
+.lobbyPane[data-pane="tech"].hidden { display: none; }
+.globalTechBar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(30, 27, 75, .85), rgba(15, 23, 42, .85)); border: 1px solid rgba(148, 163, 184, .25); }
+.gtbItem { display: flex; flex-direction: column; line-height: 1.15; padding: 3px 12px; border-radius: 10px; background: rgba(255,255,255,.05); white-space: nowrap; }
+.gtbItem small { font-size: 11px; color: #cbd5e1; }
+.gtbItem b { font-size: 16px; color: #f8fafc; }
+.gtbItem b span { font-size: 12px; color: #94a3b8; font-weight: 600; }
+.gtbPts.has b { color: #fde047; text-shadow: 0 0 8px rgba(251, 191, 36, .55); }
+.gtbTiers { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; justify-content: flex-end; }
+.gtbTier { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); color: #e2e8f0; background: rgba(255,255,255,.06); white-space: nowrap; }
+.gtbTier.t1 { border-color: rgba(74, 222, 128, .55); color: #bbf7d0; }
+.gtbTier.t2 { border-color: rgba(56, 189, 248, .55); color: #bae6fd; }
+.gtbTier.t3 { border-color: rgba(251, 191, 36, .6); color: #fde68a; }
+.gtbTier.off { opacity: .55; }
+.gtbReset { flex: 0 0 auto; margin: 0 !important; padding: 7px 14px !important; white-space: nowrap; }
+.rnTier { position: absolute; top: -4px; left: -6px; font-size: 9.5px; font-weight: 900; line-height: 1; padding: 2px 4px; border-radius: 6px; background: #0f172a; border: 1px solid rgba(255,255,255,.3); color: #e2e8f0; pointer-events: none; }
+.rnBadge { position: relative; }
+.rnTier.t2 { color: #bae6fd; border-color: rgba(56,189,248,.6); }
+.rnTier.t3 { color: #fde68a; border-color: rgba(251,191,36,.7); }
+.rdTierLine { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 8px; background: rgba(255,255,255,.05); color: #e2e8f0; }
+.rdTierLine.t2 { color: #bae6fd; } .rdTierLine.t3 { color: #fde68a; } .rdTierLine.t1 { color: #bbf7d0; }
+.rdCostHint { font-size: 11.5px; color: #cbd5e1; text-align: center; }
+.rdPts { color: #fde047 !important; }
+/* 頂部資訊列改為浮在星盤上方空白處，避免壓縮星盤高度造成節點標籤重疊 */
+.lobbyPane[data-pane="tech"] { position: relative; gap: 0; }
+.globalTechBar { position: absolute; top: 5px; left: 6px; width: calc((100% - 14px) * 0.67 - 12px); z-index: 6; padding: 3px 8px; gap: 6px;
+  background: linear-gradient(135deg, rgba(30, 27, 75, .92), rgba(15, 23, 42, .92)); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.globalTechBar .gtbItem { padding: 2px 8px; }
+.globalTechBar .gtbItem b { font-size: 14px; }
+.globalTechBar .gtbTier { font-size: 10.5px; padding: 2px 6px; }
+.globalTechBar .gtbTiers { gap: 4px; }
+.globalTechBar .gtbReset { padding: 4px 9px !important; font-size: 12.5px; }
+.rnTier { top: -3px; left: -4px; font-size: 9px; padding: 1px 3px; }
+.radialDetail .rdUpBtn { font-size: 15px; }
+/* 改回文件流排版，並從分頁列間距、底部說明與空白錯誤列回收高度，讓星盤維持原本大小 */
+.lobbyPane[data-pane="tech"] { position: relative; gap: 5px; }
+.globalTechBar { position: static; width: auto; padding: 3px 8px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tech"]:not(.hidden)) .lobbyTabs { margin: 6px 0 6px; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tech"]:not(.hidden)) > #lobbyErr:empty { display: none; }
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tech"]:not(.hidden)) .lobbyFoot { margin-top: 4px; }
+.lobbyPane[data-pane="tech"] > p.small { display: none; }
+.lobbyPane[data-pane="tech"] .radialDetail { gap: 5px; }
+.lobbyPane[data-pane="tech"] .rdBig { zoom: .66; }
+.lobbyPane[data-pane="tech"] .rdTip { display: none; }
+.lobbyPane[data-pane="tech"] .rdBoxVal { font-size: 13px; line-height: 1.35; }
+.lobbyPane[data-pane="tech"] .rdUpBtn { padding: 7px; }

@@ -14,6 +14,7 @@ export const FLOOR_WAVE_BONUS = 8;        // 每清完 1 波自動補充地板�
 export const FLOOR_ORE_BONUS = 4;         // 擊破隨機金礦石額外掉落地板建材
 export const FLOOR_AIRDROP_BONUS = 5;     // 開啟空投補給箱額外附贈地板建材
 export const FLOOR_MAX_QUOTA = 120;       // 地板建材上限
+export const MAX_TOWERS = 60;             // 全隊共用防禦塔上限（只限制防禦塔，不影響鋪／拆地板）
 export const START_GOLD = 250;
 
 export const CORE_TILE = { gx: 0, gz: 0 };

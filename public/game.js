@@ -5,7 +5,7 @@ let pingLocalCdUntil = 0;
 let pingLastSent = null;
 let pingSfxOk = false;
 import {
-  WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_MAX_QUOTA, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS, setMonsterIslandPositions,
+  WORLD_SEED, TILE_SIZE, FLOOR_Y, MAX_TOWERS, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_MAX_QUOTA, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS, setMonsterIslandPositions,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
@@ -2175,6 +2175,7 @@ function syncTowers(list) {
   _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
+  updateTowerCap();
   updateBuildBar();
   if (inspectTowerId) renderTowerInspector();
 }
@@ -2884,6 +2885,26 @@ const towerRangeOf = (type, level) => {
 const towerList = () => [...towerViews.values()].map((tv) => ({ id: tv.id, x: tv.group.position.x, z: tv.group.position.z, type: tv.type, ownerId: tv.ownerId, level: tv.level }));
 const activeSlots = () => normalizeLoadout(meta.activeLoadout || meta.towerLoadout, hub.cleared);
 
+// ---------- 🏗️ 全隊防禦塔上限（MAX_TOWERS 座）顯示與防呆 ----------
+const towerCapReached = () => towerViews.size >= MAX_TOWERS;
+const TOWER_CAP_HINT = '防禦塔已達上限 ' + MAX_TOWERS + ' 座，請先按 [6] 拆塔';
+function updateTowerCap() {
+  const n = towerViews.size, left = Math.max(0, MAX_TOWERS - n);
+  const state = left <= 0 ? 'full' : left <= 5 ? 'near' : 'ok';
+  const ct = $('towerCountText');
+  if (ct) {
+    const txt = n + '/' + MAX_TOWERS;
+    if (ct.textContent !== txt) ct.textContent = txt;
+    const pill = ct.closest('.pill');
+    if (pill) { pill.classList.toggle('capNear', state === 'near'); pill.classList.toggle('capFull', state === 'full'); pill.title = '防禦塔 ' + n + '/' + MAX_TOWERS + '（全隊共用上限）'; }
+  }
+  const cap = $('towerCapInfo');
+  if (cap) {
+    const html = '🗼 防禦塔：已有 <b>' + n + '</b> 座｜剩餘 <b>' + left + '</b> 座（上限 ' + MAX_TOWERS + '）' + (state === 'full' ? '　⛔ 已滿，請先按 [6] 拆塔' : state === 'near' ? '　⚠️ 快滿了' : '');
+    if (cap.dataset.sig !== html) { cap.innerHTML = html; cap.dataset.sig = html; }
+    cap.classList.toggle('near', state === 'near'); cap.classList.toggle('full', state === 'full');
+  }
+}
 function setBuildMode(on) {
   if (on && hub.phase !== 'combat') { showMsg('主城安全島不能建造，請先面向中央 💎 核心按 [E] 選擇關卡出征'); on = false; }
   buildMode = on;
@@ -2897,6 +2918,7 @@ function setBuildMode(on) {
   $('buildBar').classList.toggle('on', on);
   document.body.classList.toggle('buildOn', on);
   $('crosshair').classList.toggle('build', on);
+  updateTowerCap();
   updateBuildBar();
 }
 function updateBuildBar() {
@@ -2919,6 +2941,7 @@ function updateBuildBar() {
           if (pr && pr.textContent !== '$' + cost) pr.textContent = '$' + cost;
           btn.classList.toggle('poor', me.gold < cost);
       }
+      btn.classList.toggle('capFull', towerCapReached());
     }
     const t = btn.dataset.build;
     btn.classList.toggle('sel', buildMode && buildType === t);
@@ -3083,6 +3106,8 @@ function updateGhostCore() {
       }
     }
   }
+  if (towerCapReached()) { ghostValid = false; ghostRejectReason = TOWER_CAP_HINT; }
+  if (towerCapReached()) ghostMat.opacity = 0.72; // 滿額時紅色預覽更明顯
   setBuildRejectHint(ghostRejectReason);
   ghostAutoFloor = autoFloor;
   ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
@@ -3206,6 +3231,7 @@ function tryPlace(quiet = false) {
     audio.playSfx('placeTile');
     return;
   }
+  if (towerCapReached()) { audio.playSfx('buildReject'); warn(TOWER_CAP_HINT); return; }
   if (!ghostValid) {
     warn(ghostRejectReason || (me.gold < getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) ? '金幣不足（需要 ' + getTowerCost(buildType, towerList().filter((t) => t.ownerId === me.id)) + 'G）' : '這裡不能建造（請蓋在地板上或緊鄰小島的空位、不能蓋核心，也不能完全封死怪物路線）'));
     return;

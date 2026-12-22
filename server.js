@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
+  WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
@@ -700,7 +700,7 @@ function gameInfo() {
     allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), paths: game.islandPaths, previewPaths: computePreviewPaths(),
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
-    coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
+    coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: MAX_TOWERS, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
     ...phaseInfo(), ...mapInfo(),
@@ -2753,6 +2753,8 @@ function placeTower(p, msg) {
   if (type === 'player_tower') return reject('玩家塔已取消，請改用大廳配裝攜帶的 3 座防禦塔');
   if (!def) return reject('未知的砲台');
   if (game.gameover) return reject('遊戲已結束');
+  // 全隊共用防禦塔上限：任何玩家、任何塔種，滿額一律拒絕（拆塔後立即釋放名額）
+  if (towers.length >= MAX_TOWERS) return reject('防禦塔已達全隊上限 ' + MAX_TOWERS + ' 座，請先按 [6] 拆塔騰出空位');
   const locked = towerLockedReason(p, type);
   if (locked) return reject(locked);
   const allowed = normalizeLoadout(p.activeLoadout, p.clearedStages);
@@ -6102,7 +6104,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ phase: game.phase, stage: game.stage, biome: game.biome, playerCount: players.size, mobCount: mobs.length, seed: SEED, crystalState: game.crystalState, difficulty: game.difficulty, coreHp: game.coreHp, towerCount: towers.length, tileCount: game.playerTiles.size }));
+    res.end(JSON.stringify({ phase: game.phase, stage: game.stage, biome: game.biome, playerCount: players.size, mobCount: mobs.length, seed: SEED, crystalState: game.crystalState, difficulty: game.difficulty, coreHp: game.coreHp, towerCount: towers.length, maxTowers: MAX_TOWERS, tileCount: game.playerTiles.size }));
     return;
   }
   if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }

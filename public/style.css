@@ -3018,3 +3018,21 @@ body.stageIntroActive #stageSideHud { display: none; }
 #buildBonusPreview .bb-oc { color: #fde047; border: 1.5px solid #facc15; text-shadow: 0 0 8px rgba(250, 204, 21, .6); }
 #buildBonusPreview .bb-hl { color: #67e8f9; border: 1.5px solid #22d3ee; text-shadow: 0 0 8px rgba(34, 211, 238, .6); }
 #buildBonusPreview .bb-ore { color: #fcd34d; border: 1.5px solid #f59e0b; text-shadow: 0 0 8px rgba(245, 158, 11, .6); }
+
+/* 🏗️ 全隊防禦塔上限 60 座：建造模式膠囊＋右上角 X/60＋塔槽位已滿 */
+#towerCapInfo { position: fixed; left: 50%; bottom: calc(118px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: none; padding: 6px 16px; border-radius: 999px; font-size: 15px; font-weight: 700; white-space: nowrap; pointer-events: none; z-index: 15;
+  color: #cffafe; background: rgba(8, 47, 73, 0.82); border: 1.5px solid rgba(34, 211, 238, .75); box-shadow: 0 4px 14px rgba(0,0,0,.45), 0 0 12px rgba(34, 211, 238, .25); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+#towerCapInfo b { color: #67e8f9; font-size: 17px; font-variant-numeric: tabular-nums; padding: 0 1px; }
+body.buildOn #towerCapInfo { display: block; }
+#towerCapInfo.near { color: #ffedd5; background: rgba(67, 32, 6, 0.86); border-color: #fb923c; box-shadow: 0 4px 14px rgba(0,0,0,.45), 0 0 14px rgba(251, 146, 60, .45); }
+#towerCapInfo.near b { color: #fdba74; }
+#towerCapInfo.full { color: #fee2e2; background: rgba(69, 10, 10, 0.9); border-color: #ef4444; box-shadow: 0 4px 14px rgba(0,0,0,.45), 0 0 16px rgba(239, 68, 68, .55); }
+#towerCapInfo.full b { color: #fca5a5; }
+.statPills .pill.capNear { border-color: #fb923c; background: rgba(124, 45, 18, .6); }
+.statPills .pill.capNear b { color: #fdba74; }
+.statPills .pill.capFull { border-color: #ef4444; background: rgba(127, 29, 29, .65); }
+.statPills .pill.capFull b { color: #fca5a5; }
+.bslot.capFull { opacity: .55; border-color: rgba(239, 68, 68, .75); }
+.bslot.capFull .slotIco { filter: grayscale(.8); }
+.bslot.capFull::after { content: '已滿'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 1px 6px; border-radius: 6px; font-size: 12px; font-weight: 900; color: #fff; background: rgba(220, 38, 38, .92); border: 1px solid #fecaca; box-shadow: 0 1px 4px rgba(0,0,0,.5); pointer-events: none; z-index: 2; }
+body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)); }

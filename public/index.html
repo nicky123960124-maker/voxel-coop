@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261222n" />
-<link rel="stylesheet" href="/codex.css?v=20261222n" />
+<link rel="stylesheet" href="/style.css?v=20261222o" />
+<link rel="stylesheet" href="/codex.css?v=20261222o" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222n", "/audio.js": "/audio.js?v=20261222n", "/icons.js": "/icons.js?v=20261222n", "/avatar-models.js": "/avatar-models.js?v=20261222n", "/shop-3d.js": "/shop-3d.js?v=20261222n", "/shared/progression.js": "/shared/progression.js?v=20261222n", "/profile-ui.js": "/profile-ui.js?v=20261222n", "/stage-intro.js": "/stage-intro.js?v=20261222n", "/soldier-models.js": "/soldier-models.js?v=20261222n" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261222o", "/audio.js": "/audio.js?v=20261222o", "/icons.js": "/icons.js?v=20261222o", "/avatar-models.js": "/avatar-models.js?v=20261222o", "/shop-3d.js": "/shop-3d.js?v=20261222o", "/shared/progression.js": "/shared/progression.js?v=20261222o", "/profile-ui.js": "/profile-ui.js?v=20261222o", "/stage-intro.js": "/stage-intro.js?v=20261222o", "/soldier-models.js": "/soldier-models.js?v=20261222o" } }
 </script>
 </head>
 <body>
@@ -54,7 +54,7 @@
     <div class="statPills">
       <span class="pill" title="擊殺"><span class="hudIco" data-ico="skull"></span><b id="killsText">0</b></span>
       <span class="pill" title="在線"><span class="hudIco" data-ico="players"></span><b id="onlineText">1</b></span>
-      <span class="pill" title="砲台"><span class="hudIco" data-ico="turret"></span><b id="towerCountText">0</b></span>
+      <span class="pill" title="砲台"><span class="hudIco" data-ico="turret"></span><b id="towerCountText">0/60</b></span>
     </div>
     <div class="statPills sub">
       <span class="pill pingPill"><span class="pingDot"></span><span id="pingBadge">Ping --</span></span>
@@ -99,6 +99,8 @@
     </button>
   </div>
 
+  <!-- 建造模式：全隊防禦塔上限「已有／剩餘」膠囊 -->
+  <div id="towerCapInfo" class="towerCapInfo"></div>
   <!-- 建造快捷列 -->
   <div id="buildBar" class="panel buildbar">
     <button class="slot bslot" type="button" data-slot="0" data-build="mg" title="機槍塔"><kbd>1</kbd><span class="slotIco" data-ico="turret"></span><span class="slotStat price" data-price="slot0">$100</span></button>
@@ -477,10 +479,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261222n"></script>
-<script type="module" src="/mount-models.js?v=20261222n"></script>
-<script type="module" src="/crop-models.js?v=20261222n"></script>
-<script type="module" src="/game.js?v=20261222n"></script>
-<script type="module" src="/codex.js?v=20261222n"></script>
+<script type="module" src="/tower-branch-models.js?v=20261222o"></script>
+<script type="module" src="/mount-models.js?v=20261222o"></script>
+<script type="module" src="/crop-models.js?v=20261222o"></script>
+<script type="module" src="/game.js?v=20261222o"></script>
+<script type="module" src="/codex.js?v=20261222o"></script>
 </body>
 </html>

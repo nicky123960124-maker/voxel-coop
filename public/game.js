@@ -4405,7 +4405,7 @@ function handle(m) {
       if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
       if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
       applyMeta({ towerGearBag: m.towerGearBag, towerGearEquipped: m.towerGearEquipped, clearedStages: m.clearedStages, supplyBuffs: m.supplyBuffs });
-      applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
+      applyMeta({ diamonds: m.diamonds, techTree: m.techTree, skin: m.skin, ownedSkins: m.ownedSkins, appearance: m.appearance, towerLoadout: m.towerLoadout, activeLoadout: m.activeLoadout, maxHp: m.maxHp, moveSpeedMult: m.moveSpeedMult });
       if (m.soldiers) syncSoldiers(m.soldiers);
       if (self) buildPlayerMesh(avatar, self.skin || meta.skin, self.appearance || meta.appearance);
       audio.preloadBossBgm();
@@ -5937,6 +5937,7 @@ function renderCustomizerPane() {
   const swatches = (field, list) => list.map((hex) => '<button type="button" class="custSwatch' + (d[field].toLowerCase() === hex.toLowerCase() ? ' active' : '') + '" data-custfield="' + field + '" data-custval="' + hex + '" style="background:' + hex + '" title="' + hex + '"></button>').join('');
   root.innerHTML = ''
     + '<div class="custActions"><button type="button" class="custSaveBtn" id="custSaveBtn"' + (lobbyBusy ? ' disabled' : '') + '>💾 儲存並套用外觀（免費）</button><button type="button" class="custRandBtn" id="custRandBtn">🎲 隨機搭配</button></div>'
+    + (validSkin(meta.skin) !== 'default' ? '<div class="custSkinWarn">🎭 目前穿著「' + esc((SKINS[validSkin(meta.skin)] || {}).name || '') + '」立體造型，按下儲存後會自動換回「探險家」，讓捏好的外形完整顯示</div>' : '')
     + '<div class="custSection"><div class="custLabel"><span>💇 髮型</span><span>免費</span></div><div class="custPills">' + pills('hairStyle', APPEARANCE_HAIR_STYLES) + '</div></div>'
     + '<div class="custSection"><div class="custLabel"><span>😊 五官表情</span></div><div class="custPills">' + pills('face', APPEARANCE_FACES) + '</div></div>'
     + '<div class="custSection"><div class="custLabel"><span>👑 頭飾</span></div><div class="custPills">' + pills('headwear', APPEARANCE_HEADWEAR) + '</div></div>'
@@ -9237,8 +9238,17 @@ lobbyEl.addEventListener('click', (e) => {
   if (e.target.closest('#custSaveBtn')) {
     const ap = normalizeAppearance(customDraft || meta.appearance);
     meta.appearance = ap;
-    if (avatar) buildPlayerMesh(avatar, meta.skin, ap);
-    lobbyAction('appearance', { appearance: ap });
+    // 🎭 其他立體造型會蓋住捏外形（頭飾／服裝配色），套用時自動換回「探險家」，確保場內立刻看得到捏好的外形
+    const switchedFrom = validSkin(meta.skin) !== 'default' ? (SKINS[validSkin(meta.skin)]?.name || meta.skin) : '';
+    if (switchedFrom) meta.skin = 'default';
+    previewSkinId = 'default';
+    if (avatar) buildPlayerMesh(avatar, 'default', ap);
+    (async () => {
+      if (switchedFrom) await lobbyAction('skin', { skinId: 'default', action: 'equip' });
+      await lobbyAction('appearance', { appearance: ap });
+      if (switchedFrom) showToast('🎭 已自動換回「探險家」造型，讓捏好的外形完整顯示在角色上（原造型「' + switchedFrom + '」仍保留在收藏中）', 4.5);
+      else showToast('✨ 已儲存並套用捏好的外形', 2.5);
+    })();
     return;
   }
   const trySk = e.target.closest('[data-tryskin]');

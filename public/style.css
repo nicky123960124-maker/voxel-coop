@@ -3869,3 +3869,4 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .lobbyPane[data-pane="tech"] .rdTip { display: none; }
 .lobbyPane[data-pane="tech"] .rdBoxVal { font-size: 13px; line-height: 1.35; }
 .lobbyPane[data-pane="tech"] .rdUpBtn { padding: 7px; }
+.custSkinWarn { margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; border: 1px solid #facc15; background: rgba(250, 204, 21, 0.12); color: #fde68a; font-size: 12px; font-weight: 700; line-height: 1.4; }

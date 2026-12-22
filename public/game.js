@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+// 📍 Ping 狀態提前宣告：模組載入期間若已開始遊戲迴圈也不會踩到 TDZ
+const pingMarkers = new Map();
+let pingLocalCdUntil = 0;
+let pingLastSent = null;
+let pingSfxOk = false;
 import {
   WORLD_SEED, TILE_SIZE, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_MAX_QUOTA, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS, setMonsterIslandPositions,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
@@ -2813,6 +2818,8 @@ function updateEnvironment(dt, t) {
   updateWeather(dt, t);
   updateHubVisuals(dt, t);
   if (window.__cropReady) { updateCrop(dt, t); updateHarvestFx(dt); }
+  updatePingMarkers(dt);
+  if (typeof positionStageSideHud === 'function') positionStageSideHud();
   for (const c of clouds) {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > 180) c.position.x = -180;
@@ -3270,6 +3277,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
 let mouseLeftHeld = false, mouseRightHeld = false;
 // 建造模式：按住左鍵連續鋪設地板 / 連續拆除地板（蓋塔、拆塔維持單次點擊）
 let buildHold = false, buildHoldKey = '', buildHoldAt = 0;
@@ -3288,6 +3296,7 @@ function buildHoldTick() {
 }
 function clearHeldButtons() { mouseLeftHeld = false; mouseRightHeld = false; buildHold = false; }
 canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1) { e.preventDefault(); trySendPing(e); return; }
   if (!me.id || !locked || invOpen || settingsOpen || inspectTowerId || playerProfileOpen || tradeOpen) return;
   if (buildMode) {
     if (e.button === 0) {
@@ -4245,7 +4254,7 @@ function handle(m) {
       for (const mb of m.mobs) upsertMob(mb);
       applyGame(m);
       if (m.crystalState === 'shattered') setMonsterCrystalVisible(false);
-      if (accountInfo && !reconnecting) showMsg('歡迎，' + accountInfo.username + '！最高波數 ' + accountInfo.bestWave + ' · 最高傷害 ' + Number(accountInfo.bestDamage).toLocaleString());
+      if (accountInfo && !reconnecting) showMsg('歡迎，' + accountInfo.username + '！最高波數 ' + accountInfo.bestWave + ' · 最高傷害 ' + Number(accountInfo.bestDamage).toLocaleString(), 2800, true);
       // 預設面向東方，看向怪物水晶
       camYaw = -Math.PI / 2;
       if (params.has('camYaw')) camYaw = Number(params.get('camYaw'));
@@ -4607,6 +4616,7 @@ function handle(m) {
     case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
     case 'launch_cancelled': applyGame(m); showMsg('✖ ' + (m.byName || '玩家') + ' 取消了出征'); break;
     case 'map_state': { applyGame(m); break; }
+    case 'ping_marker': { spawnPingMarker(m); break; }
     case 'ruins_gate_changed': { applyGame(m); showMapBanner('🗿 引流閘門：' + esc(m.label || '') + '<small>' + esc(m.byName || '') + ' 切換</small>', 'ruins'); audio.playSfx && audio.playSfx('click'); break; }
     case 'ruins_gate_rejected': { showMsg('⚠️ ' + (m.reason || '無法切換引流閘門')); break; }
     case 'storm_event': { applyMapState(m); if (m.active) showMapBanner('⚡ 雷暴超頻！<small>避雷柱周圍 4 格內防禦塔攻速 +35%・小心高速電能突襲怪</small>', 'storm', 4500); else showMapBanner('⚡ 雷暴平息', 'storm', 2200); break; }
@@ -5418,7 +5428,8 @@ function upsertMob(m) {
 
 // ---------------- HUD ----------------
 let msgTimer = 0;
-function showMsg(t) { $('msg').textContent = t; clearTimeout(msgTimer); msgTimer = setTimeout(() => { $('msg').textContent = ''; }, 2500); }
+function showMsg(t, ms = 2500, welcome = false) { const el = $('msg'); el.textContent = t; el.classList.remove('welcomeMsg', 'msgOut'); void el.offsetWidth; el.classList.toggle('welcomeMsg', !!welcome); clearTimeout(msgTimer); clearTimeout(msgFadeTimer); if (welcome) msgFadeTimer = setTimeout(() => el.classList.add('msgOut'), Math.max(0, ms - 600)); msgTimer = setTimeout(() => { el.textContent = ''; el.classList.remove('welcomeMsg', 'msgOut'); }, ms); }
+let msgFadeTimer = 0;
 function updateHud() {
   const mx = me.maxHp || 100;
   $('hpFill').style.width = Math.max(0, Math.min(100, me.hp / mx * 100)) + '%';
@@ -9189,6 +9200,10 @@ $('hubClassBtn')?.addEventListener('mousedown', (e) => e.stopPropagation());
 // ==================== 🌱 難度種子土坑 / 作物成長 / 豐收慶典（T-78）====================
 const cropState = { seedId: null, cropStage: 0, beanMilestone: 0, endlessEnded: false, harvestClaims: {}, info: null };
 let cropRoot = null, cropPit = null, cropModel = null, cropLabel = null;
+// 🏷️ 種子招牌瘦身：縮小到原本一半以下，且只有玩家靠近中央沃土土坑（≤ 5.5 格）時才淡入
+const CROP_LABEL_SCALE = { x: 2.2, y: 0.56 };
+const CROP_LABEL_NEAR = 5.5 * TILE_SIZE;
+let cropLabelFade = 0;
 let cropModelKey = '';
 let cropPromptSig = '';
 const cropInStage = () => hub.phase === 'combat' || hub.phase === 'harvest' || hub.phase === 'victory' || hub.phase === 'gameover';
@@ -9217,7 +9232,8 @@ function ensureCropRoot() {
   cropPit = window.CropModels.buildPit();
   cropRoot.add(cropPit);
   cropLabel = makeCapsuleLabel('🌱 按 [E] 種下難度種子', '#fef08a');
-  cropLabel.position.y = 3.2; cropLabel.scale.set(4.6, 1.2, 1);
+  cropLabel.position.y = 3.2; cropLabel.scale.set(CROP_LABEL_SCALE.x, CROP_LABEL_SCALE.y, 1);
+  cropLabel.material.opacity = 0; cropLabel.visible = false;
   cropRoot.add(cropLabel);
   cropRoot.visible = false;
   scene.add(cropRoot);
@@ -9243,6 +9259,7 @@ function setCropLabel(text) {
   if (!cropLabel || cropLabel.userData.text === text) return;
   const nl = makeCapsuleLabel(text, '#fef08a');
   nl.position.copy(cropLabel.position); nl.scale.copy(cropLabel.scale);
+  nl.material.opacity = cropLabel.material.opacity; nl.visible = cropLabel.visible;
   nl.userData.text = text;
   cropRoot.remove(cropLabel); disposeSprite(cropLabel);
   cropLabel = nl; cropRoot.add(nl);
@@ -9337,7 +9354,16 @@ function updateCrop(dt, t) {
     const age = (performance.now() - (cropModel.userData.born || 0)) / 1000;
     if (age < 0.6) { const k = age / 0.6; cropModel.scale.setScalar(0.3 + 0.7 * k + Math.sin(k * Math.PI) * 0.15); } else cropModel.scale.setScalar(1);
   }
-  if (cropLabel) cropLabel.position.y = (cropState.cropStage >= 4 ? 11.5 : cropState.cropStage >= 2 ? 6.2 : 3.2) + Math.sin(t * 2) * 0.1;
+  if (cropLabel) {
+    cropLabel.position.y = (cropState.cropStage >= 4 ? 11.5 : cropState.cropStage >= 2 ? 6.2 : 3.2) + Math.sin(t * 2) * 0.1;
+    const dCore = me.pos ? Math.hypot(me.pos.x - CORE_POS.x, me.pos.z - CORE_POS.z) : Infinity;
+    const want = dCore <= CROP_LABEL_NEAR ? 1 : 0;
+    cropLabelFade += (want - cropLabelFade) * Math.min(1, dt * 7);
+    if (want === 0 && cropLabelFade < 0.02) cropLabelFade = 0;
+    if (want === 1 && cropLabelFade > 0.98) cropLabelFade = 1;
+    cropLabel.material.opacity = cropLabelFade;
+    cropLabel.visible = cropLabelFade > 0.01;
+  }
   updateCropPrompt();
 }
 const cropGuideMats = new Map();
@@ -10022,6 +10048,9 @@ function ensureMapDom() {
   }
   let b = $('mapBanner');
   if (!b) { b = document.createElement('div'); b.id = 'mapBanner'; b.className = 'hidden'; document.body.appendChild(b); }
+  // 🧹 主打掉落＋隨機地形格統計移到左上資源面板正下方，減輕正上方中央堆疊
+  let sd = $('stageSideHud');
+  if (!sd) { sd = document.createElement('div'); sd.id = 'stageSideHud'; document.body.appendChild(sd); }
   return d;
 }
 let mapBannerTimer = 0;
@@ -10036,12 +10065,15 @@ function updateMapHud() {
   const d = ensureMapDom();
   const inStage = hub.phase !== 'hub' && hub.phase !== 'launching' && !!hub.stage;
   d.classList.toggle('hidden', !inStage);
+  const sd = $('stageSideHud');
+  sd.classList.toggle('hidden', !inStage);
   const sp = $('diffBanner');
   document.body.classList.toggle('preCombatHud', !!(inStage && sp && !sp.classList.contains('hidden')));
   if (!inStage) return;
   let h = '';
+  let side = '';
   const ft = featuredDropText(hub.stage);
-  if (ft) h += '<div class="mapPill dropPill">🎯 ' + esc(ft) + '</div>';
+  if (ft) side += '<div class="mapPill dropPill" id="stageDropPill" title="主打掉落">🎯 ' + esc(ft) + '</div>';
 
   // 🎲 本場隨機特殊地形格摘要
   const ocN = (mapState.overclockTiles || []).length;
@@ -10049,7 +10081,7 @@ function updateMapHud() {
   const cuN = (mapState.curseTiles || []).length;
   const oreN = (mapState.goldOres || []).length;
   if (ocN + hlN + cuN + oreN > 0) {
-    h += '<div class="mapPill randTerrainPill">⚡超頻×' + ocN + ' · ⛰️高地×' + hlN + ' · 🔮沼澤×' + cuN + ' · 💎金礦×' + oreN + '</div>';
+    side += '<div class="mapPill randTerrainPill" id="randomTerrainHud" title="本場隨機特殊地形格">⚡超頻×' + ocN + ' · ⛰️高地×' + hlN + ' · 🔮沼澤×' + cuN + ' · 💎金礦×' + oreN + '</div>';
   }
 
   // 🌩️ 當前突發天氣
@@ -10082,6 +10114,18 @@ function updateMapHud() {
     h += '<div class="mapPill lanternPill">🕯️ 驅魔提燈：光圈內怪物受傷 +25%</div>';
   }
   d.innerHTML = h;
+  if (sd.innerHTML !== side) sd.innerHTML = side;
+  positionStageSideHud();
+}
+// 側欄貼在左上資源面板正下方（面板高度會隨地板配額列變動）
+function positionStageSideHud() {
+  const sd = $('stageSideHud');
+  const tl = document.querySelector('#hud .top-left');
+  if (!sd || !tl) return;
+  const hudHidden = !!($('hud') && $('hud').classList.contains('hidden')) || !!($('lobby') && !$('lobby').classList.contains('hidden'));
+  sd.classList.toggle('hudHidden', !!hudHidden);
+  const r = tl.getBoundingClientRect();
+  if (r.height > 0) { sd.style.top = Math.round(r.bottom + 8) + 'px'; sd.style.left = Math.round(r.left) + 'px'; }
 }
 // 每秒刷新突發天氣／空投強化倒數膠囊
 setInterval(() => {
@@ -10089,3 +10133,119 @@ setInterval(() => {
     updateMapHud();
   }
 }, 1000);
+
+// ==================== 📍 多人連線滑鼠中鍵地面快速標記（Ping）====================
+function pingRayPoint(e) {
+  // 鎖定準心模式：用畫面中央；自由游標模式：用滑鼠游標位置
+  let ndc = new THREE.Vector2(0, 0);
+  if (!locked && e && Number.isFinite(e.clientX)) {
+    const r = canvas.getBoundingClientRect();
+    ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+  raycaster.setFromCamera(ndc, camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  let groundT = Infinity, ground = null;
+  if (d.y < -0.005) {
+    const t = (FLOOR_Y - o.y) / d.y;
+    if (t > 0 && t < 140) { groundT = t; ground = o.clone().addScaledVector(d, t); }
+  }
+  let best = null, bestT = groundT;
+  const probe = (px, py, pz, rad, hgt, tag) => {
+    let hitT = -1;
+    for (let t = 0.3; t < Math.min(bestT, 120); t += 0.2) {
+      const q = o.clone().addScaledVector(d, t);
+      if (q.y >= py - 0.6 && q.y <= py + hgt && Math.hypot(q.x - px, q.z - pz) < rad) { hitT = t; break; }
+    }
+    if (hitT >= 0 && hitT < bestT) { bestT = hitT; best = { x: px, y: py, z: pz, tag }; }
+  };
+  for (const mv of mobViews.values()) { if (mv.alive === false) continue; const p = mv.group.position; probe(p.x, p.y, p.z, mv.boss ? 2.2 : 1.0, mv.boss ? 5 : 2.6, 'mob'); }
+  for (const tv of towerViews.values()) { const p = tv.group.position; probe(p.x, p.y, p.z, 1.2, 3.2, 'tower'); }
+  for (const v of monsterCrystalViews.values()) { if (!v.root.visible) continue; const p = v.root.position; probe(p.x, FLOOR_Y, p.z, 2.2, 7, 'crystal'); }
+  if (best) return best;
+  if (ground) return { x: ground.x, y: FLOOR_Y, z: ground.z, tag: 'ground' };
+  return null;
+}
+function trySendPing(e) {
+  if (!me.id || !ws || ws.readyState !== 1) return;
+  if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || tradeOpen || seedPanelOpen) return;
+  const now = performance.now();
+  if (now < pingLocalCdUntil) return;
+  const hit = pingRayPoint(e);
+  if (!hit) return;
+  pingLocalCdUntil = now + 850;
+  pingLastSent = { ...hit, at: Date.now() };
+  send({ type: 'ping_marker', x: +hit.x.toFixed(2), y: +hit.y.toFixed(2), z: +hit.z.toFixed(2) });
+}
+function makePingLabel(text, color) {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 80;
+  const g = c.getContext('2d');
+  let fs = 34; g.font = 'bold ' + fs + 'px "Microsoft JhengHei", sans-serif';
+  let tw = g.measureText(text).width;
+  while (tw > 270 && fs > 16) { fs -= 2; g.font = 'bold ' + fs + 'px "Microsoft JhengHei", sans-serif'; tw = g.measureText(text).width; }
+  const h = 58, w = Math.min(312, Math.max(90, tw + 36));
+  const x = (320 - w) / 2, y = (80 - h) / 2, r = h / 2;
+  g.beginPath(); g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+  g.lineTo(x + r, y + h); g.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5); g.closePath();
+  g.fillStyle = 'rgba(6, 20, 36, 0.82)'; g.fill();
+  g.lineWidth = 4; g.strokeStyle = color || '#fde047'; g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(text, 160, 41);
+  g.fillStyle = '#fef9c3'; g.fillText(text, 160, 41);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.renderOrder = 30; sp.scale.set(4.0, 1.0, 1);
+  return sp;
+}
+function disposePingMarker(pm) {
+  scene.remove(pm.group);
+  pm.group.traverse((o) => { if (o.isMesh || o.isSprite) { if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } if (o.geometry && !o.isSprite) o.geometry.dispose(); } });
+}
+function spawnPingMarker(m) {
+  if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+  for (const [id, pm] of pingMarkers) if (pm.senderId === m.senderId) { disposePingMarker(pm); pingMarkers.delete(id); }
+  while (pingMarkers.size >= 8) { const k = pingMarkers.keys().next().value; disposePingMarker(pingMarkers.get(k)); pingMarkers.delete(k); }
+  const col = new THREE.Color(m.color || '#22d3ee');
+  const grp = new THREE.Group();
+  const gy = Number.isFinite(m.y) ? m.y : FLOOR_Y;
+  grp.position.set(m.x, gy, m.z);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.5, 5.6, 12, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 2.8; grp.add(beam);
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 5.9, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.95, depthWrite: false }));
+  core.position.y = 2.95; grp.add(core);
+  const rings = [];
+  for (let i = 0; i < 2; i++) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 36), new THREE.MeshBasicMaterial({ color: i ? 0xfde047 : col, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.12 + i * 0.02; ring.renderOrder = 25; grp.add(ring); rings.push(ring);
+  }
+  const base = new THREE.Mesh(new THREE.CircleGeometry(0.7, 28), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false }));
+  base.rotation.x = -Math.PI / 2; base.position.y = 0.06; grp.add(base);
+  const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+  diamond.position.y = 6.0; grp.add(diamond);
+  const label = makePingLabel(m.label || ('📍 ' + (m.senderName || '玩家')), m.color);
+  label.position.y = 3.4; grp.add(label);
+  scene.add(grp);
+  pingMarkers.set(m.id, { group: grp, beam, core, rings, base, diamond, label, born: performance.now(), senderId: m.senderId, labelText: m.label });
+  if (audio && audio.playSfx) pingSfxOk = audio.playSfx('pingMarker') || pingSfxOk;
+}
+function updatePingMarkers(dt) {
+  if (!pingMarkers.size) return;
+  const now = performance.now();
+  for (const [id, pm] of pingMarkers) {
+    const age = (now - pm.born) / 1000;
+    if (age >= 4.5) { disposePingMarker(pm); pingMarkers.delete(id); continue; }
+    const fade = age > 3.7 ? Math.max(0, 1 - (age - 3.7) / 0.8) : 1;
+    const pop = age < 0.25 ? 0.4 + 0.6 * (age / 0.25) : 1;
+    pm.beam.material.opacity = 0.72 * fade; pm.core.material.opacity = 0.95 * fade;
+    pm.beam.scale.set(pop, 1, pop);
+    pm.rings.forEach((rg, i) => {
+      const ph = ((age * 0.9) + i * 0.5) % 1;
+      const k = 0.6 + ph * 2.2; rg.scale.set(k, k, 1);
+      rg.material.opacity = 0.95 * (1 - ph) * fade;
+    });
+    pm.base.material.opacity = 0.35 * fade;
+    pm.diamond.rotation.y += dt * 2.5;
+    pm.diamond.position.y = 6.0 + Math.sin(age * 4) * 0.15;
+    pm.label.material.opacity = fade;
+    pm.label.position.y = 3.4 + Math.sin(age * 3) * 0.1;
+  }
+}

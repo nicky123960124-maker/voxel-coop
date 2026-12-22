@@ -665,12 +665,19 @@ const SFX = {
     tone({ type: 'sine', freq: 659.25, t: t + 0.055, dur: 0.12, vol: 0.2 });
     tone({ type: 'sine', freq: 783.99, t: t + 0.11, dur: 0.15, vol: 0.16 });
   },
+  // 📍 戰術標記：清脆雙音提示（上行五度）
+  pingMarker(t) {
+    tone({ type: 'sine', freq: 1318.5, t, dur: 0.09, vol: 0.26 });
+    tone({ type: 'triangle', freq: 1318.5, t, dur: 0.07, vol: 0.08 });
+    tone({ type: 'sine', freq: 1975.5, t: t + 0.085, dur: 0.2, vol: 0.24 });
+    tone({ type: 'triangle', freq: 2637, t: t + 0.09, dur: 0.12, vol: 0.06 });
+  },
   buildReject(t) {
     tone({ type: 'sawtooth', freq: 170, t, dur: 0.09, vol: 0.18, slideTo: 120 });
     tone({ type: 'sawtooth', freq: 130, t: t + 0.085, dur: 0.11, vol: 0.16, slideTo: 95 });
   },
 };
-const THROTTLE = { quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {

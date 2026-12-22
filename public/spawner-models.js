@@ -6,8 +6,10 @@ const matCache = new Map();
 function lam(c) { let m = matCache.get('l' + c); if (!m) { m = new THREE.MeshLambertMaterial({ color: c }); matCache.set('l' + c, m); } return m; }
 function em(c, ei = 0.9) { const k = 'e' + c + '_' + ei; let m = matCache.get(k); if (!m) { m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: ei }); matCache.set(k, m); } return m; }
 function bx(w, h, d, mat, x, y, z) { const m = new THREE.Mesh(boxGeo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); return m; }
-const v = (w, h, d, c, x, y, z) => bx(w, h, d, lam(c), x, y, z);
-const e = (w, h, d, c, x, y, z, ei) => bx(w, h, d, em(c, ei), x, y, z);
+// 積木零件預設自動掛到目前建模中的怪物群組（呼叫端若再指定父節點，會自動改掛過去）
+let autoParent = null;
+const v = (w, h, d, c, x, y, z) => { const m = bx(w, h, d, lam(c), x, y, z); if (autoParent) autoParent.add(m); return m; };
+const e = (w, h, d, c, x, y, z, ei) => { const m = bx(w, h, d, em(c, ei), x, y, z); if (autoParent) autoParent.add(m); return m; };
 
 function cloudPuff(scale = 1, c = 0xf8fafc) {
   const g = new THREE.Group();
@@ -139,118 +141,142 @@ export function animateSpawnerModel(root, dt, elapsed, active) {
   if (a.light) a.light.intensity = (active ? 15 : 10) + Math.sin(elapsed * 5) * 3;
 }
 
+const SKY_MOB_SCALE = 1.3;
+
 // ---------------- 新怪物造型 ----------------
 // 回傳 { shieldDome, hover, scale }
 export function buildNewMobModel(m, g) {
+  autoParent = g;
+  try { return buildNewMobModelInner(m, g); } finally { autoParent = null; }
+}
+function buildNewMobModelInner(m, g) {
   const k = m.kind;
   let shieldDome = null;
   const dome = (r, color, y) => { const d = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, wireframe: true })); d.position.y = y; d.visible = (m.shield || 0) > 0; g.add(d); return d; };
   switch (k) {
     case 'sky_wisp': {
-      const c = cloudPuff(0.75); c.position.y = 0.7; g.add(c);
+      const c = cloudPuff(0.8, 0x0e7490); c.position.y = 0.7; g.add(c);
       e(0.3, 0.3, 0.3, 0x7dd3fc, 0, 0.72, 0.28, 1.0);
       e(0.07, 0.09, 0.04, 0x0c4a6e, -0.12, 0.86, 0.4, 0.4); e(0.07, 0.09, 0.04, 0x0c4a6e, 0.12, 0.86, 0.4, 0.4);
-      wingPair(g, 0xe0f2fe, 0.85, 0.36, 0.5, 0.06, 0.26);
+      wingPair(g, 0x155e75, 0.85, 0.36, 0.5, 0.06, 0.26);
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(0.5, 0.05, 0.06, 0xfde047, sd * 0.25, 0.05, 0.14, 1.2)); }
+      e(0.34, 0.34, 0.34, 0xfacc15, 0, 0.72, 0.3, 1.3);
       break; }
     case 'sky_harpy': {
-      v(0.5, 0.62, 0.46, 0x38bdf8, 0, 0.8, 0);
+      v(0.5, 0.62, 0.46, 0x1d4ed8, 0, 0.8, 0);
       v(0.46, 0.42, 0.44, 0xfef3c7, 0, 1.32, 0.04);
       e(0.08, 0.08, 0.05, 0xfacc15, -0.12, 1.36, 0.27, 1); e(0.08, 0.08, 0.05, 0xfacc15, 0.12, 1.36, 0.27, 1);
       v(0.12, 0.1, 0.26, 0xf59e0b, 0, 1.26, 0.34);
       v(0.5, 0.14, 0.18, 0xfde68a, 0, 1.56, 0);
-      wingPair(g, 0xf8fafc, 1.0, 0.26, 1.15, 0.08, 0.5);
+      wingPair(g, 0x1e40af, 1.0, 0.26, 1.45, 0.08, 0.5);
       v(0.1, 0.36, 0.1, 0xf59e0b, -0.14, 0.34, 0.05); v(0.1, 0.36, 0.1, 0xf59e0b, 0.14, 0.34, 0.05);
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(1.4, 0.05, 0.08, 0xfacc15, sd * 0.72, 0.06, 0.26, 1.1)); }
+      e(0.3, 0.3, 0.08, 0xfde047, 0, 0.82, 0.24, 1.1);
       break; }
     case 'sky_aegis': {
-      v(0.9, 1.0, 0.7, 0xe0f2fe, 0, 0.95, 0);
+      v(0.9, 1.0, 0.7, 0x1e3a8a, 0, 0.95, 0);
       v(1.2, 0.3, 0.76, 0xfacc15, 0, 1.4, 0);
-      v(0.62, 0.58, 0.6, 0xf8fafc, 0, 1.78, 0);
+      v(0.62, 0.58, 0.6, 0x1d4ed8, 0, 1.78, 0);
       e(0.44, 0.1, 0.06, 0x38bdf8, 0, 1.8, 0.31, 1);
       v(0.7, 0.1, 0.1, 0xfacc15, 0, 2.14, 0);
-      v(0.3, 0.9, 0.34, 0xbae6fd, -0.66, 0.95, 0); v(0.3, 0.9, 0.34, 0xbae6fd, 0.66, 0.95, 0);
-      v(0.12, 1.2, 0.8, 0xfef9c3, -0.92, 0.95, 0.15); e(0.14, 0.5, 0.5, 0x38bdf8, -0.99, 0.95, 0.15, 0.8);
+      v(0.3, 0.9, 0.34, 0x1e40af, -0.66, 0.95, 0); v(0.3, 0.9, 0.34, 0x1e40af, 0.66, 0.95, 0);
+      v(0.12, 1.2, 0.8, 0x0f766e, -0.92, 0.95, 0.15); e(0.14, 0.5, 0.5, 0x38bdf8, -0.99, 0.95, 0.15, 0.8);
       v(0.3, 0.44, 0.36, 0x93c5fd, -0.24, 0.22, 0); v(0.3, 0.44, 0.36, 0x93c5fd, 0.24, 0.22, 0);
       shieldDome = dome(1.35, 0x7dd3fc, 1.0);
+      e(0.2, 0.2, 0.08, 0xfde047, 0, 0.95, 0.37, 1.3);
+      e(0.94, 0.08, 0.74, 0xfacc15, 0, 0.5, 0, 0.9);
       break; }
     case 'sky_zephyr': {
-      v(0.7, 1.05, 0.62, 0x67e8f9, 0, 0.75, 0);
-      v(0.5, 0.46, 0.48, 0xf0f9ff, 0, 1.5, 0);
+      v(0.7, 1.05, 0.62, 0x0f766e, 0, 0.75, 0);
+      v(0.5, 0.46, 0.48, 0x155e75, 0, 1.5, 0);
       e(0.09, 0.09, 0.05, 0x0369a1, -0.12, 1.52, 0.25, 0.6); e(0.09, 0.09, 0.05, 0x0369a1, 0.12, 1.52, 0.25, 0.6);
-      v(0.62, 0.2, 0.6, 0xf8fafc, 0, 1.8, 0); v(0.36, 0.36, 0.36, 0xf8fafc, 0, 2.02, 0);
+      v(0.62, 0.2, 0.6, 0x1e3a8a, 0, 1.8, 0); v(0.36, 0.36, 0.36, 0x1e40af, 0, 2.02, 0);
       v(0.1, 1.5, 0.1, 0xfef3c7, 0.58, 0.95, 0.2);
       const orb = new THREE.Group(); orb.position.set(0.58, 1.85, 0.2);
       orb.add(e(0.34, 0.34, 0.34, 0xa5f3fc, 0, 0, 0, 1.1));
       const swirl = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.04, 5, 18), new THREE.MeshBasicMaterial({ color: 0xffffff })); swirl.rotation.x = Math.PI / 2; orb.add(swirl);
       g.add(orb); g.userData.spin = orb;
+      e(0.74, 0.1, 0.66, 0xfacc15, 0, 0.42, 0, 0.9);
+      wingPair(g, 0x155e75, 1.05, 0.36, 0.95, 0.07, 0.36);
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(0.92, 0.05, 0.07, 0xfde047, sd * 0.47, 0.05, 0.19, 1.2)); }
       break; }
     case 'sky_glider': {
-      v(0.56, 0.5, 0.9, 0xf8fafc, 0, 0.8, 0);
+      v(0.56, 0.5, 0.9, 0x1d4ed8, 0, 0.8, 0);
       v(0.42, 0.36, 0.4, 0x7dd3fc, 0, 0.92, 0.6);
       e(0.08, 0.08, 0.05, 0x1e3a8a, -0.11, 0.96, 0.81, 0.5); e(0.08, 0.08, 0.05, 0x1e3a8a, 0.11, 0.96, 0.81, 0.5);
-      const gl = v(2.3, 0.07, 0.7, 0xbae6fd, 0, 1.12, -0.05); g.add(gl);
+      const gl = v(2.9, 0.08, 0.8, 0x0e7490, 0, 1.12, -0.05); g.add(gl);
       const gl2 = v(1.6, 0.06, 0.3, 0xfde047, 0, 1.16, -0.3); g.add(gl2);
       v(0.08, 0.4, 0.5, 0x38bdf8, 0, 1.25, -0.35);
+      e(2.9, 0.05, 0.08, 0xfacc15, 0, 1.17, 0.34, 1.1);
+      e(0.2, 0.2, 0.2, 0xfde047, 0, 0.8, 0.47, 1.2);
       break; }
     case 'sky_valkyrie': {
-      v(0.78, 0.95, 0.6, 0xdbeafe, 0, 0.95, 0);
+      v(0.78, 0.95, 0.6, 0x1e3a8a, 0, 0.95, 0);
       e(0.3, 0.4, 0.08, 0xfacc15, 0, 1.0, 0.32, 0.9);
-      v(0.56, 0.52, 0.54, 0xfef3c7, 0, 1.7, 0);
+      v(0.56, 0.52, 0.54, 0x1d4ed8, 0, 1.7, 0);
       v(0.62, 0.2, 0.6, 0xfacc15, 0, 1.98, 0);
-      for (const s of [-1, 1]) { const wf = v(0.1, 0.5, 0.3, 0xffffff, s * 0.36, 2.12, -0.05); wf.rotation.z = -s * 0.4; g.add(wf); }
+      for (const s of [-1, 1]) { const wf = v(0.1, 0.5, 0.3, 0xfacc15, s * 0.36, 2.12, -0.05); wf.rotation.z = -s * 0.4; g.add(wf); }
       e(0.1, 0.08, 0.05, 0x0ea5e9, -0.13, 1.72, 0.28, 1); e(0.1, 0.08, 0.05, 0x0ea5e9, 0.13, 1.72, 0.28, 1);
-      v(0.26, 0.8, 0.3, 0xbfdbfe, -0.56, 0.98, 0); v(0.26, 0.8, 0.3, 0xbfdbfe, 0.56, 0.98, 0);
+      v(0.26, 0.8, 0.3, 0x1e40af, -0.56, 0.98, 0); v(0.26, 0.8, 0.3, 0x1e40af, 0.56, 0.98, 0);
       e(0.08, 0.08, 1.7, 0xfde047, 0.66, 1.1, 0.5, 1.0);
       v(0.26, 0.46, 0.3, 0x93c5fd, -0.2, 0.23, 0); v(0.26, 0.46, 0.3, 0x93c5fd, 0.2, 0.23, 0);
-      wingPair(g, 0xffffff, 1.3, 0.4, 1.25, 0.1, 0.55);
+      wingPair(g, 0x155e75, 1.3, 0.4, 1.6, 0.1, 0.55);
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(1.55, 0.05, 0.08, 0xfde047, sd * 0.8, 0.07, 0.29, 1.2)); }
       break; }
     case 'sky_stormbird': {
       v(1.1, 0.9, 1.6, 0x475569, 0, 1.1, 0);
       v(0.8, 0.6, 0.7, 0x64748b, 0, 1.7, 0.2);
-      v(0.7, 0.62, 0.66, 0xf8fafc, 0, 1.95, 0.95);
+      v(0.7, 0.62, 0.66, 0x0f766e, 0, 1.95, 0.95);
       v(0.2, 0.16, 0.42, 0xfacc15, 0, 1.86, 1.42);
       e(0.12, 0.1, 0.06, 0xfde047, -0.2, 2.02, 1.28, 1.2); e(0.12, 0.1, 0.06, 0xfde047, 0.2, 2.02, 1.28, 1.2);
       v(0.7, 0.12, 0.8, 0x334155, 0, 1.1, -1.1);
-      wingPair(g, 0x64748b, 1.45, 0.55, 1.9, 0.12, 0.9);
+      wingPair(g, 0x1e3a8a, 1.45, 0.55, 2.35, 0.12, 0.9);
       for (const [x, y, z] of [[-0.5, 1.7, -0.3], [0.55, 1.6, 0.2], [0, 1.75, -0.6]]) { const bolt = e(0.1, 0.55, 0.1, 0xfde047, x, y, z, 1.3); bolt.rotation.z = 0.5; g.add(bolt); }
       const aura = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.05, 5, 20), new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.7 }));
       aura.rotation.x = Math.PI / 2; aura.position.y = 0.35; g.add(aura); g.userData.spin = aura;
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(2.3, 0.06, 0.1, 0xfacc15, sd * 1.17, 0.08, 0.46, 1.2)); }
+      v(1.14, 0.2, 1.64, 0x0f766e, 0, 0.72, 0);
       break; }
     case 'sky_cloudwhale': {
-      v(1.7, 1.3, 2.8, 0x93c5fd, 0, 1.25, 0);
-      v(1.8, 0.5, 2.4, 0xf8fafc, 0, 0.6, 0.1);
-      v(1.3, 0.9, 0.7, 0xbfdbfe, 0, 1.3, 1.6);
+      v(1.7, 1.3, 2.8, 0x1e40af, 0, 1.25, 0);
+      v(1.8, 0.5, 2.4, 0x0f766e, 0, 0.6, 0.1);
+      v(1.3, 0.9, 0.7, 0x1d4ed8, 0, 1.3, 1.6);
       e(0.16, 0.16, 0.06, 0x1e3a8a, -0.6, 1.45, 1.96, 0.4); e(0.16, 0.16, 0.06, 0x1e3a8a, 0.6, 1.45, 1.96, 0.4);
       v(0.3, 0.9, 0.3, 0xe0f2fe, -0.4, 2.3, -0.4); v(0.26, 0.7, 0.26, 0xe0f2fe, 0.35, 2.2, -0.2);
       const c1 = cloudPuff(0.9); c1.position.set(-0.4, 2.8, -0.4); g.add(c1);
       const c2 = cloudPuff(0.7); c2.position.set(0.35, 2.6, -0.2); g.add(c2);
       v(0.2, 0.12, 1.0, 0x60a5fa, 0, 1.2, -1.8);
-      v(1.4, 0.1, 0.5, 0xbfdbfe, 0, 1.25, -2.3);
-      wingPair(g, 0xdbeafe, 0.9, 0.85, 1.2, 0.12, 0.8);
+      v(1.4, 0.1, 0.5, 0x1e3a8a, 0, 1.25, -2.3);
+      wingPair(g, 0x155e75, 0.9, 0.85, 1.55, 0.12, 0.8);
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(1.5, 0.06, 0.1, 0xfde047, sd * 0.77, 0.08, 0.41, 1.2)); }
+      e(1.74, 0.1, 0.1, 0xfacc15, 0, 1.25, 1.41, 0.9);
       break; }
     case 'sky_seraph': {
-      v(0.66, 1.1, 0.56, 0xfffbeb, 0, 0.85, 0);
+      v(0.66, 1.1, 0.56, 0x0f766e, 0, 0.85, 0);
       e(0.7, 0.12, 0.6, 0xfbbf24, 0, 1.1, 0, 0.8);
-      v(0.5, 0.48, 0.48, 0xfef3c7, 0, 1.66, 0);
+      v(0.5, 0.48, 0.48, 0x155e75, 0, 1.66, 0);
       const halo = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 6, 20), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
       halo.rotation.x = Math.PI / 2; halo.position.y = 2.08; g.add(halo); g.userData.spin = halo;
       e(0.08, 0.08, 0.05, 0xf59e0b, -0.12, 1.68, 0.25, 1); e(0.08, 0.08, 0.05, 0xf59e0b, 0.12, 1.68, 0.25, 1);
-      wingPair(g, 0xfde68a, 1.25, 0.34, 1.0, 0.09, 0.45, true);
+      wingPair(g, 0xfacc15, 1.25, 0.34, 1.3, 0.09, 0.45, true);
       const wingL2 = g.userData.wingL, wingR2 = g.userData.wingR;
-      if (wingL2) { const a = v(0.8, 0.08, 0.36, 0xfffbeb, -0.4, -0.3, -0.1); wingL2.add(a); const b = v(0.8, 0.08, 0.36, 0xfffbeb, 0.4, -0.3, -0.1); wingR2.add(b); }
+      if (wingL2) { const a = v(0.8, 0.08, 0.36, 0x1e3a8a, -0.4, -0.3, -0.1); wingL2.add(a); const b = v(0.8, 0.08, 0.36, 0x1e3a8a, 0.4, -0.3, -0.1); wingR2.add(b); }
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(1.26, 0.05, 0.07, 0xfef08a, sd * 0.64, 0.06, 0.24, 1.3)); }
+      e(0.26, 0.26, 0.08, 0xfde047, 0, 0.8, 0.3, 1.3);
       break; }
     case 'sky_boss_sovereign': {
-      v(1.5, 2.0, 1.1, 0xf8fafc, 0, 2.0, 0);
+      v(1.5, 2.0, 1.1, 0x1e3a8a, 0, 2.0, 0);
       e(0.6, 0.7, 0.12, 0x38bdf8, 0, 2.1, 0.57, 1.0);
       v(2.1, 0.4, 1.2, 0xfacc15, 0, 2.9, 0);
-      v(1.0, 0.95, 0.95, 0xfef3c7, 0, 3.55, 0);
+      v(1.0, 0.95, 0.95, 0x1d4ed8, 0, 3.55, 0);
       e(0.16, 0.14, 0.06, 0x0ea5e9, -0.24, 3.6, 0.49, 1.1); e(0.16, 0.14, 0.06, 0x0ea5e9, 0.24, 3.6, 0.49, 1.1);
       for (let i = -2; i <= 2; i++) v(0.18, 0.45 + (2 - Math.abs(i)) * 0.15, 0.18, 0xfacc15, i * 0.22, 4.25, 0);
-      v(0.45, 1.6, 0.5, 0xe0f2fe, -1.05, 2.0, 0); v(0.45, 1.6, 0.5, 0xe0f2fe, 1.05, 2.0, 0);
+      v(0.45, 1.6, 0.5, 0x0f766e, -1.05, 2.0, 0); v(0.45, 1.6, 0.5, 0x0f766e, 1.05, 2.0, 0);
       e(0.16, 0.16, 2.2, 0xfde047, 1.2, 2.1, 0.8, 1.0);
       // 多翼：上下兩對
-      wingPair(g, 0xffffff, 2.7, 0.75, 2.4, 0.16, 0.9);
-      const lowL = new THREE.Group(); lowL.position.set(-0.7, 1.9, -0.2); lowL.add(v(1.7, 0.12, 0.6, 0xe0f2fe, -0.85, 0, 0)); lowL.rotation.z = -0.35;
-      const lowR = new THREE.Group(); lowR.position.set(0.7, 1.9, -0.2); lowR.add(v(1.7, 0.12, 0.6, 0xe0f2fe, 0.85, 0, 0)); lowR.rotation.z = 0.35;
+      wingPair(g, 0x155e75, 2.7, 0.75, 3.0, 0.16, 0.9);
+      const lowL = new THREE.Group(); lowL.position.set(-0.7, 1.9, -0.2); lowL.add(v(1.9, 0.12, 0.6, 0x1e40af, -0.95, 0, 0)); lowL.rotation.z = -0.35;
+      const lowR = new THREE.Group(); lowR.position.set(0.7, 1.9, -0.2); lowR.add(v(1.9, 0.12, 0.6, 0x1e40af, 0.95, 0, 0)); lowR.rotation.z = 0.35;
       g.add(lowL, lowR);
       // 金色光環
       const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.08, 6, 40), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
@@ -258,6 +284,7 @@ export function buildNewMobModel(m, g) {
       const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.06, 6, 36), new THREE.MeshBasicMaterial({ color: 0x7dd3fc }));
       ring2.position.set(0, 2.6, -0.7); g.add(ring2);
       shieldDome = dome(3.0, 0x7dd3fc, 2.4);
+      for (const sd of [-1, 1]) { const wl = sd < 0 ? g.userData.wingL : g.userData.wingR; if (wl) wl.add(e(2.95, 0.07, 0.12, 0xfde047, sd * 1.5, 0.1, 0.46, 1.2)); }
       break; }
     // ---------------- 熔岩 ----------------
     case 'magma_spark': {
@@ -373,6 +400,8 @@ export function buildNewMobModel(m, g) {
       break; }
     default: return null;
   }
+  // ☁️ 天空系整體放大 1.3 倍（含翼展），遠看也一眼分明
+  if (k.startsWith('sky_')) g.scale.multiplyScalar(SKY_MOB_SCALE);
   return { shieldDome, hover: k.startsWith('sky_') };
 }
 

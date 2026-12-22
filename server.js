@@ -6249,6 +6249,7 @@ wss.on('connection', (ws) => {
     }
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; returnToHub('restart'); } return; }
   if (msg.type === 'select_stage') { selectStage(me, msg); return; }
+  if (msg.type === 'ping_marker') { handlePingMarker(me, msg); return; }
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
   if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
@@ -7328,4 +7329,44 @@ function tickRandomEvents(sdt, now) {
       if (Math.random() < chance) triggerRandomEvent();
     }
   }
+}
+
+// ==================== 📍 多人連線地面快速標記（滑鼠中鍵 Ping）====================
+const PING_COOLDOWN_MS = 900;
+let nextPingId = 1;
+function pingContextLabel(x, z) {
+  const near = (px, pz, r) => Math.hypot(px - x, pz - z) <= r;
+  for (const ore of (game.goldOres || [])) if (ore && !ore.broken && near(ore.x, ore.z, 2.2)) return { label: '💎 金礦石', color: '#fde047' };
+  for (const box of (game.airdrops || [])) if (box && near(box.x, box.z, 2.4)) return { label: '📦 空投補給箱', color: '#38bdf8' };
+  for (const t of towers) if (near(t.x, t.z, 1.8)) return { label: '🏰 ' + ((TOWER_DEFS[t.type] && TOWER_DEFS[t.type].name) || '防禦塔'), color: '#a7f3d0' };
+  for (const m of mobs) if (m && m.alive !== false && near(m.x, m.z, 1.6)) {
+    const nm = (NEW_MOB_TYPES[m.kind] && NEW_MOB_TYPES[m.kind].name) || (BOSS_DEFS[m.kind] && BOSS_DEFS[m.kind].name) || (m.isGoldenRunner ? '黃金逃跑怪' : '怪物');
+    return { label: (m.boss ? '👹 ' : '⚔️ ') + nm, color: '#fb7185' };
+  }
+  for (const isl of MONSTER_ISLANDS) if (isl && isl.pos && near(isl.pos.x, isl.pos.z, 3.2)) {
+    const k = spawnerKindOf(isl.id);
+    return { label: k === 'sky' ? '☁️ 天空怪物塔' : k === 'magma' ? '🔥 熔岩煉獄塔' : '🔮 怪物水晶', color: k === 'magma' ? '#fb923c' : '#7dd3fc' };
+  }
+  if (near(CORE_POS.x, CORE_POS.z, 3.0)) return { label: '🌱 中央沃土', color: '#86efac' };
+  return null;
+}
+function handlePingMarker(me, msg) {
+  if (!me) return;
+  const x = Number(msg.x), y = Number(msg.y), z = Number(msg.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+  const LIM = (Math.max(Math.abs(BUILD_BOUNDS.gxMin), Math.abs(BUILD_BOUNDS.gxMax)) + 6) * TILE_SIZE;
+  if (Math.abs(x) > LIM || Math.abs(z) > LIM) return;
+  const now = Date.now();
+  if (me.lastPingAt && now - me.lastPingAt < PING_COOLDOWN_MS) { send(me.ws, { type: 'ping_rejected', reason: 'cooldown' }); return; }
+  me.lastPingAt = now;
+  const yy = Number.isFinite(y) ? Math.max(FLOOR_Y - 4, Math.min(FLOOR_Y + 16, y)) : FLOOR_Y;
+  const ctxL = pingContextLabel(x, z);
+  const senderName = String(me.name || '玩家').slice(0, 16);
+  broadcast({
+    type: 'ping_marker', id: nextPingId++, senderId: me.id, senderName,
+    x: Math.round(x * 100) / 100, y: Math.round(yy * 100) / 100, z: Math.round(z * 100) / 100,
+    label: ctxL ? ctxL.label + ' · ' + senderName : '📍 ' + senderName,
+    color: ctxL ? ctxL.color : (playerColorOf(me) || '#22d3ee'),
+    context: !!ctxL, ts: now,
+  });
 }

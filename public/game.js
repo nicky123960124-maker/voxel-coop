@@ -7176,7 +7176,11 @@ function handleTowerShot(m) {
       }
       if (others.length) { others.sort((a, b) => a.d - b.d); targets = [{ ...m.to }, ...others.slice(0, 2).map((o) => o.p)]; }
     }
-    voxelVfx.spawnTowerAttack({ type: m.towerType, branch: br, from, to: m.to, splash: m.splash, fly: m.fly, groundY: gy, targets });
+    // 20261224e 伺服器真飛行子彈：直接使用伺服器給的飛行時間（2 倍速時伺服器以 sdt 推進，前端同步縮短）
+    const flightMs = Number.isFinite(m.flightMs) ? m.flightMs / (gameSpeed === 2 ? 2 : 1) : undefined;
+    let fly = m.fly;
+    if (Number.isFinite(flightMs) && m.towerType === 'sky_cannon') fly = flightMs / 1000;
+    voxelVfx.spawnTowerAttack({ type: m.towerType, branch: br, from, to: m.to, splash: m.splash, fly, flightMs, groundY: gy, targets });
     return;
   }
   tracer(from, m.to, 0xffee58, 0.08, 0.08);

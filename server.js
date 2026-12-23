@@ -129,6 +129,7 @@ let mobs = [];
 let electricFields = [];
 const SKY_TRIAL_FLIGHT_SEC = 120; // 🦅 浮空群島：沒有飛行坐騎的玩家可試飛 120 秒
 let skyShells = []; // 🛰️ 天空砲砲彈飛行中（依距離延遲落彈）
+let pendingProjectiles = []; // 🚀 20261224e 伺服器真・飛行子彈：開火時建立，抵達瞬間才結算傷害
 let burnZones = []; // 🔥 砲彈燃燒區
 let acidZones = []; // 🧪 天空砲 C 腐蝕酸池
 let dropPods = [];  // 📦 天空砲 D 迷你空投機槍艙
@@ -268,7 +269,7 @@ function initWorld() {
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
   game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false; game.comboStats = {};
-  mobs = []; electricFields = []; skyShells = []; burnZones = []; acidZones = []; dropPods = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
+  mobs = []; electricFields = []; skyShells = []; burnZones = []; acidZones = []; dropPods = []; clearPendingProjectiles(); towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   towerDamageLog.clear(); offlineOwners.clear();
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0; game.endlessBossKillCount = 0;
@@ -2250,6 +2251,7 @@ function startChallenge(p, msg) {
   if (!game.seedId) return reject('🌱 請先到中央沃土土坑按 [E] 種下難度種子！');
   game.difficulty = diff.id;
   mobs = [];
+  clearPendingProjectiles();
   electricFields = [];
   if (diff.id === 'endless') { startEndlessWave(1); }
   else { game.endlessWave = 0; game.nextWaveIn = 0; const q = buildQueue(diff); game.activeSpawners = [makeSpawner(0, q, SPAWN_INTERVAL)]; game.totalMobs = q.length; }
@@ -2978,6 +2980,7 @@ function appraiseDrop(gear, who) {
 function killMob(m, by) {
   if (!m || m._dead) return;
   m._dead = true;
+  m.incomingDmg = 0;
   if (m.kind === 'magma_bomber') broadcast({ type: 'spawner_fx', fx: 'explode', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
   if (m.kind === 'magma_slime') splitMagmaSlime(m);
   const i = mobs.indexOf(m);
@@ -4217,6 +4220,7 @@ function tickShellsAndZones(dt) {
     const sh = skyShells[i]; sh.left -= dt;
     if (sh.left > 0) continue;
     skyShells.splice(i, 1);
+    if (sh.tgt && sh.expected > 0) { sh.tgt.incomingDmg = Math.max(0, (sh.tgt.incomingDmg || 0) - sh.expected); if (sh.tgt._dead) sh.tgt.incomingDmg = 0; }
     const t = towerById.get(sh.tid) || null;
     if (!t) continue; // 砲塔已拆除：砲彈取消
     resolveSkyImpact(sh.tid, t, sh.st, sh.x, sh.z, sh.by);
@@ -4268,11 +4272,15 @@ function tickBranchEntities(dt) {
     let tgt = jet.targetId ? mobs.find((m) => m.id === jet.targetId && !m._dead && !(m.charmedLeft > 0)) : null;
     if (!tgt) {
       let bestD = Infinity;
+      let fb = null, fbD = Infinity;
       for (const m of mobs) {
         if (m._dead || m.charmedLeft > 0) continue;
         const d = Math.hypot(m.x - jet.x, m.z - jet.z);
+        if (d < fbD) { fbD = d; fb = m; }
+        if (mobReservedDead(m)) continue;
         if (d < bestD) { bestD = d; tgt = m; }
       }
+      if (!tgt) tgt = fb;
       jet.targetId = tgt ? tgt.id : null;
     }
     const spd = 9.5;
@@ -4291,8 +4299,11 @@ function tickBranchEntities(dt) {
       jet.atkCd = (jet.atkCd || 0) - dt;
       if (jet.atkCd <= 0 && dist <= 7.5) {
         jet.atkCd = Math.max(0.18, st.cooldown * 0.95);
-        emitTowerShot({ towerId: t.id, towerType: 'mg', branch: 'c', from: { x: r2(jet.x), y: r2(jet.y - 0.3), z: r2(jet.z) }, to: { x: r2(tgt.x), y: r2(tgt.y + 0.7), z: r2(tgt.z) }, targetId: tgt.id });
-        applyTowerHit(t, st, tgt, Math.max(1, Math.round(st.damage * 1.12)), by, false);
+        const jFrom = { x: r2(jet.x), y: r2(jet.y - 0.3), z: r2(jet.z) }, jTo = { x: r2(tgt.x), y: r2(tgt.y + 0.7), z: r2(tgt.z) };
+        const jFly = projFlightSec(PROJ_FLIGHT.mg.c, jFrom, jTo);
+        emitTowerShot({ towerId: t.id, towerType: 'mg', branch: 'c', flightMs: Math.round(jFly * 1000), from: jFrom, to: jTo, targetId: tgt.id });
+        const jTgt = tgt, jDmg = Math.max(1, Math.round(st.damage * 1.12));
+        launchProjectile({ tid: t.id, type: 'mg', target: jTgt, flight: jFly, aoe: false, expected: jDmg, resolve: () => applyTowerHit(t, st, jTgt, jDmg, by, false) });
       }
     } else {
       jet.orbitAngle = (jet.orbitAngle || 0) + dt * 1.4;
@@ -4405,6 +4416,102 @@ function tickBranchEntities(dt) {
   }
 }
 
+
+// ================= 🚀 20261224e 伺服器真・飛行子彈＋命中才扣血＋防浪費火力（Overkill 預判） =================
+// 有實際彈體飛往目標的型態（與前端 voxel-vfx 各檔的 mode:'proj'／mg 彈體／戰鬥機飛彈一致）；
+// 光束／噴流／電弧／瞬發／天空砲（已有 skyShells 延遲落彈）不在此表。
+// speed/minT/maxT 與前端彈體飛行時間公式完全相同：fly = clamp(dist / speed, minT, maxT)
+const PROJ_FLIGHT = {
+  mg: { '': { speed: 46, minT: 0.07, maxT: 0.20 }, a: { speed: 60, minT: 0.06, maxT: 0.17 }, b: { speed: 34, minT: 0.10, maxT: 0.26 }, c: { speed: 24, minT: 0.16, maxT: 0.42 }, d: { speed: 36, minT: 0.09, maxT: 0.24 } },
+  cannon: { '': { speed: 16, minT: 0.22, maxT: 0.50 }, a: { speed: 13, minT: 0.30, maxT: 0.62 }, b: { speed: 15, minT: 0.26, maxT: 0.55 }, c: { speed: 17, minT: 0.24, maxT: 0.50 }, d: { speed: 18, minT: 0.20, maxT: 0.42 } },
+  sniper: { b: { speed: 70, minT: 0.06, maxT: 0.16 } }, // 其餘分支為瞬發雷射光束
+  flamethrower: { b: { speed: 13, minT: 0.26, maxT: 0.50 }, d: { speed: 14, minT: 0.22, maxT: 0.45 } }, // 其餘為持續噴流
+  ice: { '': { speed: 24, minT: 0.14, maxT: 0.24 }, a: { speed: 28, minT: 0.13, maxT: 0.22 }, b: { speed: 25, minT: 0.15, maxT: 0.24 }, c: { speed: 24, minT: 0.14, maxT: 0.23 } }, // D 冬天塔為全場落雪瞬發
+  charm: { '': { speed: 20, minT: 0.16, maxT: 0.26 }, c: { speed: 18, minT: 0.18, maxT: 0.28 } }, // A/B/D 為瞬發能量束／波
+};
+const PROJ_MAX_PENDING = 400;
+function projFlightDef(type, branch) {
+  const tbl = PROJ_FLIGHT[type];
+  if (!tbl) return null;
+  return tbl[branch || ''] || null;
+}
+function projFlightSec(def, from, to) {
+  const dist = Math.hypot((to.x - from.x) || 0, (to.y - from.y) || 0, (to.z - from.z) || 0);
+  return Math.min(def.maxT, Math.max(def.minT, dist / def.speed));
+}
+// 目標中途死亡時仍會在最後位置結算的「範圍型」彈：加農砲全分支、噴火 B/D 拋射、寒冰 B 群冰（扇形彈幕）
+function projIsAoe(type, st, target) {
+  if (type === 'cannon' || type === 'sky_cannon') return true;
+  if (type === 'flamethrower') return true;
+  if (type === 'ice' && ((st && st.splash > 0) || (st && st.branch === 'b'))) return true;
+  return false;
+}
+function mobReservedDead(m) { return !!m && !m._dead && (m.hp - (m.incomingDmg || 0)) <= 0; }
+function releaseIncoming(p) {
+  if (!p || p.released) return;
+  p.released = true;
+  const m = p.target;
+  if (m && p.expected > 0) m.incomingDmg = Math.max(0, (m.incomingDmg || 0) - p.expected);
+  if (m && m._dead) m.incomingDmg = 0;
+}
+function clearPendingProjectiles() {
+  for (const sh of skyShells) if (sh.tgt) sh.tgt.incomingDmg = 0;
+  skyShells = [];
+  for (const p of pendingProjectiles) { releaseIncoming(p); if (p.target) p.target.incomingDmg = 0; }
+  pendingProjectiles = [];
+  for (const m of mobs) m.incomingDmg = 0;
+}
+let projSeq = 1;
+// 建立在途子彈；shot 為已送出的 towerShot 內容（補上 flightMs 後重送會造成重複，因此改為在 emit 前決定）
+function launchProjectile(o) {
+  const p = {
+    id: projSeq++, tid: o.tid, type: o.type, target: o.target, targetId: o.target ? o.target.id : null,
+    left: o.flight, flight: o.flight, aoe: !!o.aoe, expected: Math.max(0, o.expected || 0),
+    lx: o.target ? o.target.x : 0, ly: o.target ? o.target.y : 0, lz: o.target ? o.target.z : 0,
+    resolve: o.resolve, released: false, fresh: true,
+  };
+  if (p.target && p.expected > 0 && !p.target._dead) p.target.incomingDmg = (p.target.incomingDmg || 0) + p.expected;
+  if (pendingProjectiles.length >= PROJ_MAX_PENDING) { // 極端彈幕保護：最早的一發立即結算
+    const old = pendingProjectiles.shift();
+    impactProjectile(old);
+  }
+  pendingProjectiles.push(p);
+  return p;
+}
+function impactProjectile(p) {
+  releaseIncoming(p);
+  const m = p.target;
+  if (p.tid !== undefined && p.tid !== null && !towerById.get(p.tid)) return; // 砲塔已拆除：子彈取消
+  const alive = !!m && !m._dead && mobs.includes(m);
+  if (!alive) {
+    if (!p.aoe) return; // 單體彈：目標中途死亡 → 乾淨消散
+    if (m) {
+      // 範圍彈：飛到目標最後已知位置引爆
+      if (!mobs.includes(m)) { /* 已移出陣列，使用最後座標 */ }
+      p.resolve({ deadTarget: true, last: { x: p.lx, y: p.ly, z: p.lz } });
+    }
+    return;
+  }
+  p.resolve({ deadTarget: false });
+}
+function tickPendingProjectiles(dt) {
+  if (!pendingProjectiles.length) return;
+  const due = [];
+  for (let i = pendingProjectiles.length - 1; i >= 0; i--) {
+    const p = pendingProjectiles[i];
+    const m = p.target;
+    if (m && !m._dead) { p.lx = m.x; p.ly = m.y; p.lz = m.z; } // 追蹤活目標：記錄最新位置
+    if (p.fresh) { p.fresh = false; continue; } // 發射當 tick 不推進（戰鬥機飛彈在 towerTick 之前發射）
+    p.left -= dt;
+    if (p.left <= 1e-6) { pendingProjectiles.splice(i, 1); due.push(p); }
+  }
+  // 先發射的先結算
+  due.sort((a, b) => a.id - b.id);
+  for (const p of due) {
+    try { impactProjectile(p); } catch (err) { console.error('[projectile] impact failed', p.type, err); }
+  }
+}
+
 function cannonBlast(t, st, target, by, from) {
   const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     shellImpact(t, st, target.x, target.z, by, false, 1);
@@ -4471,6 +4578,7 @@ function updateTurretAim(t, target, dt) {
 
 let _hadTowerAim = false;
 function towerTick(dt, now) {
+  tickPendingProjectiles(dt);
   tickShellsAndZones(dt);
   // ⚡ 磁暴雷電塔專屬三件套（8.A）：殘留靜電場持續電擊周圍敵人
   for (let fi = electricFields.length - 1; fi >= 0; fi--) {
@@ -4623,11 +4731,13 @@ function towerTick(dt, now) {
     }
 
     let target = null;
+    const overkillAware = !!projFlightDef(t.type, t.branch) || t.type === 'sky_cannon';
     const prio = normalizeTargetPriority(t.targetPriority);
     const airPick = prio === 'air' && !TOWER_NO_ANTI_AIR.has(t.type);
     const checkPillarLos = !TOWER_IGNORES_PILLAR_LOS.has(t.type) && game.pillars.length > 0;
     let bestD = Infinity;
     let bestScore = -Infinity;
+    let fbTarget = null, fbD = Infinity, fbScore = -Infinity; // Overkill 回退：射程內全部已被預訂打死時用原本目標
     for (const m of mobs) {
       if (m.charmedLeft > 0) continue;
       if (checkPillarLos && isBlockedByPillar(t.x, t.z, m.x, m.z, game.pillars)) continue;
@@ -4641,8 +4751,12 @@ function towerTick(dt, now) {
       const tier = airPick ? (isAirMob(m) ? 1 : 0) : prio === 'boss' ? (isBossPriorityMob(m) ? 1 : 0) : 0;
       const goldUnmarkedBoost = (t.type === 'mg' && t.branch === 'd' && !m.goldMark) ? 1e12 : 0;
       const score = goldUnmarkedBoost + tier * 1e9 + (prio === 'strong' ? (m.hp || 0) * 1e3 : 0) + (m.progress || 0);
+      if (!fbTarget || score > fbScore || (score === fbScore && d < fbD)) { fbTarget = m; fbD = d; fbScore = score; }
+      // 🛡️ 防浪費火力：已被在途子彈預訂打死的怪，除非沒有其他選擇否則不再選為目標
+      if (overkillAware && mobReservedDead(m)) continue;
       if (!target || score > bestScore || (score === bestScore && d < bestD)) { target = m; bestD = d; bestScore = score; }
     }
+    if (!target && fbTarget) target = fbTarget;
     const aimCfg = turretAimCfg(t);
     let aimReady = true;
     if (aimCfg) aimReady = updateTurretAim(t, target, dt); // 平時預瞄：冷卻中也持續轉頭追蹤
@@ -4686,11 +4800,36 @@ function towerTick(dt, now) {
       if (hasTr(st, 'sky_fast')) skyFly *= 0.65;
       if (st.branch === 'b') skyFly *= 0.55;
     }
-    emitTowerShot({ towerId: t.id, towerType: t.type, branch: st.branch || null, fly: skyFly ? r2(skyFly) : undefined, yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splash || 0 });
+    const projDef = projFlightDef(t.type, st.branch);
+    const projFly = projDef ? projFlightSec(projDef, from, to) : 0;
+    emitTowerShot({ towerId: t.id, towerType: t.type, branch: st.branch || null, fly: skyFly ? r2(skyFly) : undefined, flightMs: projDef ? Math.round(projFly * 1000) : (skyFly ? Math.round(skyFly * 1000) : undefined), yaw: r2(t.yaw), from, to, targetId: target.id, splash: st.splash || 0 });
+    if (projDef && t.type === 'cannon' && st.branch === 'c') {
+      // 散射炮：主目標＋射程內其他地面敵人各自一發，各自依距離飛行後才爆炸
+      const cTargets = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && !m.flying && Math.hypot(m.x - t.x, m.z - t.z) <= st.range).slice(0, 16);
+      for (const mt of cTargets) {
+        const mtTo = { x: r2(mt.x), y: r2(mt.y + 0.7), z: r2(mt.z) };
+        const mtFly = mt === target ? projFly : projFlightSec(projDef, from, mtTo);
+        if (mt !== target) emitTowerShot({ towerId: t.id, towerType: 'cannon', branch: 'c', flightMs: Math.round(mtFly * 1000), from, to: mtTo, targetId: mt.id, splash: st.splash || 0 });
+        launchProjectile({ tid: t.id, type: 'cannon', target: mt, flight: mtFly, aoe: true, expected: st.damage, resolve: () => cannonBlast(t, st, mt, by, from) });
+      }
+    } else if (projDef) {
+      const pTarget = target;
+      launchProjectile({ tid: t.id, type: t.type, target: pTarget, flight: projFly, aoe: projIsAoe(t.type, st, pTarget), expected: st.damage,
+        resolve: (info) => resolveTowerShotImpact(t, st, def, pTarget, by, from, now, sniperDmgMult, info) });
+    } else {
+    resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult, null);
+    }
+  }
+}
+
+// 命中結算（原本開火當下立即執行的傷害／狀態／連鎖／統計全部移到這裡；飛行子彈在抵達時呼叫）
+function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult, info) {
+    if (info && info.deadTarget && info.last) { target.x = info.last.x; target.y = info.last.y; target.z = info.last.z; }
+    const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     if (t.type === 'cannon' || t.type === 'sky_cannon') {
       if (t.type === 'sky_cannon') {
         const fly = skyFly;
-        if (skyShells.length < 80) skyShells.push({ left: fly, x: target.x, z: target.z, tid: t.id, by, st });
+        if (skyShells.length < 80) { skyShells.push({ left: fly, x: target.x, z: target.z, tid: t.id, by, st, tgt: target, expected: Math.max(0, st.damage || 0) }); if (!target._dead) target.incomingDmg = (target.incomingDmg || 0) + Math.max(0, st.damage || 0); }
         else resolveSkyImpact(t.id, t, st, target.x, target.z, by);
       } else if (st.branch === 'b') {
         if (!Array.isArray(target.timeBombs)) target.timeBombs = [];
@@ -4703,7 +4842,7 @@ function towerTick(dt, now) {
         }
         applyTowerHit(t, st, target, Math.max(1, Math.round(st.damage * 0.25)), by, false);
       } else if (st.branch === 'c') {
-        const targets = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && !m.flying && Math.hypot(m.x - t.x, m.z - t.z) <= st.range).slice(0, 16);
+        const targets = []; // 20261224e 散射炮已在開火時逐發建立在途子彈
         for (const mt of targets) {
           if (mt !== target) emitTowerShot({ towerId: t.id, towerType: 'cannon', branch: 'c', from, to: { x: r2(mt.x), y: r2(mt.y + 0.7), z: r2(mt.z) }, targetId: mt.id, splash: st.splash || 0 });
           cannonBlast(t, st, mt, by, from);
@@ -5296,7 +5435,6 @@ function towerTick(dt, now) {
         if (hasTr(st, 'aura_mark')) markMob(target, 0.08, 3);
       }
     }
-  }
 }
 
 function mobInsideTile(m, g, pad) {
@@ -7312,7 +7450,7 @@ function stageVictory() {
   if (!st || game.phase !== 'combat') return;
   game.phase = 'harvest'; // 🌱 過關後留在關卡，等玩家到中央作物按 E 親手收成
   game.crystalState = 'shattered';
-  mobs = []; game.activeSpawners = []; game.nextWaveIn = 0;
+  mobs = []; clearPendingProjectiles(); game.activeSpawners = []; game.nextWaveIn = 0;
   game.harvestClaims = new Map(); game.harvestReturnVotes = new Set();
   const clearedNow = st.id;
   const nextId = nextStageOf(clearedNow);
@@ -8112,7 +8250,7 @@ wss.on('connection', (ws) => {
     if (DEBUG && msg.type === 'debug_spawn_boss') { if (!game.poly) setPath(pathWith(game.playerTiles, blockingTowerTileSet())); spawnBoss(Number(msg.wave) || 10, msg.kind); return; }
     if (DEBUG && msg.type === 'debug_gold') { me.gold = Math.max(0, Math.round(Number(msg.amount) || 0)); send(me.ws, invPayload(me)); return; }
     if (DEBUG && msg.type === 'debug_gameover') {
-      game.coreHp = 0; game.gameover = true; mobs = []; game.activeSpawners = [];
+      game.coreHp = 0; game.gameover = true; mobs = []; clearPendingProjectiles(); game.activeSpawners = [];
       stageGameOver();
       broadcast({ type: 'game_over', ...gameInfo() });
       for (const q of players.values()) savePlayer(q);
@@ -8126,7 +8264,7 @@ wss.on('connection', (ws) => {
     if (DEBUG && msg.type === 'debug_set_wave') {
       const w = Math.max(1, Math.floor(Number(msg.wave) || 1));
       game.endlessWave = w;
-      if (msg.clearMobs) { game.activeSpawners = []; mobs = []; }
+      if (msg.clearMobs) { game.activeSpawners = []; mobs = []; clearPendingProjectiles(); }
       refreshCropStage('wave');
       broadcast({ type: 'path_updated', ...gameInfo() });
       return;
@@ -8401,7 +8539,7 @@ setInterval(() => {
     if (m.isGoldenRunner) {
       m.escapeLeft = (m.escapeLeft || 18) - sdt;
       if (m.escapeLeft <= 0) {
-        m._dead = true;
+        m._dead = true; m.incomingDmg = 0;
         const mi = mobs.indexOf(m); if (mi >= 0) mobs.splice(mi, 1);
         broadcast({ type: 'golden_runner_escaped', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
         continue;
@@ -8439,7 +8577,7 @@ setInterval(() => {
       broadcast({ type: 'core_damaged', coreHp: game.coreHp, mobId: m.id, dmg: m.coreDmg });
       if (game.coreHp <= 0 && !game.gameover) {
         game.gameover = true;
-        mobs = []; game.activeSpawners = [];
+        mobs = []; clearPendingProjectiles(); game.activeSpawners = [];
         stageGameOver();
         broadcast({ type: 'game_over', ...gameInfo() });
         for (const q of players.values()) savePlayer(q);

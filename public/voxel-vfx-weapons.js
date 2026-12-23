@@ -142,6 +142,73 @@ export function createWeaponVfxSystem(THREE, scene) {
   }
   const lod = () => { const l = projectiles.length > WEAPON_LOD_PROJ_THRESHOLD; if (l) stats.lodHits++; return l; };
 
+  // ================= 20261224e 世界空間動態尾跡粒子發射器 =================
+  // 粒子直接加入世界 FX 池（不綁在子彈上），受總量上限與高彈幕自動降頻保護
+  const TRAIL_STYLES = {
+    smoke:  { colors: [0x4b5563, 0x374151, 0x6b7280, 0x1f2937], size: 0.30, life: 0.62, back: 0.35, vy: 0.55, grow: 1.55, spark: [0xfb923c, 0xf97316], sparkChance: 0.16 },
+    smokeW: { colors: [0xe2e8f0, 0xcbd5e1, 0xf1f5f9, 0x94a3b8], size: 0.24, life: 0.55, back: 0.3, vy: 0.45, grow: 1.5, spark: [0xfb923c], sparkChance: 0.08 },
+    tracer: { colors: [0xfde047, 0xfbbf24, 0xfb923c], size: 0.075, life: 0.16, back: 0.1, vy: 0.05, grow: 1.0, glow: true, stretch: 2.6 },
+    flameMg:{ colors: [0xfef08a, 0xfb923c, 0xf97316], size: 0.08, life: 0.18, back: 0.1, vy: 0.1, grow: 1.05, glow: true, stretch: 2.2 },
+    gold:   { colors: [0xfde047, 0xfacc15, 0xfef9c3], size: 0.08, life: 0.2, back: 0.1, vy: 0.08, grow: 1.05, glow: true },
+    sniper: { colors: [0xffffff, 0xfef3c7, 0xfde047, 0xfca5a5], size: 0.07, life: 0.26, back: 0.05, vy: 0.12, grow: 1.1, glow: true },
+    fire:   { colors: [0xfb923c, 0xf97316, 0xef4444, 0x292524], size: 0.17, life: 0.42, back: 0.2, vy: 0.7, grow: 1.35, glow: true },
+    oil:    { colors: [0x6b4423, 0x4a2f17, 0x57391a], size: 0.13, life: 0.4, back: 0.15, vy: -0.9, grow: 1.1 },
+    acid:   { colors: [0x84cc16, 0xa3e635, 0x7c3aed], size: 0.16, life: 0.45, back: 0.2, vy: -0.5, grow: 1.25, glow: true },
+    ice:    { colors: [0xffffff, 0xe0f2fe, 0xbae6fd, 0x7dd3fc], size: 0.13, life: 0.5, back: 0.15, vy: -0.45, grow: 1.25, glow: true },
+    iceDark:{ colors: [0xc026d3, 0x581c87, 0xf0abfc, 0xe0f2fe], size: 0.13, life: 0.5, back: 0.15, vy: -0.3, grow: 1.25, glow: true },
+    charm:  { colors: [0xf9a8d4, 0xf472b6, 0xe879f9, 0xf5d0fe], size: 0.12, life: 0.55, back: 0.1, vy: 0.35, grow: 1.2, glow: true },
+    ghost:  { colors: [0x34d399, 0x10b981, 0x3b0764, 0x6ee7b7], size: 0.15, life: 0.5, back: 0.1, vy: 0.45, grow: 1.3, glow: true },
+    tesla:  { colors: [0xe879f9, 0xc084fc, 0xffffff, 0x9333ea], size: 0.11, life: 0.3, back: 0.1, vy: 0.1, grow: 1.1, glow: true },
+  };
+  let trailBudgetFrame = 0;
+  function trailLoadFactor() {
+    // 高彈幕自動降頻：彈體或特效越多，尾跡發射間隔越大
+    const lp = projectiles.length, lf = effects.length;
+    let f = 1;
+    if (lp > WEAPON_LOD_PROJ_THRESHOLD) f *= 1.8;
+    if (lp > WEAPON_LOD_PROJ_THRESHOLD * 1.6) f *= 1.6;
+    if (lf > WEAPON_MAX_ACTIVE_FX * 0.6) f *= 1.6;
+    if (lf > WEAPON_MAX_ACTIVE_FX * 0.85) f *= 2.2;
+    return f;
+  }
+  function spawnTrailParticle(x, y, z, style, dir, vs) {
+    if (effects.length >= WEAPON_MAX_ACTIVE_FX - 4) return; // 接近上限時不再生成尾跡，保留命中特效空間
+    const st = TRAIL_STYLES[style] || TRAIL_STYLES.smoke;
+    const spark = st.spark && Math.random() < st.sparkChance;
+    const cols = spark ? st.spark : st.colors;
+    const c = cols[Math.floor(Math.random() * cols.length)];
+    const g = acquireGroup();
+    const s = st.size * (spark ? 0.45 : 1) * rnd(0.8, 1.2);
+    bx(g, c, s, s, s, 0, 0, 0, !!st.glow || spark);
+    g.position.set(x + rnd(-0.06, 0.06), y + rnd(-0.05, 0.05), z + rnd(-0.06, 0.06));
+    g.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3));
+    if (st.stretch && dir) orientZ(g, dir);
+    const back = st.back;
+    addFx({ g, t: 0, life: st.life * rnd(0.85, 1.15), kind: 'trail', vs: vs || 1, grow: spark ? 1.1 : st.grow, stretch: st.stretch || 0,
+      vx: (dir ? -dir.x * back : 0) + rnd(-0.15, 0.15), vy: (spark ? 0.9 : st.vy) + rnd(-0.12, 0.12), vz: (dir ? -dir.z * back : 0) + rnd(-0.15, 0.15),
+      rx: rnd(-3, 3), ry: rnd(-3, 3), rz: rnd(-2, 2) });
+  }
+  // 每幀呼叫：子彈移動超過固定距離就在「子彈尾部的世界座標」留下粒子
+  function emitTrailFor(p, style, step, tailOff, vs, extra) {
+    if (!style) return;
+    const pos = p.g.position;
+    if (!p._trailLast) { p._trailLast = pos.clone(); p._trailAcc = step * 0.5; return; }
+    const dx = pos.x - p._trailLast.x, dy = pos.y - p._trailLast.y, dz = pos.z - p._trailLast.z;
+    const moved = Math.hypot(dx, dy, dz);
+    p._trailLast.copy(pos);
+    if (!(moved > 0)) return;
+    p._trailAcc += moved;
+    const st2 = step * trailLoadFactor() * (extra || 1);
+    let guard = 0;
+    const dir = p.dir || null;
+    while (p._trailAcc >= st2 && guard++ < 4) {
+      p._trailAcc -= st2;
+      const back = tailOff || 0.3;
+      spawnTrailParticle(pos.x - (dir ? dir.x * back : 0), pos.y - (dir ? dir.y * back : 0) - (p.trailDown || 0), pos.z - (dir ? dir.z * back : 0), style, dir, vs);
+    }
+    if (guard >= 4) p._trailAcc = 0;
+  }
+
   // ---------- 通用特效 ----------
   function debris(pos, colors, n, power, size, life, opts = {}) {
     if (lod()) n = Math.max(2, Math.ceil(n * 0.45));
@@ -189,16 +256,13 @@ export function createWeaponVfxSystem(THREE, scene) {
   const CANNON = {
     // 初始：拋物線黑鐵帶橘熱頭重砲彈＋厚灰煙塊尾跡
     '': {
-      mode: 'proj', scale: 1.6, speed: 16, minT: 0.22, maxT: 0.5, arc: 1.25,
+      mode: 'proj', scale: 1.6, speed: 16, minT: 0.22, maxT: 0.5, arc: 1.25, trail: 'smoke', trailStep: 0.55, tailOff: 0.45,
       build(g) {
         bx(g, 0x1f2329, 0.46, 0.46, 0.46, 0, 0, -0.04);               // 黑鐵彈身
         bx(g, 0x374151, 0.34, 0.34, 0.34, 0.1, 0.1, -0.1);            // 金屬高光面
         bx(g, 0x111418, 0.5, 0.5, 0.08, 0, 0, -0.26);                 // 彈底環
         bx(g, 0xf97316, 0.36, 0.36, 0.16, 0, 0, 0.26, true);          // 橘熱彈頭
         bx(g, 0xfde047, 0.22, 0.22, 0.1, 0, 0, 0.38, true);
-        // 厚灰煙塊尾跡
-        const sm = [[0.26, -0.55, 0.05, 0.02], [0.34, -0.92, -0.08, 0.1], [0.4, -1.32, 0.1, -0.04], [0.46, -1.75, -0.05, 0.12], [0.5, -2.2, 0.08, 0.02]];
-        sm.forEach(([s, z, x, y], i) => bx(g, i % 2 ? 0x6b7280 : 0x9ca3af, s, s, s, x, y, z, false, i * 0.4));
       },
       muzzle(from, dir, right, up, frozen) {
         const g = acquireGroup(); g.position.copy(from); orientZ(g, dir);
@@ -218,7 +282,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // A 超級大砲：巨型熔岩核心攻城砲彈
     a: {
-      mode: 'proj', scale: 1.45, speed: 13, minT: 0.3, maxT: 0.62, arc: 1.7, tumble: 0,
+      mode: 'proj', scale: 1.45, speed: 13, minT: 0.3, maxT: 0.62, arc: 1.7, tumble: 0, trail: 'smoke', trailStep: 0.55, tailOff: 0.7,
       build(g) {
         bx(g, 0x292524, 0.78, 0.78, 0.9, 0, 0, -0.05);                 // 巨型黑鐵彈身
         bx(g, 0x44403c, 0.84, 0.2, 0.2, 0, 0, -0.05);                  // 十字加固帶
@@ -228,12 +292,7 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(g, 0xfef08a, 0.16, 0.16, 0.6, 0, 0, 0.05, true);
         bx(g, 0xea580c, 0.56, 0.56, 0.2, 0, 0, 0.5, true, Math.PI / 4); // 熾熱彈頭
         bx(g, 0xfbbf24, 0.3, 0.3, 0.14, 0, 0, 0.66, true);
-        // 雙層烈焰黑煙尾：上黑煙、下烈焰
-        for (let i = 0; i < 5; i++) {
-          const s = 0.34 + i * 0.07;
-          bx(g, i % 2 ? 0x1c1917 : 0x292524, s, s, s, (i % 2 ? 0.08 : -0.08), 0.42 + i * 0.12, -0.7 - i * 0.42, false, i * 0.5);
-          bx(g, i % 2 ? 0xf97316 : 0xef4444, s * 0.8, s * 0.8, s * 0.8, (i % 2 ? -0.1 : 0.1), -0.34 - i * 0.06, -0.62 - i * 0.4, true, i * 0.3);
-        }
+        bx(g, 0xf97316, 0.26, 0.26, 0.16, 0, 0, -0.56, true);           // 尾端烈焰核心（煙尾改為世界空間動態煙團）
       },
       muzzle(from, dir, right, up, frozen) {
         const g = acquireGroup(); g.position.copy(from); orientZ(g, dir);
@@ -255,7 +314,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // B 定時塔：空中翻滾的青環紅燈方形定時炸彈
     b: {
-      mode: 'proj', scale: 1.45, speed: 15, minT: 0.26, maxT: 0.55, arc: 1.4, tumble: 7,
+      mode: 'proj', scale: 1.45, speed: 15, minT: 0.26, maxT: 0.55, arc: 1.4, tumble: 7, trail: 'smokeW', trailStep: 0.6, tailOff: 0.5,
       build(g) {
         const body = sub(g); body.name = 'spin';
         bx(body, 0x334155, 0.56, 0.56, 0.56);                         // 方形彈體
@@ -265,10 +324,6 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(body, 0xef4444, 0.18, 0.18, 0.18, 0, 0.36, 0, true);       // 頂部紅燈
         bx(body, 0xfca5a5, 0.09, 0.09, 0.09, 0, 0.44, 0, true);
         bx(body, 0x94a3b8, 0.1, 0.14, 0.1, 0.12, 0.33, 0.12);         // 引信座
-        // 滴答光圈（尾端後方）
-        frameZ(g, 0x67e8f9, 0.7, 0.05, -0.62);
-        frameZ(g, 0xf87171, 0.5, 0.05, -1.0);
-        frameZ(g, 0x67e8f9, 0.32, 0.05, -1.32);
       },
       spinAxis: 'x',
       muzzle(from, dir, right, up, frozen) {
@@ -298,7 +353,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // C 散射炮：扇形齊射紫色子母集束彈
     c: {
-      mode: 'proj', scale: 1.35, speed: 17, minT: 0.24, maxT: 0.5, arc: 0.9,
+      mode: 'proj', scale: 1.35, speed: 17, minT: 0.24, maxT: 0.5, arc: 0.9, trail: 'smoke', trailStep: 0.6, tailOff: 0.5,
       fan: [-2.0, -1.0, 0, 1.0, 2.0], fanDepth: [-0.5, 0.35, -0.2, 0.45, -0.45], fanArc: [0.7, 1.0, 1.25, 1.0, 0.7],
       build(g) {
         bx(g, 0x7e22ce, 0.3, 0.3, 0.42, 0, 0, -0.02);                  // 紫色彈身
@@ -307,8 +362,6 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(g, 0x581c87, 0.34, 0.06, 0.14, 0, 0, -0.2);                 // 尾翼
         bx(g, 0x581c87, 0.06, 0.34, 0.14, 0, 0, -0.2);
         bx(g, 0xc084fc, 0.12, 0.12, 0.3, 0, 0, -0.42, true);           // 紫色尾焰
-        bx(g, 0xd8b4fe, 0.2, 0.2, 0.2, 0.04, 0.04, -0.72, true, 0.5);  // 小煙塊
-        bx(g, 0xa78bfa, 0.24, 0.24, 0.24, -0.05, -0.03, -1.0, false, 0.3);
       },
       muzzle(from, dir, right, up, frozen) {
         const g = acquireGroup(); g.position.copy(from); orientZ(g, dir);
@@ -325,7 +378,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // D 推推炮：三層遞增鮮紅立體方框衝擊推牆
     d: {
-      mode: 'proj', scale: 1.35, speed: 18, minT: 0.2, maxT: 0.42, arc: 0,
+      mode: 'proj', scale: 1.35, speed: 18, minT: 0.2, maxT: 0.42, arc: 0, trail: 'smokeW', trailStep: 0.7, tailOff: 0.6,
       build(g) {
         frameZ(g, 0xfecaca, 0.62, 0.09, 0.5, true, 0.12);              // 前層（最大在前？遞增：後小前大）
         frameZ(g, 0xef4444, 1.0, 0.11, 0.0, true, 0.14);
@@ -437,7 +490,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // B 獵王狙擊：高速穿甲金黑長釘彈＋多道同心音爆方環
     b: {
-      mode: 'proj', scale: 1.25, speed: 70, minT: 0.06, maxT: 0.16,
+      mode: 'proj', scale: 1.25, speed: 70, minT: 0.06, maxT: 0.16, trail: 'sniper', trailStep: 0.45, tailOff: 0.9,
       build(g) {
         bx(g, 0x111827, 0.16, 0.16, 1.1, 0, 0, -0.2);                  // 黑色長釘身
         bx(g, 0xfacc15, 0.1, 0.1, 1.12, 0.05, 0.05, -0.2, true);       // 金色稜線
@@ -446,11 +499,6 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(g, 0x1f2937, 0.3, 0.06, 0.2, 0, 0, -0.7);                   // 尾翼
         bx(g, 0x1f2937, 0.06, 0.3, 0.2, 0, 0, -0.7);
         bx(g, 0xfbbf24, 0.2, 0.2, 0.06, 0, 0, -0.78);
-        // 多道同心音爆方環（逐道放大）
-        frameZ(g, 0xffffff, 0.42, 0.045, -0.55);
-        frameZ(g, 0xf1f5f9, 0.64, 0.045, -0.95);
-        frameZ(g, 0xe2e8f0, 0.88, 0.045, -1.35);
-        frameZ(g, 0xcbd5e1, 1.12, 0.04, -1.75);
       },
       muzzle(from, dir, right, up, frozen) {
         const g = acquireGroup(); g.position.copy(from); orientZ(g, dir);
@@ -621,7 +669,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // B 煉獄焦土：拋射黏稠暗紅熔岩漿塊
     b: {
-      mode: 'proj', scale: 1.7, speed: 13, minT: 0.26, maxT: 0.5, arc: 1.2, tumble: 4,
+      mode: 'proj', scale: 1.7, speed: 13, minT: 0.26, maxT: 0.5, arc: 1.2, tumble: 4, trail: 'fire', trailStep: 0.55, tailOff: 0.5,
       build(g) {
         const body = sub(g); body.name = 'spin';
         bx(body, 0x7f1d1d, 0.5, 0.42, 0.56);                          // 暗紅熔岩外殼
@@ -631,9 +679,6 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(body, 0xfbbf24, 0.1, 0.1, 0.1, -0.16, -0.12, -0.14, true);
         bx(body, 0x7f1d1d, 0.2, 0.26, 0.2, 0.02, -0.3, -0.1);         // 下垂黏稠滴
         bx(body, 0x991b1b, 0.12, 0.2, 0.12, 0.04, -0.5, -0.12);
-        // 後方滴落的熔岩小塊
-        bx(g, 0xb91c1c, 0.16, 0.16, 0.16, 0.1, -0.2, -0.6, true);
-        bx(g, 0x7f1d1d, 0.12, 0.12, 0.12, -0.12, -0.4, -0.9);
       },
       spinAxis: 'z',
       muzzle(from, dir, right, up, frozen) {
@@ -710,15 +755,13 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // D 引爆火油槍：噴灑深褐帶反光的黏稠火油滴塊
     d: {
-      mode: 'proj', scale: 1.6, speed: 14, minT: 0.22, maxT: 0.45, arc: 0.9,
+      mode: 'proj', scale: 1.6, speed: 14, minT: 0.22, maxT: 0.45, arc: 0.9, trail: 'oil', trailStep: 0.6, tailOff: 0.4,
       fan: [-0.55, 0, 0.55], fanDepth: [0.2, -0.25, 0.3], fanArc: [1.1, 1.5, 0.9],
       build(g) {
         bx(g, 0x6b4423, 0.36, 0.4, 0.36);                               // 深褐油滴
         bx(g, 0x8a5a2e, 0.24, 0.24, 0.24, 0.02, 0.24, 0);                  // 上端收尖
         bx(g, 0x4a2f17, 0.22, 0.16, 0.22, 0, -0.26, 0);
         bx(g, 0xf1d9a0, 0.1, 0.13, 0.1, -0.1, 0.1, 0.17);           // 反光高光
-        bx(g, 0x6b4423, 0.18, 0.2, 0.18, 0.08, -0.1, -0.5);          // 後方小油滴
-        bx(g, 0x8a5a2e, 0.14, 0.16, 0.14, -0.06, -0.2, -0.82);
       },
       muzzle(from, dir, right, up, frozen) {
         const g = acquireGroup(); g.position.copy(from); orientZ(g, dir);
@@ -750,13 +793,12 @@ export function createWeaponVfxSystem(THREE, scene) {
   const SKY = {
     // 初始：朝天衝出的藍白防空重砲彈＋尾煙柱 → 高空垂直砸落爆破
     '': {
-      mode: 'sky', scale: 1.25, launchH: 3.4, dropH: 3.8, launchT: 0.32, dropT: 0.42,
+      mode: 'sky', scale: 1.25, launchH: 3.4, dropH: 3.8, launchT: 0.32, dropT: 0.42, trail: 'smokeW', trailStep: 0.5,
       buildLaunch(g) {
         bx(g, 0x1d4ed8, 0.4, 0.7, 0.4, 0, 0, 0);                       // 藍彈身
         bx(g, 0x3b82f6, 0.42, 0.14, 0.42, 0, -0.1, 0);
         bx(g, 0xe0f2fe, 0.28, 0.26, 0.28, 0, 0.46, 0, true);           // 白彈頭
         bx(g, 0xffffff, 0.14, 0.14, 0.14, 0, 0.64, 0, true);
-        for (let i = 0; i < 5; i++) { const s = 0.26 + i * 0.06; bx(g, i % 2 ? 0xcbd5e1 : 0xe2e8f0, s, s, s, (i % 2 ? 0.06 : -0.06), -0.55 - i * 0.36, 0); } // 尾煙柱
       },
       buildDrop(g) {
         bx(g, 0x1d4ed8, 0.42, 0.72, 0.42, 0, 0, 0);
@@ -765,7 +807,6 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(g, 0xfde047, 0.16, 0.12, 0.16, 0, -0.64, 0, true);
         bx(g, 0x1e3a8a, 0.6, 0.08, 0.12, 0, 0.36, 0);                  // 尾翼
         bx(g, 0x1e3a8a, 0.12, 0.08, 0.6, 0, 0.36, 0);
-        for (let i = 0; i < 4; i++) { const s = 0.26 + i * 0.07; bx(g, i % 2 ? 0xcbd5e1 : 0xe2e8f0, s, s, s, (i % 2 ? 0.07 : -0.07), 0.6 + i * 0.36, 0); }
       },
       muzzle(from, dir, right, up, frozen) {
         const g = acquireGroup(); g.position.copy(from);
@@ -792,7 +833,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // A 集束轟炸：齊射多發斜衝橘紅小火箭彈幕
     a: {
-      mode: 'sky', scale: 1.15, launchH: 3.2, dropH: 3.6, launchT: 0.34, dropT: 0.42, cluster: true, showcaseRise: 0.12,
+      mode: 'sky', scale: 1.15, launchH: 3.2, dropH: 3.6, launchT: 0.34, dropT: 0.42, cluster: true, trail: 'smokeW', trailStep: 0.55, showcaseRise: 0.12,
       buildLaunch(g) {
         const rs = [[-0.5, 0, -0.2, 0.3], [0.1, 0.1, 0.4, 0.1], [0.55, -0.05, -0.3, -0.25], [-0.15, -0.1, -0.6, 0.2]];
         rs.forEach(([x, y, z, tilt], i) => {
@@ -803,7 +844,6 @@ export function createWeaponVfxSystem(THREE, scene) {
           bx(r, 0x334155, 0.4, 0.06, 0.1, 0, -0.28, 0);                // 尾翼
           bx(r, 0x334155, 0.1, 0.06, 0.4, 0, -0.28, 0);
           bx(r, 0xfbbf24, 0.1, 0.22, 0.1, 0, -0.4, 0, true);           // 尾焰
-          for (let k = 0; k < 3; k++) { const s = 0.16 + k * 0.05; bx(r, k % 2 ? 0xe2e8f0 : 0xf8fafc, s, s, s, (k % 2 ? 0.05 : -0.05), -0.62 - k * 0.3, 0); }
         });
       },
       buildDrop(g) {
@@ -815,7 +855,6 @@ export function createWeaponVfxSystem(THREE, scene) {
           bx(r, 0xef4444, 0.14, 0.22, 0.14, 0, -0.4, 0, true);
           bx(r, 0x334155, 0.4, 0.06, 0.1, 0, 0.28, 0);
           bx(r, 0x334155, 0.1, 0.06, 0.4, 0, 0.28, 0);
-          for (let k = 0; k < 3; k++) { const s = 0.16 + k * 0.05; bx(r, k % 2 ? 0xe2e8f0 : 0xf8fafc, s, s, s, (k % 2 ? 0.06 : -0.06), 0.58 + k * 0.3, 0); } // 交錯白煙
         });
       },
       muzzle(from, dir, right, up, frozen) {
@@ -841,7 +880,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // B 軌道精準：近垂直青藍電磁導引光束衝天 → 青白軌道雷射巨柱
     b: {
-      mode: 'sky', scale: 1.2, launchH: 3.4, dropH: 4.2, launchT: 0.22, dropT: 0.2, beamDrop: true, showcaseRise: -0.05,
+      mode: 'sky', scale: 1.2, launchH: 3.4, dropH: 4.2, launchT: 0.22, dropT: 0.2, beamDrop: true, trail: 'sniper', trailStep: 0.5, showcaseRise: -0.05,
       buildLaunch(g) {
         bx(g, 0xffffff, 0.16, 3.0, 0.16, 0, -1.1, 0, true);
         bx(g, 0xa5f3fc, 0.32, 3.0, 0.32, 0, -1.1, 0, true, 0, 0, Math.PI / 4);
@@ -884,7 +923,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // C 生化酸雨彈：拋射發光紫綠生化毒液彈
     c: {
-      mode: 'sky', scale: 1.2, launchH: 3.2, dropH: 3.6, launchT: 0.36, dropT: 0.46,
+      mode: 'sky', scale: 1.2, launchH: 3.2, dropH: 3.6, launchT: 0.36, dropT: 0.46, trail: 'acid', trailStep: 0.5,
       buildLaunch(g) {
         bx(g, 0x6d28d9, 0.5, 0.56, 0.5, 0, 0, 0);                      // 紫色彈殼
         bx(g, 0x84cc16, 0.34, 0.34, 0.52, 0, 0, 0, true);              // 發光毒液
@@ -892,7 +931,6 @@ export function createWeaponVfxSystem(THREE, scene) {
         bx(g, 0x4c1d95, 0.56, 0.12, 0.56, 0, 0.26, 0);
         bx(g, 0x4c1d95, 0.56, 0.12, 0.56, 0, -0.26, 0);
         bx(g, 0xbef264, 0.12, 0.12, 0.12, 0.3, -0.4, 0.1, true);       // 滴落毒液
-        for (let i = 0; i < 3; i++) bx(g, i % 2 ? 0x7c3aed : 0x65a30d, 0.22, 0.22, 0.22, (i % 2 ? 0.1 : -0.1), -0.6 - i * 0.34, 0, true);
       },
       buildDrop(g) {
         bx(g, 0x6d28d9, 0.52, 0.56, 0.52, 0, 0, 0);
@@ -934,14 +972,13 @@ export function createWeaponVfxSystem(THREE, scene) {
     },
     // D 補給軌道砲：紅白條紋空投補給艙
     d: {
-      mode: 'sky', scale: 1.2, launchH: 3.2, dropH: 3.0, launchT: 0.36, dropT: 0.5, chute: true,
+      mode: 'sky', scale: 1.2, launchH: 3.2, dropH: 3.0, launchT: 0.36, dropT: 0.5, chute: true, trail: 'smokeW', trailStep: 0.55,
       buildLaunch(g) {
         bx(g, 0xf8fafc, 0.56, 0.8, 0.56, 0, 0, 0);                     // 白色艙身
         bx(g, 0xdc2626, 0.58, 0.18, 0.58, 0, 0.2, 0);                  // 紅條紋
         bx(g, 0xdc2626, 0.58, 0.18, 0.58, 0, -0.2, 0);
         bx(g, 0x94a3b8, 0.62, 0.1, 0.62, 0, 0.42, 0);
         bx(g, 0x94a3b8, 0.62, 0.1, 0.62, 0, -0.42, 0);
-        for (let i = 0; i < 4; i++) { const s = 0.24 + i * 0.06; bx(g, i % 2 ? 0xe2e8f0 : 0xcbd5e1, s, s, s, (i % 2 ? 0.06 : -0.06), -0.7 - i * 0.34, 0); }
       },
       buildDrop(g) {
         bx(g, 0xf8fafc, 0.6, 0.84, 0.6, 0, 0, 0);
@@ -1051,7 +1088,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     { const s0 = effects.length; def.muzzle(from, dir, right, up, frozen); scaledFx(s0); }
 
     if (def.mode === 'proj') {
-      const fly = Math.min(def.maxT, Math.max(def.minT, dist / def.speed));
+      const fly = Number.isFinite(opts.flightMs) && opts.flightMs > 0 ? Math.max(0.03, opts.flightMs / 1000) : Math.min(def.maxT, Math.max(def.minT, dist / def.speed));
       const fan = def.fan || [0];
       fan.forEach((side, i) => {
         const g = acquireGroup(); def.build(g); orientZ(g, dir); g.scale.setScalar(vs);
@@ -1110,6 +1147,7 @@ export function createWeaponVfxSystem(THREE, scene) {
     return false;
   }
 
+  const SKY_DOWN = new THREE.Vector3(0, -1, 0), SKY_UP = new THREE.Vector3(0, 1, 0);
   function updateFxItem(e, dt) {
     // 20261224d 防縮放暴衝：debris／lock／scorch 等在前段生命週期不會重設 scale，
     // 若每幀再乘 vs 會累乘爆炸（巨大方塊）。每幀先還原成「未乘 vs 的基準縮放」，再讓動畫與 vs 重新套用。
@@ -1123,6 +1161,19 @@ export function createWeaponVfxSystem(THREE, scene) {
     if (!e._shown) { e._shown = true; e.g.visible = true; }
     const k = Math.min(1, e.t / e.life);
     switch (e.kind) {
+      case 'trail': {
+        // 20261224e 世界空間動態尾跡：微微後退＋上浮／飄落、緩慢旋轉、先膨脹再平滑縮小至 0
+        e.g.position.x += e.vx * dt; e.g.position.y += e.vy * dt; e.g.position.z += e.vz * dt;
+        e.vx *= Math.max(0, 1 - 2.2 * dt); e.vz *= Math.max(0, 1 - 2.2 * dt);
+        e.g.rotation.x += e.rx * dt; e.g.rotation.y += e.ry * dt; e.g.rotation.z += e.rz * dt;
+        const gr = e.grow || 1.35;
+        let sc;
+        if (k < 0.3) sc = 0.6 + (k / 0.3) * (gr - 0.6);
+        else sc = gr * (1 - (k - 0.3) / 0.7);
+        sc = Math.max(0.01, sc);
+        if (e.stretch) e.g.scale.set(sc, sc, sc * e.stretch); else e.g.scale.setScalar(sc);
+        break;
+      }
       case 'debris': {
         e.vy -= e.grav * dt;
         e.g.position.x += e.vx * dt; e.g.position.y += e.vy * dt; e.g.position.z += e.vz * dt;
@@ -1162,6 +1213,7 @@ export function createWeaponVfxSystem(THREE, scene) {
         p.g.position.lerpVectors(p.from, p.to, k);
         if (p.arc) p.g.position.y += p.arc * 4 * k * (1 - k);
         if (p.def.tumble) { const s = p.g.getObjectByName('spin'); if (s) { if (p.def.spinAxis === 'z') s.rotation.z += dt * p.def.tumble; else s.rotation.x += dt * p.def.tumble; } }
+        if (p.def.trail && k < 1) emitTrailFor(p, p.def.trail, p.def.trailStep || 0.55, p.def.tailOff, p.vs || 1);
         if (k >= 1) {
           const s0 = effects.length; p.impact(p.to, p.dir, false);
           for (let j = s0; j < effects.length; j++) { effects[j].vs = p.vs; effects[j].g.scale.multiplyScalar(p.vs); }
@@ -1178,11 +1230,14 @@ export function createWeaponVfxSystem(THREE, scene) {
         if (k >= 1) killProj(i);
       } else if (p.kind === 'rise') {
         p.g.position.lerpVectors(p.from, p.to, k);
+        if (p.def && p.def.trail && k < 1) { p.dir = SKY_UP; emitTrailFor(p, p.def.trail, p.def.trailStep || 0.5, 0.55, p.vs || 1, p.def.cluster ? 1.6 : 1); }
         const s = k > 0.7 ? Math.max(0.01, 1 - (k - 0.7) / 0.3) : 1;
         p.g.scale.setScalar(p.vs * s);
         if (k >= 1) killProj(i);
       } else if (p.kind === 'fall') {
         p.g.position.lerpVectors(p.from, p.to, k * k * 0.35 + k * 0.65);
+        if (p.def && p.def.trail && k < 1 && !p.def.beamDrop) { p.dir = SKY_DOWN; emitTrailFor(p, p.def.trail, p.def.trailStep || 0.5, 0.55, p.vs || 1, p.def.cluster ? 1.6 : 1); }
+        else if (p.def && p.def.trail && k < 1) { p.dir = SKY_DOWN; emitTrailFor(p, p.def.trail, (p.def.trailStep || 0.5) * 1.2, 0.4, p.vs || 1); }
         if (k >= 1) {
           const s0 = effects.length; p.impact(p.to);
           for (let j = s0; j < effects.length; j++) { effects[j].vs = p.vs; effects[j].g.scale.multiplyScalar(p.vs); }

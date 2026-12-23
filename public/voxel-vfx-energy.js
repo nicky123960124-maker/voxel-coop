@@ -96,6 +96,75 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
   const _vC = new THREE.Vector3();
   const _qTmp = new THREE.Quaternion();
 
+
+  // ================= 20261224e 世界空間動態尾跡粒子發射器 =================
+  // 粒子直接加入世界 FX 池（不綁在子彈上），受總量上限與高彈幕自動降頻保護
+  const TRAIL_STYLES = {
+    smoke:  { colors: [0x4b5563, 0x374151, 0x6b7280, 0x1f2937], size: 0.30, life: 0.62, back: 0.35, vy: 0.55, grow: 1.55, spark: [0xfb923c, 0xf97316], sparkChance: 0.16 },
+    smokeW: { colors: [0xe2e8f0, 0xcbd5e1, 0xf1f5f9, 0x94a3b8], size: 0.24, life: 0.55, back: 0.3, vy: 0.45, grow: 1.5, spark: [0xfb923c], sparkChance: 0.08 },
+    tracer: { colors: [0xfde047, 0xfbbf24, 0xfb923c], size: 0.075, life: 0.16, back: 0.1, vy: 0.05, grow: 1.0, glow: true, stretch: 2.6 },
+    flameMg:{ colors: [0xfef08a, 0xfb923c, 0xf97316], size: 0.08, life: 0.18, back: 0.1, vy: 0.1, grow: 1.05, glow: true, stretch: 2.2 },
+    gold:   { colors: [0xfde047, 0xfacc15, 0xfef9c3], size: 0.08, life: 0.2, back: 0.1, vy: 0.08, grow: 1.05, glow: true },
+    sniper: { colors: [0xffffff, 0xfef3c7, 0xfde047, 0xfca5a5], size: 0.07, life: 0.26, back: 0.05, vy: 0.12, grow: 1.1, glow: true },
+    fire:   { colors: [0xfb923c, 0xf97316, 0xef4444, 0x292524], size: 0.17, life: 0.42, back: 0.2, vy: 0.7, grow: 1.35, glow: true },
+    oil:    { colors: [0x6b4423, 0x4a2f17, 0x57391a], size: 0.13, life: 0.4, back: 0.15, vy: -0.9, grow: 1.1 },
+    acid:   { colors: [0x84cc16, 0xa3e635, 0x7c3aed], size: 0.16, life: 0.45, back: 0.2, vy: -0.5, grow: 1.25, glow: true },
+    ice:    { colors: [0xffffff, 0xe0f2fe, 0xbae6fd, 0x7dd3fc], size: 0.13, life: 0.5, back: 0.15, vy: -0.45, grow: 1.25, glow: true },
+    iceDark:{ colors: [0xc026d3, 0x581c87, 0xf0abfc, 0xe0f2fe], size: 0.13, life: 0.5, back: 0.15, vy: -0.3, grow: 1.25, glow: true },
+    charm:  { colors: [0xf9a8d4, 0xf472b6, 0xe879f9, 0xf5d0fe], size: 0.12, life: 0.55, back: 0.1, vy: 0.35, grow: 1.2, glow: true },
+    ghost:  { colors: [0x34d399, 0x10b981, 0x3b0764, 0x6ee7b7], size: 0.15, life: 0.5, back: 0.1, vy: 0.45, grow: 1.3, glow: true },
+    tesla:  { colors: [0xe879f9, 0xc084fc, 0xffffff, 0x9333ea], size: 0.11, life: 0.3, back: 0.1, vy: 0.1, grow: 1.1, glow: true },
+  };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  let trailBudgetFrame = 0;
+  function trailLoadFactor() {
+    // 高彈幕自動降頻：彈體或特效越多，尾跡發射間隔越大
+    const lp = projectiles.length, lf = effects.length;
+    let f = 1;
+    if (lp > LOD_PROJ_THRESHOLD) f *= 1.8;
+    if (lp > LOD_PROJ_THRESHOLD * 1.6) f *= 1.6;
+    if (lf > MAX_ACTIVE_FX * 0.6) f *= 1.6;
+    if (lf > MAX_ACTIVE_FX * 0.85) f *= 2.2;
+    return f;
+  }
+  function spawnTrailParticle(x, y, z, style, dir, vs) {
+    if (effects.length >= MAX_ACTIVE_FX - 4) return; // 接近上限時不再生成尾跡，保留命中特效空間
+    const st = TRAIL_STYLES[style] || TRAIL_STYLES.smoke;
+    const spark = st.spark && Math.random() < st.sparkChance;
+    const cols = spark ? st.spark : st.colors;
+    const c = cols[Math.floor(Math.random() * cols.length)];
+    const g = acquireGroup();
+    const s = st.size * (spark ? 0.45 : 1) * rnd(0.8, 1.2);
+    box(g, 0, 0, 0, s, s, s, c, !!st.glow || spark);
+    g.position.set(x + rnd(-0.06, 0.06), y + rnd(-0.05, 0.05), z + rnd(-0.06, 0.06));
+    g.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3));
+    if (st.stretch && dir) orientZ(g, dir);
+    const back = st.back;
+    addFx({ g, t: 0, life: st.life * rnd(0.85, 1.15), kind: 'trail', vs: vs || 1, grow: spark ? 1.1 : st.grow, stretch: st.stretch || 0,
+      vx: (dir ? -dir.x * back : 0) + rnd(-0.15, 0.15), vy: (spark ? 0.9 : st.vy) + rnd(-0.12, 0.12), vz: (dir ? -dir.z * back : 0) + rnd(-0.15, 0.15),
+      rx: rnd(-3, 3), ry: rnd(-3, 3), rz: rnd(-2, 2) });
+  }
+  // 每幀呼叫：子彈移動超過固定距離就在「子彈尾部的世界座標」留下粒子
+  function emitTrailFor(p, style, step, tailOff, vs, extra) {
+    if (!style) return;
+    const pos = p.g.position;
+    if (!p._trailLast) { p._trailLast = pos.clone(); p._trailAcc = step * 0.5; return; }
+    const dx = pos.x - p._trailLast.x, dy = pos.y - p._trailLast.y, dz = pos.z - p._trailLast.z;
+    const moved = Math.hypot(dx, dy, dz);
+    p._trailLast.copy(pos);
+    if (!(moved > 0)) return;
+    p._trailAcc += moved;
+    const st2 = step * trailLoadFactor() * (extra || 1);
+    let guard = 0;
+    const dir = p.dir || null;
+    while (p._trailAcc >= st2 && guard++ < 4) {
+      p._trailAcc -= st2;
+      const back = tailOff || 0.3;
+      spawnTrailParticle(pos.x - (dir ? dir.x * back : 0), pos.y - (dir ? dir.y * back : 0) - (p.trailDown || 0), pos.z - (dir ? dir.z * back : 0), style, dir, vs);
+    }
+    if (guard >= 4) p._trailAcc = 0;
+  }
+
   function acquireGroup() {
     let g = groupPool.pop();
     if (!g) {
@@ -403,7 +472,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
   const ICE = {
     // 初始：巨型雙尖冰晶戰梭 + 核心冰霜星芒 + 18+ 冰晶碎塊與雙層立體階梯霜環
     '': {
-      mode: 'proj', speed: 24, minT: 0.14, maxT: 0.24, spin: 9,
+      mode: 'proj', speed: 24, minT: 0.14, maxT: 0.24, spin: 9, trail: 'ice', trailStep: 0.5, tailOff: 0.9,
       cast(ctx) {
         const g = spawnCoreBurst(ctx.from, 0x38bdf8, 0xe0f2fe, 1.05, ctx.frozen, 0.26);
         add3DRingY(g, 0, 0, 0, 0.65, 6, 0.11, 0.14, 0x7dd3fc, true);
@@ -423,15 +492,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
           const a = (i / 4) * Math.PI * 2;
           box(spin, Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0.05, 0.14, 0.28, 0.88, 0xe0f2fe, true, 0, 0, a);
         }
-        // 旋轉碎冰環尾跡
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
-          box(spin, Math.cos(a) * 0.62, Math.sin(a) * 0.62, -0.55 - (i % 2) * 0.35, 0.16, 0.16, 0.30, i % 2 ? 0xffffff : 0x7dd3fc, true, 0.4, 0.3, a);
-        }
         g.add(spin);
-        // 尾部寒霧方塊
-        box(g, 0.18, 0.15, -1.35, 0.22, 0.22, 0.22, 0xbae6fd, true, 0.4, 0.4, 0);
-        box(g, -0.22, -0.14, -1.58, 0.18, 0.18, 0.18, 0xe0f2fe, true, 0.2, 0.6, 0);
       },
       impact(pos, dir, frozen) {
         spawnCoreBurst(pos, 0x7dd3fc, 0xffffff, 1.35, frozen, 0.34);
@@ -447,7 +508,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
 
     // A 單冰塔：超粗壯多段極冰長槍（四片菱形護翼＋尾端雙層聚能方框）＋巨型尖刺冰山晶簇牢籠
     a: {
-      mode: 'proj', speed: 28, minT: 0.13, maxT: 0.22, spin: 5,
+      mode: 'proj', speed: 28, minT: 0.13, maxT: 0.22, spin: 5, trail: 'ice', trailStep: 0.5, tailOff: 0.9,
       cast(ctx) {
         const g = spawnCoreBurst(ctx.from, 0x0ea5e9, 0xffffff, 1.15, ctx.frozen, 0.28);
         const f = acquireGroup();
@@ -506,7 +567,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
 
     // B 群冰塔：9 支粗壯雙色立體冰錐彈幕扇＋三道層疊擴散立體冰藍稜角方環
     b: {
-      mode: 'proj', speed: 25, minT: 0.15, maxT: 0.24, spin: 0,
+      mode: 'proj', speed: 25, minT: 0.15, maxT: 0.24, spin: 0, trail: 'ice', trailStep: 0.6, tailOff: 0.6,
       fan: [
         { side: 0, y: 0.48, dk: 0.16 },
         { side: -0.85, y: 0.78, dk: 0.05 },
@@ -537,7 +598,6 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
         box(g, 0, 0, 0, 0.24, 0.24, 0.96, 0x0ea5e9, true, 0, 0, Math.PI / 4);
         box(g, 0, 0, 0.52, 0.18, 0.18, 0.44, 0xffffff, true, 0, 0, Math.PI / 4);
         box(g, 0, 0, -0.45, 0.28, 0.28, 0.28, 0x0284c7, false, 0, 0, Math.PI / 4);
-        box(g, 0, 0.06, -0.82, 0.16, 0.16, 0.32, 0xbae6fd, true);
       },
       impact(pos, dir, frozen) {
         const g = acquireGroup();
@@ -555,7 +615,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
 
     // C 破綻塔：暗紫紅多面水晶巨錐＋巨型立體紫紅破綻菱形結晶十字星芒
     c: {
-      mode: 'proj', speed: 24, minT: 0.14, maxT: 0.23, spin: 8,
+      mode: 'proj', speed: 24, minT: 0.14, maxT: 0.23, spin: 8, trail: 'iceDark', trailStep: 0.5, tailOff: 0.8,
       cast(ctx) {
         const g = spawnCoreBurst(ctx.from, 0xd946ef, 0x581c87, 1.15, ctx.frozen, 0.28);
         add3DRingY(g, 0, 0, 0, 0.68, 4, 0.12, 0.18, 0xf0abfc, true);
@@ -572,12 +632,6 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
         for (let i = 0; i < 4; i++) {
           const a = (i / 4) * Math.PI * 2;
           box(spin, Math.cos(a) * 0.45, Math.sin(a) * 0.45, -0.05, 0.16, 0.26, 0.96, 0x2e1065, false, 0, 0, a);
-        }
-        // 螺旋暗紫尾霧塊
-        for (let i = 0; i < 8; i++) {
-          const a = i * 1.15;
-          const r = 0.22 + i * 0.055;
-          box(spin, Math.cos(a) * r, Math.sin(a) * r, -0.58 - i * 0.18, 0.22, 0.22, 0.22, i % 2 ? 0xc026d3 : 0x581c87, true, 0.4, 0.4, a);
         }
         g.add(spin);
       },
@@ -750,7 +804,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
 
     // B 磁暴電場：巨型旋轉三軸紫電等離子球＋立體高壓紫色電網牢籠＋五道粗壯雙層白紫閃電柱
     b: {
-      mode: 'proj', speed: 20, minT: 0.16, maxT: 0.26, spin: 8,
+      mode: 'proj', speed: 20, minT: 0.16, maxT: 0.26, spin: 8, trail: 'tesla', trailStep: 0.5, tailOff: 0.6,
       cast(ctx) {
         const g = spawnCoreBurst(ctx.from, 0xa855f7, 0xf5d0fe, 1.15, ctx.frozen, 0.3);
         add3DRingY(g, 0, 0, 0, 0.70, 6, 0.12, 0.16, 0xc084fc, true);
@@ -767,10 +821,6 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
         const r3 = addSquareFrameZ(spin, 0.62, 0.10, 0.14, 0x9333ea, true, 0, 0);
         r3.rotation.x = Math.PI / 2;
         g.add(spin);
-        // 粗紫電尾
-        for (let i = 0; i < 6; i++) {
-          box(g, (i % 2 ? 0.22 : -0.22), ((i % 3) - 1) * 0.18, -0.65 - i * 0.24, 0.24, 0.24, 0.34, i % 2 ? 0xe879f9 : 0x9333ea, true, 0.4, 0.3, 0);
-        }
       },
       impact(pos, dir, frozen) {
         const g = acquireGroup();
@@ -916,7 +966,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
   const CHARM = {
     // 初始：粗厚粉白＋亮紫雙股立體螺旋心靈緞帶（含旋轉小愛心）＋命中立體大號愛心雕塑＋環繞小愛心光環
     '': {
-      mode: 'proj', speed: 20, minT: 0.16, maxT: 0.26, spin: 7,
+      mode: 'proj', speed: 20, minT: 0.16, maxT: 0.26, spin: 7, trail: 'charm', trailStep: 0.5, tailOff: 1.0,
       cast(ctx) {
         const g = spawnCoreBurst(ctx.from, 0xf472b6, 0xffffff, 1.15, ctx.frozen, 0.3);
         add3DRingY(g, 0, 0, 0, 0.72, 6, 0.11, 0.14, 0xe879f9, true);
@@ -1056,7 +1106,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
 
     // C 恐懼尖塔：大號精緻立體幽綠發光骷髏頭（黑眼窩＋立體顎骨＋頭頂幽綠火冠）＋翠綠黑紫鬼火煙柱＋命中幽綠鬼火柱
     c: {
-      mode: 'proj', speed: 18, minT: 0.18, maxT: 0.28, spin: 0, wave: 0.22,
+      mode: 'proj', speed: 18, minT: 0.18, maxT: 0.28, spin: 0, wave: 0.22, trail: 'ghost', trailStep: 0.5, tailOff: 0.6,
       cast(ctx) {
         spawnCoreBurst(ctx.from, 0x10b981, 0x3b0764, 1.2, ctx.frozen, 0.3);
       },
@@ -1085,15 +1135,6 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
         box(sk, 0.24, 0.68, -0.05, 0.26, 0.40, 0.26, 0x34d399, true, 0, 0, -0.2);
         box(sk, 0, 1.02, -0.06, 0.24, 0.34, 0.24, 0xffffff, true);
         g.add(sk);
-        // 厚重翻滾的「翠綠＋黑紫雙層鬼火煙柱」尾跡
-        for (let i = 0; i < 10; i++) {
-          const z = -0.15 - i * 0.24;
-          const sz = 0.56 - i * 0.03;
-          const ox = Math.sin(i * 1.1) * 0.24;
-          const oy = Math.cos(i * 0.9) * 0.18 + i * 0.04;
-          box(g, ox, oy, z, sz, sz, sz, i % 2 === 0 ? 0x10b981 : 0x3b0764, i % 2 === 0, i * 0.4, i * 0.5, 0);
-          if (i % 2 === 0) box(g, -ox * 0.8, oy + 0.12, z - 0.08, sz * 0.62, sz * 0.62, sz * 0.62, 0x6ee7b7, true);
-        }
       },
       impact(pos, dir, frozen) {
         // 立體幽綠恐懼鬼火柱＋四散魂煙
@@ -1473,7 +1514,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
       return true;
     }
 
-    const fly = Math.min(def.maxT, Math.max(def.minT, dist / def.speed));
+    const fly = Number.isFinite(opts2.flightMs) && opts2.flightMs > 0 ? Math.max(0.03, opts2.flightMs / 1000) : Math.min(def.maxT, Math.max(def.minT, dist / def.speed));
     const fans = def.fan || [{ side: 0, dk: 0, y: 0 }];
     fans.forEach((f, idx) => {
       const g = acquireGroup();
@@ -1536,6 +1577,19 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
     e.g.visible = true;
     const k = Math.min(1, e.t / e.life);
     switch (e.kind) {
+      case 'trail': {
+        // 20261224e 世界空間動態尾跡：微微後退＋上浮／飄落、緩慢旋轉、先膨脹再平滑縮小至 0
+        e.g.position.x += e.vx * dt; e.g.position.y += e.vy * dt; e.g.position.z += e.vz * dt;
+        e.vx *= Math.max(0, 1 - 2.2 * dt); e.vz *= Math.max(0, 1 - 2.2 * dt);
+        e.g.rotation.x += e.rx * dt; e.g.rotation.y += e.ry * dt; e.g.rotation.z += e.rz * dt;
+        const gr = e.grow || 1.35;
+        let sc;
+        if (k < 0.3) sc = 0.6 + (k / 0.3) * (gr - 0.6);
+        else sc = gr * (1 - (k - 0.3) / 0.7);
+        sc = Math.max(0.01, sc);
+        if (e.stretch) e.g.scale.set(sc, sc, sc * e.stretch); else e.g.scale.setScalar(sc);
+        break;
+      }
       case 'debris': {
         e.vy -= e.grav * dt;
         e.g.position.x += e.vx * dt;
@@ -1577,6 +1631,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
         const s = p.g.getObjectByName(p.spinName);
         if (s) s.rotation[p.spinAxis] += dt * p.spin;
       }
+      if (p.def && p.def.trail && k < 1) emitTrailFor(p, p.def.trail, (p.def.trailStep || 0.5) * (p.primary === false ? 1.8 : 1), p.def.tailOff, p.vs || 1);
       if (k >= 1) {
         if (p.impact) {
           const fs0 = effects.length;

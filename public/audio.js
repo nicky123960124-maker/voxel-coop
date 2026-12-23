@@ -454,7 +454,14 @@ const SFX = {
     });
     noise({ t, dur: 0.5, vol: 0.12, filter: 'highpass', freq: 4000 });
   },
-  victory(t) { const seq = [[67, 0], [72, 0.12], [76, 0.24], [79, 0.36], [76, 0.52], [79, 0.64]]; for (const [n, d] of seq) { tone({ type: 'square', freq: midi(n), t: t + d, dur: d > 0.6 ? 0.7 : 0.16, vol: 0.12 }); tone({ type: 'triangle', freq: midi(n - 12), t: t + d, dur: d > 0.6 ? 0.7 : 0.16, vol: 0.14 }); } [60, 64, 67].forEach((n) => tone({ type: 'sine', freq: midi(n), t: t + 0.64, dur: 0.8, vol: 0.08 })); },
+  // 20261224d 短促俐落的輕電子四連音：純 sine＋輕量 triangle，每顆短切，最後一顆不拉長，約 0.34 秒收尾，音量輕柔
+  victory(t) {
+    const seq = [[72, 0], [76, 0.08], [79, 0.16], [84, 0.24]]; // C5 E5 G5 C6
+    for (const [n, d] of seq) {
+      tone({ type: 'sine', freq: midi(n), t: t + d, dur: 0.10, vol: 0.07, attack: 0.004 });
+      tone({ type: 'triangle', freq: midi(n), t: t + d, dur: 0.07, vol: 0.02, attack: 0.004 });
+    }
+  },
   hurt(t) { tone({ type: 'sawtooth', freq: 260, t, dur: 0.18, vol: 0.2, slideTo: 110 }); noise({ t, dur: 0.1, vol: 0.15, freq: 800 }); },
   coreHit(t) { tone({ type: 'sine', freq: 90, t, dur: 0.4, vol: 0.5, slideTo: 40 }); tone({ type: 'triangle', freq: 1400, t, dur: 0.5, vol: 0.1, slideTo: 900 }); noise({ t, dur: 0.2, vol: 0.2, freq: 1500, slideTo: 200 }); },
   preview(t) { [0, 4, 7, 12].forEach((s, i) => tone({ type: 'triangle', freq: midi(72 + s), t: t + i * 0.09, dur: 0.35, vol: 0.22 })); },
@@ -764,11 +771,12 @@ const SFX = {
     tone({ type: 'sawtooth', freq: 170, t, dur: 0.09, vol: 0.18, slideTo: 120 });
     tone({ type: 'sawtooth', freq: 130, t: t + 0.085, dur: 0.11, vol: 0.16, slideTo: 95 });
   },
-  // 20261223y Boss 擊殺備援：低頻爆擊＋上行勝利號角
+  // 20261224d Boss 擊殺：乾脆的短電子擊破音（短促低頻 sine 下滑 0.15s＋短脆高音確認點），總長約 0.21s，無長尾音、不接勝利尾音
   bossKill(t) {
-    tone({ type: 'sine', freq: 120, t, dur: 0.6, vol: 0.5, slideTo: 32 });
-    noise({ t, dur: 0.45, vol: 0.3, freq: 1600, slideTo: 120 });
-    SFX.victory(t + 0.15);
+    tone({ type: 'sine', freq: 190, t, dur: 0.15, vol: 0.16, slideTo: 60, attack: 0.003 });
+    tone({ type: 'triangle', freq: 95, t, dur: 0.10, vol: 0.05, slideTo: 50, attack: 0.003 });
+    tone({ type: 'sine', freq: 1568, t: t + 0.11, dur: 0.09, vol: 0.07, attack: 0.003 });
+    tone({ type: 'triangle', freq: 2093, t: t + 0.12, dur: 0.08, vol: 0.025, attack: 0.003 });
   },
   // 20261223y 金幣備援
   coin(t) {
@@ -895,7 +903,7 @@ function sampleForSfx(name, o) {
     case 'draftOpen': return 'draft_open';
     case 'draftPick': return 'draft_pick';
     case 'seedGo': return 'seed_go';
-    case 'bossKill': return 'boss_kill';
+    // 20261224d Boss 擊殺不再播放 boss_kill.mp3，改走上方短促的合成擊破音
     // 20261223z 其餘事件
     case 'rifle': return 'gun_rifle';
     case 'shotgun': return 'gun_shotgun';
@@ -921,7 +929,7 @@ function sampleForSfx(name, o) {
     case 'gachaTick': case 'seedCountdown': return 'gacha_tick';
     case 'gachaWin': return 'gacha_win';
     case 'levelUp': case 'masteryLevelUp': case 'achieveUnlock': return 'level_up';
-    case 'victory': return 'victory_fanfare';
+    // 20261224d 勝利音效不再播放吵雜的 victory_fanfare.mp3，改走下方極簡柔和的合成提示音
     case 'islandRise': case 'stageRiseRumble': case 'stageRiseWater': return 'island_rise';
     case 'stageCrystalBeam': case 'pathReveal': case 'weatherShift': return 'crystal_beam';
     case 'skySpireAwake': case 'magmaSpireAwake': case 'magmaSplit': return 'spire_awake';

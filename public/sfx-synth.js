@@ -606,20 +606,20 @@
     fm({ f: 70, f2: 30, ratio: 0.5, index: 3, indexEnd: 1, t: ti, dur: 0.7, vol: 0.2, out: v, filter: { freq: 600 } });
     nz({ t: ti, dur: 0.5, vol: 0.26, freq: 900, freq2: 80, filter: 'lowpass', out: v });
   } });
-  def('bossKill', { gap: 800, max: 1, dur: 1.8, label: 'Boss 擊殺', cat: 'Boss / 勝負', fn(v, t) {
-    sub({ t, f: 130, f2: 28, dur: 0.7, vol: 0.75, out: v });
-    nz({ t, dur: 0.45, vol: 0.3, freq: 1600, freq2: 120, filter: 'lowpass', out: v });
-    EV.victory.fn(v, t + 0.15);
+  // 20261224d Boss 擊殺：乾脆的短電子擊破音（短促低頻 sine 下滑 0.15s＋短脆高音確認點），總長約 0.21s，無長尾音、不接勝利尾音
+  def('bossKill', { gap: 800, max: 1, dur: 0.3, label: 'Boss 擊殺', cat: 'Boss / 勝負', fn(v, t) {
+    osc({ f: 190, f2: 60, t, dur: 0.15, vol: 0.16, a: 0.003, type: 'sine', out: v });
+    osc({ f: 95, f2: 50, t, dur: 0.10, vol: 0.05, a: 0.003, type: 'triangle', out: v });
+    osc({ f: 1568, t: t + 0.11, dur: 0.09, vol: 0.07, a: 0.003, type: 'sine', out: v });
+    osc({ f: 2093, t: t + 0.12, dur: 0.08, vol: 0.025, a: 0.003, type: 'triangle', out: v });
   } });
-  def('victory', { bus: 'ui', gap: 1000, max: 1, dur: 1.8, label: '勝利號角', cat: 'Boss / 勝負', fn(v, t) {
-    const seq = [[2, 0], [5, 0.12], [7, 0.24], [9, 0.36], [7, 0.52], [9, 0.64]];
-    for (const [s, d] of seq) {
-      const long = d >= 0.64;
-      fm({ f: penta(s), ratio: 1, index: 1.3, indexEnd: 0.4, t: t + d, dur: long ? 0.9 : 0.18, vol: 0.14, a: 0.006, s: long ? 0.5 : 0, hold: long ? 0.4 : 0, r: 0.3, out: v, filter: { freq: 4200 } });
-      osc({ f: penta(s - 5), t: t + d, dur: long ? 0.9 : 0.18, vol: 0.1, type: 'triangle', out: v });
+  // 20261224d 短促俐落的輕電子四連音：純 sine＋輕量 triangle，每顆短切，最後一顆不拉長，約 0.34 秒收尾，音量輕柔
+  def('victory', { bus: 'ui', gap: 1000, max: 1, dur: 0.4, label: '勝利提示', cat: 'Boss / 勝負', fn(v, t) {
+    const seq = [[4, 0], [5, 0.08], [7, 0.16], [9, 0.24]];
+    for (const [si, d] of seq) {
+      osc({ f: penta(si), t: t + d, dur: 0.10, vol: 0.07, a: 0.004, type: 'sine', out: v });
+      osc({ f: penta(si), t: t + d, dur: 0.07, vol: 0.02, a: 0.004, type: 'triangle', out: v });
     }
-    [0, 2, 4].forEach((s) => fm({ f: penta(s - 5), ratio: 1, index: 0.4, indexEnd: 0.1, t: t + 0.64, dur: 0.9, vol: 0.07, a: 0.05, out: v }));
-    sub({ t: t + 0.64, f: 90, f2: 70, dur: 0.8, vol: 0.3, body: false, out: v });
   } });
 
   // ===== 掉落 / 物品 =====

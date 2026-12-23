@@ -249,6 +249,20 @@ function scheduler() {
 // ---------------- 音效 ----------------
 const SFX = {
   // 🃏 戰術三選一開卡提示音（v20261223u）：柔和魔法墊底和弦＋三張卡依序「翻開」的清脆亮音（對齊 0/90/180ms 交錯彈入）＋微光尾音
+  // 20261223x 種下種子開戰倒數：每秒一聲清脆提示音（最後 1 秒較高）
+  seedCountdown(t, opts = {}) {
+    const n = Number(opts && opts.n) || 3;
+    const f = n <= 1 ? 987.77 : 739.99;
+    tone({ type: 'sine', freq: f, t, dur: 0.16, vol: 0.11, attack: 0.005 });
+    tone({ type: 'triangle', freq: f * 2, t, dur: 0.09, vol: 0.04 });
+  },
+  // 20261223x 開戰瞬間：上揚號角
+  seedGo(t) {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      tone({ type: 'triangle', freq: f, t: t + i * 0.06, dur: 0.28, vol: 0.1 });
+    });
+    tone({ type: 'sine', freq: 1567.98, t: t + 0.24, dur: 0.4, vol: 0.05 });
+  },
   draftOpen(t) {
     // 墊底：上行魔法大和弦（C5 E5 G5），柔和不搶戲
     [523.25, 659.25, 783.99].forEach((f, i) => {

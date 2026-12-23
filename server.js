@@ -249,6 +249,8 @@ function initWorld() {
   game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = '';
   game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
+  game.seedStartAt = 0; game.seedStartPending = false; // 20261223x 種下種子 3 秒自動開戰
+  if (!game.autoNextConfigured) { game.autoNextWave = true; } // 房間「自動下一波」設定跨局保留
   game.seedId = null; game.seedBy = ''; game.cropStage = 0; game.beanMilestone = 0; game.beanBloomUntilWave = 0; game.endlessEnded = false;
   clearAutoClaimCountdown(); game.autoClaimPending = false;
   game.harvestClaims = new Map(); game.harvestReturnVotes = new Set();
@@ -1140,6 +1142,7 @@ function gameInfo() {
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
     comboStats: game.comboStats || {},
+    ...seedStartInfo(), nextWavePaused: nextWavePaused(),
     ...earlyWaveInfo(), ...coopInfo(),
     ...phaseInfo(), ...mapInfo(),
   };
@@ -1157,6 +1160,7 @@ function lightGameInfo() {
     floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA,
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...earlyWaveInfo(), ...coopInfo(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
+    ...seedStartInfo(), nextWavePaused: nextWavePaused(),
   };
   if (game.phase === 'launching') { out.launchLeft = launchLeftSec(); out.launchStage = game.launchStage; }
   if (game.phase === 'victory' || game.phase === 'gameover') out.resultLeft = resultLeftSec();
@@ -1178,6 +1182,7 @@ function lightGameInfo() {
   if (dropPods.length || game._hadPods) { out.dropPods = dropPods.map((d) => ({ id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), left: +d.left.toFixed(1) })); game._hadPods = dropPods.length > 0; }
   return out;
 }
+function nextWavePaused() { return game.nextWaveIn > 0 && game.autoNextWave === false; }
 function nextWaveIn() { return game.nextWaveIn > 0 ? Math.max(0, Math.ceil(game.nextWaveIn)) : 0; }
 
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
@@ -2069,7 +2074,12 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
   for (const [pid, dr] of game.waveDrafts.entries()) {
     if (players.has(pid) && !dr.picked) { allPicked = false; break; }
   }
-  if (allPicked && game.nextWaveIn > 3) {
+  if (allPicked && game.autoNextWave === false) {
+    // 自動下一波關閉：全員選完也不自動開波，維持波間休整等玩家按 [N]
+  } else if (allPicked && game.autoNextWave !== false && game.nextWaveIn > 1) {
+    game.nextWaveIn = 1; // 自動下一波開啟：選完三選一後留 1 秒緩衝再自動開下一波
+    broadcast({ type: 'path_updated', ...lightGameInfo() });
+  } else if (allPicked && game.nextWaveIn > 3) {
     game.nextWaveIn = 3;
     broadcast({ type: 'path_updated', ...lightGameInfo() });
   }
@@ -2157,9 +2167,49 @@ function placeTile(p, msg) {
     broadcast({ type: 'island_link_ready', ...gameInfo() });
   }
 }
+// ---------- 20261223x 🌿 種下難度種子後 3 秒自動開戰（伺服器權威倒數，全房同步） ----------
+const SEED_AUTOSTART_MS = 3000;
+function seedStartReady() {
+  return game.phase === 'combat' && !!game.seedId && !game.gameover && game.coreHp > 0
+    && (game.crystalState === 'ready' || game.crystalState === 'shattered') && !!game.currentPath;
+}
+function seedStartLeftMs() { return game.seedStartAt ? Math.max(0, game.seedStartAt - Date.now()) : 0; }
+function seedStartInfo() { return { seedStartLeftMs: Math.ceil(seedStartLeftMs()), seedStartPending: !!game.seedStartPending, autoNextWave: game.autoNextWave !== false, serverNow: Date.now() }; }
+function armSeedAutoStart() {
+  if (!game.seedId || game.phase !== 'combat' || game.crystalState === 'active') return;
+  if (seedStartReady()) { game.seedStartAt = Date.now() + SEED_AUTOSTART_MS; game.seedStartPending = false; }
+  else { game.seedStartAt = 0; game.seedStartPending = true; } // 路徑尚未連通：等水晶連通後再開始 3 秒倒數
+}
+function clearSeedAutoStart() { game.seedStartAt = 0; game.seedStartPending = false; }
+function seedAutoStartTick() {
+  if (game.seedStartPending && !game.seedStartAt && seedStartReady()) {
+    game.seedStartAt = Date.now() + SEED_AUTOSTART_MS; game.seedStartPending = false;
+    broadcast({ type: 'seed_autostart', ...cropInfo(), ...gameInfo() });
+  }
+  if (!game.seedStartAt) return;
+  if (!seedStartReady()) { clearSeedAutoStart(); broadcast({ type: 'seed_autostart_cancel', ...cropInfo(), ...gameInfo() }); return; }
+  if (Date.now() >= game.seedStartAt) {
+    clearSeedAutoStart();
+    startChallenge(null, { difficulty: 'endless', auto: true });
+  }
+}
+function setAutoNextWave(p, msg) {
+  const on = !!msg.on;
+  game.autoNextConfigured = true;
+  if ((game.autoNextWave !== false) === on) { send(p.ws, { type: 'auto_next_state', ...seedStartInfo() }); return; }
+  game.autoNextWave = on;
+  // 波間休整中切換：開啟時若全員已選完三選一，1 秒緩衝後自動開下一波；關閉時暫停自動倒數
+  if (game.nextWaveIn > 0 && on && !waveDraftPending()) game.nextWaveIn = Math.min(game.nextWaveIn, 1);
+  broadcast({ type: 'auto_next_changed', by: p.id, byName: p.name, ...seedStartInfo(), ...gameInfo() });
+}
+function waveDraftPending() {
+  if (!game.waveDrafts || !game.waveDrafts.size) return false;
+  for (const [pid, dr] of game.waveDrafts.entries()) if (players.has(pid) && !dr.picked) return true;
+  return false;
+}
 function startChallenge(p, msg) {
   const diff = DIFFICULTIES[msg.difficulty || 'endless'] || DIFFICULTIES.endless; // 只留無盡模式：未指定難度時預設 endless
-  const reject = (reason) => send(p.ws, { type: 'challenge_rejected', reason });
+  const reject = (reason) => { if (p) send(p.ws, { type: 'challenge_rejected', reason }); };
   if (!diff) return reject('未知的難度');
   if (game.phase !== 'combat') return reject('請先在主城點中央核心選擇關卡出征');
   if (game.gameover || game.coreHp <= 0) return reject('遊戲已結束');
@@ -2172,8 +2222,9 @@ function startChallenge(p, msg) {
   if (diff.id === 'endless') { startEndlessWave(1); }
   else { game.endlessWave = 0; game.nextWaveIn = 0; const q = buildQueue(diff); game.activeSpawners = [makeSpawner(0, q, SPAWN_INTERVAL)]; game.totalMobs = q.length; }
   game.crystalState = 'active';
+  clearSeedAutoStart();
   const chSt = STAGES[game.stage];
-  broadcast({ type: 'challenge_started', difficulty: diff.id, label: diff.label, stageName: chSt && game.stage !== 'endless' ? chSt.name : '', by: p.id, ...gameInfo() });
+  broadcast({ type: 'challenge_started', difficulty: diff.id, label: diff.label, stageName: chSt && game.stage !== 'endless' ? chSt.name : '', by: p ? p.id : (game.seedBy || ''), auto: !!(msg && msg.auto), ...gameInfo() });
 }
 function resetCrystal(p) {
   if (game.crystalState !== 'shattered' || game.gameover) return;
@@ -6945,14 +6996,16 @@ function seedChoices() {
 function plantSeed(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'seed_rejected', reason });
   if (game.phase !== 'combat') return reject('只有在關卡中才能種下難度種子');
-  if (game.seedId) return reject('本場已經種下「' + (seedDef() ? seedDef().icon + ' ' + seedDef().name : '') + '」了');
+  const replanting = !!game.seedId && game.crystalState !== 'active' && !!(game.seedStartAt || game.seedStartPending);
+  if (game.seedId && !replanting) return reject('本場已經種下「' + (seedDef() ? seedDef().icon + ' ' + seedDef().name : '') + '」了');
   if (!nearCrop(p)) return reject('請靠近中央沃土土坑再按 [E] 種下種子');
   const id = String(msg.seed || '');
   const ok = isBeanRun() ? id === 'beanstalk' : SEED_IDS_STAGE.includes(id);
   if (!ok || !SEED_DEFS[id]) return reject(isBeanRun() ? '無盡模式只能種下無盡魔豆種子' : '未知的難度種子');
   game.seedId = id; game.seedBy = p.name;
   game.cropStage = 1;
-  broadcast({ type: 'seed_planted', by: p.id, byName: p.name, seed: SEED_DEFS[id], ...cropInfo(), ...gameInfo() });
+  armSeedAutoStart(); // 種下（或倒數中換種）→ 重設 3 秒開戰倒數
+  broadcast({ type: 'seed_planted', by: p.id, byName: p.name, seed: SEED_DEFS[id], replanted: replanting, ...cropInfo(), ...gameInfo() });
 }
 const rollHunterBonus = (p) => !!techOf(p).hunter && Math.random() < HUNTER_EXTRA_CHANCE;
 function grantHarvestGears(p, count, wave, hunterExtra = false) {
@@ -7110,10 +7163,11 @@ function cropInteract(p, msg) {
     }
     return harvestCrop(p, false, true);
   }
-  if (!game.seedId) {
+  const canReplantNow = !!game.seedId && game.crystalState !== 'active' && !!(game.seedStartAt || game.seedStartPending);
+  if (!game.seedId || canReplantNow) {
     if (game.phase !== 'combat') return;
     if (!nearCrop(p)) return send(p.ws, { type: 'seed_rejected', reason: '請靠近中央沃土土坑再按 [E]' });
-    return send(p.ws, { type: 'seed_menu', choices: seedChoices(), stage: game.stage, endless: isBeanRun() });
+    return send(p.ws, { type: 'seed_menu', choices: seedChoices(), stage: game.stage, endless: isBeanRun(), current: game.seedId || null });
   }
   return harvestCrop(p);
 }
@@ -8022,6 +8076,7 @@ wss.on('connection', (ws) => {
     if (msg.type === 'remove_tower') { removeTower(me, msg); return; }
     if (msg.type === 'place_tile') { placeTile(me, msg); return; }
     if (msg.type === 'start_challenge') { startChallenge(me, msg); return; }
+    if (msg.type === 'set_auto_next') { setAutoNextWave(me, msg); return; }
     if (msg.type === 'crop_interact') { cropInteract(me, msg); return; }
     if (msg.type === 'plant_seed') { plantSeed(me, msg); return; }
     if (DEBUG && msg.type === 'debug_crop') { send(ws, { type: 'debug_crop', phase: game.phase, wave: game.endlessWave, drops: lootDrops.map((d) => d.item && d.item.kind), bag: (me.towerGearBag || []).length, diamonds: me.diamonds || 0, ...cropInfo() }); return; }
@@ -8300,8 +8355,10 @@ setInterval(() => {
   pickupTick(dt);
   phaseTick(dt);
 
+  seedAutoStartTick();
   if (game.crystalState === 'active' && isEndless() && game.nextWaveIn > 0 && !game.gameover) {
-    game.nextWaveIn -= sdt;
+    if (!nextWavePaused()) game.nextWaveIn -= sdt;
+    else if (game.autoNextWave !== false && !waveDraftPending() && game.nextWaveIn > 1) game.nextWaveIn = 1;
   }
   if (game.crystalState === 'active' && isEndless() && game.nextWaveIn <= 0 && wasCountingDown && !game.gameover) {
     startEndlessWave(game.endlessWave + 1);

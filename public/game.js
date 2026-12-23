@@ -4438,6 +4438,68 @@ function holdAttackTick() {
   if (mouseLeftHeld) attack(me.weapon);
 
 }
+// ---------- 20261223x 🌿 種下種子 3 秒自動開戰倒數 ＋ ⚡ 自動下一波開關 ----------
+function seedStartLeftSec() {
+  if (!gs.seedStartLeftMs || gs.crystalState === 'active') return 0;
+  return Math.max(0, gs.seedStartLeftMs - (performance.now() - (gs.seedStartSeen || performance.now()))) / 1000;
+}
+let seedTickLast = -1;
+function applySeedStart(m) {
+  const prev = gs.seedStartLeftMs || 0;
+  gs.seedStartLeftMs = Math.max(0, Number(m.seedStartLeftMs) || 0);
+  gs.seedStartSeen = performance.now();
+  gs.seedStartPending = !!m.seedStartPending;
+  if (prev <= 0 && gs.seedStartLeftMs > 0) seedTickLast = -1;
+}
+let autoNextLocal = (() => { try { const v = localStorage.getItem('voxelAutoNextWave'); return v === null ? null : v === '1'; } catch (e) { return null; } })();
+let autoNextSentPref = false;
+function applyAutoNextFromServer(on) {
+  gs.autoNextWave = on;
+  // 進房後第一次收到房間狀態：若本機記過偏好且與房間不同，套用本機偏好
+  if (!autoNextSentPref && me.id) {
+    autoNextSentPref = true;
+    if (autoNextLocal !== null && autoNextLocal !== on) { send({ type: 'set_auto_next', on: autoNextLocal }); return; }
+  }
+  updateAutoNextToggle();
+}
+function updateAutoNextToggle() {
+  const btn = $('autoNextToggle');
+  if (!btn) return;
+  const inStage = hub.phase === 'combat' && !hubActive();
+  btn.classList.toggle('hidden', !inStage);
+  const on = gs.autoNextWave !== false;
+  btn.classList.toggle('on', on);
+  btn.classList.toggle('off', !on);
+  btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  const st = btn.querySelector('.anState');
+  if (st && st.textContent !== (on ? '開' : '關')) st.textContent = on ? '開' : '關';
+}
+function toggleAutoNext() {
+  const on = !(gs.autoNextWave !== false);
+  gs.autoNextWave = on;
+  autoNextLocal = on;
+  try { localStorage.setItem('voxelAutoNextWave', on ? '1' : '0'); } catch (e) {}
+  send({ type: 'set_auto_next', on });
+  audio.playSfx('uiClick');
+  updateAutoNextToggle();
+  updateHud();
+}
+{
+  const an = $('autoNextToggle');
+  if (an) {
+    an.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); toggleAutoNext(); });
+    an.addEventListener('mousedown', (e) => e.stopPropagation());
+  }
+}
+// 倒數音效：每秒一聲提示音
+setInterval(() => {
+  const sl = seedStartLeftSec();
+  if (sl <= 0) { seedTickLast = -1; return; }
+  const n = Math.ceil(sl);
+  if (n !== seedTickLast) { seedTickLast = n; audio.playSfx('seedCountdown', { n }); }
+  updateHud();
+}, 100);
+
 for (const btn of document.querySelectorAll('#startEndlessBtn')) {
   btn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); startChallenge('endless'); });
   btn.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -5550,6 +5612,9 @@ function applyGame(m) {
   if (m.spawningWaves !== undefined) gs.spawningWaves = m.spawningWaves;
   updateDmgBoard(m);
   if (m.nextWaveIn !== undefined) { gs.nextWaveIn = m.nextWaveIn; gs.nextWaveSeen = performance.now(); }
+  if (m.nextWavePaused !== undefined) gs.nextWavePaused = !!m.nextWavePaused;
+  if (m.seedStartLeftMs !== undefined) applySeedStart(m);
+  if (m.autoNextWave !== undefined) applyAutoNextFromServer(!!m.autoNextWave);
   if (m.earlyWaveReady !== undefined) { gs.earlyWaveReady = !!m.earlyWaveReady; gs.earlyWaveBonus = m.earlyWaveBonus || 0; gs.earlyWaveMode = m.earlyWaveMode || null; gs.earlyWaveNext = m.earlyWaveNext || 0; }
   if (m.towers) syncTowers(m.towers);
   const self = m.players && m.players.find((p) => p.id === me.id);
@@ -5600,7 +5665,7 @@ function updateTopHud() {
   })();
   if (hubActive()) { badge.textContent = hub.phase === 'launching' ? '🚀 出征倒數中' : '🏝️ 主城安全島'; info = '面向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心按 [E] 互動'; }
   else if (gs.crystalState === 'dormant') { badge.textContent = (stHud ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：沉睡中'; info = '路徑尚未連通：按 [B] 用 [4] 鋪地板連到怪物水晶'; }
-  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '已鋪好預設路徑，按 [B] 蓋塔或擴建 · 按 [G] 開始' + (stHud ? stHud.short : '無盡模式'); }
+  else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '已鋪好預設路徑 · 中央沃土按 [E] 種難度種子，種下後 3 秒自動開戰'; }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
     const sideTag = gs.unlockedIslands > 1 ? ' · ' + gs.unlockedIslands + '邊出怪' : '';
     badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short : '無盡模式') + ' · 第 ' + gs.endlessWave + ' 波' + (stHud && stHud.waves ? ' / ' + stHud.waves : '') + sideTag;
@@ -5611,7 +5676,7 @@ function updateTopHud() {
         ? newest.label + '怪物島已連通！按下「繼續挑戰」開始第 ' + (gs.endlessWave + 1) + ' 波'
         : '⚠️ 新怪物島出現在' + newest.label + '！請鋪地板連接後繼續';
     } else {
-      info = gs.nextWaveIn ? '第 ' + gs.endlessWave + ' 波完成！' + Math.ceil(left) + ' 秒後第 ' + (gs.endlessWave + 1) + ' 波' : '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs;
+      info = gs.nextWaveIn ? (gs.nextWavePaused ? '第 ' + gs.endlessWave + ' 波完成！波間休整中 · 按 [N] 開始第 ' + (gs.endlessWave + 1) + ' 波' : '第 ' + gs.endlessWave + ' 波完成！' + Math.ceil(left) + ' 秒後第 ' + (gs.endlessWave + 1) + ' 波') : '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs;
       if (!gs.nextWaveIn && gs.spawningWaves && gs.spawningWaves.length > 1) info += '（第 ' + gs.spawningWaves.join('、') + ' 波同時出怪中）';
     }
   }
@@ -5627,22 +5692,21 @@ function updateTopHud() {
   $('goldText').textContent = me.gold + 'G';
   const banner = $('diffBanner');
   const startBtn = $('startEndlessBtn');
+  updateAutoNextToggle();
   if (canPickDifficulty() && hub.phase === 'combat' && !gs.over) {
     banner.classList.remove('hidden');
     // 20261223t：開戰按鈕與提示整併進上方中央膠囊
     const stBtn = hub.stage && STAGES[hub.stage] ? STAGES[hub.stage] : null;
     const stShort = stBtn && stBtn.id !== 'endless' ? stBtn.short : '無盡';
-    if (startBtn) {
-      startBtn.classList.remove('hidden');
-      startBtn.textContent = '▶ ' + (stShort === '無盡' ? '開始無盡' : (stShort.length <= 2 ? '開始' + stShort : '開戰')) + ' [G]';
-      startBtn.classList.toggle('needsSeed', !cropState.seedId);
-      startBtn.title = !cropState.seedId ? '請先到中央沃土土坑按 [E] 種下難度種子' : '開始' + stShort + ' [G]';
-    }
+    if (startBtn) startBtn.classList.add('hidden');
     if (tcPanel) tcPanel.classList.add('preBattle');
-    if (!cropState.seedId) $('crystalInfo').textContent = '🌱 中央沃土按 [E] 種難度種子 · [B] 蓋塔 · [G] 開戰';
+    if (!cropState.seedId) $('crystalInfo').textContent = '🌱 中央沃土按 [E] 種難度種子 · 種下後 3 秒自動開戰 · [B] 蓋塔';
     else {
-      const seedNm = cropState.info && cropState.info.seedName ? ((cropState.info.seedIcon || '🌱') + ' ' + cropState.info.seedName + ' · ') : '';
-      $('crystalInfo').textContent = seedNm + '[B] 蓋塔 · [G] 開始' + stShort;
+      const seedNm = cropState.info && cropState.info.seedName ? ((cropState.info.seedIcon || '🌱') + ' ' + cropState.info.seedName) : (stShort || '已種下種子');
+      const sl = seedStartLeftSec();
+      if (sl > 0) $('crystalInfo').textContent = seedNm + ' · ' + Math.ceil(sl) + 's 後開戰 · 按 [G] 立刻開戰';
+      else if (gs.seedStartPending) $('crystalInfo').textContent = seedNm + ' · 路徑連通後 3 秒自動開戰';
+      else $('crystalInfo').textContent = seedNm + ' · 準備開戰…';
     }
   } else {
     banner.classList.add('hidden');
@@ -5902,8 +5966,12 @@ function handle(m) {
       for (const v of monsterCrystalViews.values()) burst(v.pos.x, v.pos.y + 3, v.pos.z, 0xff1744, 24, 6);
       break;
     }
-    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！按 [G] 開始無盡模式'); break;
-    case 'challenge_started': audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + (m.stageName || m.label) + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
+    case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！到中央沃土按 [E] 種下難度種子，種下後 3 秒自動開戰'); break;
+    case 'seed_autostart': applyCropInfo(m); applyGame(m); break;
+    case 'seed_autostart_cancel': applyCropInfo(m); applyGame(m); break;
+    case 'auto_next_changed': applyGame(m); showMsg('⚡ ' + (m.byName || '玩家') + (m.autoNextWave ? ' 開啟了「自動下一波」：選完三選一後自動開下一波' : ' 關閉了「自動下一波」：波間休整時按 [N] 開下一波')); break;
+    case 'auto_next_state': applyGame(m); break;
+    case 'challenge_started': audio.playSfx('seedGo'); audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + (m.stageName || m.label) + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
     case 'next_wave_called':
       applyGame(m);
       audio.playSfx('earlyWave');
@@ -6267,7 +6335,7 @@ function handle(m) {
       if (!(stageIntro && stageIntro.isActive())) startPathReveal();
       audio.playSfx('victory');
       const mine = (m.supplies || []).find((s) => s.id === me.id);
-      showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！已鋪好預設路徑，可按 [B] 蓋塔或擴建，按 [G] 開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
+      showMsg('⚔️ ' + (m.icon || '') + ' ' + (m.stageName || '') + ' 出征！已鋪好預設路徑，可按 [B] 蓋塔或擴建，到中央沃土按 [E] 種下難度種子，種下後 3 秒自動開戰' + (mine ? '（開局補給：' + (mine.hammers ? '強化鎚 ×' + mine.hammers + ' ' : '') + (mine.gold ? '+' + mine.gold + 'G' : '') + '）' : ''));
       break;
     }
     case 'stage_victory': {
@@ -10324,7 +10392,7 @@ function updateHubBanner() {
   if (hub.phase === 'launching') {
     const st = STAGES[hub.launchStage] || STAGES.endless;
     title = '即將前往 ' + st.icon + ' ' + st.name + ' — ' + Math.max(1, Math.ceil(launchLeftNow())) + ' 秒後出征！';
-    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡 · ' : '') + '倒數結束後怪物島升起並自動鋪好預設路徑，按 [B] 蓋塔、按 [G] 開戰';
+    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡 · ' : '') + '倒數結束後怪物島升起並自動鋪好預設路徑，按 [B] 蓋塔、到中央沃土種下難度種子，種下後 3 秒自動開戰';
     cancel = true;
   } else if (hub.phase === 'combat' && hub.retreatVotes.length) {
     title = '🏠 返回主城投票：' + hub.retreatVotes.length + ' 人同意';
@@ -12153,7 +12221,8 @@ function handleCropMessages(m) {
       closeSeedPanel();
       audio.playSfx('plantSeed');
       burst(CORE_POS.x, FLOOR_Y + 0.6, CORE_POS.z, 0x86efac, 16, 4);
-      showMsg('🌱 ' + (m.byName || '玩家') + ' 種下了「' + (m.seed ? m.seed.icon + ' ' + m.seed.name : '') + '」（' + (m.seed ? m.seed.diff : '') + '）！現在可以按 [G] 開戰');
+      applyGame(m);
+      showMsg('🌱 ' + (m.byName || '玩家') + (m.replanted ? ' 改種了「' : ' 種下了「') + (m.seed ? m.seed.icon + ' ' + m.seed.name : '') + '」（' + (m.seed ? m.seed.diff : '') + '）！' + (m.seedStartLeftMs > 0 ? '3 秒後自動開戰（按 [G] 可立刻開戰）' : '路徑連通後 3 秒自動開戰'));
       return true;
     case 'crop_grown':
       applyCropInfo(m);
@@ -12966,7 +13035,7 @@ function starterGuideSteps() {
   return [
     { done: towerViews.size >= 1, text: '蓋 1 座防禦塔備戰' },
     { done: !!cropState.seedId, text: '種下發芽種子' },
-    { done: started, text: '按 [G] 正式開戰' },
+    { done: started, text: '種下種子 3 秒自動開戰' },
   ];
 }
 function updateStarterGuide() {

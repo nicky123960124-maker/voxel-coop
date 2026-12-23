@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223w" />
-<link rel="stylesheet" href="/codex.css?v=20261223w" />
+<link rel="stylesheet" href="/style.css?v=20261223x" />
+<link rel="stylesheet" href="/codex.css?v=20261223x" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223w", "/audio.js": "/audio.js?v=20261223w", "/icons.js": "/icons.js?v=20261223w", "/avatar-models.js": "/avatar-models.js?v=20261223w", "/shop-3d.js": "/shop-3d.js?v=20261223w", "/shared/progression.js": "/shared/progression.js?v=20261223w", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223w", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223w", "/profile-ui.js": "/profile-ui.js?v=20261223w", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223w", "/stage-intro.js": "/stage-intro.js?v=20261223w", "/soldier-models.js": "/soldier-models.js?v=20261223w" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223x", "/audio.js": "/audio.js?v=20261223x", "/icons.js": "/icons.js?v=20261223x", "/avatar-models.js": "/avatar-models.js?v=20261223x", "/shop-3d.js": "/shop-3d.js?v=20261223x", "/shared/progression.js": "/shared/progression.js?v=20261223x", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223x", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223x", "/profile-ui.js": "/profile-ui.js?v=20261223x", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223x", "/stage-intro.js": "/stage-intro.js?v=20261223x", "/soldier-models.js": "/soldier-models.js?v=20261223x" } }
 </script>
 </head>
 <body>
@@ -28,7 +28,8 @@
         <div class="waveBadge" id="crystalText">怪物水晶：沉睡中</div>
         <div class="row coreRow"><span class="hudIco" data-ico="crystal"></span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
       </div>
-      <button id="startEndlessBtn" type="button" class="tcStartBtn hidden" data-diff="endless">▶ 開戰 [G]</button>
+      <button id="autoNextToggle" type="button" class="tcAutoNext hidden" role="switch" aria-checked="true" title="自動下一波：開啟時，每波清完並選完三選一後會自動開下一波；關閉時停在波間休整，按 [N] 手動開下一波"><span class="anTrack"><span class="anKnob"></span></span><span class="anTxt">自動下一波</span><span class="anState">開</span></button>
+      <button id="startEndlessBtn" type="button" class="hidden" data-diff="endless" hidden aria-hidden="true" tabindex="-1"></button>
     </div>
     <div class="waveInfo" id="crystalInfo">準備中…</div>
   <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd><span class="nwTxt">下一波</span></button>
@@ -602,10 +603,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223w"></script>
-<script type="module" src="/mount-models.js?v=20261223w"></script>
-<script type="module" src="/crop-models.js?v=20261223w"></script>
-<script type="module" src="/game.js?v=20261223w"></script>
-<script type="module" src="/codex.js?v=20261223w"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223x"></script>
+<script type="module" src="/mount-models.js?v=20261223x"></script>
+<script type="module" src="/crop-models.js?v=20261223x"></script>
+<script type="module" src="/game.js?v=20261223x"></script>
+<script type="module" src="/codex.js?v=20261223x"></script>
 </body>
 </html>

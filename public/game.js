@@ -6375,12 +6375,14 @@ function handle(m) {
       const names = (m.branches || []).map((k) => getTowerBranchDef(m.towerType, k)?.name || k).join(' ＋ ');
       showToast('🌿 已儲存「' + (td?.name || m.towerType) + '」出戰分支：' + names, 2.8);
       if (lobbyOpen && lobbyTab === 'gear') renderLobbyGearPane();
+      if (lobbyOpen && lobbyTab === 'loadout') renderLobby();
       break;
     }
     case 'tower_branch_unlocked': {
       audio.playSfx('victory');
       showToast('🎉 解鎖新分支！' + (m.towerName || m.towerType) + ' · ' + (m.icon || '⭐') + ' ' + (m.branchName || m.branch), 4.5);
       if (lobbyOpen && lobbyTab === 'gear') renderLobbyGearPane();
+      if (lobbyOpen && lobbyTab === 'loadout') renderLobby();
       break;
     }
     case 'tower_target_updated': {
@@ -7418,6 +7420,7 @@ function renderCustomizerPane() {
     + '<div class="custSection"><div class="custLabel"><span>👖 褲子顏色（探險家造型）</span></div><div class="custSwatches">' + swatches('pantsColor', APPEARANCE_PANTS_COLORS) + '</div></div>';
 }
 function setLobbyTab(t) {
+  if (tblDrawerTower) closeTblDrawer();
   lobbyTab = t;
   const isShopTab = t === 'skins' || t === 'shop';
   for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.classList.toggle('active', b.dataset.tab === t);
@@ -7439,6 +7442,7 @@ for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click
 bindClassMetaButtons(lobbyEl);
 lobbyEl.addEventListener('click', (e) => { const pick = e.target.closest('[data-clspick]'); if (pick) { e.stopPropagation(); selectClassRequest(pick.dataset.clspick); } });
 function renderLobby() {
+  if (tblDrawerTower) { if (lobbyTab === 'loadout') renderTblDrawer(); else closeTblDrawer(); }
   if (!lobbyEl) return;
   applyStationTabs();
   const logged = !!authToken;
@@ -7494,11 +7498,12 @@ function renderLobby() {
         const d = TOWER_DEFS[tk];
         const mInfo = getTowerMetaEntry(tk);
         const col = towerThemeColor(tk);
-        slotsHtml += '<button type="button" class="loadoutSlot filled" data-ltower="' + tk + '" style="--tc:' + col + '"' + (lobbyBusy ? ' disabled' : '') + ' title="點擊快速卸下「' + esc(d.name) + '」">'
+        slotsHtml += '<div class="loadoutSlot filled" role="button" tabindex="0" data-ltower="' + tk + '" style="--tc:' + col + '"' + (lobbyBusy ? ' aria-disabled="true"' : '') + ' title="點擊快速卸下「' + esc(d.name) + '」">'
           + '<div class="lsTop"><span class="lsKey">建造槽 [' + (i + 1) + ']</span><span class="lsRemove">✕ 點擊卸下</span></div>'
           + '<div class="lsBody">' + renderTowerIconSvg(tk, { cls: 'lsIcoSvg' })
           + '<div class="lsTxt"><b>' + esc(d.name) + '</b><div class="lsMeta"><span class="lsCost">$' + d.cost + 'G</span><span class="lsMetaLv">場外 Lv.' + mInfo.level + '</span></div></div></div>'
-          + '</button>';
+          + tblSlotBranchRowHtml(tk)
+          + '</div>';
       } else {
         slotsHtml += '<div class="loadoutSlot empty">'
           + '<div class="lsTop"><span class="lsKey">建造槽 [' + (i + 1) + ']</span><span class="lsEmptyTag">空槽</span></div>'
@@ -7522,7 +7527,8 @@ function renderLobby() {
         + '<div class="lcNameRow"><b class="lcName">' + esc(def.name) + '</b>' + statusHtml + '</div>'
         + '<div class="lcSubRow"><small class="lcCost">$' + def.cost + 'G</small><span class="lcMetaTag">場外 Lv.' + mInfo.level + '</span>' + (eqN ? '<span class="lcGearTag">⚙ ' + eqN + '/3</span>' : '') + '</div>'
         + '</div></div>'
-        + '<div class="lcDesc">' + esc(def.desc || '') + '</div></button>';
+        + '<div class="lcDesc">' + esc(def.desc || '') + '</div>'
+        + tblCardBranchRowHtml(tk) + '</button>';
     }).join('');
     if ($('loadoutCount')) $('loadoutCount').textContent = String(draft.length);
   }
@@ -7929,27 +7935,111 @@ function renderGearCardTitleHtml(g, r) {
     + '</b>';
 }
 
-if ($('gearBranchGrid') && !$('gearBranchGrid').dataset.bound) {
-  $('gearBranchGrid').dataset.bound = '1';
-  $('gearBranchGrid').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-bid]');
-    if (!btn || lobbyBusy) return;
-    const tk = btn.dataset.btower || selectedGearTower;
-    const bid = btn.dataset.bid;
-    const unlocked = btn.dataset.bunl === '1';
-    if (!unlocked) { showMsg('🔒 請先達成該塔里程碑以解鎖此分支'); return; }
-    const unl = normalizeTowerBranchUnlocked(meta.towerBranchUnlocked, meta.towerBranchStats);
-    const cur = [...(normalizeTowerBranchLoadout(meta.towerBranchLoadout, unl)[tk] || ['a', 'b'])];
-    if (cur.includes(bid)) {
-      showToast('此分支已在攜帶清單中，請點擊另一張已解鎖分支卡片來替換', 2.4);
-      return;
-    }
-    const next = [cur[1] || cur[0] || 'a', bid];
-    meta.towerBranchLoadout[tk] = next;
-    renderLobbyGearPane();
-    send({ type: 'set_tower_branch_loadout', towerType: tk, branches: next });
+// ---------- 🌿 20261223v 戰術與科技 → 防禦塔配裝：Lv.5 升級分支 4 選 2 入口＋選擇抽屜 ----------
+let tblDrawerTower = null;
+function tblBranchInfo(tk) {
+  const stats = normalizeTowerBranchStats(meta.towerBranchStats);
+  const unl = normalizeTowerBranchUnlocked(meta.towerBranchUnlocked, stats)[tk] || ['a', 'b'];
+  const lo = normalizeTowerBranchLoadout(meta.towerBranchLoadout, meta.towerBranchUnlocked)[tk] || ['a', 'b'];
+  return { stats, unl, lo };
+}
+function tblSlotColor(tk, bid) {
+  const bd = (TOWER_BRANCHES[tk] || {})[bid] || {};
+  return bd.slotColor || TOWER_BRANCH_SLOT_COLORS[bid] || '#38bdf8';
+}
+function tblChipHtml(tk, bid) {
+  const bd = (TOWER_BRANCHES[tk] || {})[bid];
+  if (!bd) return '';
+  return '<span class="lsBrChip" style="--bc:' + tblSlotColor(tk, bid) + '" title="' + esc(bid.toUpperCase() + ' 分支 · ' + bd.name + '：' + (bd.desc || '')) + '"><i class="lsBrLetter">' + bid.toUpperCase() + '</i><span class="lsBrName">' + esc(bd.name) + '</span></span>';
+}
+function tblSlotBranchRowHtml(tk) {
+  if (!TOWER_BRANCHES[tk]) return '';
+  const { lo, unl } = tblBranchInfo(tk);
+  return '<div class="lsBranchRow"><span class="lsBrLbl">Lv.5 分支</span>' + lo.map((bid) => tblChipHtml(tk, bid)).join('')
+    + '<button type="button" class="lsBranchBtn" data-tblopen="' + tk + '" title="選擇「' + esc(TOWER_DEFS[tk].name) + '」攜帶的 2 個 Lv.5 分支（已解鎖 ' + unl.length + '/4）">⚙ 選分支</button></div>';
+}
+function tblCardBranchRowHtml(tk) {
+  if (!TOWER_BRANCHES[tk]) return '';
+  const { lo, unl } = tblBranchInfo(tk);
+  return '<div class="lcBranchRow"><span class="lcBrChips">' + lo.map((bid) => '<i class="lcBrDot" style="--bc:' + tblSlotColor(tk, bid) + '" title="' + esc(bid.toUpperCase() + ' ' + ((TOWER_BRANCHES[tk][bid] || {}).name || '')) + '">' + bid.toUpperCase() + '</i>').join('') + '</span>'
+    + '<span class="lcBranchBtn" role="button" data-tblopen="' + tk + '" title="選擇「' + esc(TOWER_DEFS[tk].name) + '」的 Lv.5 升級分支（4 選 2）">⚙ 分支 ' + unl.length + '/4</span></div>';
+}
+function tblFmtNum(n) { return Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('en-US'); }
+function renderTblDrawer() {
+  const ov = $('tblOverlay');
+  if (!ov) return;
+  const tk = tblDrawerTower;
+  if (!tk || !TOWER_BRANCHES[tk]) { ov.classList.add('hidden'); return; }
+  ov.classList.remove('hidden');
+  const def = TOWER_DEFS[tk];
+  const all = TOWER_BRANCHES[tk];
+  const { stats, unl, lo } = tblBranchInfo(tk);
+  if ($('tblHeadIco')) $('tblHeadIco').innerHTML = renderTowerIconSvg(tk, { cls: 'tblIcoSvg' });
+  if ($('tblTitle')) $('tblTitle').textContent = def.name + ' · Lv.5 升級分支攜帶（4 選 2 · 已選 ' + lo.length + '/2）';
+  if ($('tblCarry')) {
+    $('tblCarry').innerHTML = '<span class="tblCarryLbl">目前出戰攜帶</span>' + lo.map((bid) => tblChipHtml(tk, bid)).join('<span class="tblCarryPlus">＋</span>')
+      + '<span class="tblCarryUnl">已解鎖 ' + unl.length + ' / 4 個分支</span>';
+  }
+  if ($('tblGrid')) {
+    $('tblGrid').innerHTML = TOWER_BRANCH_IDS.map((bid) => {
+      const bd = all[bid];
+      if (!bd) return '';
+      const unlocked = unl.includes(bid);
+      const equipped = lo.includes(bid);
+      const prog = getTowerBranchMilestoneProgress(tk, bid, stats);
+      const stateHtml = !unlocked
+        ? '<span class="gbState lock">🔒 未解鎖</span>'
+        : (equipped ? '<span class="gbState on">出戰攜帶 ✓</span>' : '<span class="gbState off">點擊攜帶</span>');
+      let msHtml = '';
+      if (!unlocked) {
+        msHtml = '<div class="gbMsWrap tblMs"><div class="tblMsLabel">🔓 ' + esc(prog.label || '達成里程碑解鎖') + '</div>'
+          + '<div class="tblMsBarRow"><div class="gbProgBar"><div class="gbProgFill" style="width:' + Math.max(0, Math.min(100, prog.pct || 0)) + '%"></div></div><b>' + tblFmtNum(prog.current) + ' / ' + tblFmtNum(prog.target) + '</b></div>'
+          + (prog.altTarget ? '<div class="tblMsAlt">或另一條件：' + tblFmtNum(prog.altCurrent) + ' / ' + tblFmtNum(prog.altTarget) + '</div>' : '')
+          + '</div>';
+      }
+      return '<button type="button" class="gbCard tblCard' + (equipped ? ' equipped' : '') + (unlocked ? '' : ' locked') + '" data-tbltower="' + tk + '" data-tblbid="' + bid + '" data-tblunl="' + (unlocked ? '1' : '0') + '" style="--bc:' + tblSlotColor(tk, bid) + '"' + (lobbyBusy ? ' disabled' : '') + '>'
+        + '<div class="gbTop"><span class="gbSlotBadge">' + esc(TOWER_BRANCH_SLOT_LABELS[bid] || bid.toUpperCase()) + '</span>' + stateHtml + '</div>'
+        + '<div class="gbName"><span>' + bd.icon + ' ' + esc(bd.name) + '</span><span class="gbTag">' + esc(bd.tag || '') + '</span></div>'
+        + '<div class="gbDesc">' + esc(bd.desc || '') + '</div>'
+        + msHtml
+        + '</button>';
+    }).join('');
+  }
+}
+function openTblDrawer(tk) {
+  if (!LOADOUT_TOWERS.includes(tk) || !TOWER_BRANCHES[tk]) return;
+  tblDrawerTower = tk;
+  audio.playSfx('uiClick');
+  renderTblDrawer();
+}
+function closeTblDrawer() {
+  if (!tblDrawerTower) return;
+  tblDrawerTower = null;
+  const ov = $('tblOverlay');
+  if (ov) ov.classList.add('hidden');
+}
+function tblPickBranch(tk, bid, unlocked) {
+  if (lobbyBusy) return;
+  if (!unlocked) { showToast('🔒 此分支尚未解鎖，達成卡片下方的里程碑條件即可解鎖', 2.6); return; }
+  // normalizeTowerBranchLoadout 第二參數要是「每座塔 → 已解鎖分支」物件，不能傳單塔陣列（否則 C/D 會被當成未解鎖而掉回 A/B）
+  const unlMap = normalizeTowerBranchUnlocked(meta.towerBranchUnlocked, normalizeTowerBranchStats(meta.towerBranchStats));
+  const cur = [...(normalizeTowerBranchLoadout(meta.towerBranchLoadout, unlMap)[tk] || ['a', 'b'])];
+  if (cur.includes(bid)) { showToast('此分支已在攜帶清單中，請點擊另一張已解鎖分支卡片來替換', 2.4); return; }
+  const next = [cur[1] || cur[0] || 'a', bid];
+  meta.towerBranchLoadout[tk] = next;
+  renderTblDrawer();
+  renderLobby();
+  send({ type: 'set_tower_branch_loadout', towerType: tk, branches: next });
+}
+if ($('tblOverlay')) {
+  $('tblOverlay').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target === $('tblOverlay') || e.target.closest('#tblCloseBtn') || e.target.closest('#tblDoneBtn')) { closeTblDrawer(); return; }
+    const card = e.target.closest('button[data-tblbid]');
+    if (card) tblPickBranch(card.dataset.tbltower || tblDrawerTower, card.dataset.tblbid, card.dataset.tblunl === '1');
   });
 }
+
 function renderLobbyGearPane() {
   const tabsEl = $('gearTowerTabs'), slotsEl = $('gearSlots'), statsEl = $('gearStatsPreview'), bagEl = $('gearBagGrid');
   if (!tabsEl || !slotsEl || !statsEl || !bagEl) return;
@@ -8011,40 +8101,6 @@ function renderLobbyGearPane() {
   if (selectedGearTower === 'aura') {
     const au = computeAuraStats(1, eqGears, myTowerTech);
     statsEl.innerHTML = '<div class="auraSelfLine">✨ 光環範圍 ' + au.radius + ' · 友方塔攻速 +' + Math.round(au.rate * 100) + '% · 暴擊 +' + Math.round(au.crit * 100) + '% · 暴傷 +' + Math.round(au.critDmg * 100) + '%（Lv1）</div>' + statsEl.innerHTML;
-  }
-
-  // 🌿 4 分支攜帶（4 選 2）＋ 里程碑進度條
-  const brSec = $('gearBranchSec'), brGrid = $('gearBranchGrid'), brTitle = $('gearBranchTitle');
-  if (brSec && brGrid) {
-    brSec.classList.toggle('hidden', gearMode === 'fuse');
-    const brAll = TOWER_BRANCHES[selectedGearTower];
-    const brStats = normalizeTowerBranchStats(meta.towerBranchStats);
-    const brUnl = normalizeTowerBranchUnlocked(meta.towerBranchUnlocked, brStats)[selectedGearTower] || ['a', 'b'];
-    const brLoadout = normalizeTowerBranchLoadout(meta.towerBranchLoadout, meta.towerBranchUnlocked)[selectedGearTower] || ['a', 'b'];
-    if (brTitle) brTitle.textContent = '🌿 ' + selDef.name + ' · 升級分支攜帶（4 選 2 · 已選 ' + brLoadout.length + '/2）';
-    if (brAll) {
-      brGrid.innerHTML = TOWER_BRANCH_IDS.map((bid) => {
-        const bd = brAll[bid];
-        if (!bd) return '';
-        const unlocked = brUnl.includes(bid);
-        const equipped = brLoadout.includes(bid);
-        const prog = getTowerBranchMilestoneProgress(selectedGearTower, bid, brStats);
-        const slotCol = bd.slotColor || TOWER_BRANCH_SLOT_COLORS[bid] || '#38bdf8';
-        const slotLbl = TOWER_BRANCH_SLOT_LABELS[bid] || bid.toUpperCase();
-        const stateHtml = !unlocked
-          ? '<span class="gbState lock">🔒 未解鎖</span>'
-          : (equipped ? '<span class="gbState on">出戰攜帶 ✓</span>' : '<span class="gbState off">點擊攜帶</span>');
-        const msHtml = !unlocked
-          ? '<div class="gbMsWrap"><div class="gbMsText"><span>' + esc(prog.label) + '</span><b>' + prog.current + '/' + prog.target + '</b></div><div class="gbProgBar"><div class="gbProgFill" style="width:' + prog.pct + '%"></div></div></div>'
-          : '';
-        return '<button type="button" class="gbCard' + (equipped ? ' equipped' : '') + (unlocked ? '' : ' locked') + '" data-btower="' + selectedGearTower + '" data-bid="' + bid + '" data-bunl="' + (unlocked ? '1' : '0') + '" style="--bc:' + slotCol + '"' + (lobbyBusy ? ' disabled' : '') + '>'
-          + '<div class="gbTop"><span class="gbSlotBadge">' + esc(slotLbl) + '</span>' + stateHtml + '</div>'
-          + '<div class="gbName"><span>' + bd.icon + ' ' + esc(bd.name) + '</span><span class="gbTag">' + esc(bd.tag) + '</span></div>'
-          + '<div class="gbDesc">' + esc(bd.desc) + '</div>'
-          + msHtml
-          + '</button>';
-      }).join('');
-    }
   }
 
     // 合成模式的塔分頁是隱藏的，且合成可混搭不同塔的裝備，因此合成模式一律顯示全部裝備
@@ -8224,6 +8280,7 @@ function openLobby(opts = {}) {
   refreshLobbyProfile();
 }
 function closeLobbyToGame() {
+  closeTblDrawer();
   const wasPost = lobbyPostGame;
   lobbyOpen = false;
   lobbyPostGame = false;
@@ -8296,6 +8353,8 @@ async function lobbyAction(kind, payload) {
   finally { lobbyBusy = false; renderLobby(); }
 }
 lobbyEl.addEventListener('click', (e) => {
+  const tblBtn = e.target.closest('[data-tblopen]');
+  if (tblBtn) { e.preventDefault(); e.stopPropagation(); openTblDrawer(tblBtn.dataset.tblopen); return; }
   const tactt = e.target.closest('[data-tactt]');
   if (tactt) {
     const act = tactt.dataset.tactt;
@@ -8323,7 +8382,7 @@ lobbyEl.addEventListener('click', (e) => {
   }
   const gl = e.target.closest('button[data-goloadout]');
   if (gl) { setLobbyTab('loadout'); return; }
-  const lt = e.target.closest('button[data-ltower]');
+  const lt = e.target.closest('[data-ltower]');
   if (lt) {
     const tk = lt.dataset.ltower;
     if (!LOADOUT_TOWERS.includes(tk)) return;
@@ -9929,6 +9988,7 @@ function handleEscapeKey() {
   if (classPanelOpen()) { closeClassPanel(); escJustClosedInv = performance.now(); return; }
   if (tradeOpen) { cancelActiveTrade(); escJustClosedInv = performance.now(); return; }
   if (playerProfileOpen) { closePlayerProfile(); escJustClosedInv = performance.now(); return; }
+  if (lobbyOpen && tblDrawerTower) { closeTblDrawer(); escJustClosedInv = performance.now(); return; }
   if (lobbyOpen) { closeLobbyToGame(); return; }
   if (inspectTowerId) { closeTowerInspector(); escJustClosedInv = performance.now(); return; }
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }

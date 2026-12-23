@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223u" />
-<link rel="stylesheet" href="/codex.css?v=20261223u" />
+<link rel="stylesheet" href="/style.css?v=20261223v" />
+<link rel="stylesheet" href="/codex.css?v=20261223v" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223u", "/audio.js": "/audio.js?v=20261223u", "/icons.js": "/icons.js?v=20261223u", "/avatar-models.js": "/avatar-models.js?v=20261223u", "/shop-3d.js": "/shop-3d.js?v=20261223u", "/shared/progression.js": "/shared/progression.js?v=20261223u", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223u", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223u", "/profile-ui.js": "/profile-ui.js?v=20261223u", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223u", "/stage-intro.js": "/stage-intro.js?v=20261223u", "/soldier-models.js": "/soldier-models.js?v=20261223u" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223v", "/audio.js": "/audio.js?v=20261223v", "/icons.js": "/icons.js?v=20261223v", "/avatar-models.js": "/avatar-models.js?v=20261223v", "/shop-3d.js": "/shop-3d.js?v=20261223v", "/shared/progression.js": "/shared/progression.js?v=20261223v", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223v", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223v", "/profile-ui.js": "/profile-ui.js?v=20261223v", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223v", "/stage-intro.js": "/stage-intro.js?v=20261223v", "/soldier-models.js": "/soldier-models.js?v=20261223v" } }
 </script>
 </head>
 <body>
@@ -263,13 +263,6 @@
             <div id="gearStatsPreview" class="gearStatsPreview"></div>
           </div>
         </div>
-        <div class="gearBranchSec" id="gearBranchSec">
-          <div class="gearBranchHead">
-            <span class="gearSecTitle" id="gearBranchTitle">🌿 升級分支攜帶（4 選 2 · 已選 2/2）</span>
-            <span class="gearBranchSub">局內升至 Lv.5 時從攜帶的 2 個分支中擇一（變更自動存檔）</span>
-          </div>
-          <div id="gearBranchGrid" class="gearBranchGrid"></div>
-        </div>
         <div class="gearBagHead">
           <span class="gearSecTitle" id="gearBagTitle">🎒 防禦塔裝備庫（0/150）</span>
           <div class="gearBagHeadBtns">
@@ -373,6 +366,21 @@
     </div>
     <div id="lobbyPostBar" class="lobbyPostBar hidden">
       <button id="lobbyNextMatchBtn" type="button" class="lobbyEnter">▶ 開始下一局</button>
+    </div>
+    <div id="tblOverlay" class="tblOverlay hidden" role="dialog" aria-modal="true" aria-labelledby="tblTitle">
+      <div class="tblDrawer">
+        <div class="tblHead">
+          <div class="tblHeadIco" id="tblHeadIco"></div>
+          <div class="tblHeadTxt">
+            <div class="tblTitle" id="tblTitle">Lv.5 升級分支攜帶</div>
+            <div class="tblSub">局內升至 Lv.5 時，從攜帶的 2 個分支中擇一升級 · 點擊已解鎖分支即可替換，變更自動存檔</div>
+          </div>
+          <button type="button" class="tblClose" id="tblCloseBtn" title="關閉（Esc）">✕</button>
+        </div>
+        <div class="tblCarry" id="tblCarry"></div>
+        <div class="tblGrid" id="tblGrid"></div>
+        <div class="tblFoot"><span>💡 點選未攜帶的已解鎖分支會替換掉較早攜帶的那一個</span><button type="button" class="tblDone" id="tblDoneBtn">完成</button></div>
+      </div>
     </div>
     <div class="lobbyFoot"><button id="lobbyCloseBtn" type="button" class="lobbyEnter">✖ 關閉（Esc）</button></div>
     <p id="lobbyErr" class="err"></p>
@@ -594,10 +602,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223u"></script>
-<script type="module" src="/mount-models.js?v=20261223u"></script>
-<script type="module" src="/crop-models.js?v=20261223u"></script>
-<script type="module" src="/game.js?v=20261223u"></script>
-<script type="module" src="/codex.js?v=20261223u"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223v"></script>
+<script type="module" src="/mount-models.js?v=20261223v"></script>
+<script type="module" src="/crop-models.js?v=20261223v"></script>
+<script type="module" src="/game.js?v=20261223v"></script>
+<script type="module" src="/codex.js?v=20261223v"></script>
 </body>
 </html>

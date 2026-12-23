@@ -148,6 +148,7 @@ function ensure() {
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   applyVolumes(false);
+  try { preloadSamples(); } catch {}
   return true;
 }
 
@@ -309,6 +310,11 @@ const SFX = {
   placeTile(t) { tone({ type: 'triangle', freq: 180, t, dur: 0.12, vol: 0.35, slideTo: 90 }); noise({ t, dur: 0.08, vol: 0.2, freq: 900 }); tone({ type: 'sine', freq: 520, t: t + 0.06, dur: 0.1, vol: 0.12 }); },
   placeTower(t) { [0, 0.08, 0.16].forEach((d, i) => { tone({ type: 'square', freq: 300 + i * 150, t: t + d, dur: 0.08, vol: 0.14 }); noise({ t: t + d, dur: 0.05, vol: 0.18, filter: 'bandpass', freq: 1200 + i * 600, q: 2 }); }); },
   towerShot(t, o) {
+    // 20261223y：各流派各自節流（多座不同流派的塔同時開火不會互相吃掉聲音）
+    const cat = towerShotCat(o && o.towerType);
+    const nowMs = performance.now();
+    if (nowMs - (towerCatLast[cat] || 0) < 70) return;
+    towerCatLast[cat] = nowMs;
     if (o.towerType === 'ice') { tone({ type: 'sine', freq: 1800, t, dur: 0.18, vol: 0.1, slideTo: 2600 }); tone({ type: 'triangle', freq: 3200, t: t + 0.03, dur: 0.12, vol: 0.04 }); }
     else if (o.towerType === 'cannon') { tone({ type: 'sine', freq: 130, t, dur: 0.3, vol: 0.4, slideTo: 35 }); noise({ t, dur: 0.28, vol: 0.3, freq: 1200, slideTo: 100 }); }
     else if (o.towerType === 'sky_cannon') { SFX.skyLock(t, o); }
@@ -758,8 +764,117 @@ const SFX = {
     tone({ type: 'sawtooth', freq: 170, t, dur: 0.09, vol: 0.18, slideTo: 120 });
     tone({ type: 'sawtooth', freq: 130, t: t + 0.085, dur: 0.11, vol: 0.16, slideTo: 95 });
   },
+  // 20261223y Boss 擊殺備援：低頻爆擊＋上行勝利號角
+  bossKill(t) {
+    tone({ type: 'sine', freq: 120, t, dur: 0.6, vol: 0.5, slideTo: 32 });
+    noise({ t, dur: 0.45, vol: 0.3, freq: 1600, slideTo: 120 });
+    SFX.victory(t + 0.15);
+  },
+  // 20261223y 金幣備援
+  coin(t) {
+    tone({ type: 'sine', freq: 1760, t, dur: 0.08, vol: 0.14 });
+    tone({ type: 'sine', freq: 2637, t: t + 0.06, dur: 0.2, vol: 0.12 });
+  },
 };
-const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, levelUp: 200, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  towerShot: 95, hit: 65, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+// ---------------- 20261223y ElevenLabs 錄音音效（public/sfx/*.mp3）----------------
+// 非同步預載並解碼成 AudioBuffer；尚未載完或載入失敗時，自動退回上面的程式合成音，絕不阻塞開局或拋錯。
+const SAMPLE_VER = '20261223y';
+// file, gain（各音效相對音量）, gap（同類最短間隔 ms）, max（同類同時播放上限）, jitter（是否微幅隨機音高）
+const SAMPLES = {
+  tower_bow:     { gain: 0.55, gap: 70, max: 3, jitter: true },
+  tower_cannon:  { gain: 0.80, gap: 80, max: 3, jitter: true },
+  tower_fire:    { gain: 0.55, gap: 90, max: 2, jitter: true },
+  tower_ice:     { gain: 0.60, gap: 75, max: 3, jitter: true },
+  tower_tesla:   { gain: 0.55, gap: 75, max: 3, jitter: true },
+  tower_arcane:  { gain: 0.55, gap: 80, max: 3, jitter: true },
+  combo_boom:    { gain: 0.85, gap: 110, max: 2, jitter: true },
+  combo_ice:     { gain: 0.80, gap: 110, max: 2, jitter: true },
+  combo_thunder: { gain: 0.80, gap: 110, max: 2, jitter: true },
+  mob_pop:       { gain: 0.55, gap: 55, max: 3, jitter: true },
+  boss_roar:     { gain: 0.95, gap: 1500, max: 1 },
+  boss_kill:     { gain: 0.95, gap: 800, max: 1 },
+  coin:          { gain: 0.55, gap: 70, max: 3, jitter: true },
+  build_tower:   { gain: 0.75, gap: 90, max: 2 },
+  draft_open:    { gain: 0.80, gap: 300, max: 1 },
+  draft_pick:    { gain: 0.80, gap: 150, max: 1 },
+  seed_go:       { gain: 0.85, gap: 500, max: 1 },
+};
+const sampleBuf = {};
+const sampleFailed = {};
+const sampleLast = {};
+const sampleActive = {};
+const samplePlays = {}; // 除錯統計：每個音檔實際播放次數
+let sampleLoaded = 0, samplePreloadStarted = false;
+const towerCatLast = {};
+function towerShotCat(tt) {
+  if (tt === 'cannon' || tt === 'sky_cannon') return 'tower_cannon';
+  if (tt === 'flamethrower') return 'tower_fire';
+  if (tt === 'ice') return 'tower_ice';
+  if (tt === 'tesla') return 'tower_tesla';
+  if (tt === 'sniper' || tt === 'charm' || tt === 'aura' || tt === 'summoner' || tt === 'miner') return 'tower_arcane';
+  return 'tower_bow'; // mg 機槍、spikes 地刺、barracks 等物理類
+}
+function preloadSamples() {
+  if (samplePreloadStarted) return;
+  samplePreloadStarted = true;
+  if (!ensure() || typeof fetch !== 'function') return;
+  for (const key of Object.keys(SAMPLES)) {
+    try {
+      fetch('/sfx/' + key + '.mp3?v=' + SAMPLE_VER, { cache: 'force-cache' })
+        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then((ab) => new Promise((res, rej) => {
+          const p = ctx.decodeAudioData(ab, res, rej);
+          if (p && p.then) p.then(res, rej);
+        }))
+        .then((buf) => { if (buf && buf.length) { sampleBuf[key] = buf; sampleLoaded++; } else sampleFailed[key] = 'empty'; })
+        .catch((e) => { sampleFailed[key] = String(e && e.message || e); });
+    } catch (e) { sampleFailed[key] = String(e); }
+  }
+}
+// 回傳 true 表示「這次事件已由錄音音效處理」（包含被節流而刻意不播），false 表示要用合成音備援
+function playSample(key, gainMul = 1) {
+  const buf = sampleBuf[key];
+  const cfg = SAMPLES[key];
+  if (!buf || !cfg || !ctx || !sfxGain) return false;
+  if (vols.muted || vols.master <= 0 || vols.sfx <= 0) return true; // 靜音時不另外播合成音
+  const now = performance.now();
+  if (now - (sampleLast[key] || 0) < cfg.gap) return true;
+  if ((sampleActive[key] || 0) >= cfg.max) return true;
+  sampleLast[key] = now;
+  try {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    if (cfg.jitter) src.playbackRate.value = 0.92 + Math.random() * 0.16;
+    const g = ctx.createGain();
+    g.gain.value = cfg.gain * gainMul;
+    src.connect(g); g.connect(sfxGain);
+    sampleActive[key] = (sampleActive[key] || 0) + 1;
+    src.onended = () => { sampleActive[key] = Math.max(0, (sampleActive[key] || 1) - 1); try { src.disconnect(); g.disconnect(); } catch {} };
+    src.start();
+    samplePlays[key] = (samplePlays[key] || 0) + 1;
+    return true;
+  } catch (e) { return false; }
+}
+function sampleForSfx(name, o) {
+  switch (name) {
+    case 'towerShot': return towerShotCat(o && o.towerType);
+    case 'hit': case 'mobDeath': return 'mob_pop';
+    case 'coin': return 'coin';
+    case 'placeTower': case 'hammerUpgrade': case 'quickUpgrade': return 'build_tower';
+    case 'draftOpen': return 'draft_open';
+    case 'draftPick': return 'draft_pick';
+    case 'seedGo': return 'seed_go';
+    case 'bossKill': return 'boss_kill';
+    default: return null;
+  }
+}
+function comboSample(comboId) {
+  if (comboId === 'frost_shatter' || comboId === 'brittle_barrage') return 'combo_ice';
+  if (comboId === 'overload' || comboId === 'conductive_snipe') return 'combo_thunder';
+  return 'combo_boom';
+}
+
+const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, levelUp: 200, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  hit: 60, coin: 70, bossKill: 800, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 const audio = {
   unlock() {
@@ -793,7 +908,10 @@ const audio = {
     for (const el of Object.values(biomeEls)) el.pause();
     for (const k of Object.keys(bossEls)) bossEls[k].pause();
   },
-  playBossAlarm() { try { return bossAlarm(); } catch (e) { return false; } },
+  playBossAlarm() { try { if (!ctx) ensure(); if (playSample('boss_roar')) return true; return bossAlarm(); } catch (e) { return false; } },
+  // 20261223y 除錯／測試用：錄音音效載入狀態
+  sampleInfo() { return { total: Object.keys(SAMPLES).length, loadedCount: sampleLoaded, loaded: Object.keys(sampleBuf), failed: { ...sampleFailed }, plays: { ...samplePlays }, state: ctx ? ctx.state : 'none' }; },
+  preloadSamples() { try { if (!ctx) ensure(); preloadSamples(); } catch {} },
   setBiomeBgm(b) {
     const nb = BIOME_BGM_SRC[b] ? b : 'hub';
     if (nb === biomeWanted && bgmEl === ensureBiomeEl(nb)) return;
@@ -832,6 +950,7 @@ const audio = {
     if (now - (this._comboLast[comboId] || 0) < 150) return false;
     this._comboAnyAt = now;
     this._comboLast[comboId] = now;
+    if (playSample(comboSample(comboId))) return true;
     const t0 = ctx.currentTime + 0.005;
     const out = sfxGain || master;
     if (!out) return false;
@@ -898,6 +1017,8 @@ const audio = {
     const now = performance.now();
     if (THROTTLE[name] && now - (lastPlay[name] || 0) < THROTTLE[name]) return false;
     lastPlay[name] = now;
+    const sk = sampleForSfx(name, opts);
+    if (sk && playSample(sk)) return true;
     try { SFX[name](ctx.currentTime + 0.005, opts || {}); } catch (e) { return false; }
     return true;
   },

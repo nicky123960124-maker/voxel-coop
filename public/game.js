@@ -6535,7 +6535,7 @@ function handle(m) {
       if (m.diamonds > 0) showToast('💎 無盡第 ' + (m.bossKillIndex || 1) + ' 隻王掉落 +' + m.diamonds + ' 鑽石！', 4);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
       burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
-      audio.playSfx('victory');
+      audio.playSfx('bossKill'); // 20261223y Boss 擊殺大爆發（ElevenLabs 音效，未載入時退回合成音）
       break;
     }
     case 'mob_died': handleMobDied(m); break;
@@ -6992,6 +6992,7 @@ function handleGearFx(m) {
     audio.playSfx('skyImpact', { branch: m.branch || null, sub: !!m.sub });
     spawnSkyOrbitalImpact(m.to.x, m.to.y, m.to.z, m.splash || 3.4, m.branch || null, !!m.sub);
   } else if (m.kind === 'gold' || m.kind === 'gold_pop') {
+    audio.playSfx('coin'); // 20261223y 金幣掉落音
     floatText('+' + (m.amount || m.gold || 5) + 'G', m.x, m.y, m.z, '#fde047');
     burst(m.x, m.y, m.z, 0xfbbf24, 6, 3.2);
   } else if (m.kind === 'winter_snow') {

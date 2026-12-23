@@ -4467,3 +4467,93 @@ body:has(#lobby:not(.hidden)) #codexBtn { display: none; }
   border-radius: 999px;
   background: linear-gradient(90deg, #a855f7, #38bdf8);
 }
+
+
+/* ===== ⚡ 屬性連攜全面升級：大跳字 + 左側已啟動連攜 HUD ===== */
+@keyframes comboPopIn {
+  0% { transform: translate(-50%, -50%) scale(0.55); filter: brightness(1.6); }
+  45% { transform: translate(-50%, -50%) scale(1.16); filter: brightness(1.25); }
+  100% { transform: translate(-50%, -50%) scale(1); filter: brightness(1); }
+}
+#comboFloatLayer .comboFloat {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  padding: 6px 15px;
+  border-radius: 999px;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  background: rgba(8, 13, 28, 0.90);
+  border: 2.5px solid currentColor;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.65), 0 0 18px currentColor;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.95), 0 0 10px currentColor;
+  animation: comboPopIn 0.28s cubic-bezier(.18, .89, .32, 1.28) both;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#comboFloatLayer .comboFloat.aura {
+  background: linear-gradient(135deg, rgba(42, 26, 6, 0.94), rgba(16, 20, 42, 0.92));
+  box-shadow: 0 4px 22px rgba(0,0,0,0.7), 0 0 22px #fde047;
+}
+#comboFloatLayer .comboFloat .cfDmg {
+  font-size: 20px;
+  font-weight: 900;
+  color: #fef08a;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 4px #000, 0 0 10px rgba(250, 204, 21, 0.8);
+}
+#comboFloatLayer .comboFloat .cfAura {
+  font-size: 11px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.24);
+  border: 1px solid #fde047;
+  color: #fef08a;
+}
+
+#comboHud {
+  position: fixed;
+  top: 210px;
+  left: 12px;
+  min-width: 196px;
+  max-width: 248px;
+  padding: 7px 9px;
+  z-index: 12;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#comboHud.hidden { display: none !important; }
+body.stageIntroActive #comboHud { display: none !important; }
+.chTitle {
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  color: #e0f2fe;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(255,255,255,0.12);
+}
+.chTitle span { color: #7dd3fc; font-size: 10.5px; font-weight: 700; }
+.chRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.55);
+  border-left: 3px solid var(--cc, #38bdf8);
+  font-size: 12px;
+  line-height: 1.25;
+  cursor: help;
+}
+.chName { font-weight: 800; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chStats { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; flex: none; }
+.chCnt { font-size: 11px; font-weight: 900; color: var(--cc, #38bdf8); }
+.chDmg { font-size: 11px; font-weight: 800; color: #fde047; }

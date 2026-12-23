@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223r" />
-<link rel="stylesheet" href="/codex.css?v=20261223r" />
+<link rel="stylesheet" href="/style.css?v=20261223s" />
+<link rel="stylesheet" href="/codex.css?v=20261223s" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223r", "/audio.js": "/audio.js?v=20261223r", "/icons.js": "/icons.js?v=20261223r", "/avatar-models.js": "/avatar-models.js?v=20261223r", "/shop-3d.js": "/shop-3d.js?v=20261223r", "/shared/progression.js": "/shared/progression.js?v=20261223r", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223r", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223r", "/profile-ui.js": "/profile-ui.js?v=20261223r", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223r", "/stage-intro.js": "/stage-intro.js?v=20261223r", "/soldier-models.js": "/soldier-models.js?v=20261223r" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223s", "/audio.js": "/audio.js?v=20261223s", "/icons.js": "/icons.js?v=20261223s", "/avatar-models.js": "/avatar-models.js?v=20261223s", "/shop-3d.js": "/shop-3d.js?v=20261223s", "/shared/progression.js": "/shared/progression.js?v=20261223s", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223s", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223s", "/profile-ui.js": "/profile-ui.js?v=20261223s", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223s", "/stage-intro.js": "/stage-intro.js?v=20261223s", "/soldier-models.js": "/soldier-models.js?v=20261223s" } }
 </script>
 </head>
 <body>
@@ -52,6 +52,8 @@
     <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束「三選一」可選取地板建材，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">劍士</b><span id="ammoText"></span></div>
   </div>
+
+  <div id="comboHud" class="panel glass comboHud hidden" aria-label="已啟動屬性連攜"></div>
 
   <div class="panel glass top-right">
     <div class="statPills">
@@ -592,10 +594,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223r"></script>
-<script type="module" src="/mount-models.js?v=20261223r"></script>
-<script type="module" src="/crop-models.js?v=20261223r"></script>
-<script type="module" src="/game.js?v=20261223r"></script>
-<script type="module" src="/codex.js?v=20261223r"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223s"></script>
+<script type="module" src="/mount-models.js?v=20261223s"></script>
+<script type="module" src="/crop-models.js?v=20261223s"></script>
+<script type="module" src="/game.js?v=20261223s"></script>
+<script type="module" src="/codex.js?v=20261223s"></script>
 </body>
 </html>

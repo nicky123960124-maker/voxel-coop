@@ -773,6 +773,74 @@ const audio = {
   getVolumes() { return { ...vols }; },
   isReady() { return !!ctx && ctx.state === 'running'; },
   state() { return ctx ? ctx.state : 'none'; },
+  playComboSfx(comboId) {
+    if (!ctx && !ensure()) return false;
+    if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }
+    const now = performance.now();
+    if (!this._comboLast) this._comboLast = {};
+    if (now - (this._comboAnyAt || 0) < 65) return false;
+    if (now - (this._comboLast[comboId] || 0) < 150) return false;
+    this._comboAnyAt = now;
+    this._comboLast[comboId] = now;
+    const t0 = ctx.currentTime + 0.005;
+    const out = sfxGain || master;
+    if (!out) return false;
+    const env = (g, peak, dur, atk = 0.008) => {
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    };
+    const mkNoise = (dur, freq, q, type = 'bandpass', peak = 0.25) => {
+      const len = Math.max(256, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.setValueAtTime(freq, t0); flt.Q.setValueAtTime(q, t0);
+      const g = ctx.createGain(); env(g, peak, dur, 0.006);
+      src.connect(flt); flt.connect(g); g.connect(out);
+      src.start(t0); src.stop(t0 + dur + 0.02);
+    };
+    if (comboId === 'frost_shatter' || comboId === 'brittle_barrage') {
+      mkNoise(0.22, 3400, 1.8, 'highpass', 0.24);
+      [1880, 2640, 3520].forEach((f, idx) => {
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.type = idx === 0 ? 'triangle' : 'sine';
+        o.frequency.setValueAtTime(f, t0 + idx * 0.02);
+        o.frequency.exponentialRampToValueAtTime(f * 1.32, t0 + 0.16 + idx * 0.02);
+        env(g, 0.14 - idx * 0.025, 0.22, 0.005);
+        o.connect(g); g.connect(out);
+        o.start(t0 + idx * 0.02); o.stop(t0 + 0.26);
+      });
+    } else if (comboId === 'overload') {
+      const sub = ctx.createOscillator(); const sg = ctx.createGain();
+      sub.type = 'sine'; sub.frequency.setValueAtTime(165, t0); sub.frequency.exponentialRampToValueAtTime(36, t0 + 0.32);
+      env(sg, 0.38, 0.34, 0.006); sub.connect(sg); sg.connect(out); sub.start(t0); sub.stop(t0 + 0.36);
+      const zap = ctx.createOscillator(); const zg = ctx.createGain();
+      zap.type = 'sawtooth'; zap.frequency.setValueAtTime(1450, t0); zap.frequency.exponentialRampToValueAtTime(220, t0 + 0.22);
+      env(zg, 0.16, 0.24, 0.004); zap.connect(zg); zg.connect(out); zap.start(t0); zap.stop(t0 + 0.26);
+      mkNoise(0.26, 950, 0.9, 'bandpass', 0.28);
+    } else if (comboId === 'conductive_snipe') {
+      const whip = ctx.createOscillator(); const wg = ctx.createGain();
+      whip.type = 'sawtooth'; whip.frequency.setValueAtTime(2400, t0); whip.frequency.exponentialRampToValueAtTime(260, t0 + 0.18);
+      env(wg, 0.22, 0.2, 0.004); whip.connect(wg); wg.connect(out); whip.start(t0); whip.stop(t0 + 0.22);
+      mkNoise(0.16, 2800, 2.2, 'bandpass', 0.2);
+    } else if (comboId === 'scorch_impale') {
+      mkNoise(0.26, 620, 1.1, 'bandpass', 0.3);
+      const imp = ctx.createOscillator(); const ig = ctx.createGain();
+      imp.type = 'triangle'; imp.frequency.setValueAtTime(520, t0); imp.frequency.exponentialRampToValueAtTime(110, t0 + 0.18);
+      env(ig, 0.24, 0.2, 0.005); imp.connect(ig); ig.connect(out); imp.start(t0); imp.stop(t0 + 0.22);
+    } else {
+      [523, 659, 784].forEach((f, idx) => {
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.type = 'triangle'; o.frequency.setValueAtTime(f, t0 + idx * 0.025);
+        o.frequency.exponentialRampToValueAtTime(f * 1.12, t0 + 0.24);
+        env(g, 0.13, 0.28, 0.012); o.connect(g); g.connect(out);
+        o.start(t0 + idx * 0.025); o.stop(t0 + 0.32);
+      });
+    }
+    return true;
+  },
   playSfx(name, opts = {}) {
     if (!SFX[name]) return false;
     if (!ctx && !ensure()) return false;

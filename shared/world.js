@@ -2450,7 +2450,7 @@ export const TOWER_COMBOS = [
     icon: '❄️💣',
     color: '#38bdf8',
     towers: ['ice', 'cannon', 'sky_cannon'],
-    desc: '寒冰塔緩速或凍結的敵人被加農砲／天空砲打中時碎裂：追加 +35%（凍結 +55%）傷害並向 2.6 格濺射碎冰（冷卻 1.5s）',
+    desc: '寒冰緩速／凍結／破綻中的敵人被加農砲／天空砲擊中時碎裂：追加 +45%（凍結 +70%）傷害並向 3.0 格濺射碎冰（冷卻 1.5s）',
   },
   {
     id: 'overload',
@@ -2458,7 +2458,7 @@ export const TOWER_COMBOS = [
     icon: '🔥⚡',
     color: '#fb923c',
     towers: ['flamethrower', 'tesla'],
-    desc: '燃燒中的敵人被磁暴雷電塔擊中時引爆：造成 3.0 格雷火爆炸（雷電傷害 90%）並麻痺 0.9 秒（冷卻 2.0s）',
+    desc: '燃燒中的敵人被磁暴雷電塔擊中時引爆：造成 3.3 格雷火爆炸（雷電傷害 115%）並麻痺 1.0 秒（冷卻 2.0s）',
   },
   {
     id: 'scorch_impale',
@@ -2466,7 +2466,7 @@ export const TOWER_COMBOS = [
     icon: '🔥⚙️',
     color: '#f87171',
     towers: ['flamethrower', 'spikes'],
-    desc: '被噴火槍擊退的敵人 2.5 秒內撞上地刺：額外 +120% 穿刺傷害並定身 0.8 秒（僅燃燒經過為 +45%，冷卻 1.5s）',
+    desc: '被噴火槍擊退的敵人 2.5 秒內撞上地刺：額外 +140% 穿刺傷害並定身 0.9 秒（僅燃燒經過為 +55%，冷卻 1.5s）',
   },
   {
     id: 'conductive_snipe',
@@ -2474,7 +2474,7 @@ export const TOWER_COMBOS = [
     icon: '⚡🎯',
     color: '#22d3ee',
     towers: ['tesla', 'sniper'],
-    desc: '感電麻痺中的敵人被狙擊雷射塔命中：傷害 +25% 並向周圍 2 名敵人彈射導電雷弧（30% 傷害，冷卻 2.0s）',
+    desc: '感電麻痺中的敵人被狙擊雷射塔命中：傷害 +35% 並向周圍 3 名敵人彈射導電雷弧（40% 傷害，冷卻 2.0s）',
   },
   {
     id: 'brittle_barrage',
@@ -2482,7 +2482,7 @@ export const TOWER_COMBOS = [
     icon: '❄️🔫',
     color: '#7dd3fc',
     towers: ['ice', 'mg'],
-    desc: '寒冰緩速或凍結的敵人被機槍塔連擊第 5 發時擊碎冰層：額外造成 1.8× 穿甲爆擊傷害（冷卻 1.8s）',
+    desc: '寒冰緩速／凍結／破綻中的敵人被機槍塔連擊第 5 發時擊碎冰層：額外造成 2.1× 穿甲爆擊並附帶小範圍冰屑（冷卻 1.8s）',
   },
   {
     id: 'chaos_ambush',
@@ -2490,7 +2490,7 @@ export const TOWER_COMBOS = [
     icon: '💜🛡️',
     color: '#f472b6',
     towers: ['charm', 'barracks', 'spikes'],
-    desc: '受迷惑塔心靈震盪或與叛徒交戰的敵人被士兵／地刺命中：傷害 +35% 並為附近士兵回復 10% 血量（冷卻 2.0s）',
+    desc: '受迷惑／恐懼／魂印影響或與叛徒交戰的敵人被士兵／地刺命中：傷害 +45% 並為附近士兵回復 14% 血量（冷卻 2.0s）',
   },
   {
     id: 'overclock_vein',
@@ -2515,7 +2515,7 @@ export const TOWER_COMBOS = [
     color: '#fde047',
     towers: ['aura'],
     auraBoost: true,
-    desc: '光環範圍內的防禦塔觸發任一組合效果時，該組合效果的傷害 +40%（士兵回血也 +40%：10% → 14%），名稱會加上「✨光環強化」',
+    desc: '光環範圍內的防禦塔觸發任一組合效果時，該組合效果的傷害 +40%（士兵回血也 +40%：14% → 19.6%），名稱會加上「✨光環強化」',
   },
 ];
 

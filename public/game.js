@@ -1475,9 +1475,129 @@ function makeHpBar() {
   sh.position.y = HPBAR_H / 2 + 0.075;
   sh.visible = false;
   g.add(frame, bg, fg, sh);
+  const attrMat = new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+  attrMat.userData.sharedMap = true;
+  const attrSp = new THREE.Sprite(attrMat);
+  attrSp.position.set(0, HPBAR_H / 2 + 0.34, 0.004);
+  attrSp.renderOrder = 995;
+  attrSp.visible = false;
+  g.add(attrSp);
   g.userData.fg = fg;
   g.userData.sh = sh;
+  g.userData.attrSp = attrSp;
+  g.userData.attrSig = '';
   return g;
+}
+
+// ---------- 怪物頭頂純向量屬性附著徽章（Canvas 快取，免冷門 emoji 方框） ----------
+const MOB_ATTR_SPECS = [
+  { key: 'frozen',   label: '凍', bg: '#0284c7', border: '#e0f2fe', text: '#ffffff' },
+  { key: 'ice',      label: '冰', bg: '#0369a1', border: '#7dd3fc', text: '#e0f2fe' },
+  { key: 'burn',     label: '燃', bg: '#c2410c', border: '#fdba74', text: '#fff7ed' },
+  { key: 'shock',    label: '電', bg: '#0e7490', border: '#67e8f9', text: '#ecfeff' },
+  { key: 'weak',     label: '破', bg: '#b91c1c', border: '#fde047', text: '#fef9c3' },
+  { key: 'charm',    label: '惑', bg: '#a21caf', border: '#f5d0fe', text: '#fdf4ff' },
+  { key: 'corrode',  label: '蝕', bg: '#3f6212', border: '#bef264', text: '#ecfccb' },
+];
+const mobAttrTexCache = new Map();
+function getMobAttrTex(sig, items) {
+  let entry = mobAttrTexCache.get(sig);
+  if (entry) return entry;
+  const pillW = 54, pillH = 38, gap = 8, pad = 6;
+  const w = pad * 2 + items.length * pillW + Math.max(0, items.length - 1) * gap;
+  const h = pillH + pad * 2;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 24px "Segoe UI", "Microsoft JhengHei", sans-serif';
+  items.forEach((it, idx) => {
+    const x = pad + idx * (pillW + gap);
+    const y = pad;
+    const r = 10;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + pillW - r, y); ctx.quadraticCurveTo(x + pillW, y, x + pillW, y + r);
+    ctx.lineTo(x + pillW, y + pillH - r); ctx.quadraticCurveTo(x + pillW, y + pillH, x + pillW - r, y + pillH);
+    ctx.lineTo(x + r, y + pillH); ctx.quadraticCurveTo(x, y + pillH, x, y + pillH - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fillStyle = it.bg;
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = it.border;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillText(it.label, x + pillW / 2 + 1, y + pillH / 2 + 2);
+    ctx.fillStyle = it.text;
+    ctx.fillText(it.label, x + pillW / 2, y + pillH / 2 + 1);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  entry = { tex, aspect: w / h, count: items.length };
+  if (mobAttrTexCache.size >= 64) {
+    const firstKey = mobAttrTexCache.keys().next().value;
+    const old = mobAttrTexCache.get(firstKey);
+    mobAttrTexCache.delete(firstKey);
+    if (old && old.tex) old.tex.dispose();
+  }
+  mobAttrTexCache.set(sig, entry);
+  return entry;
+}
+function updateMobAttrBadges(mv) {
+  const sp = mv.bar && mv.bar.userData && mv.bar.userData.attrSp;
+  if (!sp) return;
+  const active = [];
+  if (mv.frozen) active.push(MOB_ATTR_SPECS[0]);
+  else if (mv.slowed) active.push(MOB_ATTR_SPECS[1]);
+  if (mv.burn) active.push(MOB_ATTR_SPECS[2]);
+  if (mv.shocked) active.push(MOB_ATTR_SPECS[3]);
+  if (mv.weakpoint) active.push(MOB_ATTR_SPECS[4]);
+  if (mv.charmed || mv.feared || mv.psychic) active.push(MOB_ATTR_SPECS[5]);
+  if (mv.corroded || mv.poison) active.push(MOB_ATTR_SPECS[6]);
+  const sig = active.map((a) => a.key).join('|');
+  if (sig === mv.bar.userData.attrSig) return;
+  mv.bar.userData.attrSig = sig;
+  if (!active.length) { sp.visible = false; return; }
+  const entry = getMobAttrTex(sig, active);
+  sp.material.map = entry.tex;
+  sp.material.needsUpdate = true;
+  const h = 0.42;
+  sp.scale.set(h * entry.aspect, h, 1);
+  sp.position.y = HPBAR_H / 2 + (mv.shield > 0 ? 0.42 : 0.32);
+  sp.visible = true;
+}
+
+// ---------- 怪物 3D 屬性狀態模型特效（冰晶殼／電弧環／破綻靶環／魅惑光環） ----------
+const mobFreezeShellGeo = new THREE.OctahedronGeometry(0.95, 0);
+const mobShockRingGeo = new THREE.TorusGeometry(0.72, 0.045, 6, 18);
+const mobWeakRingGeo = new THREE.RingGeometry(0.65, 0.88, 24);
+const mobCharmRingGeo = new THREE.TorusGeometry(0.62, 0.04, 6, 18);
+sharedGeos.add(mobFreezeShellGeo, mobShockRingGeo, mobWeakRingGeo, mobCharmRingGeo);
+const mobFreezeShellMat = new THREE.MeshLambertMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, transparent: true, opacity: 0.42, depthWrite: false });
+const mobShockRingMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.9, depthWrite: false });
+const mobWeakRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false });
+const mobCharmRingMat = new THREE.MeshBasicMaterial({ color: 0xf472b6, transparent: true, opacity: 0.85, depthWrite: false });
+mobFreezeShellMat.userData.shared = true; mobShockRingMat.userData.shared = true;
+mobWeakRingMat.userData.shared = true; mobCharmRingMat.userData.shared = true;
+
+function ensureMobStatusFx(mv) {
+  if (mv.statusFx) return mv.statusFx;
+  const sc = mv.boss ? 1.85 : 1.0;
+  const root = new THREE.Group();
+  const iceShell = new THREE.Mesh(mobFreezeShellGeo, mobFreezeShellMat);
+  iceShell.position.y = 0.95 * sc; iceShell.scale.set(sc, sc * 1.15, sc); iceShell.visible = false;
+  const shockRing = new THREE.Mesh(mobShockRingGeo, mobShockRingMat);
+  shockRing.rotation.x = Math.PI / 2; shockRing.position.y = 0.95 * sc; shockRing.scale.setScalar(sc); shockRing.visible = false;
+  const weakRing = new THREE.Mesh(mobWeakRingGeo, mobWeakRingMat);
+  weakRing.rotation.x = -Math.PI / 2; weakRing.position.y = 0.08; weakRing.scale.setScalar(sc); weakRing.visible = false;
+  const charmRing = new THREE.Mesh(mobCharmRingGeo, mobCharmRingMat);
+  charmRing.rotation.x = Math.PI / 2; charmRing.position.y = 1.65 * sc; charmRing.scale.setScalar(sc); charmRing.visible = false;
+  root.add(iceShell, shockRing, weakRing, charmRing);
+  mv.group.add(root);
+  mv.statusFx = { root, iceShell, shockRing, weakRing, charmRing, burnAcc: 0, corrodeAcc: 0, shockAcc: 0 };
+  return mv.statusFx;
 }
 // 更新血條：ratio 血量比例；color 填充色；shieldRatio 護盾比例（>0 時在血條上方顯示藍色護盾條）
 const _hpBarParentQ = new THREE.Quaternion();
@@ -2621,19 +2741,309 @@ const comboLayer = document.createElement('div');
 comboLayer.id = 'comboFloatLayer';
 document.body.appendChild(comboLayer);
 const comboLabels = [];
-function showComboLabel(text, x, y, z, color) {
-  // 同名組合連續觸發時只保留最新一個
+function showComboLabel(text, x, y, z, color, dmg = 0, auraBoosted = false) {
+  const cleanName = String(text || '屬性連攜!').replace(/\s*✨光環強化/g, '').trim();
+  const key = cleanName;
   for (let i = comboLabels.length - 1; i >= 0; i--) {
-    if (comboLabels[i].text === text) { comboLabels[i].el.remove(); comboLabels.splice(i, 1); }
+    if (comboLabels[i].key === key) { comboLabels[i].el.remove(); comboLabels.splice(i, 1); }
   }
-  if (comboLabels.length >= 4) { comboLabels.shift().el.remove(); }
+  if (comboLabels.length >= 5) { comboLabels.shift().el.remove(); }
   const el = document.createElement('div');
-  el.className = 'comboFloat';
-  el.textContent = text;
-  el.style.color = color;
-  el.style.borderColor = color;
+  el.className = 'comboFloat' + (auraBoosted ? ' aura' : '');
+  el.style.color = color || '#fde047';
+  el.style.borderColor = color || '#fde047';
+  const nameSpan = document.createElement('span');
+  nameSpan.textContent = cleanName;
+  el.appendChild(nameSpan);
+  if (dmg > 0) {
+    const dmgSpan = document.createElement('span');
+    dmgSpan.className = 'cfDmg';
+    dmgSpan.textContent = '+' + Math.round(dmg) + '!';
+    el.appendChild(dmgSpan);
+  }
+  if (auraBoosted) {
+    const aSpan = document.createElement('span');
+    aSpan.className = 'cfAura';
+    aSpan.textContent = '★光環強化';
+    el.appendChild(aSpan);
+  }
   comboLayer.appendChild(el);
-  comboLabels.push({ el, text, x, y, z, life: 1.5, maxLife: 1.5 });
+  comboLabels.push({ el, key, text: cleanName, x, y, z, life: 2.1, maxLife: 2.1 });
+}
+
+// ---------- ⚡ 大型 3D 屬性連攜反應特效 ----------
+const comboOrbGeo = new THREE.SphereGeometry(0.65, 14, 12);
+sharedGeos.add(comboOrbGeo);
+function spawnComboRing(x, z, colorHex, maxScale, dur = 0.52, yOff = 0.16) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.35, 0.72, 28),
+    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(x, FLOOR_Y + yOff, z);
+  scene.add(ring);
+  spawnerFxRings.push({ mesh: ring, t: 0, dur, max: maxScale });
+}
+function spawnComboFlashSphere(x, y, z, colorHex, maxScale = 2.6, dur = 0.34) {
+  const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, depthWrite: false });
+  const orb = new THREE.Mesh(comboOrbGeo, mat);
+  orb.position.set(x, y, z);
+  scene.add(orb);
+  addFx(orb, dur, (f, k) => {
+    f.mesh.scale.setScalar(0.5 + k * maxScale);
+    f.mesh.material.opacity = 0.85 * (1 - k);
+  });
+}
+function spawnComboReactionVfx(comboId, x, y, z, colorStr) {
+  const cHex = colorStr ? parseInt(String(colorStr).replace('#', ''), 16) : 0x38bdf8;
+  const col = Number.isFinite(cHex) ? cHex : 0x38bdf8;
+  const by = Math.max(FLOOR_Y + 0.6, y || FLOOR_Y + 1.0);
+  if (comboId === 'frost_shatter' || comboId === 'brittle_barrage') {
+    spawnComboRing(x, z, 0x38bdf8, comboId === 'frost_shatter' ? 4.4 : 3.2, 0.55, 0.16);
+    spawnComboRing(x, z, 0xe0f2fe, comboId === 'frost_shatter' ? 2.9 : 2.1, 0.42, 0.24);
+    spawnComboFlashSphere(x, by, z, 0xbae6fd, 2.5, 0.32);
+    burst(x, by, z, 0x38bdf8, 18, 6.2);
+    burst(x, by + 0.3, z, 0xe0f2fe, 10, 4.8);
+    voxelBurst(x, by, z, 0x7dd3fc, 8);
+  } else if (comboId === 'overload') {
+    spawnComboRing(x, z, 0xfb923c, 5.0, 0.58, 0.16);
+    spawnComboRing(x, z, 0xc084fc, 3.6, 0.46, 0.26);
+    spawnComboFlashSphere(x, by, z, 0xfdba74, 3.2, 0.38);
+    burst(x, by, z, 0xf97316, 20, 7.2);
+    burst(x, by + 0.4, z, 0xc084fc, 14, 5.8);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+      const dist = 2.6 + Math.random() * 1.4;
+      const mid = { x: x + Math.cos(a) * dist * 0.5, y: by + 0.9 + Math.random() * 0.6, z: z + Math.sin(a) * dist * 0.5 };
+      const end = { x: x + Math.cos(a) * dist, y: FLOOR_Y + 0.35, z: z + Math.sin(a) * dist };
+      tracer({ x, y: by, z }, mid, 0xfde047, 0.11, 0.24);
+      tracer(mid, end, 0xc084fc, 0.08, 0.24);
+    }
+  } else if (comboId === 'scorch_impale') {
+    spawnComboRing(x, z, 0xf87171, 3.8, 0.50, 0.15);
+    spawnComboRing(x, z, 0xfbbf24, 2.4, 0.38, 0.22);
+    spawnComboFlashSphere(x, by, z, 0xf97316, 2.4, 0.30);
+    burst(x, by, z, 0xef4444, 16, 6.0);
+    burst(x, by + 0.5, z, 0xfde047, 10, 5.2);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      tracer({ x: x - Math.cos(a) * 1.8, y: by, z: z - Math.sin(a) * 1.8 }, { x: x + Math.cos(a) * 1.8, y: by + 0.4, z: z + Math.sin(a) * 1.8 }, 0xfb923c, 0.12, 0.24);
+    }
+  } else if (comboId === 'conductive_snipe') {
+    spawnComboRing(x, z, 0x22d3ee, 4.0, 0.48, 0.18);
+    spawnComboFlashSphere(x, by, z, 0xecfeff, 2.8, 0.28);
+    burst(x, by, z, 0x22d3ee, 16, 6.5);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + Math.random() * 0.5;
+      const d = 2.4 + Math.random() * 1.5;
+      tracer({ x, y: by, z }, { x: x + Math.cos(a) * d, y: by + (Math.random() - 0.3) * 1.2, z: z + Math.sin(a) * d }, 0x67e8f9, 0.10, 0.22);
+    }
+  } else if (comboId === 'chaos_ambush') {
+    spawnComboRing(x, z, 0xf472b6, 4.0, 0.55, 0.16);
+    spawnComboRing(x, z, 0x4ade80, 3.0, 0.48, 0.24);
+    spawnComboFlashSphere(x, by, z, 0xf0abfc, 2.3, 0.34);
+    burst(x, by, z, 0xf472b6, 14, 5.2);
+    burst(x, by + 0.4, z, 0x4ade80, 10, 4.4);
+  } else {
+    spawnComboRing(x, z, col, 3.6, 0.5, 0.16);
+    spawnComboFlashSphere(x, by, z, col, 2.2, 0.3);
+    burst(x, by, z, col, 14, 5.0);
+  }
+}
+
+// ---------- 🔗 蓋塔預覽／點塔檢視專用：3D 屬性配合發光弧線（戰鬥時完全隱藏） ----------
+const comboLinkGroup = new THREE.Group();
+comboLinkGroup.visible = false;
+scene.add(comboLinkGroup);
+let comboLinkSig = '';
+let comboLinkActiveCount = 0;
+const comboLinkPulses = [];
+const comboLinkLabelTexCache = new Map();
+function getComboLinkLabelTex(name, color) {
+  const key = name + '|' + color;
+  let entry = comboLinkLabelTexCache.get(key);
+  if (entry) return entry;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const ctx = c.getContext('2d');
+  const pad = 6;
+  ctx.fillStyle = 'rgba(8, 13, 28, 0.88)';
+  ctx.strokeStyle = color || '#38bdf8';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, c.width - pad * 2, c.height - pad * 2, 24);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = '900 28px "Segoe UI", "Microsoft JhengHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(name, c.width / 2, c.height / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  entry = { tex };
+  comboLinkLabelTexCache.set(key, entry);
+  return entry;
+}
+function clearComboLinks() {
+  if (!comboLinkGroup.visible && comboLinkActiveCount === 0 && comboLinkGroup.children.length === 0) return;
+  while (comboLinkGroup.children.length) {
+    const ch = comboLinkGroup.children[comboLinkGroup.children.length - 1];
+    comboLinkGroup.remove(ch);
+    if (ch.geometry && !sharedGeos.has(ch.geometry)) ch.geometry.dispose();
+    if (ch.material && !ch.material.userData?.shared) {
+      if (ch.material.map && !ch.material.userData?.sharedMap) ch.material.map.dispose();
+      ch.material.dispose();
+    }
+  }
+  comboLinkPulses.length = 0;
+  comboLinkGroup.visible = false;
+  comboLinkSig = '';
+  comboLinkActiveCount = 0;
+}
+const comboPulseGeo = new THREE.SphereGeometry(0.18, 8, 8);
+sharedGeos.add(comboPulseGeo);
+function updateComboLinks(dt) {
+  let src = null;
+  if (buildMode && ghost.visible && ghostCell && !['floor', 'remove', 'removeTower'].includes(buildType) && TOWER_DEFS[buildType]) {
+    src = { id: '__ghost__', type: buildType, x: ghost.position.x, y: FLOOR_Y + 1.85, z: ghost.position.z };
+  } else if (inspectTowerId && towerViews.has(inspectTowerId)) {
+    const tv = towerViews.get(inspectTowerId);
+    src = { id: tv.id, type: tv.type, x: tv.group.position.x, y: tv.group.position.y + 1.85, z: tv.group.position.z };
+  }
+  if (!src) {
+    clearComboLinks();
+    return;
+  }
+  const srcCombos = getCombosForTower(src.type);
+  const pairs = [];
+  for (const tv of towerViews.values()) {
+    if (tv.id === src.id) continue;
+    let matched = null;
+    for (const c of srcCombos) {
+      if (c.auraBoost) continue;
+      if (c.towers.includes(tv.type) && tv.type !== src.type) { matched = c; break; }
+    }
+    if (!matched && (src.type === 'aura' || tv.type === 'aura') && src.type !== tv.type) {
+      const auraRange = towerRangeOf('aura', 1) + 2.5;
+      if (Math.hypot(tv.group.position.x - src.x, tv.group.position.z - src.z) <= auraRange) {
+        matched = TOWER_COMBOS.find((c) => c.auraBoost) || null;
+      }
+    }
+    if (matched) pairs.push({ tv, combo: matched });
+  }
+  if (!pairs.length) {
+    clearComboLinks();
+    return;
+  }
+  const sig = src.id + ':' + src.type + '@' + src.x.toFixed(1) + ',' + src.z.toFixed(1) + '|' + pairs.map((p) => p.tv.id + ':' + p.combo.id).join(',');
+  if (sig !== comboLinkSig) {
+    clearComboLinks();
+    comboLinkSig = sig;
+    comboLinkGroup.visible = true;
+    comboLinkActiveCount = pairs.length;
+    for (const { tv, combo } of pairs) {
+      const p0 = new THREE.Vector3(src.x, src.y, src.z);
+      const p2 = new THREE.Vector3(tv.group.position.x, tv.group.position.y + 1.85, tv.group.position.z);
+      const dist = p0.distanceTo(p2);
+      const p1 = p0.clone().lerp(p2, 0.5);
+      p1.y += Math.min(4.2, Math.max(1.4, dist * 0.28));
+      const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+      const cHex = parseInt(String(combo.color || '#38bdf8').replace('#', ''), 16) || 0x38bdf8;
+      const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.08, 6, false);
+      const tubeMat = new THREE.MeshBasicMaterial({ color: cHex, transparent: true, opacity: 0.88, depthWrite: false });
+      const tube = new THREE.Mesh(tubeGeo, tubeMat);
+      tube.renderOrder = 25;
+      comboLinkGroup.add(tube);
+
+      const pulseMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
+      const pulse = new THREE.Mesh(comboPulseGeo, pulseMat);
+      pulse.renderOrder = 26;
+      comboLinkGroup.add(pulse);
+      comboLinkPulses.push({ mesh: pulse, curve, t: Math.random() });
+
+      const texEntry = getComboLinkLabelTex(combo.name, combo.color || '#38bdf8');
+      const spMat = new THREE.SpriteMaterial({ map: texEntry.tex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+      spMat.userData.sharedMap = true;
+      const sp = new THREE.Sprite(spMat);
+      const midPt = curve.getPoint(0.5);
+      sp.position.set(midPt.x, midPt.y + 0.55, midPt.z);
+      sp.scale.set(2.3, 0.58, 1);
+      sp.renderOrder = 980;
+      comboLinkGroup.add(sp);
+    }
+  }
+  for (const p of comboLinkPulses) {
+    p.t = (p.t + dt * 0.85) % 1;
+    p.mesh.position.copy(p.curve.getPoint(p.t));
+  }
+}
+
+// ---------- 📊 左側精簡「已啟動屬性連攜」HUD ----------
+function fmtComboDmg(n) {
+  n = Math.round(Number(n) || 0);
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+  return String(n);
+}
+let _lastComboHudSig = '';
+function updateComboHud() {
+  const el = $('comboHud');
+  if (!el) return;
+  if (hubActive() || !me.id) { el.classList.add('hidden'); return; }
+  const presentTypes = new Set();
+  for (const tv of towerViews.values()) presentTypes.add(tv.type);
+  const active = [];
+  for (const c of TOWER_COMBOS) {
+    if (c.auraBoost) continue;
+    const hitCount = c.towers.filter((tp) => presentTypes.has(tp)).length;
+    if (hitCount >= 2) active.push(c);
+  }
+  if (presentTypes.has('aura') && active.length > 0) {
+    const auraC = TOWER_COMBOS.find((c) => c.auraBoost);
+    if (auraC) active.push(auraC);
+  }
+  if (!active.length) {
+    if (!el.classList.contains('hidden')) el.classList.add('hidden');
+    _lastComboHudSig = '';
+    return;
+  }
+  const stats = gs.comboStats || {};
+  const sig = active.map((c) => {
+    const st = stats[c.id];
+    return c.id + ':' + (st ? st.count + ':' + st.totalDmg : '0');
+  }).join('|');
+  el.classList.remove('hidden');
+  // 動態對齊在 .top-left、#stageSideHud 與 #starterGuide 下方，絕不重疊
+  const tl = document.querySelector('.top-left');
+  const ss = $('stageSideHud');
+  const sg = $('starterGuide');
+  let topY = 198;
+  if (tl) { const r = tl.getBoundingClientRect(); if (r.height > 0) topY = Math.max(topY, Math.round(r.bottom + 8)); }
+  if (ss && !ss.classList.contains('hidden') && !ss.classList.contains('hudHidden')) {
+    const r = ss.getBoundingClientRect();
+    if (r.height > 0) topY = Math.max(topY, Math.round(r.bottom + 8));
+  }
+  if (sg && !sg.classList.contains('hidden') && sg.style.display !== 'none' && getComputedStyle(sg).opacity !== '0') {
+    const r = sg.getBoundingClientRect();
+    if (r.height > 0 && r.bottom < window.innerHeight - 130) topY = Math.max(topY, Math.round(r.bottom + 8));
+  }
+  el.style.top = topY + 'px';
+  if (sig === _lastComboHudSig) return;
+  _lastComboHudSig = sig;
+  let html = '<div class="chTitle">⚡ 已啟動連攜 <span>' + active.length + ' 組</span></div>';
+  for (const c of active) {
+    const st = stats[c.id] || { count: 0, totalDmg: 0 };
+    const statHtml = c.auraBoost
+      ? '<span class="chCnt">+40%</span>'
+      : '<span class="chCnt">×' + st.count + '</span>' + (st.totalDmg > 0 ? '<span class="chDmg">' + fmtComboDmg(st.totalDmg) + '</span>' : '');
+    html += '<div class="chRow" style="--cc:' + (c.color || '#38bdf8') + '" title="' + esc(c.name + '：' + c.desc) + '">'
+      + '<span class="chName">' + esc(c.name) + '</span>'
+      + '<span class="chStats">' + statHtml + '</span>'
+      + '</div>';
+  }
+  el.innerHTML = html;
 }
 let _comboBoundsAt = 0, _comboTopY = 120, _comboBottomY = 600;
 function updateComboLabels(dt) {
@@ -5116,6 +5526,7 @@ function applyGame(m) {
   if (m.nextWaveBlockedByIsland !== undefined) gs.nextWaveBlockedByIsland = !!m.nextWaveBlockedByIsland;
   if (m.allIslandsConnected !== undefined) gs.allIslandsConnected = !!m.allIslandsConnected;
   if (Array.isArray(m.islands)) gs.islands = m.islands;
+  if (m.comboStats && typeof m.comboStats === 'object') gs.comboStats = m.comboStats;
   if (Array.isArray(m.islandLayout)) applyMonsterIslandLayout(m.islandLayout);
   if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds);
   if (m.monsterTiles || m.playerTiles || m.freePathTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
@@ -6469,9 +6880,9 @@ function handleGearFx(m) {
   } else if (m.kind === 'charm_hit' && m.to) {
     burst(m.to.x, m.to.y, m.to.z, 0xf472b6, 5, 2.8);
   } else if (m.kind === 'combo') {
-    const cHex = m.color ? parseInt(String(m.color).replace('#', ''), 16) : 0x38bdf8;
-    burst(m.x, m.y - 0.5, m.z, Number.isFinite(cHex) ? cHex : 0x38bdf8, 14, 4.8);
-    showComboLabel(m.label || '⚡組合技!', m.x, m.y + 2.0, m.z, m.color || '#fde047');
+    try { audio.playComboSfx(m.comboId || 'frost_shatter'); } catch {}
+    spawnComboReactionVfx(m.comboId || 'frost_shatter', m.x, m.y, m.z, m.color || '#38bdf8');
+    showComboLabel(m.label || '屬性連攜!', m.x, m.y + 2.0, m.z, m.color || '#fde047', m.dmg || 0, !!m.auraBoosted);
   } else if (m.kind === 'orbital' && m.to) {
     audio.playSfx('skyImpact', { branch: m.branch || null, sub: !!m.sub });
     spawnSkyOrbitalImpact(m.to.x, m.to.y, m.to.z, m.splash || 3.4, m.branch || null, !!m.sub);
@@ -6620,7 +7031,13 @@ function upsertMob(m) {
     mv.bombMesh.material.color.setHex(blink ? 0xfef08a : 0xef4444);
   }
   if (mv.rooted) ensureMobRootFx(mv).visible = true;
+  mv.frozen = !!m.frozen;
   mv.burn = !!m.burning || !!m.burn; mv.poison = !!m.poison;
+  mv.shocked = !!m.shocked;
+  mv.weakpoint = !!m.weakpoint;
+  mv.feared = !!m.feared;
+  mv.psychic = !!m.psychic;
+  mv.corroded = !!m.corroded;
   mv.charmed = !!m.charmed; mv.attacking = !!m.attacking;
   mv.shield = m.shield || 0; mv.shieldMax = m.shieldMax || 0;
   if (mv.newMob || (mv.boss && isNewBossKindClient(mv.kind))) { mv.rage = !!m.rage; mv.dash = !!m.dash; mv.hasted = !!m.hasted; }
@@ -6629,7 +7046,8 @@ function upsertMob(m) {
   mv.group.visible = m.alive;
   const ratio = Math.max(0, m.hp / m.maxHp);
   const shRatio = mv.shieldMax > 0 && mv.shield > 0 ? mv.shield / mv.shieldMax : 0;
-  updateHpBar(mv.bar, ratio, mv.charmed ? 0xe879f9 : mv.slowed ? 0x38bdf8 : ratio > 0.5 ? 0x4ade80 : ratio > 0.25 ? 0xfacc15 : 0xef4444, shRatio);
+  updateHpBar(mv.bar, ratio, mv.charmed ? 0xe879f9 : mv.frozen ? 0x38bdf8 : mv.slowed ? 0x38bdf8 : ratio > 0.5 ? 0x4ade80 : ratio > 0.25 ? 0xfacc15 : 0xef4444, shRatio);
+  updateMobAttrBadges(mv);
   return mv;
 }
 
@@ -8519,7 +8937,37 @@ function tick() {
         g.rotation.x = 0;
       }
       mv.flash = Math.max(0, mv.flash - dt);
-      const tint = mv.flash > 0 ? 0xffffff : mv.charmed ? 0xc026d3 : mv.burn ? 0x8a2a00 : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
+      const tint = mv.flash > 0 ? 0xffffff : mv.frozen ? 0x0284c7 : mv.charmed ? 0xc026d3 : mv.burn ? 0x9a3412 : mv.shocked ? 0x0891b2 : mv.corroded ? 0x3f6212 : mv.weakpoint ? 0x991b1b : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
+      const has3dStatus = mv.frozen || mv.burn || mv.shocked || mv.weakpoint || mv.corroded || mv.charmed || mv.feared || mv.psychic;
+      if (has3dStatus || mv.statusFx) {
+        const sfx = ensureMobStatusFx(mv);
+        sfx.iceShell.visible = !!mv.frozen;
+        if (mv.frozen) sfx.iceShell.rotation.y += dt * 0.9;
+        sfx.shockRing.visible = !!mv.shocked;
+        if (mv.shocked) {
+          sfx.shockRing.rotation.z += dt * 7.5;
+          sfx.shockRing.rotation.x = Math.PI / 2 + Math.sin(elapsed * 16) * 0.35;
+          sfx.shockAcc += dt;
+          if (sfx.shockAcc > 0.24) { sfx.shockAcc = 0; burst(g.position.x, g.position.y + 0.9, g.position.z, 0x67e8f9, 2, 2.2); }
+        }
+        sfx.weakRing.visible = !!mv.weakpoint;
+        if (mv.weakpoint) {
+          sfx.weakRing.rotation.z -= dt * 2.8;
+          const pSc = (mv.boss ? 1.85 : 1.0) * (0.94 + Math.sin(elapsed * 7) * 0.08);
+          sfx.weakRing.scale.setScalar(pSc);
+        }
+        const charmOn = !!(mv.charmed || mv.feared || mv.psychic);
+        sfx.charmRing.visible = charmOn;
+        if (charmOn) sfx.charmRing.rotation.z += dt * 2.4;
+        if (mv.burn) {
+          sfx.burnAcc += dt;
+          if (sfx.burnAcc > 0.20) { sfx.burnAcc = 0; burst(g.position.x, g.position.y + 0.9, g.position.z, 0xf97316, 2, 2.4); }
+        }
+        if (mv.corroded) {
+          sfx.corrodeAcc += dt;
+          if (sfx.corrodeAcc > 0.26) { sfx.corrodeAcc = 0; burst(g.position.x, g.position.y + 0.5, g.position.z, 0x84cc16, 2, 1.9); }
+        }
+      }
       if (tint !== mv.lastTint) {
         mv.lastTint = tint;
         for (const mat of mv.emissiveMats) mat.emissive.setHex(tint);
@@ -8548,6 +8996,7 @@ function tick() {
       hudAcc = 0;
       if (me.weapon === 'rifle') updateHud();
       updateTopHud();
+      updateComboHud();
     }
   } else {
     camera.position.set(30, 26, 30);
@@ -8576,7 +9025,7 @@ function tick() {
     f.sp.material.opacity = Math.max(0, Math.min(1, f.life / (f.maxLife * 0.6)));
     if (f.life <= 0) { scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1); }
   }
-  updateComboLabels(dt);
+  updateComboLabels(dt); updateComboLinks(dt);
   for (let i = 0; i < tracers.length; i++) {
     const t = tracers[i];
     if (!t.active) continue;
@@ -10992,7 +11441,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

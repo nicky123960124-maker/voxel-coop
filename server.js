@@ -238,7 +238,7 @@ function initWorld() {
   game.crystalState = 'dormant'; game.difficulty = null; game.gameover = false;
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
-  game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false;
+  game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false; game.comboStats = {};
   mobs = []; electricFields = []; skyShells = []; burnZones = []; acidZones = []; dropPods = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   towerDamageLog.clear(); offlineOwners.clear();
   resetWaveQuotas();
@@ -587,13 +587,16 @@ function publicMob(m) {
   if (m.slowLeft > 0) o.slowed = true;
   if (m.tailRush) o.tailRush = true;
   if (m.freezeLeft > 0) o.frozen = true;
-  if (m.burnLeft > 0) o.burning = true;
+  if (m.burnLeft > 0 || (m.oilStacks || 0) > 0) o.burning = true;
+  if (m.electroLeft > 0 || m.staticLeft > 0) o.shocked = true;
   if (m.charmedLeft > 0) o.charmed = true;
+  if (m.psychicLeft > 0 || m.soulMarkLeft > 0) o.psychic = true;
+  if (m.corrodeLeft > 0 || m.bleedLeft > 0) o.corroded = true;
   if (m.raider) o.raider = true;
   if (m.elite) o.elite = true;
   if (m.armor > 0) o.armor = m.armor;
   if (m.rootLeft > 0) o.rooted = true;
-  if (m.weakpointLeft > 0) o.weakpoint = true;
+  if (m.weakpointLeft > 0 || m.markLeft > 0 || m.flareLeft > 0 || m.armorBreakLeft > 0) o.weakpoint = true;
   if (m.goldMark) o.goldMark = true;
   if (m.fearLeft > 0) o.feared = true;
   if (m.silenceLeft > 0) o.silenced = true;
@@ -1136,13 +1139,14 @@ function gameInfo() {
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
+    comboStats: game.comboStats || {},
     ...earlyWaveInfo(), ...coopInfo(),
     ...phaseInfo(), ...mapInfo(),
   };
 }
 
 // 每 50ms 的 state 廣播只帶輕量純量欄位；playerTiles/monsterTiles/towers/lootDrops/path 改由事件訊息（tile_placed、tower_placed…）與完整 gameInfo 同步
-let _lastDmgSig = '', _hadTowerFx = false, _hadSoldiers = false;
+let _lastDmgSig = '', _lastComboSig = '', _hadTowerFx = false, _hadSoldiers = false;
 function lightGameInfo() {
   const out = {
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
@@ -1161,6 +1165,9 @@ function lightGameInfo() {
   const db = damageBoard();
   const dSig = db.totalDamage + '|' + db.damageBoard.map((r) => r.id + ':' + r.damage + ':' + r.kills).join(',');
   if (dSig !== _lastDmgSig) { _lastDmgSig = dSig; out.damageBoard = db.damageBoard; out.totalDamage = db.totalDamage; }
+  const csObj = game.comboStats || {};
+  const cSig = Object.keys(csObj).sort().map((k) => k + ':' + csObj[k].count + ':' + csObj[k].totalDmg).join(',');
+  if (cSig !== _lastComboSig) { _lastComboSig = cSig; out.comboStats = csObj; }
   const tfx = [];
   for (const t of towers) if (t.stunLeft > 0 || t.frosted) tfx.push([t.id, t.stunLeft > 0 ? 1 : 0, t.frosted ? 1 : 0]);
   if (tfx.length || _hadTowerFx) { out.towerFx = tfx; _hadTowerFx = tfx.length > 0; }
@@ -3917,8 +3924,17 @@ function auraComboBoost(t) {
 }
 function boostComboBonus(mult, boosted) { return boosted ? 1 + (mult - 1) * (1 + AURA_COMBO_BONUS) : mult; }
 function comboLabelOf(label, boosted) { return boosted ? label + ' ✨光環強化' : label; }
-function emitComboFx(comboId, label, color, x, y, z) {
-  emitGearFx({ kind: 'combo', comboId, label, color, x: r2(x), y: r2(y), z: r2(z) });
+function recordComboStat(comboId, dmg = 0) {
+  if (!comboId) return;
+  if (!game.comboStats) game.comboStats = {};
+  const rec = game.comboStats[comboId] || (game.comboStats[comboId] = { count: 0, totalDmg: 0 });
+  rec.count += 1;
+  rec.totalDmg += Math.max(0, Math.round(dmg || 0));
+}
+function emitComboFx(comboId, label, color, x, y, z, dmg = 0, auraBoosted = false) {
+  const dmgInt = Math.max(0, Math.round(dmg || 0));
+  recordComboStat(comboId, dmgInt);
+  emitGearFx({ kind: 'combo', comboId, label, color, x: r2(x), y: r2(y), z: r2(z), dmg: dmgInt, auraBoosted: !!auraBoosted });
 }
 function markMob(m, pct, dur) { if (!m || m._dead) return; if (!(m.markLeft > 0) || pct >= (m.markPct || 0)) m.markPct = pct; m.markLeft = Math.max(m.markLeft || 0, dur); }
 function nearestOther(from, radius, exclude) {
@@ -3941,26 +3957,28 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
       }
     if (sky && hasSyn(st, 'pair_sky_target') && (m.flareLeft || 0) > 0) hitDmg *= 1.22;
     if (sky && st.branch === 'b' && (m.flying || m.boss)) hitDmg *= 1.40;
-    // ❄️💣 組合效果【碎冰爆裂】：寒冰緩速或凍結的敵人被加農砲／天空砲擊中時碎裂
+    // ❄️💣 組合效果【碎冰爆裂】：寒冰緩速／凍結／破綻中的敵人被加農砲／天空砲擊中時碎裂
     const nowMs = Date.now();
-    const frozenOrSlow = isSlowedOrFrozen(m);
+    const frozenOrSlow = isSlowedOrFrozen(m) || (m.weakpointLeft || 0) > 0;
     const shatterTrigger = mult >= 1 && frozenOrSlow && canTriggerCombo(m, 'frost_shatter', 1500, nowMs);
     const wasFrozenForShatter = (m.freezeLeft || 0) > 0;
     applyTowerHit(t, st, m, Math.max(1, Math.round(hitDmg)), by, mult < 1);
     if (shatterTrigger) {
       const auraOn = auraComboBoost(t);
-      const bonusMult = (wasFrozenForShatter ? 0.55 : 0.35) * (auraOn ? 1 + AURA_COMBO_BONUS : 1);
-      const bonusDmg = Math.max(2, Math.round(hitDmg * bonusMult));
+      const bonusMult = (wasFrozenForShatter ? 0.70 : 0.45) * (auraOn ? 1 + AURA_COMBO_BONUS : 1);
+      const bonusDmg = Math.max(3, Math.round(hitDmg * bonusMult));
+      let totalShatterDmg = bonusDmg;
       if (!m._dead) damageMob(by, m, bonusDmg, true, 0, 'split');
-      const fragDmg = Math.max(1, Math.round(hitDmg * 0.25 * (auraOn ? 1 + AURA_COMBO_BONUS : 1)));
+      const fragDmg = Math.max(2, Math.round(hitDmg * 0.30 * (auraOn ? 1 + AURA_COMBO_BONUS : 1)));
       for (const o of [...mobs]) {
         if (o === m || o._dead || o.charmedLeft > 0) continue;
-        if (Math.hypot(o.x - m.x, o.z - m.z) <= 2.6) {
+        if (Math.hypot(o.x - m.x, o.z - m.z) <= 3.0) {
           damageMob(by, o, fragDmg, false, 0, 'split');
-          if (!o._dead) o.slowLeft = Math.max(o.slowLeft || 0, 1.0);
+          totalShatterDmg += fragDmg;
+          if (!o._dead) o.slowLeft = Math.max(o.slowLeft || 0, 1.2);
         }
       }
-      emitComboFx('frost_shatter', comboLabelOf('❄️碎冰爆裂!', auraOn), '#38bdf8', m.x, m.y + 1.5, m.z);
+      emitComboFx('frost_shatter', comboLabelOf('碎冰爆裂!', auraOn), '#38bdf8', m.x, m.y + 1.5, m.z, totalShatterDmg, auraOn);
     }
     if (m._dead) continue;
     if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) {
@@ -4392,17 +4410,23 @@ function towerTick(dt, now) {
         const auraOnSp = auraComboBoost(t);
         // 🔥⚙️ 組合效果【熱浪穿刺】：被噴火槍擊退（2.5s內）或燃燒中撞上地刺
         if ((m.flameKnockedUntil || 0) > now && canTriggerCombo(m, 'scorch_impale', 1500, now)) {
-          spDmg = Math.round(st.damage * boostComboBonus(2.2, auraOnSp));
-          if (!m.boss) m.rootLeft = Math.max(m.rootLeft || 0, 0.8);
-          emitComboFx('scorch_impale', comboLabelOf('🔥熱浪穿刺!', auraOnSp), '#f87171', m.x, m.y + 1.3, m.z);
+          const nextDmg = Math.round(st.damage * boostComboBonus(2.4, auraOnSp));
+          const extra = Math.max(1, nextDmg - spDmg);
+          spDmg = nextDmg;
+          if (!m.boss) m.rootLeft = Math.max(m.rootLeft || 0, 0.9);
+          emitComboFx('scorch_impale', comboLabelOf('熱浪穿刺!', auraOnSp), '#f87171', m.x, m.y + 1.3, m.z, extra, auraOnSp);
         } else if ((m.burnLeft || 0) > 0 && canTriggerCombo(m, 'scorch_impale', 1500, now)) {
-          spDmg = Math.round(st.damage * boostComboBonus(1.45, auraOnSp));
-          emitComboFx('scorch_impale', comboLabelOf('🔥灼熱穿刺!', auraOnSp), '#fb923c', m.x, m.y + 1.3, m.z);
+          const nextDmg = Math.round(st.damage * boostComboBonus(1.55, auraOnSp));
+          const extra = Math.max(1, nextDmg - spDmg);
+          spDmg = nextDmg;
+          emitComboFx('scorch_impale', comboLabelOf('灼熱穿刺!', auraOnSp), '#fb923c', m.x, m.y + 1.3, m.z, extra, auraOnSp);
         }
-        // 💜🛡️ 組合效果【混亂夾擊】：心靈脆弱或與叛徒交戰時被地刺命中
-        if (((m.psychicLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - m.x, cm.z - m.z) <= 3.2)) && canTriggerCombo(m, 'chaos_ambush', 2000, now)) {
-          spDmg = Math.round(spDmg * boostComboBonus(1.35, auraOnSp));
-          emitComboFx('chaos_ambush', comboLabelOf('💜混亂夾擊!', auraOnSp), '#f472b6', m.x, m.y + 1.5, m.z);
+        // 💜🛡️ 組合效果【混亂夾擊】：心靈脆弱／恐懼／魂印或與叛徒交戰時被地刺命中
+        if (((m.psychicLeft || 0) > 0 || (m.fearLeft || 0) > 0 || (m.soulMarkLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - m.x, cm.z - m.z) <= 3.2)) && canTriggerCombo(m, 'chaos_ambush', 2000, now)) {
+          const nextDmg = Math.round(spDmg * boostComboBonus(1.45, auraOnSp));
+          const extra = Math.max(1, nextDmg - spDmg);
+          spDmg = nextDmg;
+          emitComboFx('chaos_ambush', comboLabelOf('混亂夾擊!', auraOnSp), '#f472b6', m.x, m.y + 1.5, m.z, extra, auraOnSp);
         }
         applyTowerHit(t, st, m, spDmg, by, false);
         if (wasHit && !m._dead) {
@@ -4623,6 +4647,9 @@ function towerTick(dt, now) {
             if (!m._dead && (m.oilStacks || 0) > 0 && Math.hypot(m.x - t.x, m.z - t.z) <= st.range + 2.0) {
               const boomDmg = Math.round(st.damage * (1.2 + 0.7 * m.oilStacks));
               m.oilStacks = 0;
+              m.burnLeft = Math.max(m.burnLeft || 0, 3.0);
+              m.burnDmg = Math.max(m.burnDmg || 0, st.burnDmg || 3);
+              m.burnBy = by;
               emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
               damageMob(by, m, boomDmg, false, 0, 'explosion');
             }
@@ -4639,14 +4666,18 @@ function towerTick(dt, now) {
     } else if (t.type === 'charm') {
       if (st.branch === 'c') {
         applyTowerHit(t, st, target, st.damage * (target.boss ? 2.5 : 1.0), by, false);
-        if (!target._dead && !target.boss && (target.fearImmuneLeft || 0) <= 0) {
-          target.fearLeft = 1.8;
-          emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.9), z: r2(target.z) });
+        if (!target._dead) {
+          target.psychicLeft = Math.max(target.psychicLeft || 0, 2.5);
+          if (!target.boss && (target.fearImmuneLeft || 0) <= 0) {
+            target.fearLeft = 1.8;
+            emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.9), z: r2(target.z) });
+          }
         }
       } else if (st.branch === 'd') {
         applyTowerHit(t, st, target, st.damage * (target.boss ? 2.5 : 1.15), by, false);
         if (!target._dead) {
           target.soulMarkLeft = 5.0;
+          target.psychicLeft = Math.max(target.psychicLeft || 0, 3.0);
           target.soulMark = { towerId: t.id, ownerId: t.ownerId, dmg: Math.max(12, Math.round(st.damage * 1.1)), hp: Math.max(60, Math.round(st.damage * 4.5)), level: t.level || 5 };
         }
       } else if (target.boss) {
@@ -4778,19 +4809,21 @@ function towerTick(dt, now) {
     } else if (t.type === 'tesla') {
       // ⚡ 磁暴雷電塔：命中主目標並麻痺，天生電弧彈跳連鎖 3 名敵人
       const triggerOverload = (m) => {
-        if (!m || m._dead || !(m.burnLeft > 0) || !canTriggerCombo(m, 'overload', 2000, now)) return;
+        if (!m || m._dead || !((m.burnLeft || 0) > 0 || (m.oilStacks || 0) > 0) || !canTriggerCombo(m, 'overload', 2000, now)) return;
         const auraOnOv = auraComboBoost(t);
-        const ovBase = Math.max(4, Math.round(st.damage * 0.9 * (auraOnOv ? 1 + AURA_COMBO_BONUS : 1)));
-        emitComboFx('overload', comboLabelOf('⚡超載引爆!', auraOnOv), '#fb923c', m.x, m.y + 1.6, m.z);
-        emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
+        const ovBase = Math.max(5, Math.round(st.damage * 1.15 * (auraOnOv ? 1 + AURA_COMBO_BONUS : 1)));
+        let totalOvDmg = 0;
         for (const o of [...mobs]) {
           if (o._dead || o.charmedLeft > 0) continue;
-          if (Math.hypot(o.x - m.x, o.z - m.z) <= 3.0) {
-            const ovDmg = o.boss ? Math.min(ovBase, Math.max(5, Math.round(o.maxHp * 0.15))) : ovBase;
+          if (Math.hypot(o.x - m.x, o.z - m.z) <= 3.3) {
+            const ovDmg = o.boss ? Math.min(ovBase, Math.max(6, Math.round(o.maxHp * 0.16))) : ovBase;
             damageMob(by, o, ovDmg, true, 0, 'chain');
-            if (!o._dead) o.slowLeft = Math.max(o.slowLeft || 0, 0.9);
+            totalOvDmg += ovDmg;
+            if (!o._dead) { o.slowLeft = Math.max(o.slowLeft || 0, 1.0); o.electroLeft = Math.max(o.electroLeft || 0, 2.0); }
           }
         }
+        emitComboFx('overload', comboLabelOf('超載引爆!', auraOnOv), '#fb923c', m.x, m.y + 1.6, m.z, totalOvDmg || ovBase, auraOnOv);
+        emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
       };
       applyTowerHit(t, st, target, st.damage, by, false);
       if (!target._dead) {
@@ -4802,15 +4835,17 @@ function towerTick(dt, now) {
       if (st.branch === 'c') {
         target.rootLeft = Math.max(target.rootLeft || 0, target.boss ? 0.45 : 1.0);
         emitGearFx({ kind: 'orbital', branch: 'c', splash: 2.8, sub: false, from: { x: r2(target.x), y: r2(FLOOR_Y + 12), z: r2(target.z) }, to: { x: r2(target.x), y: r2(target.y + 0.5), z: r2(target.z) } });
-        for (const o of mobs) if (!o._dead && Math.hypot(o.x - target.x, o.z - target.z) <= 3.2) o.staticLeft = Math.max(o.staticLeft || 0, 3.5);
+        for (const o of [...mobs]) if (!o._dead && Math.hypot(o.x - target.x, o.z - target.z) <= 3.2) { o.staticLeft = Math.max(o.staticLeft || 0, 3.5); o.electroLeft = Math.max(o.electroLeft || 0, 2.5); triggerOverload(o); }
       } else if (st.branch === 'd') {
         emitGearFx({ kind: 'shock', x: r2(t.x), y: r2(t.y + 1.4), z: r2(t.z) });
-        for (const o of mobs) {
+        for (const o of [...mobs]) {
           if (o._dead || o.charmedLeft > 0) continue;
           if (Math.hypot(o.x - t.x, o.z - t.z) <= st.range) {
             if (o.shield > 0) o.shield = Math.max(0, o.shield - Math.round(st.damage * 4.5));
             o.silenceLeft = Math.max(o.silenceLeft || 0, 2.0);
+            o.electroLeft = Math.max(o.electroLeft || 0, 2.5);
             if (o.flying) o.slowLeft = Math.max(o.slowLeft || 0, 3.0);
+            triggerOverload(o);
           }
         }
       }
@@ -4923,13 +4958,16 @@ function towerTick(dt, now) {
       }
       if (t.type === 'sniper' && st.branch === 'b' && (target.boss || (target.maxHp > 0 && target.hp / target.maxHp <= 0.40))) baseHitDmg = Math.round(baseHitDmg * 1.45);
       // ⚡🎯 組合效果【導電狙殺】：感電中的敵人被狙擊雷射塔命中
-      const snipeConduct = t.type === 'sniper' && (target.electroLeft || 0) > 0 && canTriggerCombo(target, 'conductive_snipe', 2000, now);
+      const snipeConduct = t.type === 'sniper' && ((target.electroLeft || 0) > 0 || (target.staticLeft || 0) > 0) && canTriggerCombo(target, 'conductive_snipe', 2000, now);
       const auraOnSn = snipeConduct && auraComboBoost(t);
-      if (snipeConduct) baseHitDmg = Math.round(baseHitDmg * boostComboBonus(1.25, auraOnSn));
+      const prevSnipeDmg = baseHitDmg;
+      if (snipeConduct) baseHitDmg = Math.round(baseHitDmg * boostComboBonus(1.35, auraOnSn));
       applyTowerHit(t, st, target, baseHitDmg, by, false);
       if (snipeConduct) {
-        emitComboFx('conductive_snipe', comboLabelOf('⚡導電狙殺!', auraOnSn), '#22d3ee', target.x, target.y + 1.6, target.z);
-        chainLightning(t, st, target, baseHitDmg, by, 2, 0.30);
+        const arcMult = 0.40 * (auraOnSn ? 1 + AURA_COMBO_BONUS : 1);
+        const estComboDmg = Math.max(3, (baseHitDmg - prevSnipeDmg) + Math.round(baseHitDmg * arcMult * 2));
+        emitComboFx('conductive_snipe', comboLabelOf('導電狙殺!', auraOnSn), '#22d3ee', target.x, target.y + 1.6, target.z, estComboDmg, auraOnSn);
+        chainLightning(t, st, target, baseHitDmg, by, 3, arcMult);
       }
       // 🔫 機槍塔三件套 varA（鎮壓風暴）/ varB（曳光齊射）/ hybrid（全彈壓制）
       if (t.type === 'mg' && st.exclusiveSetKey === 'varA' && (t.rampStacks || 0) >= 2 && !target._dead) {
@@ -4968,14 +5006,24 @@ function towerTick(dt, now) {
           applyTowerHit(t, st, ric, Math.max(1, Math.round(baseHitDmg * 0.70)), by, true);
         }
       }
-      // ❄️🔫 組合效果【脆冰連射】：機槍塔連擊寒冰減速／凍結敵人第 5 發擊碎冰層
-      if (t.type === 'mg' && !target._dead && isSlowedOrFrozen(target)) {
+      // ❄️🔫 組合效果【脆冰連射】：機槍塔連擊寒冰減速／凍結／破綻敵人第 5 發擊碎冰層
+      if (t.type === 'mg' && !target._dead && (isSlowedOrFrozen(target) || (target.weakpointLeft || 0) > 0)) {
         target.mgIceHits = (target.mgIceHits || 0) + 1;
         if (target.mgIceHits >= 5 && canTriggerCombo(target, 'brittle_barrage', 1800, now)) {
           target.mgIceHits = 0;
           const auraOnBr = auraComboBoost(t);
-          damageMob(by, target, Math.max(2, Math.round(st.damage * 1.8 * (auraOnBr ? 1 + AURA_COMBO_BONUS : 1))), true, 0, 'split');
-          emitComboFx('brittle_barrage', comboLabelOf('❄️脆冰連射!', auraOnBr), '#7dd3fc', target.x, target.y + 1.4, target.z);
+          const shatterDmg = Math.max(4, Math.round(st.damage * 2.1 * (auraOnBr ? 1 + AURA_COMBO_BONUS : 1)));
+          let totalBrittle = shatterDmg;
+          damageMob(by, target, shatterDmg, true, 0, 'split');
+          const shardDmg = Math.max(2, Math.round(shatterDmg * 0.35));
+          for (const o of [...mobs]) {
+            if (o === target || o._dead || o.charmedLeft > 0) continue;
+            if (Math.hypot(o.x - target.x, o.z - target.z) <= 2.0) {
+              damageMob(by, o, shardDmg, false, 0, 'split');
+              totalBrittle += shardDmg;
+            }
+          }
+          emitComboFx('brittle_barrage', comboLabelOf('脆冰連射!', auraOnBr), '#7dd3fc', target.x, target.y + 1.4, target.z, totalBrittle, auraOnBr);
         }
       }
       // 🔩 機槍分支 A【穿甲連射】：每 3 發貫穿後方 4.5 格另一敵人
@@ -5196,11 +5244,13 @@ function soldierTick(sdt) {
           let solDmg = ((st.exclusiveSetKey === 'classic' || st.exclusiveSetKey === 'varB' || st.exclusiveSetKey === 'hybrid') && inTile.includes(target)) ? Math.round(s.dmg * 1.2) : s.dmg;
           if (st.exclusiveSetKey === 'varA' && s.maxHp > 0 && s.hp / s.maxHp < 0.60) solDmg = Math.round(solDmg * 1.25);
           const nowSol = Date.now();
-          if (((target.psychicLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - target.x, cm.z - target.z) <= 3.2)) && canTriggerCombo(target, 'chaos_ambush', 2000, nowSol)) {
+          if (((target.psychicLeft || 0) > 0 || (target.fearLeft || 0) > 0 || (target.soulMarkLeft || 0) > 0 || mobs.some((cm) => !cm._dead && cm.charmedLeft > 0 && Math.hypot(cm.x - target.x, cm.z - target.z) <= 3.2)) && canTriggerCombo(target, 'chaos_ambush', 2000, nowSol)) {
             const auraOnSol = auraComboBoost(t);
-            solDmg = Math.round(solDmg * boostComboBonus(1.35, auraOnSol));
-            for (const allyS of mine) allyS.hp = Math.min(allyS.maxHp, allyS.hp + Math.round(allyS.maxHp * 0.10 * (auraOnSol ? 1 + AURA_COMBO_BONUS : 1)));
-            emitComboFx('chaos_ambush', comboLabelOf('💜混亂夾擊!', auraOnSol), '#f472b6', target.x, target.y + 1.5, target.z);
+            const prevSol = solDmg;
+            solDmg = Math.round(solDmg * boostComboBonus(1.45, auraOnSol));
+            const extraSol = Math.max(2, solDmg - prevSol);
+            for (const allyS of mine) allyS.hp = Math.min(allyS.maxHp, allyS.hp + Math.round(allyS.maxHp * 0.14 * (auraOnSol ? 1 + AURA_COMBO_BONUS : 1)));
+            emitComboFx('chaos_ambush', comboLabelOf('混亂夾擊!', auraOnSol), '#f472b6', target.x, target.y + 1.5, target.z, extraSol, auraOnSol);
           }
           s.hitCount = (s.hitCount || 0) + 1;
           const isAssaultCleave = st.branch === 'b' && s.hitCount % 3 === 0;
@@ -6702,7 +6752,7 @@ function resetPlayersForNewRun() {
 function returnToHub(reason = '') {
   clearAutoClaimCountdown(); game.autoClaimPending = false;
   clearRunSnapshots(); // 🔁 回主城：清空斷線暫存，避免跨局殘留
-  game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false;
+  game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false; game.comboStats = {};
   for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); resetPlayerRunBuffs(p); }
   for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; t.overclockDmgMult = 1; }
   const prevPhase = game.phase;

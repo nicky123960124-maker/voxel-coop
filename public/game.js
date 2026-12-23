@@ -59,18 +59,20 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd8f1fb);
-scene.fog = new THREE.Fog(0xd6eef8, 110, 260);
+scene.fog = new THREE.Fog(0xd3ecf7, 95, 250);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
 
-const hemiLight = new THREE.HemisphereLight(0xd6ecff, 0x7a9a55, 0.82);
+const hemiLight = new THREE.HemisphereLight(0xcfe6ff, 0x6f9a4e, 0.95);
 scene.add(hemiLight);
-const sun = new THREE.DirectionalLight(0xfff1d0, 2.45);
-sun.position.set(40, 70, 25);
+const sun = new THREE.DirectionalLight(0xffe3b0, 2.35);
+sun.position.set(46, 52, 30); // 20261223ac 降低仰角，拉出斜向立體陰影
 sun.castShadow = true;
 const SHADOW_SIZE = 1024;
 sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 });
-sun.shadow.bias = -0.0005;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+sun.shadow.radius = 1.5;
 scene.add(sun);
 
 window.addEventListener('resize', () => {
@@ -200,7 +202,7 @@ const skyDome = (() => {
       topColor: { value: new THREE.Color(0x2f86e6) },
       midColor: { value: new THREE.Color(0x86c8f5) },
       horizonColor: { value: new THREE.Color(0xdff3f8) },
-      sunDir: { value: new THREE.Vector3(40, 70, 25).normalize() },
+      sunDir: { value: new THREE.Vector3(46, 52, 30).normalize() },
       starAmt: { value: 0.0 },
       auroraAmt: { value: 0.0 },
     },
@@ -269,36 +271,34 @@ const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true
 const foamGlowMat = new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
 const foamGeo = new THREE.PlaneGeometry(1, 1);
 function makeSeaTexture() {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  // 20261223ac 清透松石藍像素波紋：32×32 像素、灰階為主（由 biome 的 sea 顏色著色），NearestFilter 保持銳利
+  const N = 32;
+  const c = document.createElement('canvas'); c.width = N; c.height = N;
   const g = c.getContext('2d');
-  g.fillStyle = '#2f8fe0'; g.fillRect(0, 0, 128, 128);
-  // 柔和波紋：幾條交錯的淺色弧線與亮斑
-  for (let i = 0; i < 9; i++) {
-    const y = i * 14 + 6;
-    g.strokeStyle = i % 2 ? 'rgba(255,255,255,0.16)' : 'rgba(10,70,140,0.14)';
-    g.lineWidth = i % 2 ? 2.2 : 3;
-    g.beginPath();
-    for (let x = -8; x <= 136; x += 4) {
-      const yy = y + Math.sin((x / 128) * Math.PI * 4 + i * 1.3) * 3.2;
-      if (x === -8) g.moveTo(x, yy); else g.lineTo(x, yy);
+  const put = (x, y, v) => { g.fillStyle = gray(v); g.fillRect(((x % N) + N) % N, ((y % N) + N) % N, 1, 1); };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = pxHash(x, y, 23);
+    put(x, y, 236 + (r - 0.5) * 8);
+  }
+  // 像素化波浪短線：亮色波峰＋下方一排暗色波谷
+  const waves = [[2, 3, 5], [12, 6, 4], [22, 2, 6], [6, 12, 6], [18, 14, 5], [27, 11, 4], [1, 20, 4], [10, 22, 6], [21, 24, 5], [28, 19, 3], [15, 29, 5], [4, 28, 3], [25, 30, 4]];
+  for (const [x, y, len] of waves) {
+    for (let i = 0; i < len; i++) {
+      const yy = y + ((i === 0 || i === len - 1) ? 1 : 0);
+      put(x + i, yy, 255);
+      if (i > 0 && i < len - 1) put(x + i, yy + 1, 206);
     }
-    g.stroke();
   }
-  for (let i = 0; i < 26; i++) {
-    const x = (i * 47) % 128, y = (i * 83) % 128;
-    g.fillStyle = 'rgba(255,255,255,0.20)';
-    g.fillRect(x, y, 5 + (i % 3) * 3, 1.6);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(46, 46);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  // 零星亮點
+  for (const [x, y] of [[8, 8], [30, 7], [16, 18], [3, 15], [24, 17], [12, 26]]) put(x, y, 250);
+  const tex = finishPixelTex(c);
+  tex.repeat.set(Math.round(600 / (N * 0.22)), Math.round(600 / (N * 0.22))); // 每像素約 0.22 世界單位
   return tex;
 }
 function buildSea() {
   if (seaMesh) return;
   seaTex = makeSeaTexture();
-  seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ map: seaTex, transparent: true, opacity: 0.86 }));
+  seaMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ map: seaTex, transparent: true, opacity: 0.9 }));
   seaMesh.rotation.x = -Math.PI / 2;
   seaMesh.position.y = 1.0;
   scene.add(seaMesh);
@@ -345,9 +345,159 @@ function rebuildFoam() {
   mk(foamMat, 0.5, 1.05);
 }
 
+// 20261223ac 視覺升級：銳利像素方塊貼圖（NearestFilter）＋方塊側面草皮垂邊＋像素石磚怪道＋清透像素水面
+// 貼圖全部以灰階／白色為主、由材質顏色與 instanceColor 著色，切換 biome 時顏色自然跟著變。
+function pixelCanvas(n = 16) { const c = document.createElement('canvas'); c.width = n; c.height = n; return [c, c.getContext('2d')]; }
+function pxHash(x, y, s = 0) { let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+function gray(v) { v = Math.max(0, Math.min(255, Math.round(v))); return 'rgb(' + v + ',' + v + ',' + v + ')'; }
+function finishPixelTex(c, repeat = 1) {
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// 草地頂面：16×16 柔和像素草紋（明暗綠點、邊緣微格線）
+function makeGrassTopTexture() {
+  const [c, g] = pixelCanvas(16);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const r = pxHash(x, y, 1);
+    let v = 232 + (r - 0.5) * 26;
+    if (r > 0.86) v += 12; else if (r < 0.12) v -= 14;
+    if (x === 0 || y === 0) v -= 9; // 微格線邊框
+    g.fillStyle = gray(v); g.fillRect(x, y, 1, 1);
+  }
+  // 幾撮小草葉（2 像素高的亮／暗短線）
+  for (const [x, y, dv] of [[3, 4, 14], [11, 2, -16], [7, 9, 13], [13, 12, -14], [2, 12, 12], [9, 14, -12], [5, 7, -10]]) {
+    g.fillStyle = gray(232 + dv); g.fillRect(x, y, 1, 2);
+  }
+  return finishPixelTex(c);
+}
+// 沙土／擴建地頂面：柔和顆粒
+function makeSandTopTexture() {
+  const [c, g] = pixelCanvas(16);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const r = pxHash(x, y, 7);
+    let v = 236 + (r - 0.5) * 18;
+    if (x === 0 || y === 0) v -= 7;
+    g.fillStyle = gray(v); g.fillRect(x, y, 1, 1);
+  }
+  return finishPixelTex(c);
+}
+// 石磚怪道頂面：交錯石磚＋磚縫陰影＋微色差
+function makeStoneBrickTexture() {
+  const [c, g] = pixelCanvas(16);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const row = Math.floor(y / 4);
+    const xx = (x + (row & 1 ? 4 : 0)) % 8;
+    const yy = y % 4;
+    const brickId = Math.floor(((x + (row & 1 ? 4 : 0)) % 16) / 8) + row * 2;
+    let v = 226 + (pxHash(brickId, row, 3) - 0.5) * 26 + (pxHash(x, y, 5) - 0.5) * 12;
+    if (yy === 0 || xx === 0) v = 150;             // 磚縫
+    else if (yy === 1 || xx === 1) v += 14;         // 左上受光邊
+    else if (yy === 3 || xx === 7) v -= 16;         // 右下陰影邊
+    g.fillStyle = gray(v); g.fillRect(x, y, 1, 1);
+  }
+  return finishPixelTex(c);
+}
+// 方塊側面：R = 泥土明暗、G = 草皮垂邊遮罩（頂端鋸齒狀垂下的草）
+function makeSideTexture() {
+  const [c, g] = pixelCanvas(16);
+  const fringe = [4, 3, 5, 3, 6, 4, 3, 5, 4, 6, 3, 4, 5, 3, 4, 5];
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const r = pxHash(x, y, 11);
+    let dirt = 214 + (r - 0.5) * 34;
+    // 小碎石
+    const stone = pxHash(Math.floor(x / 2), Math.floor(y / 2), 13) > 0.86 && y > 6;
+    if (stone) dirt = pxHash(x, y, 17) > 0.5 ? 244 : 176;
+    if (y === 15) dirt -= 18; // 底部略暗
+    const isGrass = y < fringe[x];
+    let gr = 236 + (pxHash(x, y, 19) - 0.5) * 22;
+    if (y === fringe[x] - 1) gr -= 22; // 草皮下緣陰影
+    const R = Math.round(Math.max(0, Math.min(255, dirt)));
+    const G = isGrass ? Math.round(Math.max(0, Math.min(255, gr))) : 0;
+    g.fillStyle = 'rgb(' + R + ',' + G + ',0)'; g.fillRect(x, y, 1, 1);
+  }
+  return finishPixelTex(c);
+}
+// 側面材質：泥土用 instanceColor 著色；草皮垂邊用該 biome 的草地頂色著色
+const sideGrassUniform = { value: new THREE.Color(0x6cc04a) };
+function applySideFringeShader(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uGrassCol = sideGrassUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vPxTopFace;\nvarying float vPxBottomFace;\nuniform vec3 uGrassCol;')
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+        vec4 pxSide = texture2D(map, vMapUv);
+        float pxFringe = step(0.02, pxSide.g) * (1.0 - step(0.5, vPxTopFace)) * (1.0 - step(0.5, vPxBottomFace));
+        diffuseColor.rgb *= mix(vec3(pxSide.r), uGrassCol * pxSide.g, pxFringe);
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => 'pxSideFringe';
+  return mat;
+}
+// 頂部材質：只在朝上的面貼像素紋理，側面維持原本顏色
+function applyTopOnlyShader(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vPxTopFace;')
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+        vec4 pxTop = texture2D(map, vMapUv);
+        diffuseColor.rgb *= mix(vec3(1.0), pxTop.rgb, step(0.5, vPxTopFace));
+      #endif`);
+  };
+  return mat;
+}
+function addFaceVaryings(mat, key) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vPxTopFace;\nvarying float vPxBottomFace;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPxTopFace = step(0.5, normal.y);\nvPxBottomFace = step(0.5, -normal.y);');
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+// 20261223ac 頂層方塊的側面才是水面上看得見的島嶼斷層：側面貼「草皮垂邊＋泥土碎石」
+const sideDirtUniform = { value: new THREE.Color(0x8a5a34) };
+const topSideUniforms = [];
+function applyTopAndSideShader(mat, opt) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSideMap = { value: opt.sideMap };
+    shader.uniforms.uGrassCol = sideGrassUniform;
+    shader.uniforms.uDirtCol = opt.dirtUniform || sideDirtUniform;
+    topSideUniforms.push({ shader, dirtFromInstance: !!opt.dirtFromInstance });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vPxTopFace;\nvarying float vPxBottomFace;\nuniform sampler2D uSideMap;\nuniform vec3 uGrassCol;\nuniform vec3 uDirtCol;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+#ifdef USE_MAP
+        if (vPxTopFace > 0.5) {
+          diffuseColor.rgb *= texture2D(map, vMapUv).rgb;
+        } else if (vPxBottomFace < 0.5) {
+          vec4 pxSide = texture2D(uSideMap, vMapUv);
+          ${opt.brickSide ? 'diffuseColor.rgb *= vec3(pxSide.r);' : opt.fringe ? `float pxFringe = step(0.02, pxSide.g);
+          diffuseColor.rgb = mix(uDirtCol * pxSide.r, uGrassCol * pxSide.g, pxFringe);` : 'diffuseColor.rgb = uDirtCol * pxSide.r;'}
+        }
+      #endif`);
+  };
+  return mat;
+}
+const pxGrassTex = makeGrassTopTexture();
+const pxSandTex = makeSandTopTexture();
+const pxBrickTex = makeStoneBrickTexture();
+const pxSideTex = makeSideTexture();
+
 // InstancedMesh 批次地塊渲染：全場所有地板合併為 3 個 draw call（原本每塊 13 個 Mesh）
-const tileTopMatInst = new THREE.MeshLambertMaterial(); tileTopMatInst.userData.shared = true;
-const tileSideMatInst = new THREE.MeshLambertMaterial(); tileSideMatInst.userData.shared = true;
+const tileTopMatInst = addFaceVaryings(applyTopAndSideShader(new THREE.MeshLambertMaterial({ map: pxGrassTex }), { sideMap: pxSideTex, fringe: true }), 'pxTopGrassSide'); tileTopMatInst.userData.shared = true;
+const tileSideMatInst = addFaceVaryings(applySideFringeShader(new THREE.MeshLambertMaterial({ map: pxSideTex })), 'pxSideFringe'); tileSideMatInst.userData.shared = true;
+const tilePathTopMatInst = addFaceVaryings(applyTopAndSideShader(new THREE.MeshLambertMaterial({ map: pxBrickTex }), { sideMap: pxBrickTex, brickSide: true }), 'pxTopBrickSide'); tilePathTopMatInst.userData.shared = true;
+const tilePathSideMatInst = new THREE.MeshLambertMaterial({ map: pxBrickTex }); tilePathSideMatInst.userData.shared = true;
+const tileExpTopMatInst = addFaceVaryings(applyTopAndSideShader(new THREE.MeshLambertMaterial({ map: pxSandTex }), { sideMap: pxSideTex, dirtFromInstance: true }), 'pxTopExpSide'); tileExpTopMatInst.userData.shared = true;
+const tilePlainMatInst = new THREE.MeshLambertMaterial(); tilePlainMatInst.userData.shared = true;
+const tileDirtSideMatInst = new THREE.MeshLambertMaterial({ map: pxSideTex }); tileDirtSideMatInst.userData.shared = true;
+tileDirtSideMatInst.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n diffuseColor.rgb *= vec3(texture2D(map, vMapUv).r);\n#endif'); };
+tileDirtSideMatInst.customProgramCacheKey = () => 'pxDirtR';
 const tileTrimMatInst = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.38, depthWrite: false }); tileTrimMatInst.userData.shared = true;
 
 function rebuildTileInstanced() {
@@ -360,28 +510,32 @@ function rebuildTileInstanced() {
   if (!count) return;
   const offs = TILE_SIZE === 2 ? [-0.5, 0.5] : [-1, 0, 1];
   const subN = offs.length * offs.length;
-  const topInst = new THREE.InstancedMesh(boxGeo, tileTopMatInst, count * subN);
-  const sideInst = new THREE.InstancedMesh(boxGeo, tileSideMatInst, count * subN);
+  // 20261223ac 依地塊種類分批：草地／擴建地／石磚怪道各自使用對應像素貼圖
+  const mkInst = (geo, mat, n) => { const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); im.count = 0; im.receiveShadow = true; im.castShadow = false; im.frustumCulled = false; return im; };
+  const tops = { grass: mkInst(boxGeo, tileTopMatInst, count * subN), exp: mkInst(boxGeo, tileExpTopMatInst, count * subN), path: mkInst(boxGeo, tilePathTopMatInst, count * subN), plain: mkInst(boxGeo, tilePlainMatInst, count * subN) };
+  const sides = { grass: mkInst(boxGeo, tileSideMatInst, count * subN), dirt: mkInst(boxGeo, tileDirtSideMatInst, count * subN), path: mkInst(boxGeo, tilePathSideMatInst, count * subN) };
   const trimInst = new THREE.InstancedMesh(trimGeo, tileTrimMatInst, count * 4);
-  topInst.receiveShadow = true; topInst.castShadow = false;
-  sideInst.receiveShadow = true; sideInst.castShadow = false;
   trimInst.receiveShadow = false; trimInst.castShadow = false;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
-  let bi = 0, ti = 0;
+  let ti = 0;
   const BD = biomeDef();
+  sideGrassUniform.value.setHex(BD.islandTop[0]);
+  sideDirtUniform.value.setHex(BD.islandSide);
+  const put = (im, x, y, z, c) => { p.set(x, y, z); m4.compose(p, q, s); const i = im.count++; im.setMatrixAt(i, m4); im.setColorAt(i, c); };
   for (const t of visibleTiles) {
     const c = tileToWorld(t.gx, t.gz);
+    const topKey = t.kind === 'monster' ? 'plain' : t.kind === 'freepath' ? 'path' : t.kind === 'expansion' ? 'exp' : 'grass';
+    const sideKey = t.kind === 'island' ? 'grass' : t.kind === 'freepath' ? 'path' : 'dirt';
     for (let ix = 0; ix < offs.length; ix++) for (let iz = 0; iz < offs.length; iz++) {
       const x = c.x + offs[ix], z = c.z + offs[iz];
       if (t.kind === 'monster') col.setHex((ix + iz) % 2 === 0 ? 0x3a3340 : 0x2a2430);
-      else if (t.kind === 'freepath') col.setHex((ix + iz) % 2 === 0 ? 0x9aa5b1 : 0x8692a0);
+      else if (t.kind === 'freepath') col.setHex((ix + iz) % 2 === 0 ? 0xb4bcc6 : 0xa3adba);
       else if (t.kind === 'expansion') col.setHex((ix + iz) % 2 === 0 ? BD.expTop[0] : BD.expTop[1]);
       else col.setHex(BD.islandTop[0]).offsetHSL(0, 0, ((Math.round(x * 2) * 7 + Math.round(z * 2) * 13) % 5) * 0.012 - 0.024);
       s.set(1, 1, 1);
-      p.set(x, FLOOR_Y - 0.5, z); m4.compose(p, q, s); topInst.setMatrixAt(bi, m4); topInst.setColorAt(bi, col);
-      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'freepath' ? 0x5c6673 : t.kind === 'expansion' ? BD.expSide : BD.islandSide);
-      p.set(x, FLOOR_Y - 1.5, z); m4.compose(p, q, s); sideInst.setMatrixAt(bi, m4); sideInst.setColorAt(bi, col);
-      bi++;
+      put(tops[topKey], x, FLOOR_Y - 0.5, z, col);
+      col.setHex(t.kind === 'monster' ? 0x1d1822 : t.kind === 'freepath' ? 0x7b8594 : t.kind === 'expansion' ? BD.expSide : BD.islandSide);
+      put(sides[sideKey], x, FLOOR_Y - 1.5, z, col);
     }
     col.setHex(t.kind === 'monster' ? 0x120e16 : t.kind === 'freepath' ? 0x475569 : t.kind === 'expansion' ? BD.expSide : BD.trim);
     for (const [ox, oz, w, d] of [[0, H_TILE, TILE_SIZE, 0.07], [0, -H_TILE, TILE_SIZE, 0.07], [H_TILE, 0, 0.07, TILE_SIZE], [-H_TILE, 0, 0.07, TILE_SIZE]]) {
@@ -390,11 +544,10 @@ function rebuildTileInstanced() {
       ti++;
     }
   }
-  topInst.instanceMatrix.needsUpdate = true; if (topInst.instanceColor) topInst.instanceColor.needsUpdate = true;
-  sideInst.instanceMatrix.needsUpdate = true; if (sideInst.instanceColor) sideInst.instanceColor.needsUpdate = true;
-  trimInst.instanceMatrix.needsUpdate = true; if (trimInst.instanceColor) trimInst.instanceColor.needsUpdate = true;
-  topInst.frustumCulled = false; sideInst.frustumCulled = false; trimInst.frustumCulled = false;
-  tileInstGroup.add(topInst, sideInst, trimInst);
+  for (const im of [...Object.values(tops), ...Object.values(sides), trimInst]) {
+    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    if (im.count > 0) tileInstGroup.add(im); else im.dispose();
+  }
 }
 
 function makeTileMesh(gx, gz, kind) {
@@ -10120,8 +10273,8 @@ const hubActive = () => hub.phase === 'hub' || hub.phase === 'launching';
 
 // ---------- 生物群系視覺 ----------
 const BIOMES = {
-  hub:     { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd6eef8, hemiSky: 0xd6ecff, hemiGround: 0x7a9a55, hemiInt: 0.82, sun: 0xfff1d0, sunInt: 2.45, sea: 0xffffff, seaEmissive: 0x000000, seaEmissiveInt: 0, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
-  plains:  { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd6eef8, hemiSky: 0xd6ecff, hemiGround: 0x7a9a55, hemiInt: 0.82, sun: 0xfff1d0, sunInt: 2.45, sea: 0xffffff, seaEmissive: 0x000000, seaEmissiveInt: 0, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
+  hub:     { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd3ecf7, hemiSky: 0xcfe6ff, hemiGround: 0x6f9a4e, hemiInt: 0.95, sun: 0xffe3b0, sunInt: 2.35, sea: 0x4fd3e6, seaEmissive: 0x0e7490, seaEmissiveInt: 0.08, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
+  plains:  { top: 0x2f86e6, mid: 0x86c8f5, horizon: 0xdff3f8, fog: 0xd3ecf7, hemiSky: 0xcfe6ff, hemiGround: 0x6f9a4e, hemiInt: 0.95, sun: 0xffe3b0, sunInt: 2.35, sea: 0x4fd3e6, seaEmissive: 0x0e7490, seaEmissiveInt: 0.08, floor: 0x1f5f9e, islandTop: [0x6cc04a, 0x6cc04a], islandSide: 0x8a5a34, expTop: [0xd8b170, 0xc99c58], expSide: 0x9c6b3c, trim: 0x3f7a2c, weather: null, clouds: 0xffffff },
   tundra:  { top: 0x0b1f4d, mid: 0x2f6fa8, horizon: 0xa8e6d8, fog: 0xbcd8ea, hemiSky: 0xcfe8ff, hemiGround: 0x9fb6c9, hemiInt: 0.9, sun: 0xdcebff, sunInt: 1.9, sea: 0xbfe6f5, seaEmissive: 0x1d4e6b, seaEmissiveInt: 0.12, floor: 0x2b5d80, islandTop: [0xeef6fb, 0xdceaf4], islandSide: 0x9fb6c9, expTop: [0xd3ecf7, 0xbcdcea], expSide: 0x8fb0c4, trim: 0x8fd3f4, weather: 'snow', clouds: 0xe8f1f8 },
   hell:    { top: 0x1a0505, mid: 0x5a1208, horizon: 0xc2410c, fog: 0x5a1a0e, hemiSky: 0xffb38a, hemiGround: 0x3b0d0d, hemiInt: 0.8, sun: 0xff9a5c, sunInt: 1.8, sea: 0xff7a1a, seaEmissive: 0xff3d00, seaEmissiveInt: 0.75, floor: 0x7a1d05, islandTop: [0x3a2a33, 0x4a1f22], islandSide: 0x221419, expTop: [0x4a2a2e, 0x3a1f24], expSide: 0x2a1518, trim: 0xff5722, weather: 'ember', clouds: 0x6b2a22 },
   sky:       { top: 0x0284c7, mid: 0x38bdf8, horizon: 0xf0f9ff, fog: 0xe0f2fe, hemiSky: 0xf0f9ff, hemiGround: 0x7dd3fc, hemiInt: 0.95, sun: 0xfffbeb, sunInt: 2.5, sea: 0xe0f2fe, seaEmissive: 0x38bdf8, seaEmissiveInt: 0.15, floor: 0x0369a1, islandTop: [0x86efac, 0x4ade80], islandSide: 0x94a3b8, expTop: [0xddd3be, 0xcbc0a8], expSide: 0x7c7262, trim: 0x38bdf8, weather: null, clouds: 0xffffff },
@@ -10192,7 +10345,7 @@ function applyBiome(name, lSeed = hub.landmarkSeed) {
   if (u.starAmt) u.starAmt.value = (b === 'endless' || b === 'tundra' || b === 'boss_rush' || b === 'graveyard' || b === 'storm') ? 0.9 : (b === 'hell' ? 0.45 : 0.0);
   if (u.auroraAmt) u.auroraAmt.value = (b === 'tundra' ? 1.0 : b === 'endless' ? 0.65 : 0.0);
   if (audio && audio.setBiomeBgm) audio.setBiomeBgm(b);
-  if (scene.fog) { scene.fog.color.setHex(d.fog); scene.fog.near = b === 'graveyard' ? 26 : 110; scene.fog.far = b === 'graveyard' ? 78 : 260; }
+  if (scene.fog) { scene.fog.color.setHex(d.fog); scene.fog.near = b === 'graveyard' ? 26 : 95; scene.fog.far = b === 'graveyard' ? 78 : 250; }
   scene.background = new THREE.Color(d.fog);
   hemiLight.color.setHex(d.hemiSky); hemiLight.groundColor.setHex(d.hemiGround); hemiLight.intensity = d.hemiInt;
   sun.color.setHex(d.sun); sun.intensity = d.sunInt;

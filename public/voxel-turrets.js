@@ -1,3 +1,4 @@
+// 20261223ac 加高底座（石磚基座＋石鐵塔柱＋斜角肋條＋黃銅轉盤）
 // 20261223ab Cube World / MagicaVoxel 風格「精細體素」建構器＋精細體素機槍塔
 // - 統一細格體素座標（1 voxel = VOXEL 世界單位）
 // - 面剔除（Face Culling）：只輸出沒有被相鄰體素擋住的面
@@ -157,38 +158,83 @@ const C = {
   black: 0x15181d, vent: 0x232a33,
 };
 
-// 底座：格座標 x,z ∈ [-13,12]，中心在格角 0；y 從 0 往上
+// 20261223ac 加高底座：格座標 x,z ∈ [-13,12]，中心在格角 0；y 從 0 往上
+// 層次：底部寬石基（y0..3）→ 中段收束的石鐵塔柱（y4..11）＋四向階梯斜角支撐肋條 → 上層外擴平台（y28..29）→ 黃銅轉盤環（y30）
+// 全部是 1:1:1 細格立方體素堆疊，不做任何 Y 軸拉伸
+const MG_LIFT = 24; // 砲頭／雙管／砲口整體上移的體素格數
 function buildMgBase() {
   const g = new VoxelGrid();
   // 底層深鐵板 26×26
   g.box(-13, 0, -13, 12, 0, 12, C.ironD);
-  // 石磚平台 24×24，兩層，邊緣交錯明暗做出磚縫
-  for (let y = 1; y <= 2; y++) for (let x = -12; x <= 11; x++) for (let z = -12; z <= 11; z++) {
+  // 寬石磚基座 24×24，三層，交錯明暗磚縫
+  for (let y = 1; y <= 3; y++) for (let x = -12; x <= 11; x++) for (let z = -12; z <= 11; z++) {
     const edge = x === -12 || x === 11 || z === -12 || z === 11;
+    const course = y === 2 && ((x + 12) % 6 === 0 || (z + 12) % 6 === 0);
     const brick = ((Math.floor((x + 12) / 3) + Math.floor((z + 12) / 3) + y) & 1) ? C.stone : C.stoneL;
-    g.set(x, y, z, edge ? C.stoneD : brick);
+    g.set(x, y, z, edge || course ? C.stoneD : brick);
   }
-  // 深鐵邊框：平台外圈頂緣一圈
-  for (let x = -13; x <= 12; x++) for (const z of [-13, 12]) g.set(x, 1, z, C.iron);
-  for (let z = -13; z <= 12; z++) for (const x of [-13, 12]) g.set(x, 1, z, C.iron);
-  // 四角加固支撐腳（3×3，高到 y=3，頂端黃銅鉚釘）
+  // 深鐵邊框
+  for (let x = -13; x <= 12; x++) for (const z of [-13, 12]) g.set(x, 2, z, C.iron);
+  for (let z = -13; z <= 12; z++) for (const x of [-13, 12]) g.set(x, 2, z, C.iron);
+  // 四角加固鐵腳（3×3，高到 y=4，頂端黃銅鉚釘）
   for (const [cx, cz] of [[-13, -13], [10, -13], [-13, 10], [10, 10]]) {
-    g.box(cx, 0, cz, cx + 2, 3, cz + 2, C.iron);
-    g.box(cx, 3, cz, cx + 2, 3, cz + 2, C.ironL);
-    g.set(cx + 1, 4, cz + 1, C.brass);
+    g.box(cx, 0, cz, cx + 2, 4, cz + 2, C.iron);
+    g.box(cx, 4, cz, cx + 2, 4, cz + 2, C.ironL);
+    g.set(cx + 1, 5, cz + 1, C.brass);
   }
-  // 中央石柱 12×12（y=3..5）
-  for (let y = 3; y <= 5; y++) for (let x = -6; x <= 5; x++) for (let z = -6; z <= 5; z++) {
-    const corner = (x <= -5 || x >= 4) && (z <= -5 || z >= 4);
-    if (corner && (x === -6 || x === 5) && (z === -6 || z === 5)) continue; // 切角
-    g.set(x, y, z, y === 4 ? C.stoneD : C.stone);
+  // 中段石鐵塔柱：下段 14×14（y4..6）、鐵箍（y7）、上段 12×12（y8..11），四角切角
+  const pillar = (y0, y1, r, band) => {
+    for (let y = y0; y <= y1; y++) for (let x = -r; x <= r - 1; x++) for (let z = -r; z <= r - 1; z++) {
+      const cxr = x <= -r + 1 || x >= r - 2, czr = z <= -r + 1 || z >= r - 2;
+      if (cxr && czr && (x === -r || x === r - 1) && (z === -r || z === r - 1)) continue;
+      const cornerCol = cxr && czr;
+      let col = cornerCol ? C.stoneD : (((Math.floor((x + 12) / 3) + y) & 1) ? C.stone : C.stoneL);
+      if (y === band) col = cornerCol ? C.ironD : C.stoneD;
+      g.set(x, y, z, col);
+    }
+  };
+  pillar(4, 6, 7, 5);
+  // 鐵箍 y=7（四面中央嵌黃銅鉚釘）
+  for (let x = -7; x <= 6; x++) for (let z = -7; z <= 6; z++) {
+    const cxr = x <= -6 || x >= 5, czr = z <= -6 || z >= 5;
+    if (cxr && czr && (x === -7 || x === 6) && (z === -7 || z === 6)) continue;
+    g.set(x, 7, z, (x === -7 || x === 6 || z === -7 || z === 6) ? C.iron : C.ironL);
   }
-  // 四向石階支撐
-  for (const [x0, z0, x1, z1] of [[-3, -9, 2, -7], [-3, 6, 2, 8], [-9, -3, -7, 2], [6, -3, 8, 2]]) g.box(x0, 3, z0, x1, 3, z1, C.stoneD);
-  // 中央轉盤：鐵盤＋黃銅環（方塊堆出的圓環）
+  for (const [x, z] of [[-1, -7], [0, -7], [-1, 6], [0, 6], [-7, -1], [-7, 0], [6, -1], [6, 0]]) g.set(x, 7, z, C.brass);
+  pillar(8, 27, 6, 10);
+  // 中上段再加一道鐵箍（y18），讓高塔柱有節奏層次
+  for (let x = -6; x <= 5; x++) for (let z = -6; z <= 5; z++) {
+    const cxr = x <= -5 || x >= 4, czr = z <= -5 || z >= 4;
+    if (cxr && czr && (x === -6 || x === 5) && (z === -6 || z === 5)) continue;
+    g.set(x, 18, z, (x === -6 || x === 5 || z === -6 || z === 5) ? C.iron : C.ironL);
+  }
+  for (const [x, z] of [[-1, -6], [0, -6], [-1, 5], [0, 5], [-6, -1], [-6, 0], [5, -1], [5, 0]]) g.set(x, 18, z, C.brass);
+  // 上段石縫
+  for (let x = -6; x <= 5; x++) for (let z = -6; z <= 5; z++) {
+    if (g.has(x, 23, z) && (x === -6 || x === 5 || z === -6 || z === 5)) g.set(x, 23, z, C.stoneD);
+  }
+  // 四向階梯斜角支撐肋條（從基座往塔柱逐層收束）
+  for (let i = 0; i < 4; i++) {
+    const y0 = 4 + i, out = 11 - i * 2;
+    for (let w = -2; w <= 1; w++) for (let d = out - 1; d <= out; d++) {
+      const col = i === 3 ? C.ironL : (i & 1 ? C.stoneD : C.stone);
+      g.box(w, y0, d, w, y0, d, col);
+      g.box(w, y0, -d - 1, w, y0, -d - 1, col);
+      g.box(d, y0, w, d, y0, w, col);
+      g.box(-d - 1, y0, w, -d - 1, y0, w, col);
+    }
+  }
+  // 上層外擴平台：鐵板 y28（16×16）＋石磚 y29（14×14）
+  g.box(-8, 28, -8, 7, 28, 7, C.iron);
+  for (const [cx, cz] of [[-8, -8], [7, -8], [-8, 7], [7, 7]]) g.clear(cx, 28, cz, cx, 28, cz);
+  for (let x = -7; x <= 6; x++) for (let z = -7; z <= 6; z++) {
+    const edge = x === -7 || x === 6 || z === -7 || z === 6;
+    g.set(x, 29, z, edge ? C.stoneD : (((Math.floor((x + 12) / 3) + Math.floor((z + 12) / 3)) & 1) ? C.stone : C.stoneL));
+  }
+  // 上層黃銅轉盤環
   for (let x = -6; x <= 5; x++) for (let z = -6; z <= 5; z++) {
     const r = Math.hypot(x + 0.5, z + 0.5);
-    if (r <= 6.2) g.set(x, 6, z, r > 4.6 ? C.brass : C.ironL);
+    if (r <= 6.2) g.set(x, 30, z, r > 4.6 ? C.brass : C.ironL);
   }
   return g;
 }
@@ -299,7 +345,7 @@ function mgParts() {
   const head = gridToGroup(headGrid, { voxel: vs, origin: [0, 0, 0] });
   const barrelGrid = buildMgBarrels();
   const barrels = gridToGroup(barrelGrid, { voxel: vs, origin: [0, 0, 0] });
-  const headY = 7 * vs; // 轉盤頂
+  const headY = (7 + MG_LIFT) * vs; // 轉盤頂（20261223ac 加高底座後上移 MG_LIFT 格）
   head.position.y = headY; barrels.position.y = headY;
   // 砲口：槍口前端 z=19 格角，中心 y=4.5、x=-2.5 / +2.5
   const muzzles = [-2.5, 2.5].map((x) => new THREE.Vector3(x * vs, headY + 4.5 * vs, 19 * vs));

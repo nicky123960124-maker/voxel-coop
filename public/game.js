@@ -39,6 +39,7 @@ import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
 import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
+import { preloadTowerGlbModels, onTowerGlbReady, createTowerGlbInstance, towerGlbState } from '/tower-glb-models.js';
 let stageIntro = null;
 
 // ---------------- DOM ----------------
@@ -126,7 +127,7 @@ function sharedBasic(c) {
 function disposeObject3D(root) {
   if (!root) return;
   root.traverse((o) => {
-    if (o.geometry && !sharedGeos.has(o.geometry)) o.geometry.dispose();
+    if (o.geometry && !sharedGeos.has(o.geometry) && !o.geometry.userData?.shared) o.geometry.dispose();
     const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
     for (const mat of mats) {
       if (!mat || mat.userData?.shared) continue;
@@ -2244,8 +2245,50 @@ function makeTower(t) {
   const origParts = g.children.filter((c) => c !== ring && c !== coreGem && c !== badge && c !== ownerBase && c !== ownerRing);
   const tv = { origParts, origHead: head, origSpinParts: spinParts, origSpikeGroup: spikeGroup, origFlagMesh: flagMesh, origMuzzles: muzzles, branchModel: null, branchModelKey: null, id: t.id, group: g, head, ownerBase, ownerRing, ownerColor: '', type: t.type, ownerId: t.ownerId, ownerName: t.ownerName || '玩家', paidCost: t.paidCost || 0, gears: Array.isArray(t.gears) ? t.gears : [], yaw: t.yaw || 0, level: 0, ring, coreGem, badge, spinParts, spikeGroup, spikePop: 0, flagMesh, muzzles, muzzleIdx: 0 };
   applyTowerLook(tv, t);
+  applyGlbTowerModel(tv);
   return tv;
 }
+// ⭐ 20261223aa 3D GLB 塔模型（目前：機槍塔）：未選 Lv.5 分支時，用 GLB 模型取代原本方塊外觀
+// root 當作 tv.head（整座模型含底座一起轉向，八角形底座轉起來不違和），砲口掛在後座力節點上
+function applyGlbTowerModel(tv) {
+  if (!tv || !tv.origParts) return;
+  const want = !tv.branchModel && towerGlbState(tv.type) === 'ready';
+  if (want && !tv.glbModel) {
+    const inst = createTowerGlbInstance(tv.type);
+    if (inst) {
+      tv.group.add(inst.root);
+      tv.glbModel = inst;
+      inst.root.rotation.y = tv.origHead.rotation.y;
+    }
+  }
+  if (!want && tv.glbModel) {
+    tv.group.remove(tv.glbModel.root);
+    tv.glbModel = null; // 幾何／材質／貼圖為共用範本，不在這裡釋放
+  }
+  if (tv.glbModel) {
+    for (const c of tv.origParts) c.visible = false;
+    tv.coreGem.visible = false;
+    tv.head = tv.glbModel.root;
+    tv.muzzles = tv.glbModel.muzzles;
+    tv.spinParts = [];
+  } else if (!tv.branchModel) {
+    for (const c of tv.origParts) c.visible = true;
+    tv.head = tv.origHead;
+    tv.muzzles = tv.origMuzzles;
+    tv.spinParts = tv.origSpinParts;
+    tv.coreGem.visible = tv.type !== 'spikes';
+  }
+  tv.muzzleIdx = 0;
+}
+function refreshAllGlbTowerModels(type) {
+  for (const tv of towerViews.values()) if (!type || tv.type === type) applyGlbTowerModel(tv);
+}
+function triggerGlbRecoil(tv) {
+  if (tv && tv.glbModel && tv.head === tv.glbModel.root) tv.glbModel.kick = 1;
+}
+onTowerGlbReady((type) => refreshAllGlbTowerModels(type));
+preloadTowerGlbModels();
+
 // ⭐ Lv.5 分支專屬外型：依 tv.branch 切換／還原模型（模型相同時不重建）
 function applyBranchTowerModel(tv) {
   const TBM = window.TowerBranchModels;
@@ -2410,6 +2453,7 @@ function applyTowerLook(tv, t) {
   tv.ring.visible = level >= 2 || !!topR || !!bDef;
   tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082)));
   applyBranchTowerModel(tv);
+  applyGlbTowerModel(tv);
   if (tv.badge) tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : (tv.type === 'spikes' ? 1.35 : 3.1);
   updateTowerStatusBadges(tv);
   if (!prevBranch && branch) burst(tv.group.position.x, tv.group.position.y + 1.8, tv.group.position.z, bHex || 0x38bdf8, 26, 5.5);
@@ -6890,6 +6934,7 @@ function spawnSkyOrbitalImpact(x, y, z, splash, branch, sub = false) {
 function handleTowerShot(m) {
   audio.playSfx('towerShot', { towerType: m.towerType, branch: m.branch });
   const tv = towerViews.get(m.towerId);
+  if (tv && tv.glbModel) triggerGlbRecoil(tv);
   const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
   if (m.towerType === 'spikes') {
     if (tv) tv.spikePop = 1.0;
@@ -8987,6 +9032,12 @@ function tick() {
       let dy = tv.yaw - tv.head.rotation.y;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       tv.head.rotation.y += dy * Math.min(1, dt * 8);
+      if (tv.glbModel && tv.glbModel.kick > 0) {
+        tv.glbModel.kick = Math.max(0, tv.glbModel.kick - dt * 7);
+        const k = tv.glbModel.kick;
+        tv.glbModel.recoilNode.position.z = -tv.glbModel.recoil * k * k;
+        tv.glbModel.recoilNode.rotation.x = -0.05 * k;
+      }
       if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
       if (tv.spinParts && tv.spinParts.length) for (const sp of tv.spinParts) { if (sp.axis === 'z') sp.mesh.rotation.z += dt * sp.speed; else if (sp.axis === 'x') sp.mesh.rotation.x += dt * sp.speed; else sp.mesh.rotation.y += dt * sp.speed; }
       if (tv.branchModel && window.TowerBranchModels) window.TowerBranchModels.animateBranchTower(tv.branchModel, dt, elapsed);

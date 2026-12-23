@@ -10105,6 +10105,11 @@ invEl.addEventListener('click', (e) => {
   if (cu) { send({ type: 'upgrade_class_skill', cls: cu.dataset.clsup }); return; }
   const ctu = e.target.closest('[data-clstech]');
   if (ctu) { send({ type: 'upgrade_class_tech', branch: ctu.dataset.clstech }); return; }
+  const pick = e.target.closest('[data-clspick]');
+  if (pick) { e.stopPropagation(); selectClassRequest(pick.dataset.clspick); return; }
+  // 點整張職業卡片（非按鈕區）也視為選擇該職業
+  const card = e.target.closest('.invClsGrid .clsCard[data-cls]');
+  if (card && !e.target.closest('button') && card.querySelector('[data-clspick]')) { selectClassRequest(card.dataset.cls); return; }
   const tb = e.target.closest('button[data-invtab]');
   if (tb) { invTab = tb.dataset.invtab === 'towers' ? 'towers' : 'equip'; renderInventory(); return; }
   const b = e.target.closest('button[data-act]');

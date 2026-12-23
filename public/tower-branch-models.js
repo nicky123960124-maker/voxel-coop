@@ -572,8 +572,33 @@ function charm_b(m) {
   m.addMuzzle(0, 1.3, 0);
 }
 
+
+// 🔫 機槍塔 — ✈️ 戰鬥機：停機坪（跑道燈＋雷達＋發光 H 停機標記）
+function mg_c(m) {
+  const A = 0xa855f7;
+  armoredBase(m.root, A, { dark: 0x1e1b4b, mid: 0x334155, plate: 0x475569 });
+  const h = m.head; h.position.y = 1.18;
+  bx(h, 2.0, 0.18, 2.0, 0x334155, 0, 0.09, 0);
+  bx(h, 1.84, 0.04, 1.84, 0x1e293b, 0, 0.20, 0);
+  gb(h, 0.16, 0.04, 1.0, 0xfde047, -0.34, 0.23, 0);
+  gb(h, 0.16, 0.04, 1.0, 0xfde047, 0.34, 0.23, 0);
+  gb(h, 0.72, 0.04, 0.16, 0xfde047, 0, 0.23, 0);
+  ring(h, 0.78, 0.035, A, 0, 0.24, 0, 0.9);
+  for (const [cx, cz] of [[-0.86, -0.86], [0.86, -0.86], [-0.86, 0.86], [0.86, 0.86]]) {
+    bx(h, 0.14, 0.24, 0.14, 0x0f172a, cx, 0.22, cz);
+    const l = gb(h, 0.12, 0.10, 0.12, A, cx, 0.38, cz);
+    m.pulse(l, 0.35, 5, cx + cz);
+  }
+  bx(h, 0.38, 0.65, 0.38, 0x475569, -0.72, 0.52, -0.72);
+  const dish = new THREE.Group(); dish.position.set(-0.72, 0.95, -0.72); h.add(dish);
+  bx(dish, 0.42, 0.18, 0.08, 0xe2e8f0, 0, 0, 0, A, 0.5);
+  m.spin(dish, 2.2);
+  m.addMuzzle(0, 0.8, 0);
+  m.badgeY = 3.2;
+}
+
 const BUILDERS = {
-  mg: { a: mg_a, b: mg_b },
+  mg: { a: mg_a, b: mg_b, c: mg_c },
   ice: { a: ice_a, b: ice_b },
   cannon: { a: cannon_a, b: cannon_b },
   barracks: { a: barracks_a, b: barracks_b },
@@ -587,12 +612,23 @@ const BUILDERS = {
 };
 
 export function hasBranchModel(type, branch) {
-  return !!(BUILDERS[type] && (branch === 'a' || branch === 'b') && BUILDERS[type][branch]);
+  return !!(BUILDERS[type] && (BUILDERS[type][branch] || (['a', 'b', 'c', 'd'].includes(branch) && BUILDERS[type].a)));
 }
 export function buildBranchTowerMesh(type, branch) {
   if (!hasBranchModel(type, branch)) return null;
   const m = ctx(type, branch);
-  BUILDERS[type][branch](m);
+  const SLOT_HEX = { a: 0xfbbf24, b: 0x38bdf8, c: 0xa855f7, d: 0xef4444 };
+  const fn = BUILDERS[type][branch] || (branch === 'c' ? BUILDERS[type].a : BUILDERS[type].b);
+  fn(m);
+  const slotHex = SLOT_HEX[branch];
+  if (slotHex) {
+    const brRing = ring(m.root, 1.08, 0.055, slotHex, 0, 0.18, 0, 0.92, 28);
+    m.spin(brRing, branch === 'c' || branch === 'd' ? -1.4 : 1.1, 'z');
+    if (branch === 'c' || branch === 'd') {
+      const crest = geoMesh(m.root, GEO.octa, mat(0xffffff, slotHex, 1.5), 0, (m.badgeY || 3.4) - 0.52, 0, 0.28, 0.42, 0.28);
+      m.spin(crest, 2.4); m.float(crest, 0.08, 3.0);
+    }
+  }
   m.root.userData.branchModel = type + ':' + branch;
   return m;
 }
@@ -607,7 +643,7 @@ export function animateBranchTower(model, dt, elapsed) {
 }
 export function listBranchModels() {
   const out = [];
-  for (const type of Object.keys(BUILDERS)) for (const br of ['a', 'b']) out.push(type + ':' + br);
+  for (const type of Object.keys(BUILDERS)) for (const br of ['a', 'b', 'c', 'd']) out.push(type + ':' + br);
   return out;
 }
 

@@ -294,7 +294,7 @@ function towerDetailHtml(k) {
     + '<p class="cxDesc">' + esc(d.desc) + '</p>'
     + '<div class="cxStats">' + stats.map(([a, b]) => '<div class="cxStat"><span>' + esc(a) + '</span><b>' + esc(b) + '</b></div>').join('') + '</div>'
     + (br ? '<section class="cxBlock"><h3 class="cxSec">⭐ Lv' + TOWER_BRANCH_LEVEL + ' 升級分支（二選一，選定後永久保留）</h3><div class="cxBranches">'
-      + ['a', 'b'].map((x) => { const v = br[x]; return '<div class="cxBranch" style="--bc:' + v.color + '"><div class="cxBrHead"><b>' + v.icon + ' ' + esc(v.name) + '</b><span>' + esc(v.tag) + '</span></div><p>' + esc(v.desc) + '</p></div>'; }).join('')
+      + ['a', 'b', 'c', 'd'].map((x) => { const v = br[x]; return '<div class="cxBranch" style="--bc:' + v.color + '"><div class="cxBrHead"><b>' + v.icon + ' ' + esc(v.name) + '</b><span>' + esc(v.tag) + '</span></div><p>' + esc(v.desc) + '</p></div>'; }).join('')
       + '</div></section>' : '')
     + '<section class="cxBlock"><h3 class="cxSec">🔗 相關組合效果</h3>'
     + (combos.length ? '<div class="cxCombos">' + combos.map((c) => '<div class="cxCombo" style="--cc:' + c.color + '"><div class="cxComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span>'

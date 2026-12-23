@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
-  WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
+  WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
@@ -27,7 +27,7 @@ import {
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
-  TOWER_BRANCH_LEVEL, TOWER_BRANCHES, getTowerBranchDef, isValidTargetPriority, normalizeTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
+  TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCHES, TOWER_BRANCH_MILESTONES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, getTowerBranchMilestoneProgress, isValidTargetPriority, normalizeTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
   createRuinsLayout, createStormLayout, createGraveyardLayout, isStormWave, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS,
   STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, featuredDropText,
   OVERCLOCK_TILE_HASTE, CURSE_TILE_SLOW, CURSE_TILE_VULN, GOLD_ORE_MAX_HP, RANDOM_WEATHER_DEFS, RANDOM_WEATHER_IDS, RANDOM_EVENT_DEFS, RANDOM_EVENT_IDS,
@@ -101,6 +101,8 @@ let electricFields = [];
 const SKY_TRIAL_FLIGHT_SEC = 120; // 🦅 浮空群島：沒有飛行坐騎的玩家可試飛 120 秒
 let skyShells = []; // 🛰️ 天空砲砲彈飛行中（依距離延遲落彈）
 let burnZones = []; // 🔥 砲彈燃燒區
+let acidZones = []; // 🧪 天空砲 C 腐蝕酸池
+let dropPods = [];  // 📦 天空砲 D 迷你空投機槍艙
 let towers = [];
 let auraBuffs = new Map();
 let auraVersion = 0;
@@ -157,7 +159,7 @@ function hostPlayer() {
 const isHostPlayer = (p) => !!p && hostPlayer() === p;
 function activePlayerCount() { return Math.max(1, onlinePlayers().length); }
 function effectiveMaxTowers() {
-  return MAX_TOWERS + Math.max(0, Math.floor(Number(game.extraTeamTowerCap) || 0));
+  return activePlayerCount() * BASE_TOWERS_PER_PLAYER + Math.max(0, Math.floor(Number(game.extraTeamTowerCap) || 0));
 }
 function runBuffsOf(p) {
   if (!p) return { dmgPct: 0, ratePct: 0, rangePct: 0, critChance: 0, critDmg: 0, armorPierce: 0, buildDiscount: 0, extraTowerCap: 0, goldOverdriveNext: 0 };
@@ -171,11 +173,9 @@ function resetPlayerRunBuffs(p) {
   p.runBuffs = { dmgPct: 0, ratePct: 0, rangePct: 0, critChance: 0, critDmg: 0, armorPierce: 0, buildDiscount: 0, extraTowerCap: 0, goldOverdriveNext: 0 };
 }
 function personalTowerCap(p = null) {
-  const n = activePlayerCount();
   const teamMax = effectiveMaxTowers();
-  const base = n >= 2 ? Math.max(TEAMMATE_RESERVE, teamMax - (n - 1) * TEAMMATE_RESERVE) : teamMax;
   const extra = p ? Math.max(0, Math.floor(Number(runBuffsOf(p).extraTowerCap) || 0)) : 0;
-  return Math.min(teamMax, base + extra);
+  return Math.min(teamMax, BASE_TOWERS_PER_PLAYER + extra);
 }
 function currentDifficultyProfile() {
   return effectiveDifficultyProfile(game.stage || 'plains', game.seedId || 'normal', activePlayerCount());
@@ -215,7 +215,8 @@ function snapshotTowerDamage(t) {
   towerDamageLog.set(t.id, {
     id: t.id, type: t.type, name: (TOWER_DEFS[t.type] && TOWER_DEFS[t.type].name) || t.type,
     ownerId: t.ownerId, ownerName: t.ownerName || '玩家', level: t.level || 1,
-    branch: t.branch || null, branchName: br ? br.name : '', gears, totalDamage: prev.totalDamage || 0, removed: false,
+    branch: t.branch || null,
+    branchChoices: Array.isArray(t.branchChoices) && t.branchChoices.length === 2 ? t.branchChoices : ['a', 'b'], branchName: br ? br.name : '', gears, totalDamage: prev.totalDamage || 0, removed: false,
   });
 }
 function towerMvpList() {
@@ -238,7 +239,7 @@ function initWorld() {
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
   game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false;
-  mobs = []; electricFields = []; skyShells = []; burnZones = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
+  mobs = []; electricFields = []; skyShells = []; burnZones = []; acidZones = []; dropPods = []; towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   towerDamageLog.clear(); offlineOwners.clear();
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0; game.endlessBossKillCount = 0;
@@ -592,6 +593,12 @@ function publicMob(m) {
   if (m.elite) o.elite = true;
   if (m.armor > 0) o.armor = m.armor;
   if (m.rootLeft > 0) o.rooted = true;
+  if (m.weakpointLeft > 0) o.weakpoint = true;
+  if (m.goldMark) o.goldMark = true;
+  if (m.fearLeft > 0) o.feared = true;
+  if (m.silenceLeft > 0) o.silenced = true;
+  if (m.reconLeft > 0) o.recon = true;
+  if (Array.isArray(m.timeBombs) && m.timeBombs.length) o.bombs = m.timeBombs.length;
   if (m.attackingPlayer) o.attacking = true;
   if (m.flying) o.flying = true;
   if (m.faction) { o.faction = m.faction; if (m.hasteLeft > 0) o.hasted = true; if (m.rageActive) o.rage = true; if (m.dashLeft > 0) o.dash = true; }
@@ -602,6 +609,9 @@ function publicMob(m) {
 // ==================== 🎭 職業外部成長（等級／經驗／出征次數／武器造型／外部科技樹）====================
 function ensureClassProgress(p) {
   if (!p.classProgress || typeof p.classProgress !== 'object' || !CLASS_IDS.every((c) => p.classProgress[c] && typeof p.classProgress[c] === 'object')) p.classProgress = normalizeClassProgress(p.classProgress);
+  p.towerBranchStats = normalizeTowerBranchStats(p.towerBranchStats);
+  p.towerBranchUnlocked = normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats);
+  p.towerBranchLoadout = normalizeTowerBranchLoadout(p.towerBranchLoadout, p.towerBranchUnlocked);
   return p.classProgress;
 }
 function classProgressPayload(p) {
@@ -740,6 +750,7 @@ function publicTower(t) {
     ownerId: t.ownerId, ownerName: t.ownerName || '玩家', ownerColor: t.ownerColor || '', onHighland: !!t.onHighland,
     yaw: r2(t.yaw), level: t.level || 1,
     branch: t.branch || null,
+    branchChoices: Array.isArray(t.branchChoices) && t.branchChoices.length === 2 ? t.branchChoices : ['a', 'b'],
     targetPriority: normalizeTargetPriority(t.targetPriority),
     gears,
     stunned: (t.stunLeft || 0) > 0, frosted: !!t.frosted, overclock: (t.overclockLeft || 0) > 0 || undefined,
@@ -754,7 +765,7 @@ function publicTower(t) {
     mineBoosted: t.type === 'miner' ? !!t.mineBoosted : undefined,
   };
 }
-function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, level: s.level || 1 }; }
+function publicSoldier(s) { return { id: s.id, towerId: s.towerId, ownerId: s.ownerId, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, golem: !!s.golem || undefined, phantom: !!s.phantom || undefined, ranged: !!s.ranged || undefined, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw), hp: Math.max(0, Math.ceil(s.hp)), maxHp: s.maxHp, engaged: !!s.engagedMobId, level: s.level || 1 }; }
 function publicDrop(d) { return { id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), item: d.item, targetPlayerId: d.targetPlayerId ?? null, phase: d.phase || 'idle' }; }
 // 光環輔助：每次塔資料變動（建造／拆除／升級／換裝）時重算，戰鬥 tick 只讀快取
 function recomputeAuras() {
@@ -1098,6 +1109,9 @@ function metaPayload(p) {
     skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], appearance: normalizeAppearance(p.appearance),
     towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
     towerGearBag: bag, towerGearEquipped: eq,
+    towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats),
+    towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats),
+    towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)),
     maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
     clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
     playerColor: playerColorOf(p), ownedMounts: normalizeOwnedMounts(p.ownedMounts), equippedMount: validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)),
@@ -1151,6 +1165,10 @@ function lightGameInfo() {
   for (const t of towers) if (t.stunLeft > 0 || t.frosted) tfx.push([t.id, t.stunLeft > 0 ? 1 : 0, t.frosted ? 1 : 0]);
   if (tfx.length || _hadTowerFx) { out.towerFx = tfx; _hadTowerFx = tfx.length > 0; }
   if (soldiers.length || _hadSoldiers) { out.soldiers = soldiers.map(publicSoldier); _hadSoldiers = soldiers.length > 0; }
+  const jets = [];
+  for (const t of towers) if (t.type === 'mg' && t.branch === 'c' && t.jet) jets.push({ tid: t.id, x: r2(t.jet.x), y: r2(t.jet.y), z: r2(t.jet.z), yaw: r2(t.jet.yaw || 0) });
+  if (jets.length || game._hadJets) { out.jets = jets; game._hadJets = jets.length > 0; }
+  if (dropPods.length || game._hadPods) { out.dropPods = dropPods.map((d) => ({ id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), left: +d.left.toFixed(1) })); game._hadPods = dropPods.length > 0; }
   return out;
 }
 function nextWaveIn() { return game.nextWaveIn > 0 ? Math.max(0, Math.ceil(game.nextWaveIn)) : 0; }
@@ -1872,6 +1890,7 @@ function endlessWaveCleared() {
   const reward = 0;
   const floorBonus = 0;
   const minerRes = settleMinersForWave(w);
+  for (const at of towers) if (at.type === 'aura') { const ao = players.get(at.ownerId); if (ao) incTowerBranchStat(ao, 'aura', 'waves', 1); }
   const isBossWave = !!(game.waveHadBoss || (w % 10 === 0) || (stRun && stRun.bossRush));
   const lvl = w % 3 === 0 ? (Math.random() < 0.5 ? 3 : 4) : (Math.random() < 0.5 ? 2 : 3);
   let drop = null;
@@ -2236,6 +2255,8 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
     if ((m.chillLeft > 0) || (m.freezeLeft > 0)) vuln = Math.max(vuln, 0.25);
     if (m.deepFreeze && m.freezeLeft > 0) vuln = Math.max(vuln, 0.40);
     if (m.markLeft > 0) vuln = Math.max(vuln, m.markPct || 0);
+    if (m.weakpointLeft > 0) vuln = Math.max(vuln, 0.28);
+    if (m.reconLeft > 0) vuln = Math.max(vuln, 0.22);
     if (m.staticLeft > 0 && typeof by === 'string' && by.startsWith('tower:') && towerById.get(by.slice(6))?.type === 'tesla') vuln = Math.max(vuln, 0.2);
     if (vuln > 0) dmg = dmg * (1 + vuln);
   }
@@ -2261,8 +2282,9 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   }
   dmg = Math.max(1, Math.round(dmg));
   if (m.shield > 0) {
-    // 極寒護盾：先扣護盾，護盾吸收的傷害也算進傷害排行榜
-    const absorbed = Math.min(dmg, m.shield);
+    // 極寒護盾：藍焰熔爐對護盾雙倍傷害
+    const shDmg = fx === 'blue_plasma' ? dmg * 2 : dmg;
+    const absorbed = Math.min(shDmg, m.shield);
     m.shield -= absorbed;
     const cpS = creditPlayer(by);
     if (cpS) cpS.damageDealt = (cpS.damageDealt || 0) + absorbed;
@@ -2405,7 +2427,8 @@ function upgradeTower(p, msg, onReject = null) {
     return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級到 Lv.' + (TOWER_BRANCH_LEVEL + 1));
   }
   const hi = p.inventory.findIndex((it) => it.kind === 'hammer');
-  const GOLD_UPGRADE_COST = Math.max(20, Math.round(120 * (1 - Math.min(0.36, runBuffsOf(p).buildDiscount || 0))));
+  const auraDisc = auraBuffs.get(t.id)?.upgradeDiscount || 0;
+  const GOLD_UPGRADE_COST = Math.max(20, Math.round(120 * (1 - Math.min(0.45, (runBuffsOf(p).buildDiscount || 0) + auraDisc))));
   let paidGold = 0;
   if (hi >= 0) {
     p.inventory.splice(hi, 1);
@@ -2682,7 +2705,76 @@ function hammerHit(p, msg) {
   else reject(reason || '無法升級');
 }
 
-// ---------- 防禦塔升級分支（Lv5 二選一） ----------
+// ---------- 防禦塔 4 分支里程碑統計、解鎖與戰前 4 選 2 攜帶 ----------
+function ensurePlayerBranchData(p) {
+  if (!p) return;
+  if (!p.towerBranchStats) p.towerBranchStats = normalizeTowerBranchStats({});
+  if (!p.towerBranchUnlocked) p.towerBranchUnlocked = normalizeTowerBranchUnlocked({}, p.towerBranchStats);
+  if (!p.towerBranchLoadout) p.towerBranchLoadout = normalizeTowerBranchLoadout({}, p.towerBranchUnlocked);
+}
+function incTowerBranchStat(p, towerType, statKey, amount = 1) {
+  if (!p || !towerType || !TOWER_DEFS[towerType] || !(amount > 0)) return;
+  ensurePlayerBranchData(p);
+  const bag = p.towerBranchStats[towerType] || (p.towerBranchStats[towerType] = {});
+  bag[statKey] = Math.max(0, Math.floor((bag[statKey] || 0) + amount));
+  const curUnl = p.towerBranchUnlocked[towerType] || ['a', 'b'];
+  let newly = [];
+  for (const br of ['c', 'd']) {
+    if (!curUnl.includes(br) && getTowerBranchMilestoneProgress(towerType, br, p.towerBranchStats).met) {
+      curUnl.push(br);
+      newly.push(br);
+    }
+  }
+  if (newly.length) {
+    p.towerBranchUnlocked[towerType] = TOWER_BRANCH_IDS.filter((b) => curUnl.includes(b));
+    scheduleSave(p, 300);
+    for (const br of newly) {
+      const bd = getTowerBranchDef(towerType, br);
+      const td = TOWER_DEFS[towerType];
+      if (p.ws) send(p.ws, { type: 'tower_branch_unlocked', towerType, branch: br, towerName: td?.name || towerType, branchName: bd?.name || br, icon: bd?.icon || '⭐' });
+    }
+    if (p.ws) send(p.ws, metaPayload(p));
+  }
+}
+function setTowerBranchLoadout(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'meta_rejected', reason });
+  const tk = String(msg.towerType || '');
+  if (!TOWER_DEFS[tk]) return reject('未知的防禦塔');
+  ensurePlayerBranchData(p);
+  p.towerBranchUnlocked = normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats);
+  const avail = p.towerBranchUnlocked[tk] || ['a', 'b'];
+  const raw = Array.isArray(msg.branches) ? msg.branches : [];
+  const picked = [];
+  for (const b of raw) {
+    if (TOWER_BRANCH_IDS.includes(b) && !picked.includes(b)) picked.push(b);
+  }
+  if (picked.length !== 2) return reject('每座防禦塔必須攜帶剛好 2 個不同的升級分支');
+  for (const b of picked) {
+    if (!avail.includes(b)) return reject('分支尚未解鎖，請先達成該塔里程碑');
+  }
+  p.towerBranchLoadout[tk] = picked;
+  scheduleSave(p, 250);
+  send(p.ws, metaPayload(p));
+  send(p.ws, { type: 'tower_branch_loadout_saved', towerType: tk, branches: picked });
+}
+function claimTowerBranchMilestone(p, msg) {
+  const reject = (reason) => send(p.ws, { type: 'meta_rejected', reason });
+  const tk = String(msg.towerType || '');
+  const br = String(msg.branch || '');
+  if (!TOWER_DEFS[tk] || (br !== 'c' && br !== 'd')) return reject('無效的里程碑分支');
+  ensurePlayerBranchData(p);
+  const prog = getTowerBranchMilestoneProgress(tk, br, p.towerBranchStats);
+  if (!prog.met) return reject('尚未達成解鎖條件（' + prog.current + '/' + prog.target + '）');
+  const cur = new Set(p.towerBranchUnlocked[tk] || ['a', 'b']);
+  cur.add(br);
+  p.towerBranchUnlocked[tk] = TOWER_BRANCH_IDS.filter((b) => cur.has(b));
+  scheduleSave(p, 250);
+  send(p.ws, metaPayload(p));
+  const bd = getTowerBranchDef(tk, br);
+  send(p.ws, { type: 'tower_branch_unlocked', towerType: tk, branch: br, towerName: TOWER_DEFS[tk].name, branchName: bd?.name || br, icon: bd?.icon || '⭐' });
+}
+
+// ---------- 防禦塔升級分支（Lv5 從攜帶的 2 個分支中擇一） ----------
 function chooseTowerBranch(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'tower_branch_rejected', reason });
   if (game.gameover) return reject('遊戲已結束');
@@ -2691,10 +2783,27 @@ function chooseTowerBranch(p, msg) {
   if (t.ownerId !== p.id && players.has(t.ownerId)) return reject('只能為自己建造的防禦塔選擇升級分支');
   if ((t.level || 1) < TOWER_BRANCH_LEVEL) return reject('防禦塔需達到 Lv' + TOWER_BRANCH_LEVEL + ' 才能選擇升級分支');
   if (t.branch) return reject('這座防禦塔已經選好升級分支，無法更換');
-  const br = msg.branch === 'a' || msg.branch === 'b' ? msg.branch : null;
+  const br = TOWER_BRANCH_IDS.includes(msg.branch) ? msg.branch : null;
   const bDef = getTowerBranchDef(t.type, br);
   if (!bDef) return reject('無效的升級分支');
+  ensurePlayerBranchData(p);
+  const allowed = Array.isArray(t.branchChoices) && t.branchChoices.length === 2
+    ? t.branchChoices
+    : (p.towerBranchLoadout[t.type] || ['a', 'b']);
+  if (!allowed.includes(br)) return reject('本局該塔只攜帶了「' + allowed.map((k) => getTowerBranchDef(t.type, k)?.name || k).join('／') + '」分支');
   t.branch = br;
+  incTowerBranchStat(p, t.type, 'branchPicks', 1);
+  if (t.type === 'mg' && br === 'c') {
+    t.jet = { x: t.x, y: FLOOR_Y + 4.4, z: t.z, yaw: 0, atkCd: 0.25, targetId: null, orbitAngle: Math.random() * Math.PI * 2 };
+  }
+  if (t.type === 'ice' && br === 'd') {
+    t.winterCd = 2.0; // 選完冬天塔 2 秒後先來第一波寒潮，之後每 8 秒
+  }
+  if (t.type === 'summoner' && br === 'd') {
+    // 巨像上限為 1 隻：若原本已有超過 1 隻盟友先清掉讓位
+    soldiers = soldiers.filter((s) => !(s.towerId === t.id && s.kind === 'summoner'));
+    t.spawnCd = 0.5;
+  }
   recomputeAuras();
   if (t.type === 'barracks') syncBarracksSoldiers(t);
   if (t.type === 'aura') syncAuraBarracks();
@@ -2809,7 +2918,57 @@ function killMob(m, by) {
     grantClassMetaExp(towerOwner, activeClassOf(towerOwner), m.boss ? CLASS_META_EXP_GAIN.bossKill : CLASS_META_EXP_GAIN.kill, 'kill');
     checkAndAwardAchievements(towerOwner);
   }
-  // T-122：取消怪物死亡掉金（0G），經濟改為開局資金 + 波末三選一 + 挖礦塔波末結算
+  // 💣 加農砲 B 定時塔：若敵人在引爆前提前死亡，身上所有黏著炸藥立即原地引爆！
+  if (Array.isArray(m.timeBombs) && m.timeBombs.length) {
+    const bombs = m.timeBombs.splice(0);
+    for (const bm of bombs) detonateTimeBomb(bm, m.x, m.z);
+  }
+  // 🪙 機槍塔 D 金幣槍 / 地刺 D 貪婪捕獸夾：掛有金幣標記的敵人死亡時（不限尾刀）額外掉金幣
+  if (m.goldMark && m.goldMark.bonus > 0) {
+    const gmOwner = players.get(m.goldMark.ownerId) || towerOwner || killer || [...players.values()][0];
+    if (gmOwner) {
+      gmOwner.gold = (gmOwner.gold || 0) + m.goldMark.bonus;
+      send(gmOwner.ws, invPayload(gmOwner));
+      emitGearFx({ kind: 'gold_pop', x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z), gold: m.goldMark.bonus });
+    }
+  }
+  // 🏺 光環 C 財富圖騰：範圍內友塔擊殺額外掉金幣 + 里程碑統計
+  if (towerKill) {
+    const kt = towerById.get(Number(by.slice(6)));
+    if (kt && towerOwner) {
+      incTowerBranchStat(towerOwner, kt.type, 'kills', 1);
+      if (m.boss || m.elite) incTowerBranchStat(towerOwner, kt.type, 'eliteKills', 1);
+      if (m.flying || m.boss) incTowerBranchStat(towerOwner, kt.type, 'airBossKills', 1);
+      const ab = auraBuffs.get(kt.id);
+      if (ab && ab.greedKillGold > 0) {
+        towerOwner.gold = (towerOwner.gold || 0) + ab.greedKillGold;
+        send(towerOwner.ws, invPayload(towerOwner));
+      }
+      if (ab && Array.isArray(ab.auraIds)) {
+        for (const aid of ab.auraIds) {
+          const auT = towerById.get(aid);
+          const auOwner = auT ? players.get(auT.ownerId) : null;
+          if (auOwner) incTowerBranchStat(auOwner, 'aura', 'auraKills', 1);
+        }
+      }
+    }
+  }
+  // 🎭 迷惑塔 D 傀儡複製體：掛有 5 秒魂印的敵人死亡時，原地誕生紫色幻影替我方作戰 6 秒（每塔上限 3 隻）
+  if (m.soulMark && (m.soulMarkLeft || 0) > 0) {
+    const sm = m.soulMark;
+    const phantoms = soldiers.filter((s) => s.towerId === sm.towerId && s.phantom && s.hp > 0);
+    if (phantoms.length < 3) {
+      soldiers.push({
+        id: nextSoldierId++, towerId: sm.towerId, ownerId: sm.ownerId,
+        kind: 'summoner', tier: 'phantom', branch: 'd', phantom: true,
+        x: m.x, y: FLOOR_Y, z: m.z, yaw: m.yaw || 0,
+        hp: Math.max(40, Math.round(sm.hp || 80)), maxHp: Math.max(40, Math.round(sm.hp || 80)),
+        dmg: Math.max(10, Math.round(sm.dmg || 22)), atkCd: 0.4, lifeLeft: 6.0,
+        level: sm.level || 5, islandId: m.islandId || 0, progress: m.progress || 0,
+      });
+    }
+  }
+    // T-122：取消怪物死亡掉金（0G），經濟改為開局資金 + 波末三選一 + 挖礦塔波末結算
   const bountyShown = 0;
   if (m.isGoldenRunner) {
     game.goldenRunnersKilled = (game.goldenRunnersKilled || 0) + 1;
@@ -3497,7 +3656,10 @@ function placeTower(p, msg) {
   p.gold -= cost;
   const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
   const onHighland = game.highlandTiles.has(tKey);
-  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type), metaLv: playerTowerMetaLevel(p, type), personalTech: personalTechSnapshotOf(p, type) };
+  ensurePlayerBranchData(p);
+  const brChoices = [...((p.towerBranchLoadout && p.towerBranchLoadout[type]) || ['a', 'b'])];
+  const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, branchChoices: brChoices, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type), metaLv: playerTowerMetaLevel(p, type), personalTech: personalTechSnapshotOf(p, type) };
+  incTowerBranchStat(p, type, 'builds', 1);
   ensurePlayerProgression(p);
   p.careerStats.towersBuilt += 1;
   grantMasteryExp(p, 'tower', type, 12);
@@ -3622,7 +3784,7 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
   const shatter = !!st.shatterCrit && isSlowedOrFrozen(target);
   const forceCrit = !isSecondary && ((t && t._nextCrit) || (t && t._sniperCharged));
   if (forceCrit && t) { t._nextCrit = false; }
-  const effCritChance = Math.min(0.95, (st.critChance || 0) + ((target.armorBreakLeft || 0) > 0 ? 0.12 : 0));
+  const effCritChance = Math.min(0.98, (st.critChance || 0) + ((target.armorBreakLeft || 0) > 0 ? 0.12 : 0) + ((target.weakpointLeft || 0) > 0 ? 0.18 : 0));
   if (forceCrit || shatter || (effCritChance > 0 && Math.random() < effCritChance)) {
     isCrit = true;
     dmg *= st.critMult + (shatter ? 0.35 : 0);
@@ -3646,7 +3808,45 @@ function applyTowerHit(t, st, target, baseDmg, by, isSecondary = false) {
     }
   }
   const finalDmg = Math.max(1, Math.round(dmg));
-  damageMob(by, target, finalDmg, isCrit, 0, isSecondary ? 'split' : null);
+  const dealt = damageMob(by, target, finalDmg, isCrit, 0, isSecondary ? 'split' : null);
+  if (t && dealt > 0) {
+    const ow = players.get(t.ownerId);
+    if (ow) {
+      incTowerBranchStat(ow, t.type, 'hits', 1);
+      incTowerBranchStat(ow, t.type, 'damage', Math.round(dealt));
+      if (isCrit) incTowerBranchStat(ow, t.type, 'crits', 1);
+    }
+    if (!target._dead && (target.reconLeft || 0) > 0) {
+      target.reconHits = (target.reconHits || 0) + 1;
+      if (target.reconHits >= 10) {
+        target.reconHits = 0;
+        const rDmg = Math.max(25, Math.round((target.reconDmg || st.damage) * 1.4));
+        emitGearFx({ kind: 'orbital', branch: 'd', splash: 2.2, sub: true, from: { x: r2(target.x), y: r2(FLOOR_Y + 14), z: r2(target.z) }, to: { x: r2(target.x), y: r2(target.y + 0.5), z: r2(target.z) } });
+        damageMob(target.reconBy || by, target, rDmg, true, 0, 'orbital');
+      }
+    }
+    if (isCrit && !isSecondary && !target._dead) {
+      const ab = auraBuffs.get(t.id);
+      if (ab && Array.isArray(ab.auraIds)) {
+        const nowMs = Date.now();
+        for (const aid of ab.auraIds) {
+          const au = towerById.get(aid);
+          if (!au || au.branch !== 'd' || (au._syncCdUntil || 0) > nowMs) continue;
+          const peers = towers
+            .filter((tw) => tw.id !== t.id && tw.type !== 'aura' && tw.type !== 'miner' && tw.type !== 'barracks' && tw.type !== 'summoner' && Math.hypot(tw.x - au.x, tw.z - au.z) <= 8.5)
+            .sort((a, b) => Math.hypot(a.x - au.x, a.z - au.z) - Math.hypot(b.x - au.x, b.z - au.z));
+          const partner = peers[0];
+          if (partner) {
+            au._syncCdUntil = nowMs + 600;
+            const pst = towerStatsOf(partner);
+            emitTowerShot({ towerId: partner.id, towerType: partner.type, branch: partner.branch || null, from: { x: r2(partner.x), y: r2(partner.y + 2.0), z: r2(partner.z) }, to: { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) }, targetId: target.id });
+            damageMob('tower:' + partner.id, target, Math.max(1, Math.round(pst.damage * 0.85)), false, 0, 'sync');
+            break;
+          }
+        }
+      }
+    }
+  }
   towerKillGold(t, st, target);
   // 🌪️ 機槍塔終極專精【彈幕風暴】：每第 5 發追加一輪 60% 傷害彈幕
   if (!isSecondary && t && t.type === 'mg' && st.personalTech && st.personalTech.mgStorm) {
@@ -3820,7 +4020,20 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     emitGearFx({ kind: 'cannon_bounce', from: { x: r2(cx), y: r2(FLOOR_Y + 4), z: r2(cz) }, to: { x: r2(cx), y: r2(FLOOR_Y + 0.4), z: r2(cz) } });
     shellImpact(t, st, cx, cz, by, false, 0.45);
   }
-  if (sky && mult >= 1 && st.branch === 'a') {
+  if (sky && mult >= 1 && st.branch === 'c' && acidZones.length < 20) {
+    acidZones.push({ x: cx, z: cz, r: Math.max(2.6, st.splash || 3.0), left: 5.0, tickCd: 0.2, dps: Math.max(6, Math.round(st.damage * 0.45)), by });
+    emitGearFx({ kind: 'acid_pool', x: r2(cx), y: r2(FLOOR_Y + 0.15), z: r2(cz), splash: r2(Math.max(2.6, st.splash || 3.0)) });
+  }
+  if (sky && mult >= 1 && st.branch === 'd' && t) {
+    const minePods = dropPods.filter((d) => d.towerId === t.id);
+    if (minePods.length >= 2) {
+      const idxOld = dropPods.indexOf(minePods[0]);
+      if (idxOld >= 0) dropPods.splice(idxOld, 1);
+    }
+    dropPods.push({ id: nextPodId++, towerId: t.id, x: cx, y: FLOOR_Y, z: cz, left: 7.0, atkCd: 0.3, dmg: Math.max(6, Math.round(st.damage * 0.38)), by });
+    emitGearFx({ kind: 'drop_pod', x: r2(cx), y: r2(FLOOR_Y + 0.4), z: r2(cz) });
+  }
+    if (sky && mult >= 1 && st.branch === 'a') {
     for (let i = 0; i < 3; i++) {
       const ang = (Math.PI * 2 * i) / 3 + Math.random() * 0.5, rr = 1.6 + Math.random() * 1.4;
       const bx = cx + Math.cos(ang) * rr, bz = cz + Math.sin(ang) * rr;
@@ -3909,6 +4122,180 @@ function tickShellsAndZones(dt) {
   }
 }
 
+// ---------- 52 分支專屬實體與輔助（定時炸彈 / 戰鬥機 / 空投機槍艙 / 腐蝕酸池） ----------
+let nextPodId = 1;
+function detonateTimeBomb(bm, bx, bz) {
+  if (!bm) return;
+  const r = bm.splash || 3.4;
+  const dmg = Math.max(1, Math.round(bm.dmg || 30));
+  emitGearFx({ kind: 'time_bomb_boom', x: r2(bx), y: r2(FLOOR_Y + 0.6), z: r2(bz), splash: r2(r) });
+  for (const o of [...mobs]) {
+    if (o._dead || o.charmedLeft > 0) continue;
+    if (Math.hypot(o.x - bx, o.z - bz) <= r) {
+      damageMob(bm.by, o, dmg, false, 0, 'explosion');
+    }
+  }
+}
+function tickBranchEntities(dt) {
+  // 1) 定時炸彈倒數引爆
+  for (const m of [...mobs]) {
+    if (m._dead || !Array.isArray(m.timeBombs) || !m.timeBombs.length) continue;
+    for (let i = m.timeBombs.length - 1; i >= 0; i--) {
+      const bm = m.timeBombs[i];
+      bm.left -= dt;
+      if (bm.left <= 0) {
+        m.timeBombs.splice(i, 1);
+        detonateTimeBomb(bm, m.x, m.z);
+      }
+    }
+  }
+  // 2) 機槍塔 C 戰鬥機盤旋追蹤與掃射
+  for (const t of towers) {
+    if (t.type !== 'mg' || t.branch !== 'c') continue;
+    if (!t.jet) t.jet = { x: t.x, y: FLOOR_Y + 4.4, z: t.z, yaw: 0, atkCd: 0.25, targetId: null, orbitAngle: 0 };
+    const jet = t.jet;
+    const st = towerStatsOf(t);
+    const by = 'tower:' + t.id;
+    let tgt = jet.targetId ? mobs.find((m) => m.id === jet.targetId && !m._dead && !(m.charmedLeft > 0)) : null;
+    if (!tgt) {
+      let bestD = Infinity;
+      for (const m of mobs) {
+        if (m._dead || m.charmedLeft > 0) continue;
+        const d = Math.hypot(m.x - jet.x, m.z - jet.z);
+        if (d < bestD) { bestD = d; tgt = m; }
+      }
+      jet.targetId = tgt ? tgt.id : null;
+    }
+    const spd = 9.5;
+    if (tgt) {
+      const dx = tgt.x - jet.x, dz = tgt.z - jet.z, dist = Math.hypot(dx, dz) || 0.001;
+      jet.yaw = Math.atan2(dx, dz);
+      if (dist > 2.6) {
+        const step = Math.min(dist - 2.0, spd * dt);
+        jet.x += (dx / dist) * step;
+        jet.z += (dz / dist) * step;
+      } else {
+        jet.orbitAngle = (jet.orbitAngle || 0) + dt * 2.4;
+        jet.x += Math.cos(jet.orbitAngle) * 3.0 * dt;
+        jet.z += Math.sin(jet.orbitAngle) * 3.0 * dt;
+      }
+      jet.atkCd = (jet.atkCd || 0) - dt;
+      if (jet.atkCd <= 0 && dist <= 7.5) {
+        jet.atkCd = Math.max(0.18, st.cooldown * 0.95);
+        emitTowerShot({ towerId: t.id, towerType: 'mg', branch: 'c', from: { x: r2(jet.x), y: r2(jet.y - 0.3), z: r2(jet.z) }, to: { x: r2(tgt.x), y: r2(tgt.y + 0.7), z: r2(tgt.z) }, targetId: tgt.id });
+        applyTowerHit(t, st, tgt, Math.max(1, Math.round(st.damage * 1.12)), by, false);
+      }
+    } else {
+      jet.orbitAngle = (jet.orbitAngle || 0) + dt * 1.4;
+      const hx = t.x + Math.cos(jet.orbitAngle) * 1.6;
+      const hz = t.z + Math.sin(jet.orbitAngle) * 1.6;
+      const dx = hx - jet.x, dz = hz - jet.z, dist = Math.hypot(dx, dz) || 0.001;
+      jet.yaw = Math.atan2(dx, dz);
+      const step = Math.min(dist, spd * 0.85 * dt);
+      jet.x += (dx / dist) * step;
+      jet.z += (dz / dist) * step;
+    }
+  }
+  // 3) 寒冰塔 D 冬天塔全圖寒潮（每 8 秒）
+  for (const t of towers) {
+    if (t.type !== 'ice' || t.branch !== 'd' || (t.stunLeft || 0) > 0) continue;
+    t.winterCd = (t.winterCd ?? 8.0) - dt;
+    if (t.winterCd <= 0) {
+      t.winterCd = 8.0;
+      const alive = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0));
+      if (alive.length) {
+        const st = towerStatsOf(t);
+        const by = 'tower:' + t.id;
+        const owner = players.get(t.ownerId);
+        for (const m of alive) {
+          m.slowLeft = Math.max(m.slowLeft || 0, 3.2);
+          m.chillLeft = Math.max(m.chillLeft || 0, 3.2);
+          damageMob(by, m, Math.max(1, Math.round(st.damage * 0.45)), false, 0, 'ice');
+        }
+        if (owner) incTowerBranchStat(owner, 'ice', 'slows', alive.length);
+        emitGearFx({ kind: 'winter_snow', duration: 3.5, x: r2(t.x), y: r2(t.y + 1.5), z: r2(t.z) });
+      }
+    }
+  }
+  // 4) 挖礦塔 C 賞金雷射鑽：戰鬥中主動切割敵人噴金幣
+  for (const t of towers) {
+    if (t.type !== 'miner' || t.branch !== 'c' || (t.stunLeft || 0) > 0) continue;
+    t.laserCd = (t.laserCd ?? 0.8) - dt;
+    if (t.laserCd <= 0) {
+      const st = towerStatsOf(t);
+      const tgt = mobs.find((m) => !m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - t.x, m.z - t.z) <= (st.range || 7.2));
+      if (tgt) {
+        t.laserCd = 1.05;
+        const by = 'tower:' + t.id;
+        const dmg = Math.max(8, Math.round((st.mineGold || 20) * 0.9));
+        emitTowerShot({ towerId: t.id, towerType: 'miner', branch: 'c', from: { x: r2(t.x), y: r2(t.y + 1.8), z: r2(t.z) }, to: { x: r2(tgt.x), y: r2(tgt.y + 0.7), z: r2(tgt.z) }, targetId: tgt.id });
+        const dealt = damageMob(by, tgt, dmg, false, 0, 'laser');
+        const owner = players.get(t.ownerId);
+        if (owner && dealt > 0) {
+          const g = Math.max(1, Math.min(4, Math.round(dealt / 18)));
+          owner.gold = (owner.gold || 0) + g;
+          incTowerBranchStat(owner, 'miner', 'gold', g);
+          send(owner.ws, invPayload(owner));
+        }
+      }
+    }
+  }
+  // 5) 天空砲 C 生化酸雨池
+  for (let i = acidZones.length - 1; i >= 0; i--) {
+    const az = acidZones[i];
+    az.left -= dt;
+    if (az.left <= 0) { acidZones.splice(i, 1); continue; }
+    az.tickCd -= dt;
+    if (az.tickCd <= 0) {
+      az.tickCd = 0.5;
+      for (const m of [...mobs]) {
+        if (m._dead || m.charmedLeft > 0) continue;
+        if (Math.hypot(m.x - az.x, m.z - az.z) <= az.r) {
+          m.armorBreakLeft = Math.max(m.armorBreakLeft || 0, 2.5);
+          damageMob(az.by, m, Math.max(1, Math.round(az.dps * 0.5)), false, 0, 'acid');
+        }
+      }
+    }
+  }
+  // 6) 天空砲 D 補給軌道砲迷你機槍艙（7 秒）
+  for (let i = dropPods.length - 1; i >= 0; i--) {
+    const pod = dropPods[i];
+    pod.left -= dt;
+    if (pod.left <= 0) { dropPods.splice(i, 1); continue; }
+    pod.atkCd -= dt;
+    if (pod.atkCd <= 0) {
+      const tgt = mobs.find((m) => !m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - pod.x, m.z - pod.z) <= 6.5);
+      if (tgt) {
+        pod.atkCd = 0.45;
+        emitTowerShot({ towerId: pod.towerId, towerType: 'mg', branch: 'd', from: { x: r2(pod.x), y: r2(pod.y + 0.9), z: r2(pod.z) }, to: { x: r2(tgt.x), y: r2(tgt.y + 0.7), z: r2(tgt.z) }, targetId: tgt.id });
+        damageMob(pod.by, tgt, pod.dmg, false, 0, 'bullet');
+      }
+    }
+  }
+  // 7) 衰減新狀態倒數（破綻、定位、恐懼、沉默、魂印）與幻影壽命
+  for (const m of mobs) {
+    if (m.weakpointLeft > 0) m.weakpointLeft = Math.max(0, m.weakpointLeft - dt);
+    if (m.reconLeft > 0) m.reconLeft = Math.max(0, m.reconLeft - dt);
+    if (m.fearLeft > 0) {
+      m.fearLeft = Math.max(0, m.fearLeft - dt);
+      if (m.fearLeft <= 0) m.fearImmuneLeft = 6.0;
+    }
+    if (m.fearImmuneLeft > 0) m.fearImmuneLeft = Math.max(0, m.fearImmuneLeft - dt);
+    if (m.silenceLeft > 0) m.silenceLeft = Math.max(0, m.silenceLeft - dt);
+    if (m.soulMarkLeft > 0) {
+      m.soulMarkLeft = Math.max(0, m.soulMarkLeft - dt);
+      if (m.soulMarkLeft <= 0) m.soulMark = null;
+    }
+  }
+  for (let i = soldiers.length - 1; i >= 0; i--) {
+    const s = soldiers[i];
+    if (s.phantom && s.lifeLeft !== undefined) {
+      s.lifeLeft -= dt;
+      if (s.lifeLeft <= 0) soldiers.splice(i, 1);
+    }
+  }
+}
+
 function cannonBlast(t, st, target, by, from) {
   const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     shellImpact(t, st, target.x, target.z, by, false, 1);
@@ -3980,7 +4367,7 @@ function towerTick(dt, now) {
         }
       }
     }
-    if (t.type === 'barracks' || t.type === 'aura' || t.type === 'miner' || t.type === 'summoner') continue;
+    if (t.type === 'barracks' || t.type === 'aura' || t.type === 'miner' || t.type === 'summoner' || (t.type === 'mg' && t.branch === 'c')) continue;
     if (t.stunLeft > 0) continue;
     const def = TOWER_DEFS[t.type];
     const st = towerStatsOf(t);
@@ -4090,12 +4477,14 @@ function towerTick(dt, now) {
       if (checkPillarLos && isBlockedByPillar(t.x, t.z, m.x, m.z, game.pillars)) continue;
       // 💜 魅惑免疫中的普通怪不會被迷惑塔選為目標（避免浪費射擊）；Boss 不受影響
       if (t.type === 'charm' && !m.boss && (m.charmImmuneLeft || 0) > 0) continue;
+      if (t.type === 'charm' && t.branch === 'c' && !m.boss && ((m.fearLeft || 0) > 0 || (m.fearImmuneLeft || 0) > 0)) continue;
       const d = Math.hypot(m.x - t.x, m.z - t.z);
       const effRange = (airPick && isAirMob(m)) ? st.range * 1.15 : st.range;
       if (!st.globalRange && d > effRange) continue;
       // 依 tower.targetPriority 排序：空軍／Boss 優先沒有對應目標時自動回退「最前面」
       const tier = airPick ? (isAirMob(m) ? 1 : 0) : prio === 'boss' ? (isBossPriorityMob(m) ? 1 : 0) : 0;
-      const score = tier * 1e9 + (prio === 'strong' ? (m.hp || 0) * 1e3 : 0) + (m.progress || 0);
+      const goldUnmarkedBoost = (t.type === 'mg' && t.branch === 'd' && !m.goldMark) ? 1e12 : 0;
+      const score = goldUnmarkedBoost + tier * 1e9 + (prio === 'strong' ? (m.hp || 0) * 1e3 : 0) + (m.progress || 0);
       if (!target || score > bestScore || (score === bestScore && d < bestD)) { target = m; bestD = d; bestScore = score; }
     }
     if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
@@ -4142,7 +4531,35 @@ function towerTick(dt, now) {
         const fly = skyFly;
         if (skyShells.length < 80) skyShells.push({ left: fly, x: target.x, z: target.z, tid: t.id, by, st });
         else resolveSkyImpact(t.id, t, st, target.x, target.z, by);
+      } else if (st.branch === 'b') {
+        if (!Array.isArray(target.timeBombs)) target.timeBombs = [];
+        if (target.timeBombs.length < 2) {
+          target.timeBombs.push({ left: 2.5, dmg: Math.round(st.damage * 1.35), splash: st.splash || 3.4, by });
+        } else {
+          const old = target.timeBombs.shift();
+          detonateTimeBomb(old, target.x, target.z);
+          target.timeBombs.push({ left: 2.5, dmg: Math.round(st.damage * 1.35), splash: st.splash || 3.4, by });
+        }
+        applyTowerHit(t, st, target, Math.max(1, Math.round(st.damage * 0.25)), by, false);
+      } else if (st.branch === 'c') {
+        const targets = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && !m.flying && Math.hypot(m.x - t.x, m.z - t.z) <= st.range).slice(0, 16);
+        for (const mt of targets) {
+          if (mt !== target) emitTowerShot({ towerId: t.id, towerType: 'cannon', branch: 'c', from, to: { x: r2(mt.x), y: r2(mt.y + 0.7), z: r2(mt.z) }, targetId: mt.id, splash: st.splash || 0 });
+          cannonBlast(t, st, mt, by, from);
+        }
+      } else if (st.branch === 'd') {
+        cannonBlast(t, st, target, by, from);
+        const nowMs = Date.now();
+        const pushList = [target, ...mobs.filter((o) => o !== target && !o._dead && !o.flying && !(o.charmedLeft > 0) && o.islandId === target.islandId && (o.progress || 0) <= (target.progress || 0) && Math.hypot(o.x - target.x, o.z - target.z) <= 3.8).slice(0, 4)];
+        for (const pm of pushList) {
+          if (pm._dead || pm.boss || pm.flying) continue;
+          if ((pm.kbImmuneUntil || 0) > nowMs) continue;
+          pm.kbImmuneUntil = nowMs + 2000;
+          pm.progress = Math.max(0, (pm.progress || 0) - 1.45);
+          placeMob(pm);
+        }
       } else {
+        if (st.branch === 'a') emitGearFx({ kind: 'super_boom', x: r2(target.x), y: r2(target.y + 0.5), z: r2(target.z), splash: r2(st.splash || 4.0) });
         cannonBlast(t, st, target, by, from);
       }
     } else if (t.type === 'flamethrower') {
@@ -4185,6 +4602,33 @@ function towerTick(dt, now) {
           }
         }
       }
+      if (st.branch === 'c') {
+        for (const m of mobs) {
+          if (!m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - t.x, m.z - t.z) <= st.range) {
+            m.armorBreakLeft = Math.max(m.armorBreakLeft || 0, 3.0);
+            if (m.shield > 0) damageMob(by, m, Math.round(st.damage * 0.8), false, 0, 'blue_plasma');
+          }
+        }
+      } else if (st.branch === 'd') {
+        t.oilCycle = ((t.oilCycle || 0) % 4) + 1;
+        if (t.oilCycle < 4) {
+          for (const m of mobs) {
+            if (!m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - t.x, m.z - t.z) <= st.range) {
+              m.oilStacks = Math.min(3, (m.oilStacks || 0) + 1);
+              m.slowLeft = Math.max(m.slowLeft || 0, 2.0);
+            }
+          }
+        } else {
+          for (const m of [...mobs]) {
+            if (!m._dead && (m.oilStacks || 0) > 0 && Math.hypot(m.x - t.x, m.z - t.z) <= st.range + 2.0) {
+              const boomDmg = Math.round(st.damage * (1.2 + 0.7 * m.oilStacks));
+              m.oilStacks = 0;
+              emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
+              damageMob(by, m, boomDmg, false, 0, 'explosion');
+            }
+          }
+        }
+      }
       if (st.branch === 'b') {
         t.flameShotCount = (t.flameShotCount || 0) + 1;
         if (t.flameShotCount % 4 === 0 && target && burnZones.length < 24) {
@@ -4193,7 +4637,19 @@ function towerTick(dt, now) {
         }
       }
     } else if (t.type === 'charm') {
-      if (target.boss) {
+      if (st.branch === 'c') {
+        applyTowerHit(t, st, target, st.damage * (target.boss ? 2.5 : 1.0), by, false);
+        if (!target._dead && !target.boss && (target.fearImmuneLeft || 0) <= 0) {
+          target.fearLeft = 1.8;
+          emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.9), z: r2(target.z) });
+        }
+      } else if (st.branch === 'd') {
+        applyTowerHit(t, st, target, st.damage * (target.boss ? 2.5 : 1.15), by, false);
+        if (!target._dead) {
+          target.soulMarkLeft = 5.0;
+          target.soulMark = { towerId: t.id, ownerId: t.ownerId, dmg: Math.max(12, Math.round(st.damage * 1.1)), hp: Math.max(60, Math.round(st.damage * 4.5)), level: t.level || 5 };
+        }
+      } else if (target.boss) {
         target.slowLeft = Math.max(target.slowLeft || 0, 2.0);
         applyTowerHit(t, st, target, st.damage * (st.branch === 'a' ? 4 : 3), by, false);
       } else {
@@ -4267,9 +4723,24 @@ function towerTick(dt, now) {
           }
         }
       }
-      const iceSlowT = st.slowTime || def.slowTime;
-      target.slowLeft = Math.max(target.slowLeft || 0, iceSlowT);
-      target.chillLeft = Math.max(target.chillLeft || 0, iceSlowT);
+      const iceOwner = players.get(t.ownerId);
+      const iceSlowT = st.branch === 'c' ? 0 : (st.slowTime || def.slowTime);
+      if (st.branch === 'c') {
+        if (!target._dead) target.weakpointLeft = Math.max(target.weakpointLeft || 0, 4.0);
+      } else {
+        target.slowLeft = Math.max(target.slowLeft || 0, iceSlowT);
+        target.chillLeft = Math.max(target.chillLeft || 0, iceSlowT);
+        if (iceOwner) incTowerBranchStat(iceOwner, 'ice', 'slows', 1);
+        if (st.branch === 'a' && !target._dead) {
+          target.iceStacks = (target.iceStacks || 0) + 1;
+          if (target.iceStacks >= 4 && (target.freezeImmuneUntil || 0) <= now) {
+            target.iceStacks = 0;
+            target.freezeLeft = Math.max(target.freezeLeft || 0, target.boss ? 1.5 : 2.2);
+            target.freezeImmuneUntil = now + (target.boss ? 5000 : 3500);
+            emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
+          }
+        }
+      }
       if (hasTr(st, 'ice_deep') && target.freezeLeft > 0) target.deepFreeze = true;
       if (hasTr(st, 'ice_chill_zone')) {
         const czR = st.exclusiveSetKey === 'varA' ? 3.2 : 2.2;
@@ -4328,6 +4799,23 @@ function towerTick(dt, now) {
         if (hasTr(st, 'tesla_static') || st.branch === 'a') target.staticLeft = 3;
         triggerOverload(target);
       }
+      if (st.branch === 'c') {
+        target.rootLeft = Math.max(target.rootLeft || 0, target.boss ? 0.45 : 1.0);
+        emitGearFx({ kind: 'orbital', branch: 'c', splash: 2.8, sub: false, from: { x: r2(target.x), y: r2(FLOOR_Y + 12), z: r2(target.z) }, to: { x: r2(target.x), y: r2(target.y + 0.5), z: r2(target.z) } });
+        for (const o of mobs) if (!o._dead && Math.hypot(o.x - target.x, o.z - target.z) <= 3.2) o.staticLeft = Math.max(o.staticLeft || 0, 3.5);
+      } else if (st.branch === 'd') {
+        emitGearFx({ kind: 'shock', x: r2(t.x), y: r2(t.y + 1.4), z: r2(t.z) });
+        for (const o of mobs) {
+          if (o._dead || o.charmedLeft > 0) continue;
+          if (Math.hypot(o.x - t.x, o.z - t.z) <= st.range) {
+            if (o.shield > 0) o.shield = Math.max(0, o.shield - Math.round(st.damage * 4.5));
+            o.silenceLeft = Math.max(o.silenceLeft || 0, 2.0);
+            if (o.flying) o.slowLeft = Math.max(o.slowLeft || 0, 3.0);
+          }
+        }
+      }
+      const tesOw = players.get(t.ownerId);
+      if (tesOw) incTowerBranchStat(tesOw, 'tesla', 'chains', Math.max(1, (def.chainJumps || 3)));
       const jumps = (def.chainJumps || 3) + (st.synergies.includes('storm_chain') ? 2 : 0) + (hasTr(st, 'tesla_extra') ? 1 : 0) + (hasSyn(st, 'pair_tesla_chainstorm') ? 1 : 0) + (st.branch === 'a' ? 3 : 0) + ((st.personalTech && st.personalTech.chain) || 0);
       if (hasTr(st, 'tesla_nova')) {
         target.teslaNovaDmg = Math.max(target.teslaNovaDmg || 0, Math.round(st.damage * (st.exclusiveSetKey === 'varB' ? 0.95 : 0.75)));
@@ -4389,7 +4877,50 @@ function towerTick(dt, now) {
       }
     } else {
       let baseHitDmg = t.type === 'sniper' ? Math.round(st.damage * sniperDmgMult) : st.damage;
-      if (t.type === 'mg' && st.branch === 'a' && isEliteOrBoss(target)) baseHitDmg = Math.round(baseHitDmg * 1.18);
+      if (t.type === 'mg' && st.branch === 'a') {
+        if (t.gatlingTargetId === target.id) {
+          t.gatlingStacks = Math.min(12, (t.gatlingStacks || 0) + 1);
+          const ramp = Math.min(2.2, 1 + t.gatlingStacks * 0.10);
+          t.cd = Math.max(0.05, st.cooldown / ramp);
+        } else {
+          t.gatlingTargetId = target.id;
+          t.gatlingStacks = 0;
+          t.cd = st.cooldown + 0.14;
+        }
+      }
+      if (t.type === 'mg' && st.branch === 'b') {
+        if (t.suppressTargetId === target.id) t.suppressCount = (t.suppressCount || 0) + 1;
+        else { t.suppressTargetId = target.id; t.suppressCount = 1; }
+        if (t.suppressCount >= 6) {
+          t.suppressCount = 0;
+          emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.8), z: r2(target.z) });
+          for (const om of mobs) {
+            if (om._dead || om.charmedLeft > 0) continue;
+            if (Math.hypot(om.x - target.x, om.z - target.z) <= 2.8) {
+              om.silenceLeft = Math.max(om.silenceLeft || 0, om.boss ? 2.5 : 3.0);
+              if (om.boss) {
+                if ((om.suppressImmuneUntil || 0) <= now) { om.slowLeft = Math.max(om.slowLeft || 0, 2.0); om.suppressImmuneUntil = now + 4000; }
+              } else {
+                om.rootLeft = Math.max(om.rootLeft || 0, 1.6);
+              }
+            }
+          }
+        }
+      }
+      if (t.type === 'mg' && st.branch === 'd' && !target.goldMark) {
+        target.goldMark = { ownerId: t.ownerId, bonus: Math.max(3, Math.round(3 + (t.level || 1) * 0.8)) };
+      }
+      if (t.type === 'sniper' && st.branch === 'c') {
+        if (t.prismTargetId === target.id) t.prismStacks = Math.min(9, (t.prismStacks || 0) + 1);
+        else { t.prismTargetId = target.id; t.prismStacks = 0; }
+        const pMult = Math.min(3.2, 1 + t.prismStacks * 0.25);
+        baseHitDmg = Math.round(baseHitDmg * pMult);
+      }
+      if (t.type === 'sniper' && st.branch === 'd') {
+        target.reconLeft = Math.max(target.reconLeft || 0, 4.0);
+        target.reconBy = by;
+        target.reconDmg = baseHitDmg;
+      }
       if (t.type === 'sniper' && st.branch === 'b' && (target.boss || (target.maxHp > 0 && target.hp / target.maxHp <= 0.40))) baseHitDmg = Math.round(baseHitDmg * 1.45);
       // ⚡🎯 組合效果【導電狙殺】：感電中的敵人被狙擊雷射塔命中
       const snipeConduct = t.type === 'sniper' && (target.electroLeft || 0) > 0 && canTriggerCombo(target, 'conductive_snipe', 2000, now);
@@ -4601,7 +5132,7 @@ function soldierTick(sdt) {
     const want = barracksMaxSoldiers(t);
     const mine = soldiers.filter((s) => s.towerId === t.id);
     if (mine.length < want) {
-      const respawnCd = Math.max(3.5, def.cooldown / lm.rate) * (hasTr(towerStatsOf(t), 'bar_rally') ? 0.7 : 1) / (1 + (((towerStatsOf(t).personalTech || {}).spawnRate) || 0));
+      const respawnCd = Math.max(2.0, def.cooldown / lm.rate) * (t.branch === 'd' ? 0.5 : 1) * (hasTr(towerStatsOf(t), 'bar_rally') ? 0.7 : 1) / (1 + (((towerStatsOf(t).personalTech || {}).spawnRate) || 0));
       if (!(t.spawnCd > 0)) t.spawnCd = respawnCd;
       t.spawnCd -= sdt;
       if (t.spawnCd <= 0) {
@@ -4631,6 +5162,22 @@ function soldierTick(sdt) {
     }
     if (!mine.length) { continue; }
     const inTile = mobs.filter((m) => !m._dead && !m.flying && !(m.charmedLeft > 0) && mobInsideTile(m, g, 0.06));
+    if (!inTile.length && st.branch === 'c') {
+      const javTargets = mobs.filter((m) => !m._dead && !(m.charmedLeft > 0) && Math.hypot(m.x - g.x, m.z - g.z) <= 4.5 * TILE_SIZE);
+      if (javTargets.length) {
+        for (const s of mine) {
+          s.atkCd = Math.max(0, (s.atkCd || 0) - sdt);
+          if (s.atkCd > 0) continue;
+          const jt = javTargets[0];
+          if (!jt || jt._dead) continue;
+          s.atkCd = Math.max(0.35, st.soldierAtkCd || 0.85);
+          s.yaw = Math.atan2(jt.x - s.x, jt.z - s.z);
+          emitGearFx({ kind: 'split', from: { x: r2(s.x), y: r2(s.y + 1.1), z: r2(s.z) }, to: { x: r2(jt.x), y: r2(jt.y + 0.7), z: r2(jt.z) } });
+          applyTowerHit(t, st, jt, Math.max(1, Math.round(st.soldierDmg * 0.9)), by, false);
+          if (!jt._dead) jt.armorBreakLeft = Math.max(jt.armorBreakLeft || 0, 3.0);
+        }
+      }
+    }
     // 🛡️ 士兵固定擋住進入駐守格的地面敵人（符合說明）；專屬三件套（4.A）另外讓士兵對被擋住的敵人傷害 +20%
     for (const m of inTile) m.blockedBySoldier = true;
     const targets = mobs.filter((m) => !m._dead && !m.flying && !(m.charmedLeft > 0) && mobInsideTile(m, g, 0.75));
@@ -4779,7 +5326,21 @@ function settleMinersForWave(wave) {
     const owner = players.get(t.ownerId) || null;
     const overdrive = owner ? (runBuffsOf(owner).goldOverdriveNext || 0) : 0;
     const rawGold = (boosted ? Math.round(baseGold * boostMult) : baseGold) + (st.minerFlatGold || 0);
-    const goldGain = Math.max(10, Math.round(rawGold * (1 + overdrive)));
+    let goldGain = Math.max(10, Math.round(rawGold * (1 + overdrive)));
+    let floorGain = 0;
+    if (st.branch === 'b') {
+      if (boosted && Math.random() < 0.80) floorGain = 2;
+      else if (!boosted && Math.random() < 0.25) floorGain = 1;
+    } else if (st.branch === 'd') {
+      const roll = Math.random();
+      if (roll < 0.30) goldGain = Math.round(goldGain * 2.5);
+      else if (roll < 0.55) floorGain = 2;
+    }
+    if (floorGain > 0) game.floorQuota = Math.min(FLOOR_MAX_QUOTA, (game.floorQuota || 0) + floorGain);
+    if (owner) {
+      incTowerBranchStat(owner, 'miner', 'gold', goldGain);
+      if (floorGain > 0) incTowerBranchStat(owner, 'miner', 'floors', floorGain);
+    }
     totalAll += goldGain;
     if (owner) {
       owner.gold = (owner.gold || 0) + goldGain;
@@ -4805,7 +5366,7 @@ function settleMinersForWave(wave) {
       gold: goldGain,
       boosted,
       boostMult,
-      floorBonus: 0,
+      floorBonus: floorGain,
       ore: t.mineTarget ? { id: t.mineTarget.id, x: r2(t.mineTarget.x), z: r2(t.mineTarget.z) } : null,
       ownerId: t.ownerId,
       ownerGold: owner ? Math.floor(owner.gold || 0) : undefined,
@@ -4885,6 +5446,10 @@ function spawnSummonerAlly(t) {
     marchIdx: marchPath.length > 1 ? 1 : 0,
     bornAt: Date.now(),
   };
+  if (t.branch === 'd') s.golem = true;
+  if (t.branch === 'c') s.ranged = true;
+  const sOw = players.get(t.ownerId);
+  if (sOw) incTowerBranchStat(sOw, 'summoner', 'summons', 1);
   soldiers.push(s);
   broadcast({ type: 'ally_summoned', towerId: t.id, soldierId: s.id, tier, branch: s.branch, level: s.level, x: r2(sx), y: r2(FLOOR_Y), z: r2(sz) });
   return s;
@@ -4899,7 +5464,8 @@ function summonerTick(sdt) {
       if (t.type !== 'summoner') continue;
       if (t.stunLeft > 0) continue;
       const mine = soldiers.filter((s) => s.towerId === t.id && s.kind === 'summoner' && s.hp > 0);
-      if (mine.length >= SUMMONER_MAX_ALLIES) { t.spawnCd = 0; continue; }
+      const maxAllies = t.branch === 'd' ? 1 : SUMMONER_MAX_ALLIES;
+      if (mine.length >= maxAllies) { t.spawnCd = 0; continue; }
       const st = towerStatsOf(t);
       const cd = Math.max(1.8, st.cooldown || 6.0);
       if (!(t.spawnCd > 0)) t.spawnCd = cd;
@@ -4907,7 +5473,7 @@ function summonerTick(sdt) {
       t.spawnCd -= sdt * speedMult;
       if (t.spawnCd <= 0) {
         spawnSummonerAlly(t);
-        t.spawnCd = (mine.length + 1) < SUMMONER_MAX_ALLIES ? cd : 0;
+        t.spawnCd = (mine.length + 1) < maxAllies ? cd : 0;
       }
     }
   }
@@ -4949,12 +5515,14 @@ function summonerTick(sdt) {
       const dx = target.x - s.x, dz = target.z - s.z;
       const dist = Math.hypot(dx, dz) || 0.001;
       s.yaw = Math.atan2(dx, dz);
-      if (dist > 1.55) {
-        const step = Math.min(dist - 1.35, spd * sdt);
+      const atkReach = s.ranged ? 5.5 : (s.golem ? 2.4 : 1.95);
+      const stopDist = s.ranged ? 4.4 : 1.55;
+      if (dist > stopDist) {
+        const step = Math.min(dist - (stopDist - 0.2), spd * sdt);
         s.x += (dx / dist) * step;
         s.z += (dz / dist) * step;
       }
-      if (dist <= 1.95 && s.atkCd <= 0) {
+      if (dist <= atkReach && s.atkCd <= 0) {
         s.atkCd = Math.max(0.22, st.soldierAtkCd || 0.8);
         s.hitCount = (s.hitCount || 0) + 1;
         let hitDmg = s.dmg || st.soldierDmg || 14;
@@ -4962,7 +5530,16 @@ function summonerTick(sdt) {
         if ((st.summonerFreshBonus || 0) > 0 && Date.now() - (s.bornAt || 0) < 4000) hitDmg = Math.round(hitDmg * (1 + st.summonerFreshBonus));
         if (st.exclusiveSet && st.exclusiveSetKey === 'varB' && !s.hitCount) hitDmg = Math.round(hitDmg * 1.4);
         const isHolyWave = t.branch === 'a' && s.tier === 'paladin' && (s.hitCount % 3 === 0);
+        if (s.ranged) emitGearFx({ kind: 'split', from: { x: r2(s.x), y: r2(s.y + 1.1), z: r2(s.z) }, to: { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) } });
         applyTowerHit(t, st, target, isHolyWave ? Math.round(hitDmg * 1.35) : hitDmg, by, false);
+        if (s.golem) {
+          emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.5), z: r2(target.z) });
+          for (const om of hostiles) {
+            if (om !== target && !om._dead && Math.hypot(om.x - target.x, om.z - target.z) <= 2.6) {
+              applyTowerHit(t, st, om, Math.max(1, Math.round(hitDmg * 0.65)), by, true);
+            }
+          }
+        }
         if (isHolyWave) {
           emitGearFx({ kind: 'shock', x: r2(target.x), y: r2(target.y + 0.6), z: r2(target.z) });
           for (const om of hostiles) {
@@ -5134,6 +5711,9 @@ function profileOut(a) {
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
     equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
     towerLoadout: normalizeLoadout(a.towerLoadout, a.clearedStages),
+    towerBranchStats: normalizeTowerBranchStats(a.towerBranchStats),
+    towerBranchUnlocked: normalizeTowerBranchUnlocked(a.towerBranchUnlocked, a.towerBranchStats),
+    towerBranchLoadout: normalizeTowerBranchLoadout(a.towerBranchLoadout, normalizeTowerBranchUnlocked(a.towerBranchUnlocked, a.towerBranchStats)),
     towerGearBag,
     towerGearEquipped,
     clearedStages: normalizeClearedStages(a.clearedStages),
@@ -5532,7 +6112,7 @@ async function savePlayer(p) {
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
     ensurePlayerProgression(p);
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)) });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -7001,7 +7581,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ phase: game.phase, stage: game.stage, biome: game.biome, playerCount: players.size, mobCount: mobs.length, seed: SEED, crystalState: game.crystalState, difficulty: game.difficulty, coreHp: game.coreHp, towerCount: towers.length, maxTowers: MAX_TOWERS, tileCount: game.playerTiles.size }));
+    res.end(JSON.stringify({ phase: game.phase, stage: game.stage, biome: game.biome, playerCount: players.size, mobCount: mobs.length, seed: SEED, crystalState: game.crystalState, difficulty: game.difficulty, coreHp: game.coreHp, towerCount: towers.length, maxTowers: effectiveMaxTowers(), tileCount: game.playerTiles.size }));
     return;
   }
   if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
@@ -7247,6 +7827,42 @@ wss.on('connection', (ws) => {
     if (msg.type === 'upgrade_tower') { upgradeTower(me, msg); return; }
     if (msg.type === 'upgrade_tower_multi') { upgradeTowerMulti(me, msg); return; }
     if (msg.type === 'choose_tower_branch') { chooseTowerBranch(me, msg); return; }
+    if (msg.type === 'set_tower_branch_loadout') { setTowerBranchLoadout(me, msg); return; }
+    if (msg.type === 'claim_tower_branch_milestone') { claimTowerBranchMilestone(me, msg); return; }
+    if (DEBUG && msg.type === 'debug_unlock_branches') {
+      ensurePlayerBranchData(me);
+      const list = Array.isArray(msg.towers) ? msg.towers : LOADOUT_TOWERS;
+      for (const tk of list) {
+        if (!TOWER_DEFS[tk]) continue;
+        me.towerBranchUnlocked[tk] = ['a', 'b', 'c', 'd'];
+      }
+      if (msg.stats && typeof msg.stats === 'object') {
+        for (const [tk, obj] of Object.entries(msg.stats)) {
+          if (!TOWER_DEFS[tk] || !obj || typeof obj !== 'object') continue;
+          me.towerBranchStats[tk] = { ...(me.towerBranchStats[tk] || {}), ...obj };
+        }
+      }
+      scheduleSave(me, 100);
+      send(me.ws, metaPayload(me));
+      send(me.ws, { type: 'debug_branches_unlocked', unlocked: me.towerBranchUnlocked });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_tower_level') {
+      const t = towerById.get(msg.towerId);
+      if (t) {
+        t.level = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(msg.level) || 5)));
+        if (msg.branch && TOWER_BRANCH_IDS.includes(msg.branch)) {
+          t.branch = msg.branch;
+          if (t.type === 'mg' && t.branch === 'c') t.jet = { x: t.x, y: FLOOR_Y + 4.4, z: t.z, yaw: 0, atkCd: 0.25, targetId: null, orbitAngle: 0 };
+          if (t.type === 'ice' && t.branch === 'd') t.winterCd = 1.0;
+          if (t.type === 'summoner' && t.branch === 'd') { soldiers = soldiers.filter((s) => !(s.towerId === t.id && s.kind === 'summoner')); t.spawnCd = 0.2; }
+        }
+        recomputeAuras();
+        if (t.type === 'barracks') syncBarracksSoldiers(t);
+        broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: me.id, name: me.name, towers: towers.map(publicTower) });
+      }
+      return;
+    }
     if (msg.type === 'set_tower_target' || msg.type === 'set_tower_priority') { setTowerTarget(me, msg); return; }
     if (msg.type === 'move_tower') { moveTower(me, msg); return; }
     if (msg.type === 'sell_item') { sellItem(me, msg); return; }
@@ -7431,7 +8047,7 @@ setInterval(() => {
     if (game.activeSpawners.some((sp) => !sp.queue.length)) game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   }
 
-  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); waveDraftTick(); }
+  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); tickBranchEntities(sdt); waveDraftTick(); }
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   tickNewMobs(sdt);

@@ -14,7 +14,8 @@ export const FLOOR_WAVE_BONUS = 0;        // 每波不自動補充地板，地�
 export const FLOOR_ORE_BONUS = 4;         // 擊破隨機金礦石額外掉落地板建材
 export const FLOOR_AIRDROP_BONUS = 5;     // 開啟空投補給箱額外附贈地板建材
 export const FLOOR_MAX_QUOTA = 120;       // 地板建材上限
-export const MAX_TOWERS = 60;             // 全隊共用防禦塔上限（只限制防禦塔，不影響鋪／拆地板）
+export const BASE_TOWERS_PER_PLAYER = 5;  // 開局每名玩家基礎防禦塔上限（1人=5座、2人=10座，可再靠三選一卡片擴編）
+export const MAX_TOWERS = 5;              // 單人開局預設上限（相容舊引用，實際全隊上限由伺服器依人數與擴編計算）
 export const START_GOLD = 250;
 
 export const CORE_TILE = { gx: 0, gz: 0 };
@@ -889,7 +890,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   const techDmg = tb ? Math.max(0, Number(tb.dmgPct) || 0) : 0;
   const techRate = tb ? Math.max(0, Number(tb.ratePct) || 0) : 0;
   const techRange = tb ? Math.max(0, Number(tb.rangePct) || 0) : 0;
-  const activeBranch = (lv >= TOWER_BRANCH_LEVEL && (branch === 'a' || branch === 'b')) ? branch : null;
+  const activeBranch = (lv >= TOWER_BRANCH_LEVEL && (branch === 'a' || branch === 'b' || branch === 'c' || branch === 'd')) ? branch : null;
   const branchDef = getTowerBranchDef(towerType, activeBranch);
   let damage = Math.max(1, Math.round(def.damage * lm.dmg * (1 + dmgPct) * (1 + techDmg)));
   let totalRate = lm.rate * (1 + ratePct) * (1 + techRate);
@@ -953,42 +954,93 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     }
   }
 
-  // 套用 Lv5 升級分支數值調整（核心玩法機制在伺服器戰鬥迴圈生效）
+  // 套用 Lv5 升級分支數值調整（4 分支 a/b/c/d，核心玩法機制在伺服器戰鬥迴圈生效）
   if (activeBranch) {
-    if (towerType === 'mg' && activeBranch === 'b') {
-      damage = Math.max(1, Math.round(damage * 0.9));
-      cooldown = Math.max(0.06, +(cooldown / 1.28).toFixed(3));
+    if (towerType === 'mg' && activeBranch === 'a') {
+      // 加特林：鎖定同一目標連射攻速遞增（伺服器迴圈處理，最高 2.2×）
+    } else if (towerType === 'mg' && activeBranch === 'c') {
+      // 戰鬥機：轉為停機坪，派遣 1 架全場巡航戰鬥機
+      range = +(range * 1.45).toFixed(2);
     } else if (towerType === 'ice' && activeBranch === 'a') {
-      freezeChance = Math.min(0.75, +(freezeChance + 0.25).toFixed(3));
-      freezeDur = Math.max(freezeDur, 1.4);
-      slowTime = +(slowTime + 1.2).toFixed(2);
+      // 單冰塔：連續鎖定疊加緩速，4 層觸發硬控凍結
+      slowTime = +(slowTime + 1.0).toFixed(2);
     } else if (towerType === 'ice' && activeBranch === 'b') {
-      splash = Math.max(splash, 3.4);
+      // 群冰塔：範圍緩速
+      splash = Math.max(splash, 3.6);
+    } else if (towerType === 'ice' && activeBranch === 'c') {
+      // 破綻塔：取消減速與凍結，改為施加破綻（+28% 易傷、+18% 被暴擊）
+      slowTime = 0;
+      freezeChance = 0;
+      freezeDur = 0;
     } else if (towerType === 'cannon' && activeBranch === 'a') {
-      cooldown = Math.max(0.35, +(cooldown * 0.65).toFixed(3));
-      splash = +Math.max(1.5, splash * 0.85).toFixed(2);
+      // 超級大砲：大幅提升爆炸範圍與單發傷害，冷卻拉長
+      damage = Math.max(1, Math.round(damage * 1.55));
+      splash = +(Math.max(2.6, splash) * 1.50).toFixed(2);
+      cooldown = +(cooldown * 1.35).toFixed(3);
     } else if (towerType === 'cannon' && activeBranch === 'b') {
-      damage = Math.max(1, Math.round(damage * 1.25));
-      cooldown = +(cooldown * 1.18).toFixed(3);
-      splash = +(splash * 1.45).toFixed(2);
+      // 定時塔：黏著炸藥 2.5 秒或死亡立刻引爆
+      splash = +(Math.max(2.6, splash) * 1.25).toFixed(2);
+    } else if (towerType === 'cannon' && activeBranch === 'c') {
+      // 散射炮：單發傷害較低，同時轟炸射程內最多 16 名敵人
+      damage = Math.max(1, Math.round(damage * 0.62));
+      splash = +Math.max(1.4, splash * 0.72).toFixed(2);
+    } else if (towerType === 'cannon' && activeBranch === 'd') {
+      // 推推炮：重砲沿路徑擊退目標與後方敵人
+      damage = Math.max(1, Math.round(damage * 1.08));
+      cooldown = +(cooldown * 1.12).toFixed(3);
     } else if (towerType === 'barracks' && activeBranch === 'a') {
       soldierHp = Math.round(soldierHp * 1.45);
       thornsPct = +(thornsPct + 0.30).toFixed(3);
     } else if (towerType === 'barracks' && activeBranch === 'b') {
       soldierCount += 1;
       soldierAtkCd = Math.max(0.22, +(soldierAtkCd * 0.80).toFixed(3));
+    } else if (towerType === 'barracks' && activeBranch === 'c') {
+      // 投矛獵兵：4.5 格遠程破甲投矛（可對空）
+      soldierDmg = Math.round(soldierDmg * 1.12);
+    } else if (towerType === 'barracks' && activeBranch === 'd') {
+      // 狂戰死士：重生時間減半、高速移動、陣亡自爆
+      soldierHp = Math.round(soldierHp * 0.82);
+      soldierDmg = Math.round(soldierDmg * 1.22);
+      soldierAtkCd = Math.max(0.22, +(soldierAtkCd * 0.85).toFixed(3));
     } else if (towerType === 'spikes' && activeBranch === 'b') {
       cooldown = Math.max(0.25, +(cooldown * 0.75).toFixed(3));
+    } else if (towerType === 'spikes' && activeBranch === 'c') {
+      cooldown = Math.max(1.4, +(cooldown * 1.25).toFixed(3));
+    } else if (towerType === 'spikes' && activeBranch === 'd') {
+      cooldown = Math.max(3.5, cooldown);
     } else if (towerType === 'sniper' && activeBranch === 'b') {
       critChance = Math.min(0.95, +(critChance + 0.20).toFixed(3));
+    } else if (towerType === 'sniper' && activeBranch === 'c') {
+      // 棱鏡灼燒：持續雷射升溫，每 0.5 秒遞增傷害最高 3.2×
+      cooldown = 0.5;
+      damage = Math.max(1, Math.round(damage * 0.42));
     } else if (towerType === 'aura' && activeBranch === 'a') {
       range = +(range + 1.8).toFixed(2);
+    } else if (towerType === 'aura' && activeBranch === 'c') {
+      range = +(range + 0.8).toFixed(2);
     } else if (towerType === 'tesla' && activeBranch === 'b') {
       damage = Math.max(1, Math.round(damage * 1.25));
+    } else if (towerType === 'tesla' && activeBranch === 'c') {
+      // 蓄能雷柱：每 3.8 秒降下必暴擊重擊雷柱
+      cooldown = 3.8;
+      damage = Math.max(1, Math.round(damage * 3.1));
+      critChance = 1.0;
+    } else if (towerType === 'tesla' && activeBranch === 'd') {
+      range = +(range + 1.0).toFixed(2);
+      cooldown = +(cooldown * 1.15).toFixed(3);
     } else if (towerType === 'flamethrower' && activeBranch === 'a') {
       burnDur = +(burnDur + 1.5).toFixed(2);
     } else if (towerType === 'flamethrower' && activeBranch === 'b') {
       range = +(range + 1.8).toFixed(2);
+      coneAngle = +(coneAngle * 1.25).toFixed(3);
+    } else if (towerType === 'flamethrower' && activeBranch === 'c') {
+      // 藍焰熔爐：窄束遠距、高溫融甲、對護盾雙倍
+      range = +(range + 2.6).toFixed(2);
+      coneAngle = +Math.max(0.32, coneAngle * 0.55).toFixed(3);
+      damage = Math.max(1, Math.round(damage * 1.28));
+    } else if (towerType === 'flamethrower' && activeBranch === 'd') {
+      // 引爆火油槍：前 3 噴塗油減速、第 4 噴引爆
+      burnDur = +(burnDur + 1.0).toFixed(2);
     } else if (towerType === 'miner' && activeBranch === 'a') {
       mineGold = Math.round(mineGold * 1.45);
       cooldown = Math.max(1.8, +(cooldown * 0.82).toFixed(3));
@@ -996,13 +1048,27 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     } else if (towerType === 'miner' && activeBranch === 'b') {
       oreFloorChance = 0.80;
       oreFloorAmount = 2;
+    } else if (towerType === 'miner' && activeBranch === 'c') {
+      mineGold = Math.max(4, Math.round(mineGold * 0.72));
+      range = Math.max(range, 7.2);
     } else if (towerType === 'summoner' && activeBranch === 'a') {
       soldierHp = Math.round(soldierHp * 1.45);
+      summonerSpeedMult = +(summonerSpeedMult * 1.15).toFixed(3);
     } else if (towerType === 'summoner' && activeBranch === 'b') {
       cooldown = Math.max(2.0, +(cooldown * 0.70).toFixed(3));
       soldierDmg = Math.round(soldierDmg * 1.30);
       soldierAtkCd = Math.max(0.20, +(soldierAtkCd * 0.80).toFixed(3));
-      coneAngle = +(coneAngle * 1.25).toFixed(3);
+    } else if (towerType === 'summoner' && activeBranch === 'c') {
+      // 秘法弓法團：遠程齊射可對空
+      soldierHp = Math.round(soldierHp * 0.82);
+      soldierDmg = Math.round(soldierDmg * 1.18);
+    } else if (towerType === 'summoner' && activeBranch === 'd') {
+      // 方塊巨像：上限 1 隻、2 倍體型高血高範圍重擊
+      soldierCount = 1;
+      soldierHp = Math.round(soldierHp * 2.5);
+      soldierDmg = Math.round(soldierDmg * 2.15);
+      soldierAtkCd = Math.max(0.55, +(soldierAtkCd * 1.35).toFixed(3));
+      summonerSpeedMult = +(summonerSpeedMult * 0.88).toFixed(3);
     } else if (towerType === 'charm' && activeBranch === 'a') {
       charmDur = +(charmDur + 2.0).toFixed(2);
     }
@@ -1928,7 +1994,7 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
   const st = computeTowerCombatStats('aura', lv, gears, techBonus, false, branch, personalTech);
   const grow = 1 + 0.04 * (lv - 1);
   const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
-  const ocMult = st.branch === 'a' ? 1.30 : 1;
+  const ocMult = st.branch === 'a' ? 1.30 : (st.branch === 'c' ? 0.50 : 1);
   const def = TOWER_DEFS.aura;
   const hasRangeBoost = Array.isArray(st.traits) && st.traits.includes('aura_range_boost');
   const hasCmdPair = Array.isArray(st.synergies) && st.synergies.includes('pair_aura_command');
@@ -1947,6 +2013,9 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
     assistChance: baseAssist + (hasCmdPair ? 0.08 : 0),
     setKey,
     ward: st.branch === 'b',
+    greedKillGold: st.branch === 'c' ? Math.max(2, Math.round(2 + lv * 0.6)) : 0,
+    upgradeDiscount: st.branch === 'c' ? 0.08 : 0,
+    syncLink: st.branch === 'd',
     branch: st.branch || null,
     level: lv,
   };
@@ -1978,7 +2047,9 @@ export function computeAuraBuffs(towers) {
     assistChance = +Math.min(0.65, assistChance).toFixed(3);
     const ward = cover.some((au) => au.a.ward);
     const rangePct = cover.some((au) => (au.a.rangePct || 0) > 0) ? 0.15 : 0;
-    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), rangePct, assistChance, ward, count: cover.length, mainId: main.t.id, dmgPct: +cover.reduce((s, au) => s + (au.a.dmgPct || 0), 0).toFixed(3) });
+    const greedKillGold = cover.reduce((mx, au) => Math.max(mx, au.a.greedKillGold || 0), 0);
+    const upgradeDiscount = Math.min(0.15, cover.reduce((mx, au) => Math.max(mx, au.a.upgradeDiscount || 0), 0));
+    out.set(t.id, { rate: +rate.toFixed(3), crit: +crit.toFixed(3), critDmg: +critDmg.toFixed(3), rangePct, assistChance, ward, greedKillGold, upgradeDiscount, auraIds: cover.map((au) => au.t.id), count: cover.length, mainId: main.t.id, dmgPct: +cover.reduce((s, au) => s + (au.a.dmgPct || 0), 0).toFixed(3) });
   }
   return out;
 }
@@ -2134,65 +2205,241 @@ export function isValidTargetPriority(v) {
   return ['first', 'strong', 'air', 'boss', 'default', 'strongest', 'flying'].includes(v);
 }
 
+export const TOWER_BRANCH_IDS = ['a', 'b', 'c', 'd'];
+export const TOWER_BRANCH_SLOT_COLORS = { a: '#fbbf24', b: '#38bdf8', c: '#a855f7', d: '#ef4444' };
+export const TOWER_BRANCH_SLOT_LABELS = { a: 'A 分支', b: 'B 分支', c: 'C 分支', d: 'D 分支' };
+
 export const TOWER_BRANCHES = {
   mg: {
-    a: { id: 'a', name: '穿甲連射', shortName: '穿甲', icon: '🔩', color: '#38bdf8', tag: '貫穿破甲', desc: '每 3 發射出貫穿彈穿透後方 4.5 格另一敵人（85% 傷害），對 Boss 與高血量精英傷害 +18%' },
-    b: { id: 'b', name: '彈幕掃射', shortName: '彈幕', icon: '🌪️', color: '#fbbf24', tag: '雙目標高速', desc: '攻速 +28%、單發傷害 -10%，每次射擊有 35% 機率同時朝附近另一名敵人多射 1 發子彈' },
+    a: { id: 'a', name: '加特林', shortName: '加特林', icon: '🔫', color: '#fbbf24', slotColor: '#fbbf24', tag: '連射加速', desc: '連續鎖定同一目標射擊時，攻速隨連射次數越打越快（最高 2.2×），切換目標時重置並附帶短暫散熱手感' },
+    b: { id: 'b', name: '抑制槍', shortName: '抑制', icon: '📡', color: '#38bdf8', slotColor: '#38bdf8', tag: '定身沉默', desc: '對同一目標連續射擊滿 6 發後，於目標周圍釋放壓制脈衝，造成範圍「定身」並「沉默（怪物技能失效）」（Boss 沉默＋短暫強減速）' },
+    c: { id: 'c', name: '戰鬥機', shortName: '戰機', icon: '✈️', color: '#a855f7', slotColor: '#a855f7', tag: '停機坪空襲', desc: '防禦塔外觀轉為停機坪，派出 1 架戰鬥機於場上追蹤怪物移動並邊飛邊攻擊，目標死亡自動轉向下一隻或返航' },
+    d: { id: 'd', name: '金幣槍', shortName: '金幣', icon: '🪙', color: '#ef4444', slotColor: '#ef4444', tag: '賞金標記', desc: '命中的敵人掛上「金幣標記」，該敵人死亡時（不限金幣槍尾刀）額外掉落金幣；AI 優先瞄準尚未被標記的目標' },
   },
   ice: {
-    a: { id: 'a', name: '極寒冰封', shortName: '冰封', icon: '🧊', color: '#38bdf8', tag: '單體凍結', desc: '每次攻擊 25% 機率凍結普通敵人 1.4 秒（Boss 強力緩速 2.5 秒），緩速持續時間 +1.2 秒' },
-    b: { id: 'b', name: '冰霜新星', shortName: '新星', icon: '❄️', color: '#818cf8', tag: '範圍冰凍', desc: '命中時引發半徑 3.4 格冰霜擴散，對範圍敵人造成 65% 傷害並全面減速控場' },
+    a: { id: 'a', name: '單冰塔', shortName: '單冰', icon: '🧊', color: '#fbbf24', slotColor: '#fbbf24', tag: '疊層凍結', desc: '持續鎖定單一敵人疊加減速層數，疊滿 4 層觸發硬控「凍結」；解凍後給予 3.5 秒抗凍冷卻，避免無限控死 Boss' },
+    b: { id: 'b', name: '群冰塔', shortName: '群冰', icon: '❄️', color: '#38bdf8', slotColor: '#38bdf8', tag: '範圍緩速', desc: '在射程範圍內穩定對所有命中半徑 3.6 格敵人施加範圍緩速控場，全面拖慢怪群推進' },
+    c: { id: 'c', name: '破綻塔', shortName: '破綻', icon: '🎯', color: '#a855f7', slotColor: '#a855f7', tag: '易傷暴擊', desc: '取消原本的減速與疊加緩速效果，改為給命中的敵人掛上「破綻」狀態（受到所有傷害 +28%、被暴擊率 +18%）' },
+    d: { id: 'd', name: '冬天塔', shortName: '冬天', icon: '🌨️', color: '#ef4444', slotColor: '#ef4444', tag: '全圖寒潮', desc: '每隔 8 秒觸發一次全地圖寒潮，為場上所有存活怪物統一上一層減速，並搭配全圖飄雪視覺提示' },
   },
   cannon: {
-    a: { id: 'a', name: '連發砲', shortName: '連發', icon: '⚡', color: '#fbbf24', tag: '高速轟炸', desc: '裝填冷卻縮短 35%（射速更快），爆炸半徑 -15%，高頻轟炸且極易連發碎冰組合' },
-    b: { id: 'b', name: '重型砲', shortName: '重砲', icon: '💣', color: '#f97316', tag: '巨爆震退', desc: '爆炸半徑 +45%、傷害 +25%、冷卻 +18%，砲擊將普通地面敵人震退 0.45 格' },
+    a: { id: 'a', name: '超級大砲', shortName: '超砲', icon: '💥', color: '#fbbf24', slotColor: '#fbbf24', tag: '巨爆高傷', desc: '大幅提高爆炸範圍（×1.5）與單發傷害（+55%），搭配較長裝填冷卻與強烈落地巨爆震波回饋' },
+    b: { id: 'b', name: '定時塔', shortName: '定時', icon: '💣', color: '#38bdf8', slotColor: '#38bdf8', tag: '黏著引爆', desc: '將定時炸藥直接黏在敵人身上倒數 2.5 秒後大範圍引爆；若敵人在引爆前提前死亡，炸藥立即在原地引爆（單怪最多 2 顆）' },
+    c: { id: 'c', name: '散射炮', shortName: '散射', icon: '🎆', color: '#a855f7', slotColor: '#a855f7', tag: '全體齊射', desc: '單發傷害較低（62%），但開火時射程內每一個敵人皆同時受到砲彈轟炸（單次上限 16 名目標防卡頓）' },
+    d: { id: 'd', name: '推推炮', shortName: '推推', icon: '🌊', color: '#ef4444', slotColor: '#ef4444', tag: '路徑擊退', desc: '射出重砲，命中後將該目標與後方路徑上最多 4 名敵人沿路徑向後推回一段距離（Boss 免疫位移並具 2 秒抗連推）' },
   },
   barracks: {
-    a: { id: 'a', name: '鐵壁盾衛', shortName: '盾衛', icon: '🛡️', color: '#60a5fa', tag: '反傷坦克', desc: '士兵最大血量 +45%，受擊時反彈 30% 傷害並使攻擊者緩速 1.2 秒，穩固防線' },
-    b: { id: 'b', name: '衝鋒精銳', shortName: '精銳', icon: '⚔️', color: '#f43f5e', tag: '四兵橫掃', desc: '駐守士兵上限 +1（共 4 名），士兵攻速 +20%，每第 3 刀發動 1.6× 範圍橫掃斬擊' },
+    a: { id: 'a', name: '鐵壁盾衛', shortName: '盾衛', icon: '🛡️', color: '#fbbf24', slotColor: '#fbbf24', tag: '反傷主坦', desc: '士兵最大血量 +45%，受擊反彈 30% 傷害並使攻擊者緩速 1.2 秒，穩固前線' },
+    b: { id: 'b', name: '精銳劍陣', shortName: '劍陣', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '四兵橫掃', desc: '士兵上限 +1、攻速 +20%，每第 3 刀發動 1.6× 範圍橫掃斬擊' },
+    c: { id: 'c', name: '投矛獵兵', shortName: '投矛', icon: '🔱', color: '#a855f7', slotColor: '#a855f7', tag: '遠程對空', desc: '無怪貼身時向 4.5 格內（含飛行怪）投擲破甲長矛，兼具近戰阻擋與防空火力' },
+    d: { id: 'd', name: '狂戰死士', shortName: '死士', icon: '🔥', color: '#ef4444', slotColor: '#ef4444', tag: '烈焰自爆', desc: '重生時間減半、移速大幅提升，陣亡時原地引爆烈焰震波造成高額範圍傷害與 0.9 秒暈眩' },
   },
   spikes: {
-    a: { id: 'a', name: '倒鉤流血', shortName: '倒鉤', icon: '❤️', color: '#ef4444', tag: '流血緩速', desc: '刺中敵人附加 3.5 秒流血（每秒造成地刺傷害 35%）並減速 1.5 秒，專門削弱坦怪' },
-    b: { id: 'b', name: '彈射毒刺', shortName: '飛刺', icon: '🌵', color: '#4ade80', tag: '飛刺對空', desc: '觸發冷卻縮短 25%，每次刺出向 3.2 格內彈射 2 根飛刺（65% 傷害，可打中飛行怪）' },
+    a: { id: 'a', name: '倒鉤血刺', shortName: '血刺', icon: '🩸', color: '#fbbf24', slotColor: '#fbbf24', tag: '疊層流血', desc: '刺中敵人疊加最多 3 層流血（持續扣血，對 Boss 設單次上限）並附加 1.5 秒減速' },
+    b: { id: 'b', name: '彈射飛針', shortName: '飛針', icon: '🌵', color: '#38bdf8', slotColor: '#38bdf8', tag: '飛針對空', desc: '觸發冷卻縮短 25%，刺出時向 3.5 格內彈射 2 根對空飛刺（65% 傷害）' },
+    c: { id: 'c', name: '彈簧跳板', shortName: '跳板', icon: '🌀', color: '#a855f7', slotColor: '#a855f7', tag: '彈飛回推', desc: '踩中後將最多 3 隻普通怪彈飛回路徑 2.2 格前並短暈 0.7 秒（單怪 5 秒免疫防無限彈）' },
+    d: { id: 'd', name: '貪婪捕獸夾', shortName: '捕獸夾', icon: '🪤', color: '#ef4444', slotColor: '#ef4444', tag: '定身賞金', desc: '大型捕獸夾定身首名踏入敵人 1.8 秒並掛上賞金標記（死亡額外掉金幣，3.5 秒重裝）' },
   },
   sniper: {
-    a: { id: 'a', name: '貫穿死光', shortName: '死光', icon: '🔦', color: '#38bdf8', tag: '直線穿透', desc: '雷射穿透主目標後方 7 格內的直線敵人（75% 傷害），對成排怪群威力驚人' },
-    b: { id: 'b', name: '弱點獵手', shortName: '獵手', icon: '🎯', color: '#f43f5e', tag: '斬殺連發', desc: '暴擊率 +20%、對 Boss 與血量低於 40% 敵人傷害 +45%，擊殺目標立即縮短下發冷卻 40%' },
+    a: { id: 'a', name: '貫穿死光', shortName: '死光', icon: '🔦', color: '#fbbf24', slotColor: '#fbbf24', tag: '直線穿透', desc: '雷射貫穿主目標後方直線 8 格內所有敵人（75% 傷害），專門清理成排怪群' },
+    b: { id: 'b', name: '獵王狙擊', shortName: '獵王', icon: '🎯', color: '#38bdf8', slotColor: '#38bdf8', tag: '斬殺連發', desc: '暴擊率 +20%、對 Boss 與血量低於 40% 敵人傷害 +45%，擊殺目標立即返還 50% 冷卻' },
+    c: { id: 'c', name: '棱鏡灼燒', shortName: '棱鏡', icon: '🔺', color: '#a855f7', slotColor: '#a855f7', tag: '升溫雷射', desc: '持續照射單一目標升溫光束，每 0.5 秒傷害遞增最高達 3.2×，切換目標時重置' },
+    d: { id: 'd', name: '衛星定位塔', shortName: '定位', icon: '🛰️', color: '#ef4444', slotColor: '#ef4444', tag: '軌道補刀', desc: '為目標掛上 4 秒雷射鎖定（全隊對其傷害 +22%），每累積 10 次友塔命中即召喚免費軌道雷射補刀' },
   },
   aura: {
-    a: { id: 'a', name: '超頻增幅', shortName: '超頻', icon: '🔆', color: '#fbbf24', tag: '極限強化', desc: '光環半徑 +1.8 格，提供的攻速與暴擊加成再額外提升 30%，最大化周圍輸出火力' },
-    b: { id: 'b', name: '守護力場', shortName: '守護', icon: '🛡️', color: '#34d399', tag: '擊退淨化', desc: '每 4.5 秒釋放衝擊波震退並減速範圍敵人 2.0 秒，且光環內友塔免疫冰霜緩速並減半眩暈' },
+    a: { id: 'a', name: '超頻增幅', shortName: '超頻', icon: '🔆', color: '#fbbf24', slotColor: '#fbbf24', tag: '極限強化', desc: '光環半徑 +1.8 格，提供的攻速與暴擊加成再額外提升 30%，最大化周圍輸出' },
+    b: { id: 'b', name: '守護力場', shortName: '守護', icon: '🛡️', color: '#38bdf8', slotColor: '#38bdf8', tag: '震退淨化', desc: '每 4.5 秒釋放衝擊波震退並減速範圍敵人 2.0 秒，且範圍內友塔抗減速、減半暈眩' },
+    c: { id: 'c', name: '財富圖騰', shortName: '財富', icon: '🏺', color: '#a855f7', slotColor: '#a855f7', tag: '賞金折扣', desc: '攻速增幅減半，改賦予範圍內友塔「擊殺額外掉金幣」與局內升級 8% 金幣折扣（上限 15%）' },
+    d: { id: 'd', name: '同步稜鏡', shortName: '同步', icon: '💎', color: '#ef4444', slotColor: '#ef4444', tag: '暴擊連動', desc: '與最近 2 座輸出塔建立雷射連線，任一塔觸發暴擊時另一塔立刻免費追擊一次（0.6 秒內置冷卻）' },
   },
   tesla: {
-    a: { id: 'a', name: '高壓連鎖', shortName: '連鎖', icon: '⚡', color: '#22d3ee', tag: '廣域彈跳', desc: '連鎖彈跳目標 +3 名、彈跳距離 +1.5 格，並讓被電擊敵人感電 3 秒（受雷電傷害 +20%）' },
-    b: { id: 'b', name: '磁暴電場', shortName: '電場', icon: '🌀', color: '#a78bfa', tag: '持續電域', desc: '主目標傷害 +25%，每次放電在目標腳下留下持續 2.5 秒的感電區域（半徑 2.8 格持續電擊）' },
+    a: { id: 'a', name: '高壓連鎖', shortName: '連鎖', icon: '⚡', color: '#fbbf24', slotColor: '#fbbf24', tag: '廣域彈跳', desc: '電弧彈跳目標 +3 名、距離 +1.5 格，並掛上 3 秒感電易傷（受雷電傷害 +20%）' },
+    b: { id: 'b', name: '磁暴電場', shortName: '電場', icon: '🌀', color: '#38bdf8', slotColor: '#38bdf8', tag: '持續電域', desc: '主目標傷害 +25%，每次放電在目標腳下留存 2.5 秒高壓電場持續電擊周圍敵人' },
+    c: { id: 'c', name: '蓄能雷柱', shortName: '雷柱', icon: '🌩️', color: '#a855f7', slotColor: '#a855f7', tag: '必暴重擊', desc: '每 3.8 秒蓄滿降下巨型雷柱重創最高血量目標（必暴擊＋暈眩 1.0 秒＋周圍敵人感電）' },
+    d: { id: 'd', name: '電磁脈衝塔', shortName: 'EMP', icon: '📡', color: '#ef4444', slotColor: '#ef4444', tag: '破盾沉默', desc: '釋放環形 EMP 震波震碎敵人護盾、對飛行怪施加強力減速並短暫沉默 2.0 秒' },
   },
   sky_cannon: {
-    a: { id: 'a', name: '集束轟炸', shortName: '集束', icon: '☄️', color: '#fb923c', tag: '地毯轟炸', desc: '主砲落地後分裂出 3 枚子彈頭落向周圍（各 45% 傷害、半徑 2.0 格），覆蓋整片戰場' },
-    b: { id: 'b', name: '軌道精準', shortName: '軌道', icon: '🛰️', color: '#38bdf8', tag: '極速破甲', desc: '砲彈飛行時間縮短 45%，對飛行怪與 Boss 傷害額外 +40%，命中附帶 3 秒破甲（+20% 易傷）' },
+    a: { id: 'a', name: '集束轟炸', shortName: '集束', icon: '☄️', color: '#fbbf24', slotColor: '#fbbf24', tag: '地毯轟炸', desc: '主砲落地後分裂 3 枚子彈頭大範圍覆蓋轟炸（各 45% 傷害、半徑 2.0 格）' },
+    b: { id: 'b', name: '軌道精準', shortName: '軌道', icon: '🛰️', color: '#38bdf8', slotColor: '#38bdf8', tag: '極速破甲', desc: '砲彈飛行時間縮短 45%，對飛行怪與 Boss 傷害 +40% 並附帶 3 秒破甲（+20% 易傷）' },
+    c: { id: 'c', name: '生化酸雨彈', shortName: '酸雨', icon: '🧪', color: '#a855f7', slotColor: '#a855f7', tag: '腐蝕酸池', desc: '砲彈落地形成 5 秒腐蝕酸池，持續對範圍敵人扣血並施加破甲易傷' },
+    d: { id: 'd', name: '補給軌道砲', shortName: '空投艙', icon: '📦', color: '#ef4444', slotColor: '#ef4444', tag: '迷你機槍', desc: '落地爆炸後就地展開 7 秒「迷你自動機槍艙」掃射附近敵人（每座天空砲上限 2 座）' },
   },
   flamethrower: {
-    a: { id: 'a', name: '爆燃推力', shortName: '推力', icon: '💨', color: '#fb923c', tag: '熱浪擊退', desc: '每 1.5 秒以熱浪將普通地面敵人擊退 0.55 格（極易觸發地刺穿刺組合），燃燒時間 +1.5 秒' },
-    b: { id: 'b', name: '煉獄焦土', shortName: '焦土', icon: '🌋', color: '#ef4444', tag: '火海持續', desc: '射程 +1.8 格、扇形擴大 25%，每第 4 次噴射在目標腳下點燃持續 3.0 秒的焦土火海' },
+    a: { id: 'a', name: '爆燃推力', shortName: '推力', icon: '💨', color: '#fbbf24', slotColor: '#fbbf24', tag: '熱浪擊退', desc: '週期性熱浪將普通地面怪擊退 0.55 格並減速，同時延長燃燒時間 +1.5 秒' },
+    b: { id: 'b', name: '煉獄焦土', shortName: '焦土', icon: '🌋', color: '#38bdf8', slotColor: '#38bdf8', tag: '火海持續', desc: '擴大射程 +1.8 格與扇形 25%，每第 4 次噴射在目標腳下點燃持續 3.0 秒的焦土火海' },
+    c: { id: 'c', name: '藍焰熔爐', shortName: '藍焰', icon: '🔵', color: '#a855f7', slotColor: '#a855f7', tag: '高溫融甲', desc: '窄束遠距藍白高溫噴流，持續融甲（+22% 易傷）並對護盾造成雙倍傷害' },
+    d: { id: 'd', name: '引爆火油槍', shortName: '火油', icon: '🛢️', color: '#ef4444', slotColor: '#ef4444', tag: '疊層引爆', desc: '前 3 次噴射塗抹火油施加緩速與油層，第 4 次噴射引爆範圍內所有沾油敵人造成疊層巨爆' },
   },
   charm: {
-    a: { id: 'a', name: '狂亂支配', shortName: '狂亂', icon: '😈', color: '#f472b6', tag: '強化叛徒', desc: '魅惑時間 +2.0 秒，被魅惑敵人攻速 +35% 且傷害 +40%；對 Boss 改為 4 倍精神傷害' },
-    b: { id: 'b', name: '心靈震盪', shortName: '震盪', icon: '🔮', color: '#c084fc', tag: '群體易傷', desc: '命中時釋放半徑 3.5 格心靈衝擊波，範圍敵人減速 2.0 秒並附加 3.5 秒易傷（受全傷害 +20%）' },
+    a: { id: 'a', name: '狂亂支配', shortName: '狂亂', icon: '😈', color: '#fbbf24', slotColor: '#fbbf24', tag: '狂暴叛軍', desc: '魅惑時間 +2.0 秒、叛軍攻速 +35% 且傷害 +40%；對 Boss 改為 4 倍精神傷害' },
+    b: { id: 'b', name: '心靈震盪', shortName: '震盪', icon: '🔮', color: '#38bdf8', slotColor: '#38bdf8', tag: '群體易傷', desc: '命中釋放半徑 3.5 格心靈衝擊波，範圍敵人減速 2.0 秒並附加 3.5 秒全傷害易傷 +20%' },
+    c: { id: 'c', name: '恐懼尖塔', shortName: '恐懼', icon: '👻', color: '#a855f7', slotColor: '#a855f7', tag: '逆行恐懼', desc: '取消魅惑互打，改施加「恐懼」使普通敵人沿路徑往回狂奔 1.8 秒（結束後 6 秒免疫恐懼）' },
+    d: { id: 'd', name: '傀儡複製體', shortName: '幻影', icon: '🎭', color: '#ef4444', slotColor: '#ef4444', tag: '亡魂召喚', desc: '對目標掛上 5 秒魂印，敵人期間死亡時原地誕生 1 隻紫色幻影替我方作戰 6 秒（每塔上限 3 隻）' },
   },
   miner: {
-    a: { id: 'a', name: '深層鑽探', shortName: '鑽探', icon: '⛏️', color: '#fbbf24', tag: '高產金幣', desc: '採礦產金量 +45%、冷卻縮短 18%，金礦鄰近連線範圍擴大至 3.5 格' },
-    b: { id: 'b', name: '建材精煉', shortName: '建材', icon: '🧱', color: '#38bdf8', tag: '穩定建材', desc: '金礦旁採礦掉地板建材機率升至 80% 且改為 +2 塊，無金礦時也有 25% 機率產出 +1 塊地板' },
+    a: { id: 'a', name: '深層鑽探', shortName: '鑽探', icon: '⛏️', color: '#fbbf24', slotColor: '#fbbf24', tag: '高產金幣', desc: '採礦產金量 +45%、冷卻縮短 18%，金礦鄰近連線範圍擴大至 3.5 格' },
+    b: { id: 'b', name: '建材精煉', shortName: '建材', icon: '🧱', color: '#38bdf8', slotColor: '#38bdf8', tag: '穩定地板', desc: '金礦旁 80% 機率產出 +2 塊地板，無金礦時也有 25% 機率產出 +1 塊地板' },
+    c: { id: 'c', name: '賞金雷射鑽', shortName: '雷射鑽', icon: '💎', color: '#a855f7', slotColor: '#a855f7', tag: '採礦兼輸出', desc: '被動產金略降，改在戰鬥中主動發射雷射切割敵人並依傷害噴出額外金幣' },
+    d: { id: 'd', name: '淘金賭場', shortName: '賭場', icon: '🎰', color: '#ef4444', slotColor: '#ef4444', tag: '波末大獎', desc: '每波結束進行幸運開礦，有機率觸發 2.5× 暴富金幣大獎、額外地板建材或裝備碎片' },
   },
   summoner: {
-    a: { id: 'a', name: '聖光軍團', shortName: '聖光', icon: '🛡️', color: '#60a5fa', tag: '重裝坦線', desc: '盟友最大血量 +45%、推進速度 +15%，聖騎士每第 3 刀釋放聖光震波減速周圍敵人' },
-    b: { id: 'b', name: '狂風先鋒', shortName: '先鋒', icon: '⚔️', color: '#f43f5e', tag: '極速推進', desc: '召喚冷卻縮短 30%、盟友傷害 +30%、攻速 +20%，快速壓境反推怪物潮' },
+    a: { id: 'a', name: '聖光軍團', shortName: '聖光', icon: '🛡️', color: '#fbbf24', slotColor: '#fbbf24', tag: '重裝坦線', desc: '高血聖騎士（血量 +45%、推進 +15%），每第 3 刀釋放聖光緩速震波' },
+    b: { id: 'b', name: '狂風先鋒', shortName: '先鋒', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '快攻人海', desc: '召喚冷卻縮短 30%、盟友傷害 +30% 且攻速 +20%，高速人海壓境' },
+    c: { id: 'c', name: '秘法弓法團', shortName: '弓法', icon: '🏹', color: '#a855f7', slotColor: '#a855f7', tag: '遠程對空', desc: '召喚遠程秘法弓手／法師盟友，拉開安全距離齊射且可攻擊空中飛行怪' },
+    d: { id: 'd', name: '方塊巨像', shortName: '巨像', icon: '🗿', color: '#ef4444', slotColor: '#ef4444', tag: '巨型重擊', desc: '上限改為 1 隻，召喚 2 倍體型高血量符文方塊巨像，每次攻擊造成大範圍震地重擊' },
   },
 };
 
+export const TOWER_BRANCH_MILESTONES = {
+  mg: {
+    c: { stat: 'kills', target: 150, altStat: 'builds', altTarget: 10, label: '機槍塔累計擊殺 150 隻敵人（或建造 10 次）' },
+    d: { stat: 'branchPicks', target: 12, altStat: 'kills', altTarget: 400, label: '機槍塔累計選擇分支 12 次（或擊殺 400 隻敵人）' },
+  },
+  ice: {
+    c: { stat: 'slows', target: 200, label: '寒冰塔累計減速／凍結 200 次' },
+    d: { stat: 'hits', target: 450, label: '寒冰塔累計參與擊殺／命中 450 次' },
+  },
+  cannon: {
+    c: { stat: 'damage', target: 40000, altStat: 'builds', altTarget: 10, label: '加農砲累計造成 40,000 傷害（或建造 10 次）' },
+    d: { stat: 'kills', target: 400, label: '加農砲累計擊殺 400 名敵人' },
+  },
+  barracks: {
+    c: { stat: 'damage', target: 25000, altStat: 'builds', altTarget: 10, label: '士兵塔累計承傷／攻擊 25,000（或建造 10 次）' },
+    d: { stat: 'kills', target: 250, label: '士兵塔累計重生／擊殺 250 次' },
+  },
+  spikes: {
+    c: { stat: 'hits', target: 350, label: '地刺累計刺傷 350 次' },
+    d: { stat: 'kills', target: 250, label: '地刺累計參與擊殺 250 次' },
+  },
+  sniper: {
+    c: { stat: 'crits', target: 120, label: '狙擊雷射塔累計暴擊 120 次' },
+    d: { stat: 'eliteKills', target: 30, label: '狙擊雷射塔累計擊殺精英或 Boss 30 隻' },
+  },
+  aura: {
+    c: { stat: 'waves', target: 25, label: '光環輔助塔累計覆蓋 25 波' },
+    d: { stat: 'auraKills', target: 600, label: '光環內友塔累計擊殺 600 名敵人' },
+  },
+  tesla: {
+    c: { stat: 'chains', target: 600, label: '磁暴雷電塔累計電弧彈跳 600 次' },
+    d: { stat: 'kills', target: 350, label: '磁暴雷電塔累計擊殺 350 名敵人' },
+  },
+  sky_cannon: {
+    c: { stat: 'hits', target: 300, label: '天空砲累計命中 300 次' },
+    d: { stat: 'airBossKills', target: 80, label: '天空砲累計擊殺飛行怪或 Boss 80 隻' },
+  },
+  flamethrower: {
+    c: { stat: 'burns', target: 350, label: '噴火槍累計點燃 350 次' },
+    d: { stat: 'burnDamage', target: 35000, label: '噴火槍累計燃燒傷害 35,000' },
+  },
+  charm: {
+    c: { stat: 'charms', target: 120, label: '迷惑塔累計魅惑 120 次' },
+    d: { stat: 'kills', target: 300, label: '迷惑塔累計干擾／擊殺 300 次' },
+  },
+  miner: {
+    c: { stat: 'gold', target: 5000, label: '挖礦塔累計產出 5,000G' },
+    d: { stat: 'floors', target: 40, altStat: 'gold', altTarget: 15000, label: '挖礦塔累計產出 40 地板（或 15,000G）' },
+  },
+  summoner: {
+    c: { stat: 'summons', target: 100, label: '召喚塔累計召喚 100 隻盟友' },
+    d: { stat: 'kills', target: 250, label: '召喚盟友累計擊殺 250 名敵人' },
+  },
+};
+
+export const TOWER_BRANCH_STAT_KEYS = [
+  'builds', 'branchPicks', 'kills', 'damage', 'hits', 'slows', 'crits',
+  'eliteKills', 'waves', 'auraKills', 'chains', 'airBossKills', 'burns',
+  'burnDamage', 'charms', 'gold', 'floors', 'summons',
+];
+
 export function getTowerBranchDef(towerType, branch) {
-  if (!branch || (branch !== 'a' && branch !== 'b')) return null;
+  if (!branch || !TOWER_BRANCH_IDS.includes(branch)) return null;
   const b = TOWER_BRANCHES[towerType];
   return b ? b[branch] || null : null;
+}
+
+export function normalizeTowerBranchStats(raw) {
+  const out = {};
+  const src = raw && typeof raw === 'object' ? raw : {};
+  for (const tk of LOADOUT_TOWERS) {
+    const s = src[tk] && typeof src[tk] === 'object' ? src[tk] : {};
+    const entry = {};
+    for (const k of TOWER_BRANCH_STAT_KEYS) {
+      const v = Math.max(0, Math.floor(Number(s[k]) || 0));
+      if (v > 0) entry[k] = v;
+    }
+    out[tk] = entry;
+  }
+  return out;
+}
+
+export function getTowerBranchMilestoneProgress(towerType, branch, stats) {
+  if (branch === 'a' || branch === 'b') {
+    return { met: true, current: 1, target: 1, pct: 100, label: '預設免費解鎖' };
+  }
+  const ms = TOWER_BRANCH_MILESTONES[towerType] && TOWER_BRANCH_MILESTONES[towerType][branch];
+  if (!ms) return { met: true, current: 1, target: 1, pct: 100, label: '' };
+  const s = (stats && stats[towerType]) || {};
+  const cur1 = Math.max(0, Math.floor(Number(s[ms.stat]) || 0));
+  const tgt1 = Math.max(1, ms.target);
+  const pct1 = Math.min(100, Math.round((cur1 / tgt1) * 100));
+  const met1 = cur1 >= tgt1;
+  if (ms.altStat && ms.altTarget) {
+    const cur2 = Math.max(0, Math.floor(Number(s[ms.altStat]) || 0));
+    const tgt2 = Math.max(1, ms.altTarget);
+    const pct2 = Math.min(100, Math.round((cur2 / tgt2) * 100));
+    const met2 = cur2 >= tgt2;
+    const useAlt = !met1 && (met2 || pct2 > pct1);
+    return {
+      met: met1 || met2,
+      current: useAlt ? cur2 : cur1,
+      target: useAlt ? tgt2 : tgt1,
+      pct: Math.max(pct1, pct2),
+      primaryCurrent: cur1, primaryTarget: tgt1,
+      altCurrent: cur2, altTarget: tgt2,
+      label: ms.label,
+    };
+  }
+  return { met: met1, current: cur1, target: tgt1, pct: pct1, label: ms.label };
+}
+
+export function normalizeTowerBranchUnlocked(raw, stats = null) {
+  const out = {};
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const st = stats ? normalizeTowerBranchStats(stats) : null;
+  for (const tk of LOADOUT_TOWERS) {
+    const set = new Set(['a', 'b']);
+    if (Array.isArray(src[tk])) {
+      for (const b of src[tk]) if (TOWER_BRANCH_IDS.includes(b)) set.add(b);
+    }
+    if (st) {
+      for (const b of ['c', 'd']) {
+        if (getTowerBranchMilestoneProgress(tk, b, st).met) set.add(b);
+      }
+    }
+    out[tk] = TOWER_BRANCH_IDS.filter((b) => set.has(b));
+  }
+  return out;
+}
+
+export function normalizeTowerBranchLoadout(raw, unlocked = null) {
+  const out = {};
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const unl = normalizeTowerBranchUnlocked(unlocked);
+  for (const tk of LOADOUT_TOWERS) {
+    const avail = unl[tk] || ['a', 'b'];
+    const picked = [];
+    if (Array.isArray(src[tk])) {
+      for (const b of src[tk]) {
+        if (avail.includes(b) && !picked.includes(b) && picked.length < 2) picked.push(b);
+      }
+    }
+    for (const fallback of avail) {
+      if (picked.length >= 2) break;
+      if (!picked.includes(fallback)) picked.push(fallback);
+    }
+    out[tk] = picked;
+  }
+  return out;
 }
 
 // ---------- 防禦塔組合效果（兩座塔配合觸發額外聯動） ----------

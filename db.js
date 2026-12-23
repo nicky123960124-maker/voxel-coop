@@ -7,6 +7,7 @@ import {
   refundRemovedPlayerTowerTech, makeStarterTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped,
   normalizeClearedStages, normalizeSupplyBuffs, normalizeAppearance,
+  normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout,
 } from './shared/world.js';
 import {
   normalizeCareerStats, normalizeAchievements, normalizeMastery,
@@ -72,7 +73,10 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS claimed_level_milestones JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS tower_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS class_progress JSONB NOT NULL DEFAULT '{}'::jsonb,
-        ADD COLUMN IF NOT EXISTS red_diamonds INTEGER NOT NULL DEFAULT 0`);
+        ADD COLUMN IF NOT EXISTS red_diamonds INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS tower_branch_stats JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS tower_branch_unlocked JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS tower_branch_loadout JSONB NOT NULL DEFAULT '{}'::jsonb`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -158,6 +162,9 @@ function rowToProfile(r) {
     claimedLevelMilestones: normalizeClaimedMilestones(parseJsonField(r.claimed_level_milestones, [])),
     towerMeta: normalizeTowerMeta(parseJsonField(r.tower_meta, {}), normalizeMastery(parseJsonField(r.mastery, {}))),
     classProgress: normalizeClassProgress(parseJsonField(r.class_progress, {})),
+    towerBranchStats: normalizeTowerBranchStats(parseJsonField(r.tower_branch_stats, {})),
+    towerBranchUnlocked: normalizeTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {})),
+    towerBranchLoadout: normalizeTowerBranchLoadout(parseJsonField(r.tower_branch_loadout, {}), normalizeTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {}))),
   };
 }
 
@@ -207,8 +214,14 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined }) {
   const hasRed = redDiamonds !== undefined && redDiamonds !== null;
+  const hasTbs = towerBranchStats !== undefined && towerBranchStats !== null && typeof towerBranchStats === 'object';
+  const hasTbu = towerBranchUnlocked !== undefined && towerBranchUnlocked !== null && typeof towerBranchUnlocked === 'object';
+  const hasTbl = towerBranchLoadout !== undefined && towerBranchLoadout !== null && typeof towerBranchLoadout === 'object';
+  const normTbs = hasTbs ? normalizeTowerBranchStats(towerBranchStats) : null;
+  const normTbu = hasTbu ? normalizeTowerBranchUnlocked(towerBranchUnlocked, normTbs) : (hasTbs ? normalizeTowerBranchUnlocked({}, normTbs) : null);
+  const normTbl = hasTbl ? normalizeTowerBranchLoadout(towerBranchLoadout, normTbu) : null;
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
@@ -243,6 +256,9 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         tower_meta = CASE WHEN $31::boolean THEN $32::jsonb ELSE tower_meta END,
         class_progress = CASE WHEN $33::boolean THEN $34::jsonb ELSE class_progress END,
         red_diamonds = CASE WHEN $35::boolean THEN $36::integer ELSE red_diamonds END,
+        tower_branch_stats = CASE WHEN $37::boolean THEN $38::jsonb ELSE tower_branch_stats END,
+        tower_branch_unlocked = CASE WHEN $39::boolean THEN $40::jsonb ELSE tower_branch_unlocked END,
+        tower_branch_loadout = CASE WHEN $41::boolean THEN $42::jsonb ELSE tower_branch_loadout END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -263,6 +279,9 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasTm, JSON.stringify(hasTm ? normalizeTowerMeta(towerMeta) : {}),
         hasCp, JSON.stringify(hasCp ? normalizeClassProgress(classProgress) : {}),
         hasRed, hasRed ? Math.max(0, Math.round(redDiamonds)) : 0,
+        hasTbs, JSON.stringify(normTbs || {}),
+        hasTbu, JSON.stringify(normTbu || {}),
+        hasTbl, JSON.stringify(normTbl || {}),
       ]);
     return;
   }
@@ -287,6 +306,9 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasTm) r.tower_meta = normalizeTowerMeta(towerMeta);
   if (hasCp) r.class_progress = normalizeClassProgress(classProgress);
   if (hasRed) r.red_diamonds = Math.max(0, Math.round(redDiamonds));
+  if (hasTbs) r.tower_branch_stats = normTbs;
+  if (hasTbu) r.tower_branch_unlocked = normalizeTowerBranchUnlocked(towerBranchUnlocked, r.tower_branch_stats);
+  if (hasTbl) r.tower_branch_loadout = normalizeTowerBranchLoadout(towerBranchLoadout, r.tower_branch_unlocked);
   await saveJson();
 }
 

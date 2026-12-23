@@ -40,6 +40,7 @@ import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob
 import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
 import { hasVoxelTurret, createVoxelTurretInstance, VOXEL_AIM_TYPES } from '/voxel-turrets.js';
+import { createVoxelVfxSystem, VFX_SUPPORTED_TYPES } from '/voxel-vfx.js';
 let stageIntro = null;
 
 // ---------------- DOM ----------------
@@ -58,6 +59,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
+const voxelVfx = createVoxelVfxSystem(THREE, scene); // 20261224c 體素攻擊特效引擎
+window.__voxelVfx = voxelVfx;
 scene.background = new THREE.Color(0xd8f1fb);
 scene.fog = new THREE.Fog(0xd3ecf7, 95, 250);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 400);
@@ -2740,7 +2743,7 @@ function makeSoldier(s) {
   g.rotation.y = s.yaw || 0;
   scene.add(g);
   return {
-    id: s.id, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, level: s.level || 1,
+    id: s.id, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, level: s.level || 1, towerId: s.towerId,
     visualKey: soldierVisualKey(s),
     group: g, target: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw || 0,
     bar, fill, swordArm: built.swordArm, offArm: built.offArm, legL: built.legL, legR: built.legR, auraRing: built.auraRing,
@@ -2836,6 +2839,7 @@ function syncSoldiers(list) {
     }
     sv.target.set(s.x, s.y, s.z);
     sv.yaw = s.yaw || 0;
+    if (s.towerId !== undefined) sv.towerId = s.towerId;
     const ratio = Math.max(0, Math.min(1, s.maxHp > 0 ? s.hp / s.maxHp : 1));
     sv.fill.scale.x = Math.max(0.001, ratio);
     sv.fill.position.x = -(1 - ratio) * 0.37;
@@ -6569,7 +6573,7 @@ function handle(m) {
       srSig = ''; updateStageResult();
       break;
     }
-    case 'hub_returned': { closeWaveDraftModal();
+    case 'hub_returned': { voxelVfx.clear(); closeWaveDraftModal();
       if (stageIntro && stageIntro.isActive()) stageIntro.abort();
       freePathTiles.clear(); freePathOrder = []; freePathHidden.clear(); pathRevealState = 'idle';
       clearRandomEventUi();
@@ -6678,8 +6682,12 @@ function handle(m) {
       audio.playSfx('minerExtract', { boosted: !!m.boosted, floor: (m.floorBonus || 0) > 0 });
       if (m.ownerId === me.id && m.ownerGold !== undefined) { me.gold = m.ownerGold; updateGoldUI(); }
       floatText('⛏️ +' + m.gold + 'G' + (m.boosted ? ' (金礦×2)' : ''), m.x, (m.y || FLOOR_Y) + 3.4, m.z, '#fde047');
-      burst(m.x, (m.y || FLOOR_Y) + 2.8, m.z, 0xfacc15, m.boosted ? 8 : 5, 3.0);
-      if (m.ore) burst(m.ore.x, FLOOR_Y + 0.9, m.ore.z, 0xfde047, 6, 2.8);
+      { // 20261224c 挖礦塔產金／建材：新版體素運作特效取代舊爆點
+        const mtv = towerViews.get(m.towerId);
+        const mgy = mtv ? mtv.group.position.y : (m.y || FLOOR_Y);
+        const oreTo = m.ore ? { x: m.ore.x, y: FLOOR_Y + 0.75, z: m.ore.z } : null;
+        spawnAuxTowerVfx('miner', mtv, { x: m.x, y: mgy, z: m.z }, oreTo, { branch: (mtv && mtv.branch) || null });
+      }
       if (m.floorBonus > 0) {
         if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(m.floorBonus || 0); }
         floatText('🧱 +' + m.floorBonus + ' 地板', m.x, (m.y || FLOOR_Y) + 3.9, m.z, '#38bdf8');
@@ -6688,8 +6696,15 @@ function handle(m) {
     }
     case 'ally_summoned': {
       audio.playSfx('allySummon', { tier: m.tier || 'vanguard' });
-      const col = m.tier === 'paladin' ? 0xfde047 : m.tier === 'blademaster' ? 0x38bdf8 : 0x60a5fa;
-      spawnSoldierEvolveRing(m.x, m.y || FLOOR_Y, m.z, col);
+      const stv = towerViews.get(m.towerId);
+      if (stv) { // 20261224c 召喚塔出兵：新版體素召喚特效取代舊圓環
+        const tp = stv.group.position;
+        const sx = m.x, sz = m.z;
+        spawnAuxTowerVfx('summoner', stv, { x: tp.x, y: tp.y, z: tp.z }, { x: sx, y: (m.y || FLOOR_Y) + 0.7, z: sz }, { branch: m.branch || stv.branch || null, dir: { x: sx - tp.x, z: sz - tp.z } });
+      } else {
+        const col = m.tier === 'paladin' ? 0xfde047 : m.tier === 'blademaster' ? 0x38bdf8 : 0x60a5fa;
+        spawnSoldierEvolveRing(m.x, m.y || FLOOR_Y, m.z, col);
+      }
       break;
     }
     case 'melee': {
@@ -6766,6 +6781,7 @@ function handle(m) {
       break;
     }
     case 'game_over': {
+      voxelVfx.clear();
       gs.over = true; audio.setMode('peace'); audio.setBossBgm(null);
       applyGame(m);
       setBuildMode(false);
@@ -6793,7 +6809,7 @@ function handle(m) {
       openLobby({ fromGame: true, postGame: true, tab: 'tech', banner });
       break;
     }
-    case 'game_restart': myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false); {
+    case 'game_restart': voxelVfx.clear(); myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false); {
       gs.over = false;
       $('gameover').classList.add('hidden');
       clearAllMinerBeams();
@@ -7096,63 +7112,107 @@ function spawnSkyOrbitalImpact(x, y, z, splash, branch, sub = false) {
   if (!sub) voxelBurst(x, gy + 0.4, z, 0x64748b, 6);
 }
 
+// 20261224c 全部 13 座塔 × 5 型態的體素攻擊／運作特效統一由此觸發
+function vfxGroundY(tv, fallback) {
+  if (tv && tv.group) return tv.group.position.y;
+  return Number.isFinite(fallback) ? fallback : FLOOR_Y;
+}
+function vfxTowerTopY(tv) {
+  if (!tv || !tv.group) return undefined;
+  tv.group.updateMatrixWorld(true);
+  _vfxBox.setFromObject(tv.group);
+  return Number.isFinite(_vfxBox.max.y) ? _vfxBox.max.y : undefined;
+}
+const _vfxBox = new THREE.Box3();
+function nearbyTowerPoints(tv, radius, n, excludeTypes) {
+  const out = [];
+  if (!tv) return out;
+  const p = tv.group.position;
+  const arr = [];
+  for (const [id, o] of towerViews) {
+    if (o === tv || (excludeTypes && excludeTypes.includes(o.type))) continue;
+    const d = Math.hypot(o.group.position.x - p.x, o.group.position.z - p.z);
+    if (d <= radius) arr.push({ d, o });
+  }
+  arr.sort((a, b) => a.d - b.d);
+  for (const it of arr.slice(0, n)) out.push({ x: it.o.group.position.x, y: it.o.group.position.y + 1.6, z: it.o.group.position.z });
+  return out;
+}
+function spawnAuxTowerVfx(type, tv, from, to, extra = {}) {
+  const branch = extra.branch !== undefined ? extra.branch : (tv && tv.branch) || null;
+  const gy = vfxGroundY(tv, from.y);
+  return voxelVfx.spawnTowerAttack({
+    type, branch, from, to: to || undefined,
+    groundY: gy, topY: vfxTowerTopY(tv), dir: extra.dir, targets: extra.targets,
+  });
+}
 function handleTowerShot(m) {
   audio.playSfx('towerShot', { towerType: m.towerType, branch: m.branch, pos: m.from, listener: camera.position });
   const tv = towerViews.get(m.towerId);
   if (tv && tv.glbModel) triggerGlbRecoil(tv);
   const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
+  const br = m.branch || (tv && tv.branch) || null;
+  if (m.towerType === 'spikes' && tv) tv.spikePop = 1.0; // 保留地刺本體彈出動畫
   if (m.towerType === 'spikes') {
-    if (tv) tv.spikePop = 1.0;
-    burst(m.from.x, m.from.y + 0.3, m.from.z, 0xe2e8f0, 5, 3.0);
-  } else if (m.towerType === 'ice') {
-    tracer(from, m.to, 0x80deea, 0.14, 0.22);
-    burst(from.x, from.y, from.z, 0xb2ebf2, 3, 1.5);
-    burst(m.to.x, m.to.y, m.to.z, 0xb2ebf2, 6, 2.8);
-    shockRing(m.to.x, m.to.y + 0.15, m.to.z, 0x7dd3fc, 0.25, 1.6, 0.26);
-  } else if (m.towerType === 'sniper') {
-    sniperBeamFx(from, m.to);
-  } else if (m.towerType === 'tesla') {
-    tracer(from, m.to, 0x22d3ee, 0.12, 0.18);
-    const mid = { x: (from.x + m.to.x) / 2 + (Math.random() - 0.5) * 0.8, y: (from.y + m.to.y) / 2 + 0.5, z: (from.z + m.to.z) / 2 + (Math.random() - 0.5) * 0.8 };
-    tracer(from, mid, 0xecfeff, 0.05, 0.14); tracer(mid, m.to, 0xecfeff, 0.05, 0.14);
-    burst(m.to.x, m.to.y, m.to.z, 0x67e8f9, 5, 3.0);
-  } else if (m.towerType === 'sky_cannon') {
-    const launchCol = m.branch === 'a' ? 0xf97316 : m.branch === 'b' ? 0x67e8f9 : 0x38bdf8;
-    tracer(from, { x: from.x, y: from.y + 13, z: from.z }, launchCol, 0.22, 0.22);
-    tracer(from, { x: from.x, y: from.y + 13, z: from.z }, 0xffffff, 0.08, 0.16);
-    shockRing(from.x, from.y + 0.1, from.z, launchCol, 0.3, 1.6, 0.26);
-    burst(from.x, from.y + 0.4, from.z, launchCol, 6, 3.6);
-    spawnSkyTargetLock(m.to.x, m.to.y, m.to.z, m.splash || 3.4, m.fly || 0.65, m.branch || (tv && tv.branch) || null);
-  } else if (m.towerType === 'flamethrower') {
-    const dx = m.to.x - from.x, dz = m.to.z - from.z, dist = Math.hypot(dx, dz) || 1;
-    for (let i = 1; i <= 4; i++) {
-      const k = i / 4;
-      const sx = from.x + dx * k + (Math.random() - 0.5) * 0.7 * k;
-      const sz = from.z + dz * k + (Math.random() - 0.5) * 0.7 * k;
-      burst(sx, from.y - 0.25 * k, sz, i % 2 ? 0xf97316 : 0xfef08a, 2, 2.2);
-    }
-    tracer(from, m.to, 0xfb923c, 0.16, 0.11);
-  } else if (m.towerType === 'charm') {
-    tracer(from, m.to, 0xf472b6, 0.16, 0.26);
-    burst(from.x, from.y, from.z, 0xe879f9, 4, 2.2);
-    burst(m.to.x, m.to.y + 0.6, m.to.z, 0xf472b6, 10, 3.6);
-  } else if (m.towerType === 'cannon') {
-    tracer(from, m.to, 0xffab40, 0.22, 0.13);
-    burst(from.x, from.y, from.z, 0xff7043, 4, 2.8);
-    burst(m.to.x, m.to.y, m.to.z, 0xff7043, 9, 6.2);
-    burst(m.to.x, m.to.y, m.to.z, 0x424242, 4, 3.8);
-    shockRing(m.to.x, m.to.y + 0.15, m.to.z, 0xfb923c, 0.35, Math.max(2.0, m.splash || 2.6), 0.32);
-  } else {
-    tracer(from, m.to, 0xffee58, 0.08, 0.08);
-    burst(from.x, from.y, from.z, 0xffd54f, 2, 1.6);
+    spawnAuxTowerVfx('spikes', tv, { x: m.from.x, y: vfxGroundY(tv, m.from.y - 0.1), z: m.from.z }, null, { branch: br });
+    return;
   }
+  if (m.towerType === 'miner') {
+    // 賞金雷射鑽（挖礦 C）戰鬥雷射
+    spawnAuxTowerVfx('miner', tv, { x: (tv ? tv.group.position.x : m.from.x), y: vfxGroundY(tv, m.from.y), z: (tv ? tv.group.position.z : m.from.z) }, m.to, { branch: br || 'c' });
+    return;
+  }
+  if (VFX_SUPPORTED_TYPES.includes(m.towerType)) {
+    const gy = vfxGroundY(tv, Math.min(from.y, m.to.y) - 0.9);
+    let targets;
+    if (m.towerType === 'tesla') {
+      // 連鎖分叉：取主目標附近最近的其他怪當作分叉目標（純視覺）
+      const others = [];
+      for (const mv of mobViews.values()) {
+        const q = mv.group.position;
+        if (Math.hypot(q.x - m.to.x, q.z - m.to.z) < 0.05) continue;
+        const d = Math.hypot(q.x - m.to.x, q.z - m.to.z);
+        if (d <= 4.5) others.push({ d, p: { x: q.x, y: q.y + 0.7, z: q.z } });
+      }
+      if (others.length) { others.sort((a, b) => a.d - b.d); targets = [{ ...m.to }, ...others.slice(0, 2).map((o) => o.p)]; }
+    }
+    voxelVfx.spawnTowerAttack({ type: m.towerType, branch: br, from, to: m.to, splash: m.splash, fly: m.fly, groundY: gy, targets });
+    return;
+  }
+  tracer(from, m.to, 0xffee58, 0.08, 0.08);
+  burst(from.x, from.y, from.z, 0xffd54f, 2, 1.6);
 }
+const _barracksVfxLast = new Map(); // 同一座士兵塔短時間內多名士兵連擊時節流門前集結特效
 function handleSoldierHit(m) {
   const sv = soldierViews.get(m.soldierId);
   if (sv) sv.swing = 1.0;
   const kind = m.kind || (sv && sv.kind) || 'barracks';
   const br = m.branch || (sv && sv.branch) || null;
   const tier = m.tier || (sv && sv.tier) || null;
+  if (kind === 'barracks') {
+    const home = sv && sv.towerId !== undefined ? towerViews.get(sv.towerId) : null;
+    const sp = sv ? sv.group.position : null;
+    const now = performance.now();
+    const key = home ? 't' + sv.towerId : 's' + m.soldierId;
+    if ((now - (_barracksVfxLast.get(key) || -1e9)) >= 220) {
+      _barracksVfxLast.set(key, now);
+      const base = home ? home.group.position : sp;
+      if (base) {
+        const from = { x: base.x, y: base.y, z: base.z };
+        const dx = m.x - from.x, dz = m.z - from.z;
+        spawnAuxTowerVfx('barracks', home, from, { x: m.x, y: m.y, z: m.z }, { branch: br || (home && home.branch) || null, dir: (Math.hypot(dx, dz) > 0.05 ? { x: dx, z: dz } : undefined) });
+        return;
+      }
+    } else if (home || sp) {
+      return; // 節流期間略過舊版爆點，避免疊加
+    }
+  }
+  if (kind === 'summoner' && br === 'c' && sv) {
+    // 召喚 C 秘法弓法團：遠程盟友攻擊 → 秘法箭
+    const sp = sv.group.position;
+    voxelVfx.spawnTowerAttack({ type: 'summoner', branch: 'c', from: { x: sp.x, y: sp.y, z: sp.z }, to: { x: m.x, y: m.y, z: m.z }, groundY: sp.y });
+    return;
+  }
   if (kind === 'barracks' && br === 'a') {
     burst(m.x, m.y, m.z, 0x60a5fa, 6, 3.0);
     burst(m.x, m.y + 0.2, m.z, 0xe0f2fe, 3, 2.2);
@@ -7171,6 +7231,33 @@ function handleSoldierHit(m) {
   } else {
     burst(m.x, m.y, m.z, 0x93c5fd, 4, 2.2);
   }
+}
+// 光環塔／挖礦塔沒有固定開火事件：客戶端以低頻節奏播放「運作中」體素特效
+const _auxAmbientNext = new Map();
+function updateAuxTowerAmbientVfx(dt) {
+  if (hub.phase !== 'combat' || gs.over) {
+    if (_auxAmbientNext.size) _auxAmbientNext.clear();
+    return;
+  }
+  const now = performance.now();
+  for (const [id, tv] of towerViews) {
+    if (tv.type !== 'aura' && tv.type !== 'miner') continue;
+    let next = _auxAmbientNext.get(id);
+    if (next === undefined) { _auxAmbientNext.set(id, now + 600 + Math.random() * 900); continue; }
+    if (now < next) continue;
+    const p = tv.group.position;
+    if (tv.type === 'aura') {
+      _auxAmbientNext.set(id, now + 3200);
+      const allies = nearbyTowerPoints(tv, 7.5, tv.branch === 'd' ? 2 : 1, ['aura']);
+      const to = allies[0] || { x: p.x, y: p.y + 1.6, z: p.z + 3 };
+      voxelVfx.spawnTowerAttack({ type: 'aura', branch: tv.branch || null, from: { x: p.x, y: p.y + 1.4, z: p.z }, to, targets: allies.length >= 2 ? allies : undefined, groundY: p.y });
+    } else {
+      _auxAmbientNext.set(id, now + 2400);
+      if (!tv.mineTarget) continue; // 沒鎖定金礦時不播放鑽探
+      voxelVfx.spawnTowerAttack({ type: 'miner', branch: tv.branch || null, from: { x: p.x, y: p.y, z: p.z }, to: { x: tv.mineTarget.x, y: FLOOR_Y + 0.75, z: tv.mineTarget.z }, groundY: p.y, topY: vfxTowerTopY(tv) });
+    }
+  }
+  if (_auxAmbientNext.size > towerViews.size + 8) for (const id of [..._auxAmbientNext.keys()]) if (!towerViews.has(id)) _auxAmbientNext.delete(id);
 }
 function handleGearFx(m) {
   if (m.kind === 'chain' && m.from && m.to) {
@@ -9171,6 +9258,8 @@ function tick() {
   }
   if (_tileBatchDirty) rebuildTileInstanced();
   if (spawnerFxRings.length) updateSpawnerFxRings(dt);
+  voxelVfx.update(dt);
+  updateAuxTowerAmbientVfx(dt);
   if (stageIntro && stageIntro.isActive()) stageIntro.update(dt);
   if (me.id) {
     updateLocal(dt);

@@ -778,7 +778,7 @@ const SFX = {
 };
 // ---------------- 20261223y ElevenLabs 錄音音效（public/sfx/*.mp3）----------------
 // 非同步預載並解碼成 AudioBuffer；尚未載完或載入失敗時，自動退回上面的程式合成音，絕不阻塞開局或拋錯。
-const SAMPLE_VER = '20261223y';
+const SAMPLE_VER = '20261223z';
 // file, gain（各音效相對音量）, gap（同類最短間隔 ms）, max（同類同時播放上限）, jitter（是否微幅隨機音高）
 const SAMPLES = {
   tower_bow:     { gain: 0.55, gap: 70, max: 3, jitter: true },
@@ -798,6 +798,37 @@ const SAMPLES = {
   draft_open:    { gain: 0.80, gap: 300, max: 1 },
   draft_pick:    { gain: 0.80, gap: 150, max: 1 },
   seed_go:       { gain: 0.85, gap: 500, max: 1 },
+  // ---- 20261223z 補齊其餘事件（30 支）----
+  gun_rifle:       { gain: 0.55, gap: 45, max: 3, jitter: true },
+  gun_shotgun:     { gain: 0.70, gap: 80, max: 3, jitter: true },
+  gun_sniper:      { gain: 0.70, gap: 100, max: 2, jitter: true },
+  gun_reload:      { gain: 0.55, gap: 200, max: 1 },
+  melee_swing:     { gain: 0.60, gap: 70, max: 3, jitter: true },
+  headshot_ding:   { gain: 0.60, gap: 75, max: 2, jitter: true },
+  skill_sword:     { gain: 0.70, gap: 90, max: 2, jitter: true },
+  skill_shield:    { gain: 0.70, gap: 120, max: 2, jitter: true },
+  skill_engineer:  { gain: 0.60, gap: 120, max: 2, jitter: true },
+  player_hurt:     { gain: 0.70, gap: 120, max: 2, jitter: true },
+  core_alarm:      { gain: 0.80, gap: 120, max: 2 },
+  place_tile:      { gain: 0.60, gap: 60, max: 3, jitter: true },
+  plant_seed:      { gain: 0.65, gap: 90, max: 2, jitter: true },
+  harvest_burst:   { gain: 0.75, gap: 90, max: 2 },
+  ore_break:       { gain: 0.60, gap: 90, max: 3, jitter: true },
+  loot_drop:       { gain: 0.55, gap: 90, max: 3, jitter: true },
+  loot_pickup:     { gain: 0.60, gap: 80, max: 3, jitter: true },
+  airdrop_open:    { gain: 0.75, gap: 140, max: 2 },
+  ui_click:        { gain: 0.45, gap: 30, max: 3, jitter: true },
+  ui_error:        { gain: 0.55, gap: 140, max: 1 },
+  skin_equip:      { gain: 0.60, gap: 60, max: 2 },
+  gacha_tick:      { gain: 0.40, gap: 24, max: 3, jitter: true },
+  gacha_win:       { gain: 0.80, gap: 300, max: 1 },
+  level_up:        { gain: 0.80, gap: 150, max: 1 },
+  victory_fanfare: { gain: 0.85, gap: 1000, max: 1 },
+  island_rise:     { gain: 0.80, gap: 300, max: 1 },
+  crystal_beam:    { gain: 0.70, gap: 200, max: 2 },
+  spire_awake:     { gain: 0.80, gap: 300, max: 1 },
+  sky_impact:      { gain: 0.80, gap: 110, max: 2, jitter: true },
+  event_alert:     { gain: 0.75, gap: 180, max: 1 },
 };
 const sampleBuf = {};
 const sampleFailed = {};
@@ -865,6 +896,39 @@ function sampleForSfx(name, o) {
     case 'draftPick': return 'draft_pick';
     case 'seedGo': return 'seed_go';
     case 'bossKill': return 'boss_kill';
+    // 20261223z 其餘事件
+    case 'rifle': return 'gun_rifle';
+    case 'shotgun': return 'gun_shotgun';
+    case 'sniper': return 'gun_sniper';
+    case 'reload': return 'gun_reload';
+    case 'melee': case 'hammerSwing': return 'melee_swing';
+    case 'headshot': return 'headshot_ding';
+    case 'classSword': return 'skill_sword';
+    case 'classShield': return 'skill_shield';
+    case 'classEngineer': case 'allySummon': case 'soldierEvolve': return 'skill_engineer';
+    case 'hurt': return 'player_hurt';
+    case 'coreHit': return 'core_alarm';
+    case 'placeTile': return 'place_tile';
+    case 'plantSeed': case 'cropGrow': return 'plant_seed';
+    case 'harvestBurst': case 'quotaGain': return 'harvest_burst';
+    case 'oreBreak': case 'minerExtract': return 'ore_break';
+    case 'lootDrop': return 'loot_drop';
+    case 'lootPickup': case 'socketCore': case 'hammerBranch': return 'loot_pickup';
+    case 'airdropOpen': case 'lootBurst': case 'lootCharge': return 'airdrop_open';
+    case 'uiClick': case 'preview': case 'pingMarker': return 'ui_click';
+    case 'buildReject': case 'hammerFail': return 'ui_error';
+    case 'skinEquip': case 'customApply': case 'medalEquip': return 'skin_equip';
+    case 'gachaTick': case 'seedCountdown': return 'gacha_tick';
+    case 'gachaWin': return 'gacha_win';
+    case 'levelUp': case 'masteryLevelUp': case 'achieveUnlock': return 'level_up';
+    case 'victory': return 'victory_fanfare';
+    case 'islandRise': case 'stageRiseRumble': case 'stageRiseWater': return 'island_rise';
+    case 'stageCrystalBeam': case 'pathReveal': case 'weatherShift': return 'crystal_beam';
+    case 'skySpireAwake': case 'magmaSpireAwake': case 'magmaSplit': return 'spire_awake';
+    case 'skyImpact': case 'skyLock': return 'sky_impact';
+    case 'eventAlert': case 'earlyWave': return 'event_alert';
+    // 20261223z 寒冰凍結／冬天塔寒潮（game.js 會呼叫 'freeze'，但原本沒有這個合成音，等於靜音）
+    case 'freeze': return 'combo_ice';
     default: return null;
   }
 }
@@ -1011,7 +1075,7 @@ const audio = {
     return true;
   },
   playSfx(name, opts = {}) {
-    if (!SFX[name]) return false;
+    if (!SFX[name] && name !== 'freeze') return false;
     if (!ctx && !ensure()) return false;
     if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }
     const now = performance.now();
@@ -1019,8 +1083,11 @@ const audio = {
     lastPlay[name] = now;
     const sk = sampleForSfx(name, opts);
     if (sk && playSample(sk)) return true;
+    if (!SFX[name]) return false; // freeze 沒有合成音備援：音檔未載入時維持原本的靜音
     try { SFX[name](ctx.currentTime + 0.005, opts || {}); } catch (e) { return false; }
     return true;
   },
+  // 20261223z 測試用：列出每個 SFX 事件對應的錄音音效檔
+  sampleMap() { const m = {}; for (const n of Object.keys(SFX)) m[n] = sampleForSfx(n, {}); m.freeze = sampleForSfx('freeze', {}); return m; },
 };
 export default audio;

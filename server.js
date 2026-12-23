@@ -7707,10 +7707,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
-  const route = ROUTES[url];
+  // 20261223z /sfx/<安全檔名>.mp3 直接對應 public/sfx/，只允許小寫英數與底線，避免漏列或路徑跳脫
+  const sfxm = /^\/sfx\/([a-z0-9_]+\.mp3)$/.exec(url);
+  const route = sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
   fs.readFile(path.join(ROOT, route[0]), (err, data) => {
-    if (err) { res.writeHead(500); res.end('Read error'); return; }
+    if (err) { if (sfxm) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; } res.writeHead(500); res.end('Read error'); return; }
     res.writeHead(200, { 'Content-Type': route[1], 'Cache-Control': 'no-cache' });
     res.end(data);
   });

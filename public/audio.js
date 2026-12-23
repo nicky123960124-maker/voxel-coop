@@ -248,6 +248,42 @@ function scheduler() {
 
 // ---------------- 音效 ----------------
 const SFX = {
+  // 🃏 戰術三選一開卡提示音（v20261223u）：柔和魔法墊底和弦＋三張卡依序「翻開」的清脆亮音（對齊 0/90/180ms 交錯彈入）＋微光尾音
+  draftOpen(t) {
+    // 墊底：上行魔法大和弦（C5 E5 G5），柔和不搶戲
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      tone({ type: 'sine', freq: f, t: t + i * 0.015, dur: 0.55, vol: 0.06, attack: 0.03 });
+    });
+    noise({ t, dur: 0.35, vol: 0.05, filter: 'bandpass', freq: 1800, slideTo: 6500, q: 1.2 });
+    // 三張卡依序翻開：每張一聲短促紙牌「唰」＋一個上揚亮音
+    [1046.5, 1318.51, 1567.98].forEach((f, i) => {
+      const tt = t + 0.06 + i * 0.09;
+      noise({ t: tt, dur: 0.05, vol: 0.07, filter: 'highpass', freq: 3200 });
+      tone({ type: 'triangle', freq: f, t: tt, dur: 0.2, vol: 0.1 });
+      tone({ type: 'sine', freq: f * 2, t: tt + 0.01, dur: 0.14, vol: 0.035 });
+    });
+    // 尾音：高八度微光
+    tone({ type: 'sine', freq: 2093, t: t + 0.33, dur: 0.38, vol: 0.045, slideTo: 2637 });
+  },
+  // 🃏 選中強化卡確認音（v20261223u）：飽滿的強化套用「叮咚」上行＋低頻能量落點；稀有／傳說再疊加更亮的泛音
+  draftPick(t, o) {
+    const rar = (o && o.rarity) || 'common';
+    const lift = rar === 'legendary' ? 1.0 : rar === 'rare' ? 0.5 : 0;
+    tone({ type: 'sine', freq: 150, t, dur: 0.22, vol: 0.22, slideTo: 70 });
+    [659.25, 987.77, 1318.51].forEach((f, i) => {
+      tone({ type: 'triangle', freq: f, t: t + i * 0.055, dur: 0.26, vol: 0.14 });
+      tone({ type: 'sine', freq: f * 2, t: t + i * 0.055, dur: 0.18, vol: 0.04 + lift * 0.02 });
+    });
+    if (rar !== 'common') {
+      [1567.98, 2093, 2637].forEach((f, i) => {
+        tone({ type: 'sine', freq: f, t: t + 0.17 + i * 0.05, dur: 0.3, vol: 0.05 + lift * 0.02 });
+      });
+    }
+    if (rar === 'legendary') {
+      [3136, 3951].forEach((f, i) => tone({ type: 'sine', freq: f, t: t + 0.3 + i * 0.06, dur: 0.36, vol: 0.035 }));
+      noise({ t: t + 0.16, dur: 0.3, vol: 0.04, filter: 'highpass', freq: 6000 });
+    }
+  },
   rifle(t) { noise({ t, dur: 0.09, vol: 0.35, freq: 3500, slideTo: 400 }); tone({ type: 'square', freq: 900, t, dur: 0.07, vol: 0.12, slideTo: 180 }); },
   shotgun(t) { noise({ t, dur: 0.22, vol: 0.5, freq: 2200, slideTo: 150 }); tone({ type: 'sawtooth', freq: 160, t, dur: 0.18, vol: 0.25, slideTo: 50 }); },
   sniper(t) { noise({ t, dur: 0.3, vol: 0.55, freq: 5000, slideTo: 200 }); tone({ type: 'square', freq: 1400, t, dur: 0.25, vol: 0.16, slideTo: 90 }); tone({ type: 'sine', freq: 2200, t: t + 0.05, dur: 0.35, vol: 0.05, slideTo: 1200 }); },

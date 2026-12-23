@@ -3911,28 +3911,55 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 #lootSpotlightModal .spotProgress { position: relative; z-index: 3; }
 
 
-/* 🃏 波末 Roguelike 三選一 & 難度建議標籤（v20261223k） */
+/* 🃏 波末 Roguelike 三選一 & 難度建議標籤（v20261223k）→ v20261223u 肉鴿大字速讀卡 */
 .waveDraftOverlay {
   position: fixed; inset: 0; z-index: 950;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(7, 11, 22, 0.72); backdrop-filter: blur(6px);
+  background: radial-gradient(ellipse at 50% 42%, rgba(30, 41, 79, 0.62), rgba(5, 8, 18, 0.84) 72%);
+  backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px);
   padding: 16px;
+  transition: backdrop-filter 0.3s ease;
 }
 .waveDraftOverlay.hidden { display: none !important; }
+.waveDraftOverlay.wdEnter { animation: wdBackdropIn 0.32s ease-out both; }
+@keyframes wdBackdropIn {
+  from { opacity: 0; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
+  to { opacity: 1; backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
+}
+.waveDraftOverlay:not(.hidden) { backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
 .waveDraftBox {
-  width: min(920px, 94vw);
-  background: linear-gradient(160deg, rgba(17, 24, 39, 0.96), rgba(15, 23, 42, 0.98));
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 18px;
-  padding: 20px 24px 18px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  position: relative;
+  width: min(960px, 95vw);
+  background: linear-gradient(165deg, rgba(20, 27, 46, 0.97), rgba(10, 15, 30, 0.985));
+  border: 1px solid rgba(148, 163, 184, 0.30);
+  border-radius: 22px;
+  padding: 18px 22px 14px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06) inset, 0 0 60px rgba(99, 102, 241, 0.18);
   color: #f8fafc;
+}
+.waveDraftBox::before {
+  content: ''; position: absolute; left: 8%; right: 8%; top: -1px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #a78bfa, #fbbf24, transparent);
+  opacity: 0.9;
+}
+.waveDraftOverlay.wdEnter .waveDraftBox { animation: wdBoxIn 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.15) both; }
+@keyframes wdBoxIn {
+  0% { opacity: 0; transform: scale(0.9) translateY(14px); box-shadow: 0 0 0 rgba(129, 140, 248, 0); }
+  60% { box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), 0 0 90px rgba(129, 140, 248, 0.55); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 .waveDraftHead {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
 }
 .waveDraftTitleRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.waveDraftTitle { font-size: 20px; font-weight: 800; letter-spacing: 0.4px; color: #f8fafc; }
+.waveDraftTitle { font-size: 22px; font-weight: 900; letter-spacing: 0.6px; color: #f8fafc; display: inline-flex; align-items: baseline; gap: 8px; }
+.wdTitleWave { font-size: 15px; font-weight: 800; color: #cbd5e1; letter-spacing: 0.3px; }
+.wdTitleSep { color: #64748b; font-size: 16px; }
+.wdTitleMain {
+  background: linear-gradient(90deg, #fef3c7, #fde047 45%, #fbbf24);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.35));
+}
 .waveDraftBossBadge {
   font-size: 12px; font-weight: 800; color: #1e1b08;
   background: linear-gradient(90deg, #fde047, #f59e0b);
@@ -3940,76 +3967,212 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
   box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
 }
 .waveDraftBossBadge.hidden { display: none; }
-.waveDraftTimerWrap { display: flex; align-items: center; gap: 10px; min-width: 190px; }
-.waveDraftTimerTxt { font-size: 14px; font-weight: 800; color: #fde047; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
-.waveDraftTimerBar { flex: 1; height: 8px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
-.waveDraftTimerFill { height: 100%; width: 100%; background: linear-gradient(90deg, #38bdf8, #fbbf24); border-radius: 999px; transition: width 0.12s linear; }
-.waveDraftSub { margin-top: 6px; font-size: 13px; color: #94a3b8; }
+.waveDraftTimerWrap { display: flex; align-items: center; gap: 10px; min-width: 230px; }
+.waveDraftTimerTxt {
+  font-size: 15px; font-weight: 900; color: #fde047; min-width: 50px; text-align: center; font-variant-numeric: tabular-nums;
+  padding: 2px 8px; border-radius: 999px; background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.35);
+}
+.waveDraftTimerBar { position: relative; flex: 1; height: 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,0.06) inset; }
+.waveDraftTimerFill { height: 100%; width: 100%; background: linear-gradient(90deg, #22d3ee, #a78bfa 55%, #fbbf24); border-radius: 999px; transition: width 0.12s linear; box-shadow: 0 0 10px rgba(56, 189, 248, 0.55); }
+.waveDraftTimerBar.wdUrgent .waveDraftTimerFill { background: linear-gradient(90deg, #fb7185, #ef4444); box-shadow: 0 0 12px rgba(239, 68, 68, 0.7); animation: wdUrgentPulse 0.8s ease-in-out infinite; }
+@keyframes wdUrgentPulse { 50% { filter: brightness(1.35); } }
+.waveDraftSub { margin-top: 5px; font-size: 12.5px; color: #a8b4c8; letter-spacing: 0.2px; }
+.waveDraftSub b { color: #fde047; }
 .waveDraftCards {
-  margin-top: 16px;
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+  margin-top: 14px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
 }
+
+/* ---- 卡片 ---- */
 .waveDraftCard {
-  position: relative;
-  display: flex; flex-direction: column; align-items: flex-start; text-align: left;
-  padding: 16px 16px 14px; border-radius: 14px; cursor: pointer;
-  background: linear-gradient(175deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
-  border: 2px solid var(--wd-c, #60a5fa);
+  --cat: #818cf8; --cat2: #6366f1;
+  --rar: #94a3b8; --rar2: #cbd5e1;
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 0 14px 14px; border-radius: 18px; cursor: pointer;
+  background:
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--cat) 26%, transparent), transparent 62%),
+    linear-gradient(180deg, rgba(30, 41, 59, 0.95), rgba(11, 17, 32, 0.98));
+  border: 2px solid color-mix(in srgb, var(--rar) 75%, transparent);
   color: #f8fafc; font-family: inherit;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
-  min-height: 196px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, filter 0.16s ease;
+  min-height: 372px;
 }
-.waveDraftCard:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45), 0 0 22px color-mix(in srgb, var(--wd-c, #60a5fa) 38%, transparent);
-  background: linear-gradient(175deg, rgba(40, 54, 78, 0.96), rgba(19, 28, 49, 0.98));
-}
+.waveDraftCard.cat-dmg  { --cat: #fb7185; --cat2: #f97316; }
+.waveDraftCard.cat-spd  { --cat: #22d3ee; --cat2: #38bdf8; }
+.waveDraftCard.cat-exp  { --cat: #34d399; --cat2: #10b981; }
+.waveDraftCard.cat-econ { --cat: #facc15; --cat2: #f59e0b; }
+.waveDraftCard.cat-def  { --cat: #a78bfa; --cat2: #6366f1; }
+.waveDraftCard.rarity-common    { --rar: #7dd3fc; --rar2: #e0f2fe; }
+.waveDraftCard.rarity-rare      { --rar: #c084fc; --rar2: #f3e8ff; box-shadow: 0 10px 26px rgba(0,0,0,0.45), 0 0 22px rgba(192, 132, 252, 0.28); }
 .waveDraftCard.rarity-legendary {
-  box-shadow: 0 0 20px rgba(251, 191, 36, 0.25);
+  --rar: #fbbf24; --rar2: #fef3c7;
+  border-color: transparent;
+  background:
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--cat) 28%, transparent), transparent 62%),
+    linear-gradient(180deg, rgba(40, 36, 30, 0.96), rgba(14, 12, 20, 0.98)) padding-box,
+    linear-gradient(135deg, #fde68a, #f59e0b 30%, #fff7cc 50%, #f59e0b 70%, #fde68a) border-box;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5), 0 0 30px rgba(251, 191, 36, 0.38);
 }
-.wdCardTop { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.waveDraftOverlay.wdReady .waveDraftCard:hover,
+.waveDraftOverlay.wdReady .waveDraftCard:focus-visible {
+  transform: translateY(-7px) scale(1.015);
+  border-color: var(--rar2);
+  outline: none;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.55), 0 0 34px color-mix(in srgb, var(--cat) 50%, transparent), 0 0 0 1px color-mix(in srgb, var(--rar2) 60%, transparent) inset;
+}
+.waveDraftOverlay.wdReady .waveDraftCard.rarity-legendary:hover { border-color: transparent; }
+
+/* 進場：依序交錯彈入 */
+.waveDraftOverlay.wdEnter .waveDraftCard { animation: wdCardIn 0.5s cubic-bezier(0.2, 0.85, 0.3, 1.2) both; animation-delay: calc(var(--i, 0) * 90ms + 80ms); }
+@keyframes wdCardIn {
+  0% { opacity: 0; transform: translateY(46px) scale(0.86) rotateX(14deg); filter: brightness(1.8); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotateX(0); filter: brightness(1); }
+}
+/* 微光掃過 */
+.wdShine {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.0) 42%, rgba(255, 255, 255, 0.32) 50%, rgba(255, 255, 255, 0.0) 58%, transparent 70%);
+  transform: translateX(-120%);
+}
+.waveDraftOverlay.wdEnter .wdShine { animation: wdShine 0.9s ease-out both; animation-delay: calc(var(--i, 0) * 90ms + 260ms); }
+.waveDraftCard.rarity-legendary .wdShine { background: linear-gradient(115deg, transparent 30%, rgba(255, 247, 204, 0) 42%, rgba(255, 247, 204, 0.42) 50%, rgba(255, 247, 204, 0) 58%, transparent 70%); }
+.waveDraftOverlay.wdReady .waveDraftCard.rarity-legendary .wdShine { animation: wdShineLoop 4.2s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 0.6s + 0.8s); }
+@keyframes wdShine { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
+@keyframes wdShineLoop { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+
+/* 頂部稀有度緞帶 */
+.wdRibbon {
+  position: relative; z-index: 2;
+  width: calc(100% + 28px); margin: 0 -14px 0; padding: 7px 12px 7px 14px;
+  display: flex; align-items: center; gap: 8px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rar) 34%, rgba(15, 23, 42, 0.9)), color-mix(in srgb, var(--rar) 12%, rgba(15, 23, 42, 0.9)));
+  border-bottom: 1px solid color-mix(in srgb, var(--rar) 55%, transparent);
+}
+.wdRibbon::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px;
+  background: linear-gradient(180deg, var(--cat), var(--cat2));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cat) 70%, transparent);
+}
 .wdRarity {
-  font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
-  color: #0b1120; background: var(--wd-c, #60a5fa);
+  font-size: 12px; font-weight: 900; letter-spacing: 1.5px; padding: 2px 10px; border-radius: 999px;
+  color: #0b1120; background: linear-gradient(90deg, var(--rar2), var(--rar));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--rar) 55%, transparent);
 }
-.wdKey {
-  font-size: 12px; font-weight: 800; color: #cbd5e1;
-  background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 6px; padding: 2px 7px;
+.waveDraftCard.rarity-legendary .wdRarity { background: linear-gradient(90deg, #fff7cc, #fbbf24 60%, #f59e0b); }
+.wdCatChip {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.5px; padding: 2px 8px; border-radius: 6px;
+  color: color-mix(in srgb, var(--cat) 70%, #ffffff);
+  background: color-mix(in srgb, var(--cat) 18%, rgba(15, 23, 42, 0.7));
+  border: 1px solid color-mix(in srgb, var(--cat) 55%, transparent);
 }
-.wdIco { font-size: 32px; line-height: 1; margin-bottom: 8px; }
-.wdName { font-size: 17px; font-weight: 800; color: #ffffff; margin-bottom: 6px; }
-.wdDesc { font-size: 13px; line-height: 1.48; color: #cbd5e1; flex: 1; }
-.wdGold {
-  margin-top: 9px; display: inline-flex; align-items: center; gap: 6px;
-  font-size: 17px; font-weight: 900; letter-spacing: 0.3px; color: #fef08a;
-  background: linear-gradient(90deg, rgba(234, 179, 8, 0.30), rgba(250, 204, 21, 0.12));
-  border: 1px solid rgba(250, 204, 21, 0.55); padding: 4px 11px; border-radius: 999px;
+.wdKey { margin-left: auto; }
+.wdKey kbd, .wdPickBtn kbd, .waveDraftFoot kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px;
+  font-family: inherit; font-size: 12px; font-weight: 900; color: #f8fafc;
+  background: linear-gradient(180deg, #334155, #1e293b);
+  border: 1px solid rgba(203, 213, 225, 0.45); border-bottom-width: 3px;
+  box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+}
+
+/* 置中發光徽章 */
+.wdBadgeWrap { position: relative; z-index: 2; width: 92px; height: 92px; margin: 14px 0 6px; display: grid; place-items: center; }
+.wdBadgeGlow {
+  position: absolute; inset: -6px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--cat) 55%, transparent), transparent 68%);
+  filter: blur(4px);
+}
+.wdBadge {
+  position: relative; width: 84px; height: 84px; display: grid; place-items: center;
+  color: color-mix(in srgb, var(--cat) 80%, #ffffff);
+  background:
+    radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--cat) 38%, #0f172a), #0b1120 78%);
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cat) 65%, transparent));
+}
+.wdBadge::before {
+  content: ''; position: absolute; inset: 4px;
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--cat) 30%, #111a2e), #0a0f1d 80%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cat) 70%, transparent) inset;
+}
+.wdSvg { position: relative; z-index: 1; width: 50px; height: 50px; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cat) 80%, transparent)); }
+.waveDraftCard.rarity-legendary .wdBadge { filter: drop-shadow(0 0 12px rgba(251, 191, 36, 0.7)); }
+
+.wdName { position: relative; z-index: 2; font-size: 16px; font-weight: 800; color: #e2e8f0; letter-spacing: 1px; margin-top: 2px; }
+.wdHero {
+  position: relative; z-index: 2;
+  display: flex; align-items: baseline; justify-content: center; gap: 5px;
+  margin-top: 2px; line-height: 1;
+}
+.wdHeroNum {
+  font-size: 50px; font-weight: 900; letter-spacing: -0.5px; font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ffffff 20%, color-mix(in srgb, var(--cat) 55%, #ffffff) 60%, var(--cat));
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--cat) 60%, transparent)) drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
+}
+.wdHeroUnit { font-size: 22px; font-weight: 900; color: color-mix(in srgb, var(--cat) 75%, #ffffff); text-shadow: 0 0 10px color-mix(in srgb, var(--cat) 55%, transparent); }
+.waveDraftCard.wdPure .wdHeroNum { background: linear-gradient(180deg, #fffbe6 15%, #fde047 55%, #f59e0b); -webkit-background-clip: text; background-clip: text; }
+.wdHeroLbl { position: relative; z-index: 2; margin-top: 5px; font-size: 14.5px; font-weight: 800; color: color-mix(in srgb, var(--cat) 55%, #ffffff); letter-spacing: 0.6px; }
+.wdDesc { position: relative; z-index: 2; margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: #b6c2d4; min-height: 18px; padding: 0 4px; }
+
+.wdGoldRow {
+  position: relative; z-index: 2;
+  margin-top: auto; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 14px; font-weight: 800; color: #fef08a;
+  background: linear-gradient(90deg, rgba(234, 179, 8, 0.26), rgba(250, 204, 21, 0.10));
+  border: 1px solid rgba(250, 204, 21, 0.5); padding: 4px 11px; border-radius: 999px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.wdGold.wdGoldTop { color: #fff7c2; border-color: #facc15; box-shadow: 0 0 12px rgba(250, 204, 21, 0.35); }
+.wdDesc + .wdGoldRow { margin-top: 10px; }
+.wdGoldLbl { font-size: 12px; font-weight: 700; color: #fde68a; opacity: 0.9; }
+.wdGoldAmt { font-size: 16px; font-weight: 900; color: #fef9c3; }
+.wdGoldPure { color: #fde68a; font-size: 12.5px; background: rgba(250, 204, 21, 0.08); border-style: dashed; }
+.wdGoldRow.wdGoldTop { border-color: #facc15; box-shadow: 0 0 12px rgba(250, 204, 21, 0.35); }
 .wdGoldTag {
-  font-size: 10px; font-weight: 800; color: #422006; background: #facc15;
-  padding: 1px 6px; border-radius: 999px; margin-left: 2px;
+  font-size: 10px; font-weight: 900; color: #422006; background: linear-gradient(90deg, #fde047, #facc15);
+  padding: 1px 6px; border-radius: 999px; margin-left: 1px;
 }
+.wdGoldTag.wdLuckyTag { color: #fff; background: linear-gradient(90deg, #f472b6, #a855f7); }
 .wdBonus {
-  margin-top: 8px; font-size: 11px; font-weight: 700; color: #fde047;
+  position: relative; z-index: 2;
+  margin-top: 6px; font-size: 11px; font-weight: 700; color: #fde047;
   background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.28);
   padding: 2px 7px; border-radius: 6px;
 }
 .wdPickBtn {
-  margin-top: 12px; width: 100%; text-align: center; font-size: 13px; font-weight: 800;
-  padding: 7px 10px; border-radius: 8px;
-  background: color-mix(in srgb, var(--wd-c, #60a5fa) 22%, rgba(15, 23, 42, 0.8));
-  border: 1px solid color-mix(in srgb, var(--wd-c, #60a5fa) 55%, transparent);
-  color: #f8fafc;
+  position: relative; z-index: 2;
+  margin-top: 10px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 14px; font-weight: 900; letter-spacing: 2px;
+  padding: 8px 10px; border-radius: 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 55%, #1e293b), color-mix(in srgb, var(--cat2) 38%, #0f172a));
+  border: 1px solid color-mix(in srgb, var(--cat) 70%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--cat) 22%, transparent) inset, 0 3px 0 rgba(0, 0, 0, 0.35);
+  color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  transition: filter 0.15s ease;
 }
-.waveDraftFoot { margin-top: 14px; text-align: center; font-size: 12px; color: #94a3b8; }
-.waveDraftFoot kbd {
-  display: inline-block; padding: 1px 6px; border-radius: 5px;
-  background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.4);
-  color: #f8fafc; font-weight: 700; margin: 0 2px;
-}
+.wdGoldRow + .wdPickBtn, .wdBonus + .wdPickBtn { margin-top: 10px; }
+.waveDraftOverlay.wdReady .waveDraftCard:hover .wdPickBtn { filter: brightness(1.2); }
+.wdPickBtn kbd { letter-spacing: 0; }
+
+/* 0.5 秒防誤觸：進場鎖定中 */
+.waveDraftOverlay.wdLocked .waveDraftCard { cursor: progress; }
+.waveDraftOverlay.wdLocked .wdPickBtn { filter: saturate(0.35) brightness(0.7); }
+.waveDraftOverlay.wdLocked .wdPickBtn .wdPickTxt::after { content: '…'; letter-spacing: 0; }
+.waveDraftOverlay.wdReady .wdPickBtn { animation: wdReadyPop 0.28s ease-out; }
+@keyframes wdReadyPop { 0% { filter: brightness(1.6); } 100% { filter: brightness(1); } }
+.waveDraftOverlay.wdShake .waveDraftCard { animation: wdShakeX 0.26s ease-in-out; }
+@keyframes wdShakeX { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+.waveDraftFoot { margin-top: 12px; text-align: center; font-size: 12.5px; color: #a8b4c8; min-height: 22px; }
+.waveDraftFoot kbd { margin: 0 2px; }
+.wdFootLock { display: none; color: #c4b5fd; font-weight: 800; letter-spacing: 1px; }
+.waveDraftOverlay.wdLocked .wdFootLock { display: inline; animation: wdUrgentPulse 0.5s ease-in-out infinite; }
+.waveDraftOverlay.wdLocked .wdFootReady { display: none; }
+
 .sdRecBadge {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 800;
@@ -4024,6 +4187,21 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 @media (max-width: 720px) {
   .waveDraftCards { grid-template-columns: 1fr; }
   .waveDraftCard { min-height: auto; }
+  .wdBadgeWrap { width: 64px; height: 64px; margin: 8px 0 4px; }
+  .wdBadge { width: 60px; height: 60px; }
+  .wdSvg { width: 36px; height: 36px; }
+  .wdHeroNum { font-size: 38px; }
+}
+@media (max-height: 640px) {
+  .waveDraftBox { padding: 12px 18px 10px; }
+  .waveDraftCard { min-height: 0; }
+  .wdBadgeWrap { width: 70px; height: 70px; margin: 8px 0 4px; }
+  .wdBadge { width: 66px; height: 66px; }
+  .wdSvg { width: 40px; height: 40px; }
+  .wdHeroNum { font-size: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .waveDraftOverlay.wdEnter, .waveDraftOverlay.wdEnter .waveDraftBox, .waveDraftOverlay.wdEnter .waveDraftCard, .waveDraftOverlay.wdEnter .wdShine { animation-duration: 0.01s; animation-delay: 0s; }
 }
 
 /* ===== 🎭 職業外部成長：職業卡片資訊、武器造型庫、外部科技樹 ===== */
@@ -4604,3 +4782,4 @@ body.preCombatHud #mapHud { top: 86px; }
   .top-center .coreRow .bar.core { width: 64px; }
   #startEndlessBtn.tcStartBtn { font-size: 12px; padding: 3px 9px; }
 }
+.wdGoldRow.wdGoldSpacer { visibility: hidden; border-color: transparent; background: none; min-height: 30px; }

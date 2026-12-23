@@ -4310,7 +4310,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (settingsOpen) return;
   if (waveDraftState.open && !e.repeat && !isTypingTarget(e.target)) {
-    const idx = e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : -1;
+    const idx = (e.code === 'Digit1' || e.code === 'Numpad1') ? 0 : (e.code === 'Digit2' || e.code === 'Numpad2') ? 1 : (e.code === 'Digit3' || e.code === 'Numpad3') ? 2 : -1;
     if (idx >= 0 && waveDraftState.choices[idx]) {
       e.preventDefault();
       pickWaveDraftCard(waveDraftState.choices[idx].id);
@@ -13157,16 +13157,90 @@ function updateTileTip() {
 tileTipReady = true;
 
 
-// ==================== 🃏 波末 Roguelike 三選一 UI（v20261223k）====================
+// ==================== 🃏 波末 Roguelike 三選一 UI（v20261223k → v20261223u 肉鴿大字速讀卡）====================
 function updateGoldUI() { const el = $('goldText'); if (el) el.textContent = Math.floor(me.gold || 0) + 'G'; }
-const waveDraftState = { open: false, wave: 0, choices: [], expiresAt: 0, durationMs: 15000, timerId: null, picking: false };
+const WAVE_DRAFT_LOCK_MS = 500; // 開啟後前 0.5 秒防誤觸（滑鼠點擊與鍵盤 1/2/3 一律忽略）
+const waveDraftState = { open: false, wave: 0, choices: [], expiresAt: 0, durationMs: 15000, timerId: null, picking: false, openedAt: -1e9, lockTimer: null, lockRaf: 0 };
+
+// 各張卡的「核心速讀大字」＋分類（依 shared/world.js WAVE_DRAFT_CARDS 的固定效果值）
+// cat: dmg 攻擊輸出（暖橘紅）／spd 攻速・射程・控場（電光青）／exp 擴編・地板・升級（翡翠綠）／econ 經濟金幣（耀金）／def 防禦輔助（紫藍）
+const WAVE_DRAFT_VIEW = {
+  gold_common:       { cat: 'econ', catLabel: '經濟', ico: 'coin',    num: '', unit: 'G', label: '純金幣總計', note: '只有金幣，不會另外再加一份' },
+  gold_rare:         { cat: 'econ', catLabel: '經濟', ico: 'coin',    num: '', unit: 'G', label: '純金幣總計', note: '只有金幣，不會另外再加一份' },
+  gold_legendary:    { cat: 'econ', catLabel: '經濟', ico: 'coin',    num: '', unit: 'G', label: '純金幣總計', note: '只有金幣，不會另外再加一份' },
+  floor_common:      { cat: 'exp',  catLabel: '擴編', ico: 'floor',   num: '+4',  unit: '塊', label: '全隊地板建材', note: '擴建迷宮，拉長怪物路線' },
+  floor_rare:        { cat: 'exp',  catLabel: '擴編', ico: 'floor',   num: '+7',  unit: '塊', label: '全隊地板建材', note: '加速拉長怪物路線' },
+  floor_legendary:   { cat: 'exp',  catLabel: '擴編', ico: 'floor',   num: '+12', unit: '塊', label: '全隊地板建材', note: '大幅拓展戰場版圖' },
+  cap_common:        { cat: 'exp',  catLabel: '塔位', ico: 'tower',   num: '+1',  unit: '座', label: '防禦塔上限', note: '本局個人與全隊上限同步提升' },
+  cap_rare:          { cat: 'exp',  catLabel: '塔位', ico: 'tower',   num: '+2',  unit: '座', label: '防禦塔上限', note: '本局個人與全隊上限同步提升' },
+  cap_legendary:     { cat: 'exp',  catLabel: '塔位', ico: 'tower',   num: '+3',  unit: '座', label: '防禦塔上限', note: '本局個人與全隊上限同步提升' },
+  dmg_common:        { cat: 'dmg',  catLabel: '攻擊', ico: 'sword',   num: '+10%', unit: '', label: '所有防禦塔傷害', note: '本局持續生效' },
+  dmg_rare:          { cat: 'dmg',  catLabel: '攻擊', ico: 'fire',    num: '+20%', unit: '', label: '所有防禦塔傷害', note: '本局持續生效' },
+  rate_common:       { cat: 'spd',  catLabel: '攻速', ico: 'bolt',    num: '+10%', unit: '', label: '所有防禦塔攻速', note: '本局持續生效' },
+  range_common:      { cat: 'spd',  catLabel: '射程', ico: 'scope',   num: '+10%', unit: '', label: '所有防禦塔射程', note: '本局持續生效' },
+  crit_rare:         { cat: 'dmg',  catLabel: '暴擊', ico: 'crit',    num: '+8%',  unit: '', label: '防禦塔暴擊率', note: '同時暴擊傷害 +25%' },
+  upgrade_rare:      { cat: 'exp',  catLabel: '升級', ico: 'upgrade', num: '+1',  unit: '座', label: '免費升級防禦塔', note: '隨機升級你場上的塔；無可升改發 160G' },
+  upgrade_legendary: { cat: 'exp',  catLabel: '升級', ico: 'upgrade', num: '+2',  unit: '座', label: '免費升級防禦塔', note: '隨機升級你場上的塔；不足每座改發 160G' },
+  core_repair:       { cat: 'def',  catLabel: '防禦', ico: 'heart',   num: '+5',  unit: '',  label: '核心最大生命', note: '並立即回復 5 點核心生命' },
+  gold_overdrive:    { cat: 'econ', catLabel: '經濟', ico: 'spark',   num: '+50%', unit: '', label: '下波挖礦與金錢卡', note: '下一波結算時額外加成' },
+  frost_domain:      { cat: 'spd',  catLabel: '控場', ico: 'snow',    num: '-8%',  unit: '', label: '全場敵人移速', note: '本局可疊加至 -28%' },
+  armor_pierce:      { cat: 'dmg',  catLabel: '攻擊', ico: 'pierce',  num: '50%',  unit: '', label: '無視敵人護甲', note: '你的防禦塔與技能皆生效' },
+  build_discount:    { cat: 'econ', catLabel: '折扣', ico: 'tag',     num: '-12%', unit: '', label: '建塔與升塔費用', note: '本局可疊加至 -36%' },
+};
+const WAVE_DRAFT_CAT_FALLBACK = { econ: ['econ', '經濟'], floor: ['exp', '擴編'], cap: ['exp', '塔位'], tower: ['dmg', '強化'], upgrade: ['exp', '升級'], core: ['def', '防禦'], special: ['def', '特殊'] };
+
+// 置中發光純向量 SVG 圖示（不用 emoji，Windows 不會變方框）
+function wdSvg(kind) {
+  const S = 'fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"';
+  const P = {
+    coin: '<circle cx="32" cy="32" r="21" fill="currentColor" opacity=".22"/><circle cx="32" cy="32" r="21" ' + S + '/><circle cx="32" cy="32" r="14" ' + S + ' stroke-width="2.2" opacity=".8"/><path d="M32 21v22M26 27h9a4 4 0 0 1 0 8h-6a4 4 0 0 0 0 8h9" ' + S + ' stroke-width="2.8"/>',
+    floor: '<path d="M32 10 54 21 32 32 10 21Z" fill="currentColor" opacity=".35"/><path d="M32 10 54 21 32 32 10 21Z" ' + S + '/><path d="M10 21v10l22 11 22-11V21" ' + S + '/><path d="M10 35v9l22 11 22-11v-9" ' + S + ' opacity=".7"/><path d="M32 32v10" ' + S + ' opacity=".7"/>',
+    tower: '<path d="M20 54V24h6v-7h5v7h2v-7h5v7h6v30Z" fill="currentColor" opacity=".3"/><path d="M20 54V24h6v-7h5v7h2v-7h5v7h6v30" ' + S + '/><path d="M14 54h36" ' + S + '/><path d="M29 54v-9a3 3 0 0 1 6 0v9" ' + S + '/><path d="M32 17V6l9 4-9 4" ' + S + ' stroke-width="2.6"/>',
+    sword: '<path d="M40 8h12v12L30 42l-8-8Z" fill="currentColor" opacity=".28"/><path d="M40 8h12v12L30 42l-8-8Z" ' + S + '/><path d="M18 38l8 8M22 46l-8 8M14 42l8 8" ' + S + '/><path d="m24 8 22 22 8 4-4-8L28 4" fill="currentColor" opacity=".18"/><path d="m24 8 4-4 22 22 4 8-8-4Z" ' + S + ' opacity=".85"/>',
+    fire: '<path d="M33 6c2 9 13 13 13 27a14 14 0 0 1-28 0c0-7 4-11 7-15 1 4 3 6 5 7-1-7 0-13 3-19Z" fill="currentColor" opacity=".3"/><path d="M33 6c2 9 13 13 13 27a14 14 0 0 1-28 0c0-7 4-11 7-15 1 4 3 6 5 7-1-7 0-13 3-19Z" ' + S + '/><path d="M32 36c4 3 6 6 6 9a6 6 0 0 1-12 0c0-3 2-6 6-9Z" fill="currentColor" opacity=".7"/>',
+    bolt: '<path d="M36 5 16 35h13l-3 24 22-32H34Z" fill="currentColor" opacity=".35"/><path d="M36 5 16 35h13l-3 24 22-32H34Z" ' + S + '/>',
+    scope: '<circle cx="32" cy="32" r="19" ' + S + '/><circle cx="32" cy="32" r="7" fill="currentColor" opacity=".35"/><path d="M32 5v12M32 47v12M5 32h12M47 32h12" ' + S + '/><circle cx="32" cy="32" r="2.5" fill="currentColor"/>',
+    crit: '<path d="M32 6v12M32 46v12M6 32h12M46 32h12M14 14l8 8M42 42l8 8M50 14l-8 8M22 42l-8 8" ' + S + '/><circle cx="32" cy="32" r="9" fill="currentColor" opacity=".4"/><circle cx="32" cy="32" r="9" ' + S + '/>',
+    upgrade: '<path d="M32 8 50 28H40v10H24V28H14Z" fill="currentColor" opacity=".35"/><path d="M32 8 50 28H40v10H24V28H14Z" ' + S + '/><path d="M20 46h24M20 55h24" ' + S + '/>',
+    heart: '<path d="M32 55 12 35a12 12 0 0 1 20-13 12 12 0 0 1 20 13Z" fill="currentColor" opacity=".32"/><path d="M32 55 12 35a12 12 0 0 1 20-13 12 12 0 0 1 20 13Z" ' + S + '/><path d="M32 27v14M25 34h14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>',
+    spark: '<path d="M30 6c1 12 8 19 20 22-12 3-19 10-20 22-1-12-8-19-20-22 12-3 19-10 20-22Z" fill="currentColor" opacity=".35"/><path d="M30 6c1 12 8 19 20 22-12 3-19 10-20 22-1-12-8-19-20-22 12-3 19-10 20-22Z" ' + S + '/><path d="M50 6v10M45 11h10" ' + S + ' stroke-width="2.6"/>',
+    snow: '<path d="M32 6v52M9.5 19l45 26M9.5 45l45-26" ' + S + '/><path d="m26 11 6 5 6-5M26 53l6-5 6 5M12 27l1-8 8 1M52 37l-1 8-8-1M12 37l1 8 8-1M52 27l-1-8-8 1" ' + S + ' stroke-width="2.6"/>',
+    pierce: '<path d="M32 4 40 16v22h-16V16Z" fill="currentColor" opacity=".35"/><path d="M32 4 40 16v22h-16V16Z" ' + S + '/><path d="M18 42h28M32 42v16" ' + S + '/><path d="M8 24 18 30M56 24 46 30M8 40l8-2M56 40l-8-2" ' + S + ' stroke-width="2.6" opacity=".8"/>',
+    tag: '<path d="M8 30 30 8h24v24L32 54Z" fill="currentColor" opacity=".3"/><path d="M8 30 30 8h24v24L32 54Z" ' + S + '/><circle cx="44" cy="18" r="4" ' + S + ' stroke-width="2.6"/><path d="M24 38 36 26" ' + S + ' stroke-width="2.6"/><circle cx="25" cy="27" r="2.6" fill="currentColor"/><circle cx="35" cy="37" r="2.6" fill="currentColor"/>',
+  };
+  return '<svg class="wdSvg" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + (P[kind] || P.spark) + '</svg>';
+}
+function wdViewOf(c) {
+  const v = WAVE_DRAFT_VIEW[c.id];
+  if (v) return v;
+  const fb = WAVE_DRAFT_CAT_FALLBACK[c.cat] || ['def', '強化'];
+  const m = String(c.desc || '').match(/[+\-−]\s?\d+%?/);
+  return { cat: fb[0], catLabel: fb[1], ico: 'spark', num: m ? m[0].replace(/\s/g, '').replace('−', '-') : '★', unit: '', label: c.name || '強化', note: c.desc || '' };
+}
+
+function waveDraftLocked() {
+  return waveDraftState.open && (performance.now() - waveDraftState.openedAt) < WAVE_DRAFT_LOCK_MS;
+}
+function clearWaveDraftLockTimers() {
+  if (waveDraftState.lockTimer) { clearTimeout(waveDraftState.lockTimer); waveDraftState.lockTimer = null; }
+  if (waveDraftState.lockRaf) { cancelAnimationFrame(waveDraftState.lockRaf); waveDraftState.lockRaf = 0; }
+}
+function unlockWaveDraftIfReady() {
+  const el = $('waveDraftModal');
+  if (!waveDraftState.open || !el) return;
+  const left = WAVE_DRAFT_LOCK_MS - (performance.now() - waveDraftState.openedAt);
+  if (left > 0) { waveDraftState.lockTimer = setTimeout(unlockWaveDraftIfReady, left + 5); return; }
+  el.classList.remove('wdLocked');
+  el.classList.add('wdReady');
+}
 
 function closeWaveDraftModal() {
   waveDraftState.open = false;
   waveDraftState.picking = false;
   if (waveDraftState.timerId) { clearInterval(waveDraftState.timerId); waveDraftState.timerId = null; }
+  clearWaveDraftLockTimers();
   const el = $('waveDraftModal');
-  if (el) el.classList.add('hidden');
+  if (el) { el.classList.add('hidden'); el.classList.remove('wdEnter', 'wdLocked', 'wdReady'); }
 }
 
 function updateWaveDraftTimer() {
@@ -13176,8 +13250,11 @@ function updateWaveDraftTimer() {
   const pct = Math.max(0, Math.min(100, (leftMs / Math.max(1000, waveDraftState.durationMs)) * 100));
   const txt = $('waveDraftTimerTxt');
   const fill = $('waveDraftTimerFill');
-  if (txt) txt.textContent = '⏳ ' + leftSec + 's';
-  if (fill) fill.style.width = pct.toFixed(1) + '%';
+  if (txt) txt.textContent = leftSec + 's';
+  if (fill) {
+    fill.style.width = pct.toFixed(1) + '%';
+    fill.parentElement && fill.parentElement.classList.toggle('wdUrgent', leftSec <= 5);
+  }
   if (leftMs <= 0 && waveDraftState.timerId) {
     clearInterval(waveDraftState.timerId);
     waveDraftState.timerId = null;
@@ -13185,10 +13262,20 @@ function updateWaveDraftTimer() {
 }
 
 function pickWaveDraftCard(cardId) {
-  if (!waveDraftState.open || waveDraftState.picking) return;
+  if (!waveDraftState.open || waveDraftState.picking) return false;
+  if (waveDraftLocked()) {
+    // 0.5 秒防誤觸：忽略這次點擊／按鍵，卡片輕晃提示「鎖定中」
+    const el = $('waveDraftModal');
+    if (el) { el.classList.remove('wdShake'); void el.offsetWidth; el.classList.add('wdShake'); }
+    return false;
+  }
+  const pickedCard = waveDraftState.choices.find((c) => c.id === cardId);
+  if (!pickedCard) return false;
   waveDraftState.picking = true;
   send({ type: 'wave_draft_pick', wave: waveDraftState.wave, cardId });
+  try { audio.playSfx('draftPick', { rarity: pickedCard.rarity || 'common' }); } catch (e) {}
   closeWaveDraftModal();
+  return true;
 }
 
 function openWaveDraftModal(m) {
@@ -13206,29 +13293,51 @@ function openWaveDraftModal(m) {
   waveDraftState.durationMs = durMs;
   waveDraftState.expiresAt = m.expiresAt ? (Number(m.expiresAt) + offset) : (Date.now() + durMs);
   waveDraftState.picking = false;
+  // 每次（含下一波重新）彈出都重置防誤觸起點
+  waveDraftState.openedAt = performance.now();
 
   const titleEl = $('waveDraftTitle');
-  if (titleEl) titleEl.textContent = '🃏 第 ' + waveDraftState.wave + ' 波結束 · 戰術三選一';
+  if (titleEl) titleEl.innerHTML = '<span class="wdTitleWave">第 ' + waveDraftState.wave + ' 波結束</span><span class="wdTitleSep">·</span><span class="wdTitleMain">戰術三選一</span>';
   const bossBadge = $('waveDraftBossBadge');
   if (bossBadge) bossBadge.classList.toggle('hidden', !m.isBossWave);
 
   const goldVals = choices.map((c) => Math.floor(Number(c.gold) || 0));
   const maxGold = Math.max(...goldVals), minGold = Math.min(...goldVals);
   cardsEl.innerHTML = choices.map((c, i) => {
-    const rarCls = 'rarity-' + (c.rarity || 'common');
-    return '<button type="button" class="waveDraftCard ' + rarCls + '" data-draft-card="' + esc(c.id) + '" style="--wd-c:' + esc(c.color || '#60a5fa') + '">'
-      + '<div class="wdCardTop"><span class="wdRarity">' + esc(c.rarityLabel || '普通') + '</span><span class="wdKey">[' + (i + 1) + ']</span></div>'
-      + '<div class="wdIco">' + esc(c.icon || '✨') + '</div>'
+    const v = wdViewOf(c);
+    const rar = ['common', 'rare', 'legendary'].includes(c.rarity) ? c.rarity : 'common';
+    const gold = Math.floor(Number(c.gold) || 0);
+    const pure = c.pureGold !== undefined ? !!c.pureGold : /^gold_(common|rare|legendary)$/.test(String(c.id));
+    const isTop = gold > 0 && gold === maxGold && maxGold !== minGold;
+    const topTag = isTop ? '<span class="wdGoldTag">最多</span>' : '';
+    const heroNum = pure ? ('+' + gold) : v.num;
+    const heroUnit = pure ? 'G' : v.unit;
+    // 純金幣卡：大字本身就是全部金幣，底部不再重複列出金額（只在它是三張中金幣最多時顯示「最多」徽章）
+    const goldRow = pure
+      ? (isTop ? '<div class="wdGoldRow wdGoldPure wdGoldTop">' + topTag + '<span>三張中金幣最多</span></div>' : '<div class="wdGoldRow wdGoldSpacer" aria-hidden="true"></div>')
+      : (gold > 0 ? '<div class="wdGoldRow' + (isTop ? ' wdGoldTop' : '') + '">' + icon('coin', { cls: 'curIco' }) + '<span class="wdGoldLbl">另附金幣</span><span class="wdGoldAmt">+' + gold + ' G</span>' + (c.luckyGold ? '<span class="wdGoldTag wdLuckyTag">幸運</span>' : '') + topTag + '</div>' : '');
+    return '<button type="button" class="waveDraftCard rarity-' + rar + ' cat-' + v.cat + (pure ? ' wdPure' : '') + '" data-draft-card="' + esc(c.id) + '" data-cat="' + v.cat + '" style="--i:' + i + '" aria-label="' + esc((c.name || '') + ' ' + heroNum + heroUnit) + '">'
+      + '<div class="wdRibbon"><span class="wdRarity">' + esc(c.rarityLabel || '普通') + '</span><span class="wdCatChip">' + esc(v.catLabel) + '</span><span class="wdKey"><kbd>' + (i + 1) + '</kbd></span></div>'
+      + '<div class="wdBadgeWrap"><span class="wdBadgeGlow"></span><span class="wdBadge">' + wdSvg(v.ico) + '</span></div>'
       + '<div class="wdName">' + esc(c.name || '') + '</div>'
-      + '<div class="wdDesc">' + esc(c.desc || '') + '</div>'
-      + (Number(c.gold) > 0 ? '<div class="wdGold' + (Number(c.gold) === maxGold && maxGold !== minGold ? ' wdGoldTop' : '') + '" title="選擇這張卡會立即獲得的金幣">' + icon('coin', { cls: 'curIco' }) + ' +' + Math.floor(Number(c.gold)) + ' G' + (Number(c.gold) === maxGold && maxGold !== minGold ? '<span class="wdGoldTag">最多</span>' : '') + '</div>' : '')
-      + (c.bonusNote ? '<div class="wdBonus">✨ ' + esc(c.bonusNote) + '</div>' : '')
-      + '<div class="wdPickBtn">選擇此強化</div>'
+      + '<div class="wdHero"><span class="wdHeroNum">' + esc(heroNum) + '</span>' + (heroUnit ? '<span class="wdHeroUnit">' + esc(heroUnit) + '</span>' : '') + '</div>'
+      + '<div class="wdHeroLbl">' + esc(v.label) + '</div>'
+      + '<div class="wdDesc">' + esc(v.note || '') + '</div>'
+      + goldRow
+      + (c.bonusNote ? '<div class="wdBonus">' + esc(c.bonusNote) + '</div>' : '')
+      + '<div class="wdPickBtn"><span class="wdPickTxt">選擇</span><kbd>' + (i + 1) + '</kbd></div>'
+      + '<span class="wdShine" aria-hidden="true"></span>'
       + '</button>';
   }).join('');
 
-  el.classList.remove('hidden');
+  el.classList.remove('hidden', 'wdReady', 'wdShake');
+  el.classList.add('wdLocked');
+  void el.offsetWidth;
+  el.classList.add('wdEnter');
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  try { audio.playSfx('draftOpen'); } catch (e) {}
+  clearWaveDraftLockTimers();
+  waveDraftState.lockTimer = setTimeout(unlockWaveDraftIfReady, WAVE_DRAFT_LOCK_MS + 5);
   updateWaveDraftTimer();
   waveDraftState.timerId = setInterval(updateWaveDraftTimer, 100);
 }

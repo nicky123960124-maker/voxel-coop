@@ -39,7 +39,7 @@ import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
 import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
-import { hasVoxelTurret, createVoxelTurretInstance } from '/voxel-turrets.js';
+import { hasVoxelTurret, createVoxelTurretInstance, VOXEL_AIM_TYPES } from '/voxel-turrets.js';
 let stageIntro = null;
 
 // ---------------- DOM ----------------
@@ -2198,11 +2198,7 @@ const towerViews = new Map();
 const _towerMuzzleVec = new THREE.Vector3();
 function getTowerMuzzlePos(tv, targetPos) {
   if (!tv || !tv.muzzles || !tv.muzzles.length) return null;
-  if ((tv.type === 'mg' || tv.type === 'cannon') && targetPos) {
-    const aimYaw = Math.atan2(targetPos.x - tv.group.position.x, targetPos.z - tv.group.position.z);
-    tv.yaw = aimYaw;
-    tv.head.rotation.y = aimYaw;
-  }
+  // 20261224 方案 1：不再於開火瞬間把砲頭瞬移轉向目標，改由伺服器同步的 yaw/pitch 平滑轉頭
   tv.group.updateMatrixWorld(true);
   const idx = (tv.muzzleIdx || 0) % tv.muzzles.length;
   tv.muzzleIdx = (idx + 1) % tv.muzzles.length;
@@ -2405,30 +2401,36 @@ function makeTower(t) {
 // root 含固定底座（不轉），tv.head 指向旋轉砲塔 pivot，barrels 為後座力雙管，砲口掛在雙管上
 function applyGlbTowerModel(tv) {
   if (!tv || !tv.origParts) return;
-  const want = !tv.branchModel && hasVoxelTurret(tv.type);
+  const vKey = hasVoxelTurret(tv.type, tv.branch || null) ? tv.type + ':' + (tv.branch || '') : null;
+  const want = !!vKey && !tv.branchModel;
+  if (tv.glbModel && (!want || tv.glbModelKey !== vKey)) {
+    tv.group.remove(tv.glbModel.root);
+    tv.glbModel = null; tv.glbModelKey = null; // 幾何／材質為共用快取，不在這裡釋放
+  }
   if (want && !tv.glbModel) {
-    const inst = createVoxelTurretInstance(tv.type);
+    const inst = createVoxelTurretInstance(tv.type, tv.branch || null);
     if (inst) {
       tv.group.add(inst.root);
-      tv.glbModel = inst;
+      tv.glbModel = inst; tv.glbModelKey = vKey;
       inst.pivot.rotation.y = tv.origHead.rotation.y;
+      if (inst.pitchPivot) inst.pitchPivot.rotation.x = -(tv.pitch || 0);
     }
-  }
-  if (!want && tv.glbModel) {
-    tv.group.remove(tv.glbModel.root);
-    tv.glbModel = null; // 幾何／材質為共用快取，不在這裡釋放
   }
   if (tv.glbModel) {
     for (const c of tv.origParts) c.visible = false;
     tv.coreGem.visible = false;
     tv.head = tv.glbModel.pivot;
     tv.muzzles = tv.glbModel.muzzles;
-    tv.spinParts = [];
+    tv.pitchPivot = tv.glbModel.pitchPivot || null;
+    tv.spinParts = tv.glbModel.spinParts || [];
+    tv.spikeGroup = tv.type === 'spikes' ? (tv.glbModel.spikeGroup || tv.origSpikeGroup) : tv.spikeGroup;
   } else if (!tv.branchModel) {
     for (const c of tv.origParts) c.visible = true;
     tv.head = tv.origHead;
     tv.muzzles = tv.origMuzzles;
+    tv.pitchPivot = null;
     tv.spinParts = tv.origSpinParts;
+    if (tv.type === 'spikes' && !tv.spikeGroup) tv.spikeGroup = tv.origSpikeGroup;
     tv.coreGem.visible = tv.type !== 'spikes';
   }
   tv.muzzleIdx = 0;
@@ -2440,7 +2442,7 @@ function triggerGlbRecoil(tv) {
 // ⭐ Lv.5 分支專屬外型：依 tv.branch 切換／還原模型（模型相同時不重建）
 function applyBranchTowerModel(tv) {
   const TBM = window.TowerBranchModels;
-  const key = (TBM && TBM.hasBranchModel(tv.type, tv.branch)) ? tv.branch : null;
+  const key = (TBM && TBM.hasBranchModel(tv.type, tv.branch) && !hasVoxelTurret(tv.type, tv.branch)) ? tv.branch : null;
   if (tv.branchModelKey === key) return;
   if (tv.branchModel) { tv.group.remove(tv.branchModel.root); disposeObject3D(tv.branchModel.root); tv.branchModel = null; }
   tv.branchModelKey = key;
@@ -2602,7 +2604,7 @@ function applyTowerLook(tv, t) {
   tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082)));
   applyBranchTowerModel(tv);
   applyGlbTowerModel(tv);
-  if (tv.badge) tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : (tv.type === 'spikes' ? 1.35 : 3.1);
+  if (tv.badge) tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : ((tv.glbModel && tv.glbModel.badgeY) || (tv.type === 'spikes' ? 1.35 : 3.1));
   updateTowerStatusBadges(tv);
   if (!prevBranch && branch) burst(tv.group.position.x, tv.group.position.y + 1.8, tv.group.position.z, bHex || 0x38bdf8, 26, 5.5);
   tv.coreGem.material.color.setHex(topR ? topR.hex : (level >= 2 ? 0xffe082 : 0xffffff));
@@ -6036,6 +6038,7 @@ function handle(m) {
     case 'state': {
       { const mp = (m.players || []).find((q) => q.id === me.id); if (mp) { myTrialFlight = typeof mp.trialFlight === 'number' ? mp.trialFlight : 0; if (mounted && !mp.mounted && myTrialFlight <= 0 && !(normalizeOwnedMounts(meta.ownedMounts).length > 0 && meta.equippedMount)) { mounted = false; showToast('🦅 試飛時間結束，已降落', 3); } } }
       if (m.towerFx) applyTowerFx(m.towerFx);
+      if (m.towerAim) for (const [aid, ay, ap] of m.towerAim) { const atv = towerViews.get(aid); if (atv) { atv.yaw = ay; atv.pitch = ap; atv.aimSynced = true; } }
       {
         const live = new Set();
         for (const mm of m.mobs) if (mm.boss) { live.add(mm.id); bossState.set(mm.id, mm); }
@@ -9191,15 +9194,23 @@ function tick() {
     for (const tv of towerViews.values()) {
       tv.coreGem.rotation.y += dt * 1.5;
       if (tv.level >= 2) tv.ring.material.opacity = 0.65 + Math.sin(elapsed * 4) * 0.3;
-      let dy = tv.yaw - tv.head.rotation.y;
-      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      tv.head.rotation.y += dy * Math.min(1, dt * 8);
+      const crystalIdle = !!(tv.glbModel && (tv.glbModel.crystalIdle || tv.glbModel.stationary));
+      if (!crystalIdle) { // 免轉頭塔（stationary：寒冰／能量／功能塔與機槍塔 C 停機坪）不隨目標轉頭
+        let dy = tv.yaw - tv.head.rotation.y;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        tv.head.rotation.y += dy * Math.min(1, dt * (tv.aimSynced ? 14 : 8));
+      }
+      if (tv.pitchPivot && !crystalIdle) {
+        const wantP = -(tv.pitch || 0); // pitch > 0 = 砲口上仰
+        tv.pitchPivot.rotation.x += (wantP - tv.pitchPivot.rotation.x) * Math.min(1, dt * 10);
+      }
       if (tv.glbModel && tv.glbModel.kick > 0) {
         tv.glbModel.kick = Math.max(0, tv.glbModel.kick - dt * 7);
         const k = tv.glbModel.kick;
-        tv.glbModel.barrels.position.z = -tv.glbModel.recoil * k * k; // 只有雙管往後縮
+        const rz = -tv.glbModel.recoil * k * k; // 只有砲管往後縮
+        for (const rp of (tv.glbModel.recoilParts || [tv.glbModel.barrels])) if (rp) rp.position.z = rz;
       }
-      if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
+      if (tv.glbModel && tv.glbModel.floatParts) for (const fp of tv.glbModel.floatParts) fp.mesh.position.y = fp.baseY + Math.sin(elapsed * fp.speed + (fp.phase || 0)) * fp.amp;
       if (tv.spinParts && tv.spinParts.length) for (const sp of tv.spinParts) { if (sp.axis === 'z') sp.mesh.rotation.z += dt * sp.speed; else if (sp.axis === 'x') sp.mesh.rotation.x += dt * sp.speed; else sp.mesh.rotation.y += dt * sp.speed; }
       if (tv.branchModel && window.TowerBranchModels) window.TowerBranchModels.animateBranchTower(tv.branchModel, dt, elapsed);
       if (tv.flagMesh) tv.flagMesh.rotation.y = Math.sin(elapsed * 4) * 0.18;

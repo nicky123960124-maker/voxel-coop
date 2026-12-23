@@ -69,6 +69,9 @@ const ROUTES = {
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
   '/voxel-turrets.js': ['public/voxel-turrets.js', 'text/javascript; charset=utf-8'],
+  '/voxel-turrets-weapons.js': ['public/voxel-turrets-weapons.js', 'text/javascript; charset=utf-8'],
+  '/voxel-turrets-energy.js': ['public/voxel-turrets-energy.js', 'text/javascript; charset=utf-8'],
+  '/voxel-turrets-utility.js': ['public/voxel-turrets-utility.js', 'text/javascript; charset=utf-8'],
   '/vendor/three/loaders/GLTFLoader.js': ['public/vendor/three/loaders/GLTFLoader.js', 'text/javascript; charset=utf-8'],
   '/vendor/three/utils/BufferGeometryUtils.js': ['public/vendor/three/utils/BufferGeometryUtils.js', 'text/javascript; charset=utf-8'],
   '/soldier-models.js': ['public/soldier-models.js', 'text/javascript; charset=utf-8'],
@@ -1197,6 +1200,7 @@ function lightGameInfo() {
   const tfx = [];
   for (const t of towers) if (t.stunLeft > 0 || t.frosted) tfx.push([t.id, t.stunLeft > 0 ? 1 : 0, t.frosted ? 1 : 0]);
   if (tfx.length || _hadTowerFx) { out.towerFx = tfx; _hadTowerFx = tfx.length > 0; }
+  { const aim = []; for (const t of towers) if (turretAimCfg(t)) aim.push([t.id, r2(t.yaw || 0), r2(t.pitch || 0)]); if (aim.length || _hadTowerAim) { out.towerAim = aim; _hadTowerAim = aim.length > 0; } }
   if (soldiers.length || _hadSoldiers) { out.soldiers = soldiers.map(publicSoldier); _hadSoldiers = soldiers.length > 0; }
   const jets = [];
   for (const t of towers) if (t.type === 'mg' && t.branch === 'c' && t.jet) jets.push({ tid: t.id, x: r2(t.jet.x), y: r2(t.jet.y), z: r2(t.jet.z), yaw: r2(t.jet.yaw || 0) });
@@ -4421,6 +4425,47 @@ function cannonBlast(t, st, target, by, from) {
     }
 }
 
+// 🎯 20261224 方案 1：真實轉頭才開火＋分塔轉速＋平時預瞄追蹤＋打飛怪仰角
+// 需要轉頭的 5 種有砲管的塔（其餘 8 種：ice/charm/tesla/spikes/aura/barracks/miner/summoner 為 360° 免轉頭，維持原本立即攻擊）
+// 寒冰塔 v2 改回冰晶核心發射，已移出轉頭名單
+const TURRET_AIM = {
+  mg: { turn: 9.0, tol: 0.20 },
+  flamethrower: { turn: 8.5, tol: 0.22 },
+  sniper: { turn: 7.2, tol: 0.14 },
+  cannon: { turn: 4.4, tol: 0.20 },
+  sky_cannon: { turn: 4.8, tol: 0.22 },
+};
+const TURRET_PITCH_SPEED = 3.2; // 俯仰轉速 rad/s
+function turretAimCfg(t) {
+  if (!t || (t.type === 'mg' && t.branch === 'c')) return null; // 機槍塔 C 分支為停機坪，派出戰鬥機，不轉頭
+  return TURRET_AIM[t.type] || null;
+}
+function angleDiffRad(from, to) { return Math.atan2(Math.sin(to - from), Math.cos(to - from)); }
+// 每 tick 先依原本索敵規則挑出的目標預瞄：冷卻中也持續轉頭追蹤；回傳是否已轉進開火容差
+function updateTurretAim(t, target, dt) {
+  const cfg = turretAimCfg(t);
+  if (!cfg) return true;
+  if (typeof t.yaw !== 'number' || !Number.isFinite(t.yaw)) t.yaw = 0;
+  if (typeof t.pitch !== 'number' || !Number.isFinite(t.pitch)) t.pitch = 0;
+  if (!target) { t.targetId = null; t.pitch += (0 - t.pitch) * Math.min(1, dt * 3); return false; }
+  t.targetId = target.id;
+  const desiredYaw = Math.atan2(target.x - t.x, target.z - t.z);
+  const muzzleY = t.y + (t.type === 'ice' ? 3.35 : t.type === 'cannon' ? 2.26 : t.type === 'sniper' ? 2.3 : t.type === 'sky_cannon' ? 3.1 : t.type === 'flamethrower' ? 1.85 : 1.75);
+  const aimY = (target.y || 0) + (target.flying ? 0.6 : target.boss ? 1.6 : 0.8);
+  const dist = Math.max(0.6, Math.hypot(target.x - t.x, target.z - t.z));
+  let desiredPitch = Math.atan2(aimY - muzzleY, dist);
+  if (target.flying) desiredPitch = Math.max(desiredPitch, 0.2);
+  desiredPitch = Math.max(-0.18, Math.min(0.55, desiredPitch));
+  const d = angleDiffRad(t.yaw, desiredYaw);
+  const step = cfg.turn * dt;
+  t.yaw = Math.abs(d) <= step ? desiredYaw : t.yaw + Math.sign(d) * step;
+  t.yaw = angleDiffRad(0, t.yaw);
+  const pd = desiredPitch - t.pitch, pstep = TURRET_PITCH_SPEED * dt;
+  t.pitch += Math.abs(pd) <= pstep ? pd : Math.sign(pd) * pstep;
+  return Math.abs(angleDiffRad(t.yaw, desiredYaw)) <= cfg.tol;
+}
+
+let _hadTowerAim = false;
 function towerTick(dt, now) {
   tickShellsAndZones(dt);
   // ⚡ 磁暴雷電塔專屬三件套（8.A）：殘留靜電場持續電擊周圍敵人
@@ -4594,9 +4639,14 @@ function towerTick(dt, now) {
       const score = goldUnmarkedBoost + tier * 1e9 + (prio === 'strong' ? (m.hp || 0) * 1e3 : 0) + (m.progress || 0);
       if (!target || score > bestScore || (score === bestScore && d < bestD)) { target = m; bestD = d; bestScore = score; }
     }
-    if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
+    const aimCfg = turretAimCfg(t);
+    let aimReady = true;
+    if (aimCfg) aimReady = updateTurretAim(t, target, dt); // 平時預瞄：冷卻中也持續轉頭追蹤
+    else if (target) t.yaw = Math.atan2(target.x - t.x, target.z - t.z);
     t.cd -= (t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt) * overclockFactor(t) * mapHasteFactor(t);
     if (!target || t.cd > 0) continue;
+    // 真實轉頭才開火：尚未轉進容差時不消耗冷卻、不發射，下個 tick 繼續轉
+    if (aimCfg && !aimReady) continue;
     let shotCd = (t.auraHasteLeft || 0) > 0 ? Math.max(0.05, +(st.cooldown / 1.12).toFixed(3)) : st.cooldown;
     // 🔫 機槍塔專屬三件套變化（classic 過熱連射 / varA 鎮壓風暴 / varB 曳光齊射 / hybrid 全彈壓制）
     if (t.type === 'mg' && st.exclusiveSet) {

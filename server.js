@@ -1945,6 +1945,7 @@ function endlessWaveCleared() {
     game.unlockedIslands = Math.min(MONSTER_ISLANDS.length, game.unlockedIslands + 1);
     const newIsl = MONSTER_ISLANDS[game.unlockedIslands - 1];
     rebuildMonsterTiles();
+    paveFreeShortestPathsForNewIslands(); // 20261223af 新怪物島解鎖時也免費鋪好最短石板路（與開局一致）
     setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
     game.awaitingIslandLink = true;
     game.nextWaveIn = 0;
@@ -8522,6 +8523,27 @@ function autoPaveFreeShortestPaths() {
   for (const isl of activeIslands()) {
     const existing = findPathFrom(isl.tile, game.playerTiles, game.monsterTiles, blk);
     const route = existing && existing.length >= 2 ? existing : findSuggestedPath(isl, blk);
+    if (!route || route.length < 2) continue;
+    for (const pt of route) {
+      const { gx, gz } = worldToTile(pt.x, pt.z);
+      const k = tkey(gx, gz);
+      if (game.monsterTiles.has(k) || isStarterPlayerTile(gx, gz) || game.canyonWalls.has(k) || game.pillarTiles.has(k) || game.highlandTiles.has(k)) continue;
+      if (!game.playerTiles.has(k)) game.playerTiles.add(k);
+      if (!game.freePathTiles.has(k)) {
+        game.freePathTiles.add(k);
+        game.freePathOrder.push(k);
+      }
+    }
+  }
+}
+
+// 20261223af 後續解鎖的新怪物島：沿最短路線補鋪免費石板路（保留既有免費地板與順序，不清空重鋪）
+function paveFreeShortestPathsForNewIslands() {
+  const blk = blockingTowerTileSet();
+  for (const isl of activeIslands()) {
+    const existing = findPathFrom(isl.tile, game.playerTiles, game.monsterTiles, blk);
+    if (existing && existing.length >= 2) continue; // 已連通就不重複鋪
+    const route = findSuggestedPath(isl, blk);
     if (!route || route.length < 2) continue;
     for (const pt of route) {
       const { gx, gz } = worldToTile(pt.x, pt.z);

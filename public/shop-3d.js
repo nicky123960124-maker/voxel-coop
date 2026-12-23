@@ -9,6 +9,10 @@ import audio from '/audio.js';
 
 const $ = (id) => document.getElementById(id);
 
+const AVATAR_CAM = { pos: [0, 1.85, 4.9], look: [0, 1.15, 0] };
+const AVATAR_YAW = 0.35;
+const MOUNT_YAW = 0.62; // 坐騎展示：四分之三正面偏斜角
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -78,18 +82,20 @@ class ShopTurntable {
     // 魔導轉盤底座
     this.stageRoot = new THREE.Group();
     this.scene.add(this.stageRoot);
+    this.pedestalGroup = new THREE.Group();
+    this.stageRoot.add(this.pedestalGroup);
 
     const pedMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.56, 0.22, 32), pedMat);
     ped.position.y = -0.11;
-    this.stageRoot.add(ped);
+    this.pedestalGroup.add(ped);
 
     const topPlate = new THREE.Mesh(
       new THREE.CylinderGeometry(1.24, 1.28, 0.04, 32),
       new THREE.MeshLambertMaterial({ color: 0x0f172a, emissive: 0x1e3a8a, emissiveIntensity: 0.45 })
     );
     topPlate.position.y = 0.01;
-    this.stageRoot.add(topPlate);
+    this.pedestalGroup.add(topPlate);
 
     this.ringMesh = new THREE.Mesh(
       new THREE.TorusGeometry(1.28, 0.032, 10, 48),
@@ -97,7 +103,7 @@ class ShopTurntable {
     );
     this.ringMesh.rotation.x = Math.PI / 2;
     this.ringMesh.position.y = 0.035;
-    this.stageRoot.add(this.ringMesh);
+    this.pedestalGroup.add(this.ringMesh);
 
     this.outerRing = new THREE.Mesh(
       new THREE.TorusGeometry(1.52, 0.018, 8, 48),
@@ -105,7 +111,7 @@ class ShopTurntable {
     );
     this.outerRing.rotation.x = Math.PI / 2;
     this.outerRing.position.y = 0.08;
-    this.stageRoot.add(this.outerRing);
+    this.pedestalGroup.add(this.outerRing);
 
     // 展示用角色
     this.avatar = createShowcaseAvatar(this.skinId, this.appearance);
@@ -137,6 +143,7 @@ class ShopTurntable {
     if (skinId !== undefined) this.skinId = validSkin(skinId);
     if (appearance !== undefined) this.appearance = normalizeAppearance(appearance);
     if (this.avatar) applyAvatarLook(this.avatar, this.skinId, this.appearance);
+    const hadMountBefore = !!this.mount;
 
     // 依造型稀有度變化底座光環色
     const sk = SKINS[this.skinId];
@@ -149,38 +156,96 @@ class ShopTurntable {
     }[sk?.rarity || 'common'] || 0x38bdf8;
     if (this.ringMesh) this.ringMesh.material.color.setHex(rarCol);
 
-    if (mountId !== undefined && mountId !== this.mountId) {
-      this.mountId = mountId || '';
-      if (this.mount && this.stageRoot) {
-        this.stageRoot.remove(this.mount.group);
-        this.mount = null;
-      }
-      if (this.mountId && window.MountModels && typeof window.MountModels.buildMount === 'function' && this.stageRoot) {
-        try {
-          this.mount = window.MountModels.buildMount(this.mountId);
-          this.mount.group.position.set(0, 0.42, 0);
-          this.mount.group.scale.setScalar(0.86);
-          this.stageRoot.add(this.mount.group);
-        } catch (e) { console.warn('[shop-3d] mount preview error:', e); }
-      }
-      if (this.avatar) {
-        this.avatar.group.position.y = this.mount ? 0.66 : 0.04;
-      }
-      if (this.camera) {
-        if (this.mount) {
-          this.camera.position.set(0, 2.35, 6.2);
-          this.camera.lookAt(0, 1.35, 0);
-        } else {
-          this.camera.position.set(0, 1.85, 4.9);
-          this.camera.lookAt(0, 1.15, 0);
+    if (mountId !== undefined) {
+      const want = mountId || '';
+      const hadMount = !!this.mount;
+      // 需要重建：坐騎換了，或先前模型尚未建立成功（例如模組尚未就緒）
+      if (want !== this.mountId || (want && !this.mount) || (!want && this.mount)) {
+        this.mountId = want;
+        this.clearMount();
+        if (this.mountId && this.avatar) {
+          const MM = window.MountModels;
+          if (MM && typeof MM.buildMount === 'function') {
+            try {
+              const m = MM.buildMount(this.mountId);
+              // buildMount 預設 visible=false（遊戲內只在騎乘時顯示）；展示台必須強制顯示
+              m.group.visible = true;
+              m.group.scale.setScalar(1);
+              m.group.position.set(0, -0.35, 0);
+              // 與遊戲內一致：坐騎掛在角色群組底下（y=-0.35），animateMount 每幀也會把 y 寫回 -0.35
+              this.avatar.group.add(m.group);
+              this.mount = m;
+            } catch (e) { console.warn('[shop-3d] mount preview error:', e); }
+          }
         }
       }
     }
+    // 進入坐騎試騎時切到四分之三正面偏斜角；離開坐騎時回到原本角色展示角度
+    if (!!this.mount !== hadMountBefore) this.yaw = this.mount ? MOUNT_YAW : AVATAR_YAW;
+    this.layoutPreview();
+  }
+
+  clearMount() {
+    if (this.mount) {
+      if (this.mount.group.parent) this.mount.group.parent.remove(this.mount.group);
+      this.mount = null;
+    }
+    // 保險：清掉角色底下任何殘留的坐騎模型
+    if (this.avatar) {
+      for (const c of [...this.avatar.group.children]) if (c.userData && c.userData.mountModel) this.avatar.group.remove(c);
+    }
+  }
+
+  // 依是否展示坐騎調整角色高度、底座大小與鏡頭距離，確保坐騎＋角色完整入鏡
+  layoutPreview() {
+    if (!this.avatar || !this.stageRoot) return;
+    const hasMount = !!this.mount;
+    if (this.pedestalGroup) this.pedestalGroup.scale.setScalar(hasMount ? 1.32 : 1);
+    if (!hasMount) {
+      this.avatar.group.position.set(0, 0.04, 0);
+      this.applyCamera(AVATAR_CAM);
+      return;
+    }
+    // 先把角色放在暫定高度，量測坐騎最低點，再把整體抬到展示台上方
+    this.avatar.group.position.set(0, 0, 0);
+    const savedRot = this.stageRoot.rotation.y;
+    this.stageRoot.rotation.y = 0;
+    this.stageRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.avatar.group);
+    const lift = 0.14 - box.min.y;
+    this.avatar.group.position.y = lift;
+    this.stageRoot.updateMatrixWorld(true);
+    box.setFromObject(this.avatar.group);
+    this.stageRoot.rotation.y = savedRot;
+    this.stageRoot.updateMatrixWorld(true);
+    // 旋轉不變的水平半徑（繞 Y 軸旋轉時任何角度都不會被裁切）
+    const rx = Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
+    const rz = Math.max(Math.abs(box.min.z), Math.abs(box.max.z));
+    const radius = Math.hypot(rx, rz);
+    const top = box.max.y;
+    const bottom = Math.min(box.min.y, -0.22);
+    const cy = (top + bottom) / 2;
+    const halfH = (top - bottom) / 2;
+    const aspect = this.camera ? this.camera.aspect || 1 : 1;
+    const vHalf = THREE.MathUtils.degToRad(36 / 2);
+    const hHalf = Math.atan(Math.tan(vHalf) * aspect);
+    const distV = (halfH * 1.14) / Math.tan(vHalf);
+    const distH = (radius * 1.1) / Math.tan(hHalf);
+    const dist = Math.max(distV, distH, 5.2) + radius * 0.15;
+    this.applyCamera({ pos: [0, cy + dist * 0.16, dist], look: [0, cy, 0] });
+  }
+
+  applyCamera(c) {
+    if (!this.camera) return;
+    this.camTarget = c;
+    this.camera.position.set(c.pos[0], c.pos[1], c.pos[2]);
+    this.camera.lookAt(c.look[0], c.look[1], c.look[2]);
   }
 
   resetView() {
-    this.yaw = 0.35;
+    this.yaw = this.mount ? MOUNT_YAW : AVATAR_YAW;
     this.autoSpin = true;
+    this.layoutPreview();
   }
 
   resize() {
@@ -191,6 +256,7 @@ class ShopTurntable {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.mount) this.layoutPreview();
   }
 
   start() {
@@ -232,7 +298,10 @@ class ShopTurntable {
     if (this._onPointerMove) window.removeEventListener('pointermove', this._onPointerMove);
     if (this._onPointerUp) window.removeEventListener('pointerup', this._onPointerUp);
     if (this.renderer) { try { this.renderer.dispose(); } catch {} }
+    this.clearMount();
     this.renderer = null; this.scene = null; this.camera = null; this.canvas = null;
+    this.stageRoot = null; this.avatar = null; this.pedestalGroup = null; this.ringMesh = null; this.outerRing = null;
+    this.mountId = '';
   }
 }
 

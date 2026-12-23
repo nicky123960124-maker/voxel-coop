@@ -1111,6 +1111,13 @@ export function createWeaponVfxSystem(THREE, scene) {
   }
 
   function updateFxItem(e, dt) {
+    // 20261224d 防縮放暴衝：debris／lock／scorch 等在前段生命週期不會重設 scale，
+    // 若每幀再乘 vs 會累乘爆炸（巨大方塊）。每幀先還原成「未乘 vs 的基準縮放」，再讓動畫與 vs 重新套用。
+    if (!e.baseScale) {
+      const vs0 = (e.vs && e.vs !== 1) ? e.vs : 1;
+      e.baseScale = e.g.scale.clone().divideScalar(vs0);
+    }
+    e.g.scale.copy(e.baseScale);
     e.t += dt;
     if (e.t < 0) { e.g.visible = false; return false; }
     if (!e._shown) { e._shown = true; e.g.visible = true; }

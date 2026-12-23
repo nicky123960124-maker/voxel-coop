@@ -435,6 +435,13 @@ function createMgVfxSystem(THREE, scene) {
   }
 
   function updateFxItem(e, dt) {
+    // 20261224d 防縮放暴衝：debris／lock／scorch 等在前段生命週期不會重設 scale，
+    // 若每幀再乘 vs 會累乘爆炸（巨大方塊）。每幀先還原成「未乘 vs 的基準縮放」，再讓動畫與 vs 重新套用。
+    if (!e.baseScale) {
+      const vs0 = (e.vs && e.vs !== 1) ? e.vs : 1;
+      e.baseScale = e.g.scale.clone().divideScalar(vs0);
+    }
+    e.g.scale.copy(e.baseScale);
     e.t += dt;
     if (e.t < 0) { e.g.visible = false; return false; }
     e.g.visible = true;
@@ -545,9 +552,9 @@ export function spawnShowcaseFrame(THREE, scene, type, branch, from, to, opts = 
 // 20261224c 統一入口：整合 mg（本體）＋ weapons（cannon/sniper/flamethrower/sky_cannon）
 //   ＋ energy（ice/tesla/charm/aura，接進遊戲整體 0.7×）＋ utility（barracks/spikes/miner/summoner，預設 0.65×）
 // ============================================================================
-import { createWeaponVfxSystem, WEAPON_VFX_TYPES } from '/voxel-vfx-weapons.js?v=20261224c';
-import { createEnergyVfxSystem, ENERGY_VFX_TYPES } from '/voxel-vfx-energy.js?v=20261224c';
-import { createUtilityVfxSystem, UTILITY_VFX_TYPES, UTILITY_VFX_DEFAULT_SCALE } from '/voxel-vfx-utility.js?v=20261224c';
+import { createWeaponVfxSystem, WEAPON_VFX_TYPES } from '/voxel-vfx-weapons.js?v=20261224d';
+import { createEnergyVfxSystem, ENERGY_VFX_TYPES } from '/voxel-vfx-energy.js?v=20261224d';
+import { createUtilityVfxSystem, UTILITY_VFX_TYPES, UTILITY_VFX_DEFAULT_SCALE } from '/voxel-vfx-utility.js?v=20261224d';
 
 export const ENERGY_VFX_GAME_SCALE = 0.7;   // 恩楷拍板：第 2 組接進遊戲整體 0.7×
 export const UTILITY_VFX_GAME_SCALE = UTILITY_VFX_DEFAULT_SCALE; // 第 3 組模組預設 0.65×

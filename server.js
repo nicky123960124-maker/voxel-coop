@@ -9,7 +9,7 @@ import {
   WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
-  tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
+  tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, isConnectedToMainIsland, wouldConnectToMainIsland, NOT_LINKED_MAIN_ISLAND_MSG, findPath, findPathFrom, canBuildTower,
   monsterTilesForCount, isAnyMonsterCrystalTile, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
@@ -77,6 +77,7 @@ const ROUTES = {
   '/avatar-models.js': ['public/avatar-models.js', 'text/javascript; charset=utf-8'],
   '/shop-3d.js': ['public/shop-3d.js', 'text/javascript; charset=utf-8'],
   '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
+  '/sfx-synth.js': ['public/sfx-synth.js', 'text/javascript; charset=utf-8'], // 20261224a 統一電子音效引擎
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
   '/bgm_boss_lava.mp3': ['public/bgm_boss_lava.mp3', 'audio/mpeg'],
@@ -216,7 +217,7 @@ function towerRemoveDeniedReason(p, t) {
 function coopInfo() {
   const h = hostPlayer();
   return {
-    hostId: h ? h.id : null, activePlayers: activePlayerCount(), personalTowerCap: personalTowerCap(),
+    hostId: h ? h.id : null, activePlayers: activePlayerCount(),
     offlineDismantleSec: OFFLINE_DISMANTLE_SEC,
     offlineOwners: [...offlineOwners.entries()].filter(([id]) => !players.has(id)).map(([id, v]) => ({ id, at: v.at, name: v.name })),
     serverNow: Date.now(),
@@ -767,7 +768,7 @@ function publicPlayer(p) {
     gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1,
     playerClass: validClass(p.playerClass), equippedWeaponSkin: equippedWeaponSkinOf(p, validClass(p.playerClass)), equippedSkins: equippedWeaponSkinsOf(p), classLevels: classLevelsOf(p), classTech: normalizeClassTech(p.classTech), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
     maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', appearance: normalizeAppearance(p.appearance), moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
-    color: playerColorOf(p), pinnedMedals: playerPinnedMedals(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
+    personalTowerCap: personalTowerCap(p), color: playerColorOf(p), pinnedMedals: playerPinnedMedals(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
 }
 function publicTower(t) {
   const gears = Array.isArray(t.gears) ? t.gears : [];
@@ -1178,7 +1179,7 @@ function lightGameInfo() {
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
-    floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA,
+    floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...earlyWaveInfo(), ...coopInfo(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
     ...seedStartInfo(), nextWavePaused: nextWavePaused(),
@@ -2015,7 +2016,7 @@ function applyWaveDraftCard(p, wave, cardId, isAuto = false) {
   if (def.towerCap) {
     rb.extraTowerCap = (rb.extraTowerCap || 0) + def.towerCap;
     game.extraTeamTowerCap = (game.extraTeamTowerCap || 0) + def.towerCap;
-    summary += '：塔位上限 +' + def.towerCap;
+    summary += '：個人防禦塔上限 +' + def.towerCap;
     needGameSync = true;
   }
   if (def.dmgPct) { rb.dmgPct = +((rb.dmgPct || 0) + def.dmgPct).toFixed(3); summary += '：全塔傷害 +' + Math.round(def.dmgPct * 100) + '%'; needTowerSync = true; }
@@ -2172,7 +2173,8 @@ function placeTile(p, msg) {
   if (game.canyonWalls.has(tkey(gx, gz))) return reject(game.stage === 'ruins' ? '這裡是遺跡岩壁，無法鋪設地板' : '這裡是天然峽谷岩壁，無法鋪設地板');
   if (game.stage === 'ruins') return reject('雙路古代遺跡的路線是固定的，不能另外鋪地板');
   if (game.pillarTiles.has(tkey(gx, gz))) return reject('柱子阻擋，無法在此鋪設地板');
-  if (!canPlaceTile(gx, gz, game.playerTiles, game.monsterTiles)) return reject('這裡不能擴建（要接在自己的島或已擴建的地板旁）');
+  if (game.highlandTiles.has(tkey(gx, gz))) return reject('這裡是高地岩盤，無法鋪設地板');
+  if (!canPlaceTile(gx, gz, game.playerTiles, game.monsterTiles)) return reject('這裡不能鋪設地板（只能鋪在地圖範圍內的空海面）');
   if (p.gold < FLOOR_COST) return reject('金幣不足');
   if ((game.floorQuota || 0) < 1) return reject('地板建材不足！清波、敲金礦、開空投或拆舊地板可補充');
   p.gold -= FLOOR_COST;
@@ -3682,11 +3684,12 @@ function placeTower(p, msg) {
   if (game.gameover) return reject('遊戲已結束');
   // 全隊共用防禦塔上限：任何玩家、任何塔種，滿額一律拒絕（拆塔後立即釋放名額）
   const teamCap = effectiveMaxTowers();
-  if (towers.length >= teamCap) return reject('防禦塔已達全隊上限 ' + teamCap + ' 座，請先按 [6] 拆塔騰出空位');
-  if (activePlayerCount() >= 2) {
+  // 個人防禦塔上限（開局 5 座，三選一上限卡只加自己的個人上限）：單人也一律檢查，且優先於全隊上限提示
+  {
     const pCap = personalTowerCap(p);
-    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('為保留隊友名額，目前單人上限為 ' + pCap + ' 座（全隊上限 ' + teamCap + ' 座）');
+    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('已達你的個人防禦塔上限 ' + pCap + ' 座' + (activePlayerCount() >= 2 ? '（全隊上限 ' + teamCap + ' 座）' : '') + '，可在波末三選一選上限卡擴編，或先按 [6] 拆塔');
   }
+  if (towers.length >= teamCap) return reject('防禦塔已達全隊上限 ' + teamCap + ' 座，請先按 [6] 拆塔騰出空位');
   const locked = towerLockedReason(p, type);
   if (locked) return reject(locked);
   const allowed = normalizeLoadout(p.activeLoadout, p.clearedStages);
@@ -3707,9 +3710,16 @@ function placeTower(p, msg) {
   const autoFloor = !game.playerTiles.has(tKey);
   if (autoFloor && game.stage === 'ruins') return reject('雙路古代遺跡只能在路線旁的平台上建造防禦塔');
   if (autoFloor) {
-    if (!canPlaceTile(tgx, tgz, game.playerTiles, game.monsterTiles)) return reject('請蓋在地板上或緊鄰小島的空位');
+    if (game.highlandTiles.has(tKey)) return reject('這裡是高地岩盤，無法建造防禦塔');
+    if (!canPlaceTile(tgx, tgz, game.playerTiles, game.monsterTiles)) return reject('請蓋在地板上或地圖範圍內的空位');
+    // 方案 C：自動補地板只能補在已連通主島的地板旁，避免靠自動補地板在孤島蓋塔
+    if (!wouldConnectToMainIsland(tgx, tgz, game.playerTiles)) return reject(NOT_LINKED_MAIN_ISLAND_MSG);
     if ((game.floorQuota || 0) < 1) return reject('地板建材不足！請先補充建材或蓋在現有地板上');
-  } else if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
+  } else {
+    if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
+    // 方案 C：防禦塔只能蓋在已連通主島的地板上
+    if (!isConnectedToMainIsland(tgx, tgz, game.playerTiles)) return reject(NOT_LINKED_MAIN_ISLAND_MSG);
+  }
   const planTiles = autoFloor ? new Set(game.playerTiles).add(tKey) : game.playerTiles;
   const curOcc = new Set();
   for (const tw of others) { const { gx, gz } = worldToTile(tw.x, tw.z); curOcc.add(tkey(gx, gz)); }
@@ -6755,6 +6765,7 @@ function saveRunSnapshot(p) {
     at: Date.now(), runSerial, oldId: p.id, phase: game.phase,
     gold: p.gold, hp: p.hp, kills: p.kills, damageDealt: p.damageDealt || 0, towerStats: p.towerStats || {},
     playerClass: validClass(p.playerClass), lockedClass: p.lockedClass || null,
+    runBuffs: p.runBuffs ? { ...p.runBuffs } : null, // 🔁 重連保留本局三選一加成（含個人防禦塔上限）
     classLevels: { ...classLevelsOf(p) }, classTech: normalizeClassTech(p.classTech), classCdUntil: { ...(p.classCdUntil || {}) },
     inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade,
     x: p.x, y: p.y, z: p.z, yaw: p.yaw,
@@ -6782,6 +6793,7 @@ function restoreRunSnapshot(p) {
     p.playerColor = g.playerColor; p.ownedMounts = g.ownedMounts || p.ownedMounts; p.equippedMount = g.equippedMount || ''; p.appearance = normalizeAppearance(g.appearance);
     applyTech(p, g.techTree || {});
   }
+  if (snap.runBuffs && typeof snap.runBuffs === 'object') p.runBuffs = { ...snap.runBuffs };
   p.gold = snap.gold; p.kills = snap.kills; p.damageDealt = snap.damageDealt; p.towerStats = snap.towerStats || {};
   p.playerClass = snap.playerClass; p.lockedClass = snap.lockedClass || validClass(snap.playerClass);
   p.classLevels = { ...snap.classLevels }; p.classTech = normalizeClassTech(snap.classTech); p.classCdUntil = { ...(snap.classCdUntil || {}) };
@@ -7641,6 +7653,7 @@ function kickMatchingPlayers(target, reason) {
       try { q.ws.close(4001, 'kicked'); } catch {}
       players.delete(q.id);
       broadcast({ type: 'player_left', id: q.id });
+      broadcast({ type: 'chat', system: true, name: '系統', color: '#f87171', text: '⛔ ' + (q.name || '玩家') + ' 已被移出伺服器', at: Date.now() }); // 左下角聊天公告
     }
   }
   return kicked;
@@ -7946,6 +7959,19 @@ wss.on('connection', (ws) => {
       return;
     }
     if (DEBUG && msg.type === 'debug_set_cleared') { me.clearedStages = normalizeClearedStages(msg.cleared); scheduleSave(me, 200); sendStageCards(me); return; }
+    if (DEBUG && msg.type === 'debug_wave_draft') { // 測試用：立刻對自己發出一次波末三選一（cap:1 時保證含防禦塔上限卡）
+      const w = Math.max(1, Math.floor(Number(msg.wave) || game.endlessWave || 1));
+      if (!game.waveDrafts) game.waveDrafts = new Map();
+      let choices = rollWaveDraftChoices(w, false, { floorQuota: game.floorQuota });
+      if (msg.cap) {
+        const capDef = WAVE_DRAFT_CARD_MAP['cap_' + (['common', 'rare', 'legendary'].includes(msg.cap) ? msg.cap : 'common')];
+        if (capDef && !choices.some((c) => c.cat === 'cap')) { choices = [materializeDraftCard(capDef, w, 0, 0, Math.random), ...choices.slice(0, 2)]; }
+      }
+      const expiresAt = Date.now() + WAVE_DRAFT_DURATION_SEC * 1000;
+      game.waveDrafts.set(me.id, { wave: w, isBossWave: false, choices, expiresAt, picked: false });
+      send(me.ws, { type: 'wave_draft', wave: w, isBossWave: false, durationSec: WAVE_DRAFT_DURATION_SEC, expiresAt, serverNow: Date.now(), choices });
+      return;
+    }
     if (DEBUG && msg.type === 'debug_skip_launch') { if (game.phase === 'launching') beginStageCombat(); return; }
     if (DEBUG && msg.type === 'debug_victory') { if (game.phase === 'combat') stageVictory(); return; }
     if (DEBUG && msg.type === 'debug_hub') { returnToHub('debug'); return; }

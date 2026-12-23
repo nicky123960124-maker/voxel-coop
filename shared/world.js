@@ -181,7 +181,8 @@ export function getTileHeight(x, z, tilesSet) {
   return tilesSet && tilesSet.has(tkey(gx, gz)) ? FLOOR_Y : WATER_Y;
 }
 
-// 擴建：必須是海面、在範圍內、且與玩家島／已擴建地塊正交相鄰
+// 擴建（方案 C 地板全自由）：在範圍內的空海面即可鋪設，不需要緊鄰玩家島／已擴建地塊。
+// 已有玩家地板、怪物島本體（含尚未解鎖的怪物島 3×3）不可鋪；峽谷岩壁／柱子／高地由呼叫端另外檢查。
 export function canPlaceTile(gx, gz, playerTilesSet, monsterTilesSet) {
   if (!Number.isInteger(gx) || !Number.isInteger(gz)) return false;
   const b = BUILD_BOUNDS;
@@ -189,9 +190,38 @@ export function canPlaceTile(gx, gz, playerTilesSet, monsterTilesSet) {
   const k = tkey(gx, gz);
   if (playerTilesSet.has(k)) return false;
   if (monsterTilesSet && monsterTilesSet.has(k)) return false;
-  return playerTilesSet.has(tkey(gx + 1, gz)) || playerTilesSet.has(tkey(gx - 1, gz))
-    || playerTilesSet.has(tkey(gx, gz + 1)) || playerTilesSet.has(tkey(gx, gz - 1));
+  if (isMonsterIslandTile(gx, gz)) return false; // 尚未解鎖的怪物島位置保留
+  return true;
 }
+
+// 方案 C：從主島核心 (0,0) 以 4 鄰居 BFS，找出所有「已連通主島」的玩家地板
+export function connectedMainIslandTiles(playerTilesSet) {
+  const out = new Set();
+  if (!playerTilesSet) return out;
+  const start = tkey(0, 0);
+  if (!playerTilesSet.has(start)) return out;
+  out.add(start);
+  const q = [start];
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    const [gx, gz] = cur.split(',').map(Number);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nk = tkey(gx + dx, gz + dz);
+      if (playerTilesSet.has(nk) && !out.has(nk)) { out.add(nk); q.push(nk); }
+    }
+  }
+  return out;
+}
+export function isConnectedToMainIsland(gx, gz, playerTilesSet) {
+  return connectedMainIslandTiles(playerTilesSet).has(tkey(gx, gz));
+}
+// 自動補地板情境：該空格若鋪上地板，是否會連通主島（＝正交鄰居中有已連通主島的玩家地板）
+export function wouldConnectToMainIsland(gx, gz, playerTilesSet) {
+  const conn = connectedMainIslandTiles(playerTilesSet);
+  return conn.has(tkey(gx + 1, gz)) || conn.has(tkey(gx - 1, gz)) || conn.has(tkey(gx, gz + 1)) || conn.has(tkey(gx, gz - 1));
+}
+export const NOT_LINKED_MAIN_ISLAND_MSG = '此地板尚未連通主島，請先接回主島再蓋防禦塔';
 
 // 拆除：必須是玩家擴建的地板（非初始島、非怪物島），且上面沒有砲台
 export function canRemoveTile(gx, gz, playerTiles, monsterTiles, towerTiles) {
@@ -2932,9 +2962,9 @@ export const WAVE_DRAFT_CARDS = [
   { id: 'floor_rare',      rarity: 'rare',      cat: 'floor',   icon: '🪨', name: '工程補給',   floor: 7,  weight: 16, desc: () => '全隊地板建材 +7 塊，加速拉長怪物路線' },
   { id: 'floor_legendary', rarity: 'legendary', cat: 'floor',   icon: '🏗️', name: '巨型浮島擴建', floor: 12, weight: 13, desc: () => '全隊地板建材 +12 塊，大幅拓展戰場版圖' },
   // 🗼 塔位上限類
-  { id: 'cap_common',    rarity: 'common',    cat: 'cap',     icon: '🗼', name: '哨塔擴編',   towerCap: 1, weight: 10, desc: () => '本局個人與全隊防禦塔上限 +1 座' },
-  { id: 'cap_rare',      rarity: 'rare',      cat: 'cap',     icon: '🏰', name: '堡壘擴編',   towerCap: 2, weight: 9,  desc: () => '本局個人與全隊防禦塔上限 +2 座' },
-  { id: 'cap_legendary', rarity: 'legendary', cat: 'cap',     icon: '🏯', name: '鋼鐵要塞',   towerCap: 3, weight: 9,  desc: () => '本局個人與全隊防禦塔上限 +3 座' },
+  { id: 'cap_common',    rarity: 'common',    cat: 'cap',     icon: '🗼', name: '哨塔擴編',   towerCap: 1, weight: 10, desc: () => '本局個人防禦塔上限 +1 座' },
+  { id: 'cap_rare',      rarity: 'rare',      cat: 'cap',     icon: '🏰', name: '堡壘擴編',   towerCap: 2, weight: 9,  desc: () => '本局個人防禦塔上限 +2 座' },
+  { id: 'cap_legendary', rarity: 'legendary', cat: 'cap',     icon: '🏯', name: '鋼鐵要塞',   towerCap: 3, weight: 9,  desc: () => '本局個人防禦塔上限 +3 座' },
   // ⚔️ 全塔強化類
   { id: 'dmg_common',    rarity: 'common',    cat: 'tower',   icon: '⚔️', name: '火力增幅',   dmgPct: 0.10, weight: 12, desc: () => '本局你的所有防禦塔傷害 +10%' },
   { id: 'dmg_rare',      rarity: 'rare',      cat: 'tower',   icon: '🔥', name: '重裝火網',   dmgPct: 0.20, weight: 10, desc: () => '本局你的所有防禦塔傷害 +20%' },

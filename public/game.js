@@ -8,7 +8,7 @@ let pingSfxOk = false;
 import {
   WORLD_SEED, TILE_SIZE, FLOOR_Y, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_MAX_QUOTA, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS, setMonsterIslandPositions,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
-  getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
+  getTileHeight, canPlaceTile, isConnectedToMainIsland, wouldConnectToMainIsland, NOT_LINKED_MAIN_ISLAND_MSG, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
   RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
@@ -3983,17 +3983,18 @@ const myTowerCount = () => [...towerViews.values()].filter((tv) => tv.ownerId ==
 const coopActivePlayers = () => Math.max(1, gs.activePlayers || (remotes.size + 1));
 const teamCapNow = () => Math.max(BASE_TOWERS_PER_PLAYER, Number(gs.maxTowers) || (coopActivePlayers() * BASE_TOWERS_PER_PLAYER));
 const personalCapNow = () => Math.min(teamCapNow(), Math.max(BASE_TOWERS_PER_PLAYER, Number(gs.personalTowerCap) || BASE_TOWERS_PER_PLAYER));
-const personalCapReached = () => coopActivePlayers() >= 2 && myTowerCount() >= personalCapNow();
-const towerCapReached = () => towerViews.size >= teamCapNow() || personalCapReached();
+const personalCapReached = () => myTowerCount() >= personalCapNow(); // 個人上限單人也檢查（三選一上限卡只加自己的個人上限）
+const towerCapReached = () => personalCapReached() || towerViews.size >= teamCapNow();
 const towerCapHint = () => {
   const tm = teamCapNow();
-  return (towerViews.size < tm && personalCapReached())
-    ? ('為保留隊友名額，目前單人上限為 ' + personalCapNow() + ' 座（全隊上限 ' + tm + ' 座）')
+  return personalCapReached()
+    ? ('已達你的個人防禦塔上限 ' + personalCapNow() + ' 座' + (coopActivePlayers() >= 2 ? '（全隊上限 ' + tm + ' 座）' : '') + '，可在波末三選一選上限卡擴編，或先按 [6] 拆塔')
     : ('防禦塔已達上限 ' + tm + ' 座，請先按 [6] 拆塔');
 };
 function updateTowerCap() {
-  const tm = teamCapNow();
-  const n = towerViews.size, left = Math.max(0, tm - n);
+  const teamMode = coopActivePlayers() >= 2;
+  const tm = teamMode ? teamCapNow() : personalCapNow();
+  const n = teamMode ? towerViews.size : myTowerCount(), left = Math.max(0, tm - n);
   const nearThr = Math.max(1, Math.floor(tm * 0.2));
   let state = left <= 0 ? 'full' : left <= nearThr ? 'near' : 'ok';
   const ct = $('towerCountText');
@@ -4006,10 +4007,10 @@ function updateTowerCap() {
   const cap = $('towerCapInfo');
   if (cap) {
     let html = '🗼 防禦塔：已有 <b>' + n + '</b> 座｜剩餘 <b>' + left + '</b> 座（上限 ' + tm + '）';
-    if (coopActivePlayers() >= 2) {
+    {
       const pc = personalCapNow(), mc = myTowerCount();
-      html += '　｜　你 <b>' + mc + '/' + pc + '</b>';
-      if (mc >= pc && state !== 'full') { html += '　⛔ 已達單人上限（保留隊友名額）'; if (state === 'ok') state = 'near'; }
+      if (teamMode) html += '　｜　你 <b>' + mc + '/' + pc + '</b>';
+      if (mc >= pc && state !== 'full') { html += '　⛔ 已達個人上限 ' + pc + ' 座'; if (state === 'ok') state = 'near'; }
     }
     html += (state === 'full' ? '　⛔ 已滿，請先按 [6] 拆塔' : state === 'near' && !html.includes('單人上限') ? '　⚠️ 快滿了' : '');
     if (cap.dataset.sig !== html) { cap.innerHTML = html; cap.dataset.sig = html; }
@@ -4162,8 +4163,10 @@ function updateGhostCore() {
     ghostCell = { gx, gz };
     const floorPillarBlocked = pillarTileSetLocal.has(tkey(gx, gz));
     const hasFloorQuota = (Number(gs.floorQuota) || 0) >= 1;
-    ghostValid = !floorPillarBlocked && !canyonWalls.has(tkey(gx, gz)) && canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST && hasFloorQuota;
+    const floorHighlandBlocked = highlandTiles.has(tkey(gx, gz)) && !playerTiles.has(tkey(gx, gz));
+    ghostValid = !floorPillarBlocked && !floorHighlandBlocked && !canyonWalls.has(tkey(gx, gz)) && canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST && hasFloorQuota;
     if (floorPillarBlocked) ghostRejectReason = '柱子阻擋，無法鋪設地板';
+    else if (floorHighlandBlocked) ghostRejectReason = '這裡是高地岩盤，無法鋪設地板';
     else if (!hasFloorQuota) ghostRejectReason = '地板建材不足！每波結束三選一可選取地板建材，或敲金礦／開空投／拆舊地板補充';
     setBuildRejectHint(ghostRejectReason);
     ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
@@ -4190,12 +4193,18 @@ function updateGhostCore() {
   const ck = tkey(cgx, cgz);
   // 自動補地板：該格沒地板但緊鄰玩家島 → 視為合法，預覽會同時顯示半透明底座地板
   const towerPillarBlocked = pillarTileSetLocal.has(ck);
-  const autoFloor = !towerPillarBlocked && !canyonWalls.has(ck) && !playerTiles.has(ck) && canPlaceTile(cgx, cgz, playerTiles, monsterTiles);
+  const towerHighlandBlocked = highlandTiles.has(ck) && !playerTiles.has(ck);
+  const autoFloor = !towerPillarBlocked && !towerHighlandBlocked && !canyonWalls.has(ck) && !playerTiles.has(ck) && canPlaceTile(cgx, cgz, playerTiles, monsterTiles);
   const planTiles = autoFloor ? new Set(playerTiles).add(ck) : playerTiles;
   ghostFloor.visible = autoFloor;
   const hasAutoFloorQuota = !autoFloor || (Number(gs.floorQuota) || 0) >= 1;
-  ghostValid = !towerPillarBlocked && !canyonWalls.has(ck) && (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost && hasAutoFloorQuota;
+  ghostValid = !towerPillarBlocked && !towerHighlandBlocked && !canyonWalls.has(ck) && (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost && hasAutoFloorQuota;
+  // 方案 C：防禦塔只能蓋在已連通主島的地板上（自動補地板則補上後必須連通主島）
+  const towerNotLinked = ghostValid && (autoFloor ? !wouldConnectToMainIsland(cgx, cgz, playerTiles) : (playerTiles.has(ck) && !isConnectedToMainIsland(cgx, cgz, playerTiles)));
+  if (towerNotLinked) ghostValid = false;
   if (towerPillarBlocked) ghostRejectReason = '柱子阻擋，無法建造防禦塔';
+  else if (towerHighlandBlocked) ghostRejectReason = '這裡是高地岩盤，無法建造防禦塔';
+  else if (towerNotLinked) ghostRejectReason = NOT_LINKED_MAIN_ISLAND_MSG;
   else if (!hasAutoFloorQuota) ghostRejectReason = '地板建材不足！請先補充建材或蓋在現有地板上';
   if (autoFloor && (ck === '0,0' || isAnyMonsterCrystalTile(cgx, cgz, gs.unlockedIslands || 1))) ghostValid = false;
   if (ghostValid) {
@@ -4400,7 +4409,7 @@ function tryPlace(quiet = false) {
     return;
   }
   if (buildType === 'floor') {
-    if (!ghostValid) { warn(ghostRejectReason || (me.gold < FLOOR_COST ? '金幣不足' : '這裡不能擴建（要接在自己的島或已擴建地板旁的海面）')); return; }
+    if (!ghostValid) { warn(ghostRejectReason || (me.gold < FLOOR_COST ? '金幣不足' : '這裡不能鋪設地板（只能鋪在地圖範圍內的空海面）')); return; }
     send({ type: 'place_tile', gx: ghostCell.gx, gz: ghostCell.gz });
     // 0ms 本地即時回饋：先在本地長出地板並播音效，等伺服器確認
     const pk = tkey(ghostCell.gx, ghostCell.gz);
@@ -5792,6 +5801,9 @@ function applyGame(m) {
   if (m.crystalState !== undefined) gs.crystalState = m.crystalState;
   if (m.hostId !== undefined) gs.hostId = m.hostId;
   if (m.activePlayers !== undefined) gs.activePlayers = m.activePlayers;
+  if (m.maxTowers !== undefined) gs.maxTowers = m.maxTowers;
+  if (Array.isArray(m.players)) { const selfCap = m.players.find((q) => q && q.id === me.id); if (selfCap && selfCap.personalTowerCap !== undefined) gs.personalTowerCap = selfCap.personalTowerCap; }
+  if (m.maxTowers !== undefined || Array.isArray(m.players)) updateTowerCap();
   if (m.offlineDismantleSec !== undefined) gs.offlineDismantleSec = m.offlineDismantleSec;
   if (Array.isArray(m.offlineOwners)) { gs.offlineOwners = m.offlineOwners; gs.offlineSeenAt = performance.now(); gs.offlineServerNow = m.serverNow || Date.now(); }
   if (m.phase !== undefined) applyPhase(m);
@@ -6124,7 +6136,9 @@ function handle(m) {
       closeWaveDraftModal();
       if (m.gold !== undefined) { me.gold = m.gold; updateGoldUI(); }
       if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(0); }
-      if (m.maxTowers !== undefined) { gs.maxTowers = m.maxTowers; updateTowerCap(); }
+      if (m.maxTowers !== undefined) { gs.maxTowers = m.maxTowers; }
+      if (m.personalTowerCap !== undefined) { gs.personalTowerCap = m.personalTowerCap; }
+      updateTowerCap();
       if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; if (m.maxCoreHp !== undefined) gs.maxCoreHp = m.maxCoreHp; }
       audio.playSfx('victory');
       showToast((m.auto ? '⏱️ 超時自動選擇：' : '🃏 已選取：') + (m.summary || (m.card && m.card.name) || '強化卡'), 4.2);
@@ -6211,7 +6225,7 @@ function handle(m) {
     case 'tower_removed': {
       if (inspectTowerId === m.towerId) closeTowerInspector();
       syncTowers(m.towers);
-      audio.playSfx('placeTower');
+      audio.playSfx('dismantleTower');
       burst(m.tower.x, m.tower.y + 0.8, m.tower.z, 0xff8a65, 12, 3);
       if (m.by === me.id) showMsg('拆掉' + TOWER_DEFS[m.tower.type].name + '，退還 ' + m.refund + 'G' + (m.refundHammers ? '，退還強化鎚 ×' + m.refundHammers : ''));
       else if (m.notice) showMsg('🗑️ ' + m.notice);
@@ -7080,7 +7094,7 @@ function spawnSkyOrbitalImpact(x, y, z, splash, branch, sub = false) {
 }
 
 function handleTowerShot(m) {
-  audio.playSfx('towerShot', { towerType: m.towerType, branch: m.branch });
+  audio.playSfx('towerShot', { towerType: m.towerType, branch: m.branch, pos: m.from, listener: camera.position });
   const tv = towerViews.get(m.towerId);
   if (tv && tv.glbModel) triggerGlbRecoil(tv);
   const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
@@ -7185,7 +7199,7 @@ function handleGearFx(m) {
     audio.playSfx('skyImpact', { branch: m.branch || null, sub: !!m.sub });
     spawnSkyOrbitalImpact(m.to.x, m.to.y, m.to.z, m.splash || 3.4, m.branch || null, !!m.sub);
   } else if (m.kind === 'gold' || m.kind === 'gold_pop') {
-    audio.playSfx('coin'); // 20261223y 金幣掉落音
+    audio.playSfx('coin', { x: m.x, y: m.y, z: m.z, listener: camera.position }); // 20261223y 金幣掉落音
     floatText('+' + (m.amount || m.gold || 5) + 'G', m.x, m.y, m.z, '#fde047');
     burst(m.x, m.y, m.z, 0xfbbf24, 6, 3.2);
   } else if (m.kind === 'winter_snow') {
@@ -7212,7 +7226,7 @@ function handleGearFx(m) {
   }
 }
 function handleHit(m) {
-  audio.playSfx(m.crit ? 'headshot' : 'hit');
+  audio.playSfx(m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
   const mv = mobViews.get(m.mobId);
   if (mv) mv.flash = 0.08;
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
@@ -7248,7 +7262,7 @@ function updateSpawnerFxRings(dt) {
   }
 }
 function handleMobDied(m) {
-  audio.playSfx('mobDeath');
+  audio.playSfx('mobDeath', { x: m.x, y: m.y, z: m.z, listener: camera.position });
   if (m.kind === 'magma_slime') audio.playSfx('magmaSplit');
   const mv = mobViews.get(m.mobId);
   if (mv) { mv.alive = false; mv.group.visible = false; }
@@ -10167,6 +10181,7 @@ function syncSettingsUI() {
   syncAutoTreeSettingsUI();
   applyGraphicsQuality();
   audio.setVolumes(settings);
+  if (window.VoxelSFX) VoxelSFX.setVolumes({ master: settings.master, bgm: settings.bgm, sfx: settings.sfx, muted: settings.muted });
 }
 function onSettingInput() {
   settings.sensitivity = Math.round(Number($('setSens').value) * 10) / 10;
@@ -10235,7 +10250,7 @@ function clearDamageFloaters() {
     scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1);
   }
 }
-$('setTest').addEventListener('click', () => { audio.unlock(); audio.playSfx('preview'); });
+$('setTest').addEventListener('click', () => { audio.unlock(); if (window.VoxelSFX && VoxelSFX.openTester) VoxelSFX.openTester(); else audio.playSfx('preview'); });
 if ($('restartGameBtn')) $('restartGameBtn').addEventListener('click', () => { if (hub.phase === 'combat') send({ type: 'return_hub' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
 $('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen && !inspectTowerId) canvas.requestPointerLock()?.catch?.(() => {}); });
@@ -11931,7 +11946,7 @@ function appendChatLine(m) {
   const row = document.createElement('div');
   row.className = 'chatLine';
   row.style.borderLeftColor = col;
-  row.innerHTML = '<b style="color:' + col + '">' + esc(m.name || '玩家') + ':</b>' + esc(m.text || '');
+  row.innerHTML = m.system ? esc(m.text || '') : ('<b style="color:' + col + '">' + esc(m.name || '玩家') + ':</b>' + esc(m.text || ''));
   log.appendChild(row);
   while (log.children.length > 30) log.removeChild(log.firstChild);
   log.scrollTop = log.scrollHeight;

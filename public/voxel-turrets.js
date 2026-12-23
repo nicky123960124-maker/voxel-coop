@@ -1,3 +1,4 @@
+// 20261223af 方案 A：移除正面青色雙眼與側面綠彈藥箱 → 正面傾斜裝甲散熱柵欄＋左右雙側旋轉彈鼓與進彈槽
 // 20261223ad 大頭矮壯版（矮壯石鐵基座＋厚黃銅轉盤＋大顆厚實砲頭＋加粗加長雙管）
 // 20261223ac 加高底座（石磚基座＋石鐵塔柱＋斜角肋條＋黃銅轉盤）
 // 20261223ab Cube World / MagicaVoxel 風格「精細體素」建構器＋精細體素機槍塔
@@ -155,7 +156,7 @@ const C = {
   brass: 0xe8b53c, brassL: 0xf8d36a, brassD: 0xb8862a,
   olive: 0x7b8a3e, oliveD: 0x5d6a2d, oliveL: 0x93a24e,
   bullet: 0xf2c23a, bulletTip: 0xd9482b,
-  cyan: 0x3fe3ff, cyanL: 0xa8f6ff,
+  cyan: 0x3fe3ff, cyanL: 0xa8f6ff, ember: 0xff6a2a,
   black: 0x15181d, vent: 0x232a33,
 };
 
@@ -264,21 +265,25 @@ function buildMgHead() {
   for (const bx of [-8, 2]) for (let dz = 10; dz <= 11; dz++) g.clear(bx, 6, dz, bx + 5, 11, dz);
   // 護盾黃銅下緣
   for (let x = -8; x <= 7; x++) g.set(x, 3, 11, C.brassD);
-  // 可愛又帥氣的「雙眼」青色瞄準鏡（護盾上半，左右各一 4×3 發光）＋黃銅框
-  for (const ex of [-8, 4]) {
-    for (let y = 13; y <= 17; y++) for (let x = ex - 1; x <= ex + 4; x++) {
-      const inner = x >= ex && x <= ex + 3 && y >= 14 && y <= 16;
-      g.set(x, y, 11, inner ? C.cyan : C.brass);
+  // 20261223af 方案 A：移除正面青色雙眼，改為傾斜裝甲散熱柵欄（斜條紋百葉＋深灰金屬暗槽＋黃銅框與鉚釘）
+  {
+    const GX0 = -8, GX1 = 7;
+    // 內層深灰金屬暗槽（護盾表面 z=11 改為暗槽底色），外框一圈鐵框
+    for (let y = 12; y <= 18; y++) for (let x = GX0 - 1; x <= GX1 + 1; x++) {
+      const frame = y === 12 || y === 18 || x === GX0 - 1 || x === GX1 + 1;
+      g.set(x, y, 11, frame ? C.iron : C.vent);
     }
-    // 眼睛高光（左上角亮點）讓表情更可愛
-    g.set(ex, 16, 11, C.cyanL, true); g.set(ex + 1, 16, 11, C.cyanL, true); g.set(ex, 15, 11, C.cyanL, true);
-    for (let y = 14; y <= 16; y++) for (let x = ex; x <= ex + 3; x++) if (!(x <= ex + 1 && y >= 15)) g.set(x, y, 11, C.cyan, true);
-    // 眉毛（裝甲斜線）
-    g.set(ex - 1, 18, 11, C.steelD); g.set(ex, 18, 11, C.ironD); g.set(ex + 1, 18, 11, C.ironD); g.set(ex + 2, 18, 11, C.ironD); g.set(ex + 3, 18, 11, C.ironD); g.set(ex + 4, 18, 11, C.steelD);
+    // 黃銅鉚釘：外框四角
+    for (const [x, y] of [[GX0 - 1, 12], [GX1 + 1, 12], [GX0 - 1, 18], [GX1 + 1, 18]]) g.set(x, y, 11, C.brassL);
+    // 立體斜向百葉：凸出到 z=12，每條斜葉寬 2 格、間距 4 格（斜度 = 每往上一層往右移一格）
+    for (let y = 13; y <= 17; y++) for (let x = GX0; x <= GX1; x++) {
+      const k = (((x - y) % 4) + 4) % 4;
+      if (k < 2) g.set(x, y, 12, k === 0 ? C.ironL : C.iron); // 斜葉上緣亮、下緣暗 → 立體百葉感
+      else if (k === 2 && y % 2 === 1) g.set(x, y, 11, C.ember); // 暗槽深處微暖紅散熱微光
+    }
+    // 柵欄上緣外凸遮簷（裝甲眉簷）
+    for (let x = GX0 - 1; x <= GX1 + 1; x++) g.set(x, 18, 12, C.ironD);
   }
-  // 雙眼中間的黃銅鼻樑飾條
-  g.box(-2, 14, 11, 1, 16, 11, C.brass);
-  g.box(-1, 13, 11, 0, 13, 11, C.brassD); g.box(-1, 17, 11, 0, 17, 11, C.brassD);
   // 黃銅頂緣飾條一圈
   for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++) {
     if (chamfer(x, z, X0, X1, Z0, Z1, 2)) continue;
@@ -303,38 +308,67 @@ function buildMgHead() {
   }
   g.box(-2, 23, 4, 1, 25, 6, C.cyanL, true); // 頂端水晶加高 2 格，總高維持 41 格（turretTop≈4.80）
   g.set(-2, 22, 7, C.cyanL, true); g.set(-1, 22, 7, C.cyanL, true);
-  // 側面青色能量核心（左右各一，發光）＋黃銅框
-  for (const fx of [-11, 10]) {
-    for (let y = 5; y <= 9; y++) for (let z = -4; z <= 3; z++) {
-      const inner = y >= 6 && y <= 8 && z >= -3 && z <= 2;
-      g.set(fx, y, z, inner ? C.cyan : C.brassD);
-    }
-    for (let z = -2; z <= 1; z++) g.set(fx, 7, z, C.cyanL, true);
-  }
+  // 20261223af 移除側面青色能量核心（由雙側旋轉彈鼓的安裝座取代）
   // 後方散熱排氣口
   for (let y = 4; y <= 17; y++) for (let x = -6; x <= 5; x++) g.set(x, y, Z0, (y % 3 === 0) ? C.ironD : C.vent);
   g.box(-7, 4, Z0 - 1, 6, 4, Z0 - 1, C.ironD);
   g.box(-7, 17, Z0 - 1, 6, 17, Z0 - 1, C.ironD);
   for (let y = 5; y <= 16; y++) { g.set(-7, y, Z0 - 1, C.iron); g.set(6, y, Z0 - 1, C.iron); }
-  // 左側加大彈藥箱（橄欖綠）x -18..-12
-  for (let y = 3; y <= 12; y++) for (let x = -18; x <= -12; x++) for (let z = -7; z <= 5; z++) {
-    if ((z === -7 || z === 5) && (x === -18 || x === -12)) continue;
-    let col = (y === 7 || y === 8) ? C.oliveD : ((x + z) & 1 ? C.olive : C.oliveL);
-    if (y === 12) col = C.oliveL;
-    if (y === 3) col = C.oliveD;
-    g.set(x, y, z, col);
+  // 20261223af 方案 A：移除側面綠色彈藥箱與子彈鍊，改為左右對稱的大型體素圓柱旋轉彈鼓
+  // 彈鼓軸心沿 x，圓面朝側面；深灰／鐵灰鼓殼＋黃銅中心軸＋外圈銅金子彈帶＋上方進彈槽連入砲頭
+  for (const side of [-1, 1]) {
+    const xa = side < 0 ? -19 : 12, xb = side < 0 ? -14 : 17; // 鼓身 6 格厚
+    const xo = side < 0 ? xa : xb;       // 外側圓面
+    const xi = side < 0 ? xb : xa;       // 內側
+    const cy = 10.5, cz = -0.5, R = 7.0;
+    const rr = (y, z) => Math.hypot(y + 0.5 - cy, z + 0.5 - cz);
+    for (let x = xa; x <= xb; x++) for (let y = 3; y <= 18; y++) for (let z = -8; z <= 7; z++) {
+      const r = rr(y, z);
+      if (r > R) continue;
+      const outer = x === xo, inner = x === xi;
+      const ang = Math.atan2(y + 0.5 - cy, z + 0.5 - cz);
+      let col;
+      if (r > R - 1.1) col = (x === xa || x === xb) ? C.ironD : C.iron;     // 鼓殼外緣
+      else if (outer || inner) {
+        if (r < 1.7) col = C.brassL;                                         // 黃銅中心軸
+        else if (r < 2.6) col = C.brassD;                                    // 軸座
+        else if (r > 4.3 && r < 5.6) col = ((Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 16) & 1) ? C.bullet : C.brassD); // 外圈銅金子彈帶
+        else { const sp = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 8) & 1; col = sp ? C.ironL : C.iron; } // 放射狀鼓面分格
+      } else col = ((x + y) & 1) ? C.iron : C.ironD;                          // 鼓身側面
+      g.set(x, y, z, col);
+    }
+    // 黃銅中心軸往外凸出 1 格
+    const xax = side < 0 ? xa - 1 : xb + 1;
+    for (let y = 9; y <= 11; y++) for (let z = -2; z <= 1; z++) if (rr(y, z) < 1.6) g.set(xax, y, z, C.brass);
+    // 安裝座：彈鼓內側與砲頭側面之間的鐵灰支架
+    const xm0 = side < 0 ? -13 : 11, xm1 = side < 0 ? -12 : 12;
+    for (let x = xm0; x <= xm1; x++) for (let y = 7; y <= 14; y++) for (let z = -4; z <= 3; z++) {
+      if ((y === 7 || y === 14) && (z === -4 || z === 3)) continue;
+      g.set(x, y, z, (y === 7 || y === 14) ? C.ironD : C.iron);
+    }
+    for (let x = xm0; x <= xm1; x++) { g.set(x, 10, -4, C.brassD); g.set(x, 11, -4, C.brassD); g.set(x, 10, 3, C.brassD); g.set(x, 11, 3, C.brassD); }
+    // 進彈槽：從彈鼓前上方沿鼓身外側往前伸出，再往內彎入砲頭側面（前側進彈口），槽內露出銅金子彈
+    const xt0 = side < 0 ? -19 : 12, xt1 = side < 0 ? -13 : 18; // 與鼓身外側齊平、內側接到支架
+    for (let x = xt0; x <= xt1; x++) {
+      for (let z = 4; z <= 7; z++) {
+        for (let y = 12; y <= 15; y++) {
+          const wall = z === 4 || z === 7, floor = y === 12, lip = y === 15;
+          if (wall && lip) g.set(x, y, z, C.ironD);          // 槽口上緣
+          else if (wall) g.set(x, y, z, y === 12 ? C.ironD : C.ironL); // 兩側槽壁
+          else if (floor) g.set(x, y, z, C.ironD);
+          else if (y === 13) g.set(x, y, z, (x & 1) ? C.bullet : C.brassD); // 子彈帶：銅金彈殼＋黃銅鍊節
+          else g.set(x, y, z, (x & 1) ? C.bulletTip : C.brassD);            // 子彈紅色彈尖
+        }
+      }
+    }
+    // 進彈槽外端面：露出一排銅金子彈（側面看也清楚）
+    const xoe = side < 0 ? xt0 : xt1;
+    for (let z = 5; z <= 6; z++) { g.set(xoe, 13, z, C.bullet); g.set(xoe, 14, z, C.bulletTip); }
+    // 進彈口：砲頭側面的黃銅入彈框
+    const xin0 = side < 0 ? -12 : 11, xin1 = side < 0 ? -11 : 12;
+    for (let x = xin0; x <= xin1; x++) for (let z = 3; z <= 8; z++) { g.set(x, 11, z, C.brassD); g.set(x, 16, z, C.brassD); }
+    for (let x = xin0; x <= xin1; x++) for (let y = 12; y <= 15; y++) { g.set(x, y, 3, C.brass); g.set(x, y, 8, C.brass); }
   }
-  // 彈藥箱蓋縫＋黃銅扣＋提把
-  for (let z = -6; z <= 4; z++) g.set(-18, 10, z, C.oliveD);
-  g.box(-18, 7, -2, -18, 8, 1, C.brass);
-  g.box(-16, 13, -1, -14, 13, 0, C.ironL); g.set(-16, 14, -1, C.ironL); g.set(-16, 14, 0, C.ironL); g.set(-14, 14, -1, C.ironL); g.set(-14, 14, 0, C.ironL);
-  g.box(-16, 14, -1, -14, 14, 0, C.ironL);
-  // 金黃子彈鍊：從彈藥箱頂端兩格寬排進砲頭左側，再垂入機匣
-  for (let x = -13; x <= -9; x++) for (let z = -2; z <= 1; z++) {
-    g.set(x, 13, z, (z === -2 || z === 1) ? C.bulletTip : C.bullet);
-  }
-  for (let x = -13; x <= -11; x += 2) for (let z = -1; z <= 0; z++) g.set(x, 14, z, C.brassD); // 鍊節
-  for (let y = 11; y <= 12; y++) for (let z = -2; z <= 1; z++) g.set(-11, y, z, (z === -2 || z === 1) ? C.bulletTip : C.bullet);
   return g;
 }
 

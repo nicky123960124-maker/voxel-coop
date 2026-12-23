@@ -943,6 +943,7 @@ const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert:
 const audio = {
   unlock() {
     if (!ensure()) return false;
+    if (globalThis.VoxelSFX) { try { globalThis.VoxelSFX.unlock(); } catch (e) {} } // 使用者手勢時一併解鎖新音效引擎
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     if (wantBgm) {
       if (bossWanted && bossEls[bossWanted]) { const b = bossEls[bossWanted]; syncBgmVol(); if (b.paused) b.play().catch(() => {}); }
@@ -972,7 +973,7 @@ const audio = {
     for (const el of Object.values(biomeEls)) el.pause();
     for (const k of Object.keys(bossEls)) bossEls[k].pause();
   },
-  playBossAlarm() { try { if (!ctx) ensure(); if (playSample('boss_roar')) return true; return bossAlarm(); } catch (e) { return false; } },
+  playBossAlarm() { if (globalThis.VoxelSFX) { try { return globalThis.VoxelSFX.playBossAlarm(); } catch (e) { return false; } } try { if (!ctx) ensure(); if (playSample('boss_roar')) return true; return bossAlarm(); } catch (e) { return false; } },
   // 20261223y 除錯／測試用：錄音音效載入狀態
   sampleInfo() { return { total: Object.keys(SAMPLES).length, loadedCount: sampleLoaded, loaded: Object.keys(sampleBuf), failed: { ...sampleFailed }, plays: { ...samplePlays }, state: ctx ? ctx.state : 'none' }; },
   preloadSamples() { try { if (!ctx) ensure(); preloadSamples(); } catch {} },
@@ -1006,6 +1007,7 @@ const audio = {
   isReady() { return !!ctx && ctx.state === 'running'; },
   state() { return ctx ? ctx.state : 'none'; },
   playComboSfx(comboId) {
+    if (globalThis.VoxelSFX) { try { return globalThis.VoxelSFX.playComboSfx(comboId); } catch (e) { return false; } }
     if (!ctx && !ensure()) return false;
     if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }
     const now = performance.now();
@@ -1075,6 +1077,8 @@ const audio = {
     return true;
   },
   playSfx(name, opts = {}) {
+    // 20261224a 音效全面改走統一電子合成引擎 sfx-synth.js（BGM 仍由本檔負責）
+    if (globalThis.VoxelSFX) { try { return globalThis.VoxelSFX.playSfx(name, opts); } catch (e) { return false; } }
     if (!SFX[name] && name !== 'freeze') return false;
     if (!ctx && !ensure()) return false;
     if (ctx.state !== 'running') { ctx.resume().catch(() => {}); }

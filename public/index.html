@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261223s" />
-<link rel="stylesheet" href="/codex.css?v=20261223s" />
+<link rel="stylesheet" href="/style.css?v=20261223t" />
+<link rel="stylesheet" href="/codex.css?v=20261223t" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223s", "/audio.js": "/audio.js?v=20261223s", "/icons.js": "/icons.js?v=20261223s", "/avatar-models.js": "/avatar-models.js?v=20261223s", "/shop-3d.js": "/shop-3d.js?v=20261223s", "/shared/progression.js": "/shared/progression.js?v=20261223s", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223s", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223s", "/profile-ui.js": "/profile-ui.js?v=20261223s", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223s", "/stage-intro.js": "/stage-intro.js?v=20261223s", "/soldier-models.js": "/soldier-models.js?v=20261223s" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261223t", "/audio.js": "/audio.js?v=20261223t", "/icons.js": "/icons.js?v=20261223t", "/avatar-models.js": "/avatar-models.js?v=20261223t", "/shop-3d.js": "/shop-3d.js?v=20261223t", "/shared/progression.js": "/shared/progression.js?v=20261223t", "/shared/class-meta.js": "/shared/class-meta.js?v=20261223t", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261223t", "/profile-ui.js": "/profile-ui.js?v=20261223t", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261223t", "/stage-intro.js": "/stage-intro.js?v=20261223t", "/soldier-models.js": "/soldier-models.js?v=20261223t" } }
 </script>
 </head>
 <body>
@@ -23,18 +23,18 @@
   <div id="crosshair"></div>
 
   <div class="panel glass top-center">
-    <div class="waveBadge" id="crystalText">怪物水晶：沉睡中</div>
-    <div class="row coreRow"><span class="hudIco" data-ico="crystal"></span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
+    <div class="tcMainRow">
+      <div class="tcStatus">
+        <div class="waveBadge" id="crystalText">怪物水晶：沉睡中</div>
+        <div class="row coreRow"><span class="hudIco" data-ico="crystal"></span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
+      </div>
+      <button id="startEndlessBtn" type="button" class="tcStartBtn hidden" data-diff="endless">▶ 開戰 [G]</button>
+    </div>
     <div class="waveInfo" id="crystalInfo">準備中…</div>
   <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd><span class="nwTxt">下一波</span></button>
   </div>
-  <div id="diffBanner" class="hidden">
-    <div id="diffTitle">已連通怪物水晶！按 [G] 或 [Enter]（或點此按鈕）開始無盡模式</div>
-    <div class="diffBtns">
-      <button id="startEndlessBtn" type="button" data-diff="endless">▶ 開始無盡模式 [G]</button>
-    </div>
-    <div id="diffSub">若滑鼠鎖定中點不到按鈕，直接按 [G] 或 [Enter] 即可</div>
-  </div>
+  <!-- 開戰提示已整併進上方中央膠囊（#startEndlessBtn）；此元素僅保留作為戰前狀態旗標 -->
+  <div id="diffBanner" class="hidden" aria-hidden="true"></div>
   <div id="islandBanner" class="hidden">
     <div id="islandBannerTitle">⚠️ 新怪物島出現！</div>
     <div id="islandBannerSub">鋪地板連接新怪物島後，按下「繼續挑戰」開始多線進攻</div>
@@ -594,10 +594,10 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261223s"></script>
-<script type="module" src="/mount-models.js?v=20261223s"></script>
-<script type="module" src="/crop-models.js?v=20261223s"></script>
-<script type="module" src="/game.js?v=20261223s"></script>
-<script type="module" src="/codex.js?v=20261223s"></script>
+<script type="module" src="/tower-branch-models.js?v=20261223t"></script>
+<script type="module" src="/mount-models.js?v=20261223t"></script>
+<script type="module" src="/crop-models.js?v=20261223t"></script>
+<script type="module" src="/game.js?v=20261223t"></script>
+<script type="module" src="/codex.js?v=20261223t"></script>
 </body>
 </html>

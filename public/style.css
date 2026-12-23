@@ -4557,3 +4557,50 @@ body.stageIntroActive #comboHud { display: none !important; }
 .chStats { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; flex: none; }
 .chCnt { font-size: 11px; font-weight: 900; color: var(--cc, #38bdf8); }
 .chDmg { font-size: 11px; font-weight: 800; color: #fde047; }
+
+/* ===== 20261223t 上方中央 HUD：雙層合體精緻膠囊（狀態列＋內嵌開戰按鈕＋單行微提示） ===== */
+#diffBanner { display: none !important; }
+.top-center {
+  top: 10px; width: auto; min-width: 0; max-width: min(720px, 60vw);
+  padding: 6px 10px 5px; border-radius: 16px;
+  background: rgba(10, 18, 34, 0.72);
+  border: 1px solid rgba(148, 210, 255, 0.28);
+  backdrop-filter: blur(12px) saturate(1.25); -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  box-shadow: 0 8px 26px rgba(2, 6, 23, .5), inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 1px rgba(56, 189, 248, .06);
+}
+.top-center .tcMainRow { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.top-center .tcStatus { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.top-center .waveBadge { margin: 0; padding: 2px 11px; font-size: 13px; line-height: 1.35; white-space: nowrap; }
+.top-center .coreRow { margin: 0; gap: 5px; flex: none; }
+.top-center .coreRow .hudIco { width: 16px; height: 16px; }
+.top-center .coreRow .bar.core { width: 84px; height: 9px; border-radius: 999px; box-shadow: 0 0 8px rgba(56, 189, 248, .35), inset 0 1px 2px rgba(0,0,0,.5); }
+.top-center #coreFill { border-radius: 999px; }
+.top-center #coreText { font-size: 12px; min-width: 0; }
+.top-center .waveInfo { margin-top: 3px; font-size: 11.5px; line-height: 1.3; color: #dbeafe; white-space: nowrap; letter-spacing: .2px; }
+.top-center.preBattle .waveInfo { color: #fef3c7; }
+#startEndlessBtn.tcStartBtn {
+  flex: none; margin: 0; padding: 4px 11px 4px 10px; border-radius: 999px; cursor: pointer;
+  font: 800 13px/1.3 inherit; color: #fff; white-space: nowrap; pointer-events: auto;
+  background: linear-gradient(180deg, #ff8a65 0%, #f4511e 55%, #e53935 100%);
+  border: 1px solid rgba(255, 236, 179, .9);
+  text-shadow: 0 1px 2px rgba(80, 10, 0, .6);
+  box-shadow: 0 2px 0 rgba(120, 20, 10, .7), 0 4px 14px rgba(244, 81, 30, .45), inset 0 1px 0 rgba(255, 255, 255, .45);
+  animation: tcStartGlow 1.6s ease-in-out infinite;
+  transition: transform .12s ease, filter .12s ease;
+}
+#startEndlessBtn.tcStartBtn:hover { transform: translateY(-1px); filter: brightness(1.1); }
+#startEndlessBtn.tcStartBtn:active { transform: translateY(1px); }
+#startEndlessBtn.tcStartBtn.needsSeed { filter: saturate(.75) brightness(.92); }
+@keyframes tcStartGlow { 0%, 100% { box-shadow: 0 2px 0 rgba(120, 20, 10, .7), 0 4px 14px rgba(244, 81, 30, .45), inset 0 1px 0 rgba(255, 255, 255, .45), 0 0 0 0 rgba(255, 213, 79, .55); } 50% { box-shadow: 0 2px 0 rgba(120, 20, 10, .7), 0 4px 14px rgba(244, 81, 30, .45), inset 0 1px 0 rgba(255, 255, 255, .45), 0 0 0 5px rgba(255, 213, 79, 0); } }
+body.stageIntroActive #startEndlessBtn { opacity: 0 !important; pointer-events: none !important; }
+/* 戰前地圖膠囊：原本為了避開大橫幅下移到 288px，現在緊接在合體膠囊下方 */
+body.preCombatHud #mapHud { top: 86px; }
+/* ⏩ 下一波按鈕：貼在精簡膠囊正下方 */
+.top-center #nextWaveBtn { top: calc(100% + 46px); }
+@media (max-width: 900px) {
+  .top-center { max-width: 70vw; padding: 5px 9px 4px; }
+  .top-center .tcStatus { gap: 6px; }
+  .top-center .waveBadge { font-size: 12px; padding: 2px 8px; }
+  .top-center .coreRow .bar.core { width: 64px; }
+  #startEndlessBtn.tcStartBtn { font-size: 12px; padding: 3px 9px; }
+}

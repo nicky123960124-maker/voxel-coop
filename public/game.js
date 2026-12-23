@@ -4438,14 +4438,13 @@ function holdAttackTick() {
   if (mouseLeftHeld) attack(me.weapon);
 
 }
-for (const btn of document.querySelectorAll('#diffBanner button')) {
+for (const btn of document.querySelectorAll('#startEndlessBtn')) {
   btn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); startChallenge('endless'); });
   btn.addEventListener('mousedown', (e) => e.stopPropagation());
 }
 $('nextWaveBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); callNextWave(); });
 $('continueIslandBtn').addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); continueAfterIsland(); });
 $('continueIslandBtn').addEventListener('mousedown', (e) => e.stopPropagation());
-$('diffBanner').addEventListener('click', (e) => { e.stopPropagation(); if (canPickDifficulty()) startChallenge('endless'); });
 
 function setLocalWeapon(w) {
   me.weapon = (w === 'hammer' || w === 'blade') ? 'hammer' : 'class';
@@ -5627,11 +5626,29 @@ function updateTopHud() {
   if (tcPanel) tcPanel.classList.remove('hubDock');
   $('goldText').textContent = me.gold + 'G';
   const banner = $('diffBanner');
+  const startBtn = $('startEndlessBtn');
   if (canPickDifficulty() && hub.phase === 'combat' && !gs.over) {
     banner.classList.remove('hidden');
-    $('diffTitle').textContent = !cropState.seedId ? '🌱 已連通怪物水晶！請先到中央沃土土坑按 [E] 種下難度種子，再按 [G] 開戰' : '已連通怪物水晶！按 [G]（或點此按鈕）開始' + (hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].short : '無盡模式');
-    $('diffSub').textContent = '若滑鼠鎖定中點不到按鈕，直接按 [G] 即可';
-  } else banner.classList.add('hidden');
+    // 20261223t：開戰按鈕與提示整併進上方中央膠囊
+    const stBtn = hub.stage && STAGES[hub.stage] ? STAGES[hub.stage] : null;
+    const stShort = stBtn && stBtn.id !== 'endless' ? stBtn.short : '無盡';
+    if (startBtn) {
+      startBtn.classList.remove('hidden');
+      startBtn.textContent = '▶ ' + (stShort === '無盡' ? '開始無盡' : (stShort.length <= 2 ? '開始' + stShort : '開戰')) + ' [G]';
+      startBtn.classList.toggle('needsSeed', !cropState.seedId);
+      startBtn.title = !cropState.seedId ? '請先到中央沃土土坑按 [E] 種下難度種子' : '開始' + stShort + ' [G]';
+    }
+    if (tcPanel) tcPanel.classList.add('preBattle');
+    if (!cropState.seedId) $('crystalInfo').textContent = '🌱 中央沃土按 [E] 種難度種子 · [B] 蓋塔 · [G] 開戰';
+    else {
+      const seedNm = cropState.info && cropState.info.seedName ? ((cropState.info.seedIcon || '🌱') + ' ' + cropState.info.seedName + ' · ') : '';
+      $('crystalInfo').textContent = seedNm + '[B] 蓋塔 · [G] 開始' + stShort;
+    }
+  } else {
+    banner.classList.add('hidden');
+    if (startBtn) startBtn.classList.add('hidden');
+    if (tcPanel) tcPanel.classList.remove('preBattle');
+  }
   const ib = $('islandBanner');
   if (ib) {
     if (gs.awaitingIslandLink && !gs.over && gs.crystalState === 'active') {
@@ -5657,7 +5674,25 @@ function updateTopHud() {
     }
   }
   refreshEarlyWaveBtn();
+  fitTopCenterHud();
 }
+
+// 20261223t：上方中央膠囊若太寬會碰到右上狀態面板（例如無盡 2 邊混戰的長徽章），自動往左平移避開兩側面板
+function fitTopCenterHud() {
+  const tc = document.querySelector('.top-center');
+  if (!tc || tc.classList.contains('hubDock')) return;
+  tc.style.transform = 'translateX(-50%)';
+  if (!tc.getClientRects().length) return;
+  const r = tc.getBoundingClientRect();
+  const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const right = document.querySelector('.top-right');
+  const left = document.querySelector('.top-left');
+  let dx = 0;
+  if (vis(right)) { const rr = right.getBoundingClientRect(); if (r.bottom > rr.top && r.top < rr.bottom && r.right > rr.left - 10) dx = (rr.left - 10) - r.right; }
+  if (vis(left)) { const lr = left.getBoundingClientRect(); if (r.bottom > lr.top && r.top < lr.bottom && r.left + dx < lr.right + 10) dx = (lr.right + 10) - r.left; }
+  if (Math.round(dx)) tc.style.transform = 'translateX(calc(-50% + ' + Math.round(dx) + 'px))';
+}
+window.addEventListener('resize', () => fitTopCenterHud());
 
 function handle(m) {
   if (handleCropMessages(m)) return;

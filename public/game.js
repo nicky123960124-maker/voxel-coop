@@ -39,7 +39,7 @@ import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
 import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
-import { preloadTowerGlbModels, onTowerGlbReady, createTowerGlbInstance, towerGlbState } from '/tower-glb-models.js';
+import { hasVoxelTurret, createVoxelTurretInstance } from '/voxel-turrets.js';
 let stageIntro = null;
 
 // ---------------- DOM ----------------
@@ -2248,27 +2248,27 @@ function makeTower(t) {
   applyGlbTowerModel(tv);
   return tv;
 }
-// ⭐ 20261223aa 3D GLB 塔模型（目前：機槍塔）：未選 Lv.5 分支時，用 GLB 模型取代原本方塊外觀
-// root 當作 tv.head（整座模型含底座一起轉向，八角形底座轉起來不違和），砲口掛在後座力節點上
+// ⭐ 20261223ab 精細體素機槍塔（Cube World / MagicaVoxel 風格，取代 AI GLB 模型）：未選 Lv.5 分支時套用
+// root 含固定底座（不轉），tv.head 指向旋轉砲塔 pivot，barrels 為後座力雙管，砲口掛在雙管上
 function applyGlbTowerModel(tv) {
   if (!tv || !tv.origParts) return;
-  const want = !tv.branchModel && towerGlbState(tv.type) === 'ready';
+  const want = !tv.branchModel && hasVoxelTurret(tv.type);
   if (want && !tv.glbModel) {
-    const inst = createTowerGlbInstance(tv.type);
+    const inst = createVoxelTurretInstance(tv.type);
     if (inst) {
       tv.group.add(inst.root);
       tv.glbModel = inst;
-      inst.root.rotation.y = tv.origHead.rotation.y;
+      inst.pivot.rotation.y = tv.origHead.rotation.y;
     }
   }
   if (!want && tv.glbModel) {
     tv.group.remove(tv.glbModel.root);
-    tv.glbModel = null; // 幾何／材質／貼圖為共用範本，不在這裡釋放
+    tv.glbModel = null; // 幾何／材質為共用快取，不在這裡釋放
   }
   if (tv.glbModel) {
     for (const c of tv.origParts) c.visible = false;
     tv.coreGem.visible = false;
-    tv.head = tv.glbModel.root;
+    tv.head = tv.glbModel.pivot;
     tv.muzzles = tv.glbModel.muzzles;
     tv.spinParts = [];
   } else if (!tv.branchModel) {
@@ -2280,14 +2280,9 @@ function applyGlbTowerModel(tv) {
   }
   tv.muzzleIdx = 0;
 }
-function refreshAllGlbTowerModels(type) {
-  for (const tv of towerViews.values()) if (!type || tv.type === type) applyGlbTowerModel(tv);
-}
 function triggerGlbRecoil(tv) {
-  if (tv && tv.glbModel && tv.head === tv.glbModel.root) tv.glbModel.kick = 1;
+  if (tv && tv.glbModel && tv.head === tv.glbModel.pivot) tv.glbModel.kick = 1;
 }
-onTowerGlbReady((type) => refreshAllGlbTowerModels(type));
-preloadTowerGlbModels();
 
 // ⭐ Lv.5 分支專屬外型：依 tv.branch 切換／還原模型（模型相同時不重建）
 function applyBranchTowerModel(tv) {
@@ -9035,8 +9030,7 @@ function tick() {
       if (tv.glbModel && tv.glbModel.kick > 0) {
         tv.glbModel.kick = Math.max(0, tv.glbModel.kick - dt * 7);
         const k = tv.glbModel.kick;
-        tv.glbModel.recoilNode.position.z = -tv.glbModel.recoil * k * k;
-        tv.glbModel.recoilNode.rotation.x = -0.05 * k;
+        tv.glbModel.barrels.position.z = -tv.glbModel.recoil * k * k; // 只有雙管往後縮
       }
       if (tv.type === 'ice') tv.head.rotation.y += dt * 0.6;
       if (tv.spinParts && tv.spinParts.length) for (const sp of tv.spinParts) { if (sp.axis === 'z') sp.mesh.rotation.z += dt * sp.speed; else if (sp.axis === 'x') sp.mesh.rotation.x += dt * sp.speed; else sp.mesh.rotation.y += dt * sp.speed; }

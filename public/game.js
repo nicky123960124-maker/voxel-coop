@@ -38,8 +38,8 @@ import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileDat
 import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
 // 20261224i 場景升級第 1、2 批：核心水晶聖殿／怪物島暗影祭壇／生態山地／海面岩柱
-import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224j';
-import * as SceneNat from '/voxel-scene-nature.js?v=20261224j';
+import * as SceneLM from '/voxel-scene-landmarks.js?v=20261225a';
+import * as SceneNat from '/voxel-scene-nature.js?v=20261225a';
 const sceneBiomeKey = (b) => (b === 'sky_islands' ? 'sky' : (b === 'plains' || b === 'tundra' || b === 'hell' || b === 'sky' || b === 'endless') ? b : (b === 'boss_rush' ? 'endless' : 'plains'));
 const sceneDt = (dt) => (Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0);
 function releaseLandmark(root) { if (!root) return; try { SceneLM.disposeLandmark(root); } catch (e) { if (root.parent) root.parent.remove(root); } }
@@ -13819,7 +13819,6 @@ const WAVE_DRAFT_VIEW = {
   upgrade_legendary: { cat: 'exp',  catLabel: '升級', ico: 'upgrade', num: '+2',  unit: '座', label: '免費升級防禦塔', note: '隨機升級你場上的塔；不足每座改發 160G' },
   core_repair:       { cat: 'def',  catLabel: '防禦', ico: 'heart',   num: '+5',  unit: '',  label: '核心最大生命', note: '並立即回復 5 點核心生命' },
   gold_overdrive:    { cat: 'econ', catLabel: '經濟', ico: 'spark',   num: '+50%', unit: '', label: '下波挖礦與金錢卡', note: '下一波結算時額外加成' },
-  frost_domain:      { cat: 'spd',  catLabel: '控場', ico: 'snow',    num: '-8%',  unit: '', label: '全場敵人移速', note: '本局可疊加至 -28%' },
   armor_pierce:      { cat: 'dmg',  catLabel: '攻擊', ico: 'pierce',  num: '50%',  unit: '', label: '無視敵人護甲', note: '你的防禦塔與技能皆生效' },
   build_discount:    { cat: 'econ', catLabel: '折扣', ico: 'tag',     num: '-12%', unit: '', label: '建塔與升塔費用', note: '本局可疊加至 -36%' },
 };

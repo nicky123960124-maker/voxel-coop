@@ -2972,9 +2972,9 @@ export const WAVE_DRAFT_RARITIES = {
 
 export const WAVE_DRAFT_CARDS = [
   // 💰 經濟類（受全域科技「波末賞金」與「黃金超載」加成）
-  { id: 'gold_common',    rarity: 'common',    cat: 'econ',    icon: '💰', name: '補給資金',   baseGold: 130, perWave: 28, weight: 14, desc: (v) => '立即獲得 +' + v.gold + 'G 局內金幣' },
-  { id: 'gold_rare',      rarity: 'rare',      cat: 'econ',    icon: '💼', name: '商隊財寶',   baseGold: 220, perWave: 44, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 局內金幣' },
-  { id: 'gold_legendary', rarity: 'legendary', cat: 'econ',    icon: '👑', name: '黃金寶庫',   baseGold: 360, perWave: 68, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 鉅額金幣' },
+  { id: 'gold_common',    rarity: 'common',    cat: 'econ',    icon: '💰', name: '補給資金',   baseGold: 130, perWave: 0, weight: 14, desc: (v) => '立即獲得 +' + v.gold + 'G 局內金幣' },
+  { id: 'gold_rare',      rarity: 'rare',      cat: 'econ',    icon: '💼', name: '商隊財寶',   baseGold: 220, perWave: 0, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 局內金幣' },
+  { id: 'gold_legendary', rarity: 'legendary', cat: 'econ',    icon: '👑', name: '黃金寶庫',   baseGold: 360, perWave: 0, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 鉅額金幣' },
   // 🧱 地板建材類
   { id: 'floor_common',    rarity: 'common',    cat: 'floor',   icon: '🧱', name: '基礎建材',   floor: 4,  weight: 22, desc: () => '全隊地板建材 +4 塊，輕鬆擴建迷宮' },
   { id: 'floor_rare',      rarity: 'rare',      cat: 'floor',   icon: '🪨', name: '工程補給',   floor: 7,  weight: 16, desc: () => '全隊地板建材 +7 塊，加速拉長怪物路線' },
@@ -2995,7 +2995,7 @@ export const WAVE_DRAFT_CARDS = [
   { id: 'core_repair',       rarity: 'common',    cat: 'core',    icon: '💖', name: '核心修補',   coreHp: 5, weight: 8, desc: () => '基地核心最大生命 +5 並立即回復 +5 生命' },
   // ✨ 特殊策略效果類
   { id: 'gold_overdrive', rarity: 'rare',      cat: 'special', icon: '✨', name: '黃金超載',   overdrivePct: 0.50, weight: 9,  desc: () => '下一波結算時，你的挖礦塔產金與三選一金錢卡額外 +50%' },
-  { id: 'frost_domain',   rarity: 'rare',      cat: 'special', icon: '❄️', name: '寒霜領域',   frostSlow: 0.08, weight: 9,  desc: () => '本局全場敵人移動速度額外 -8%（可疊加至 -28%）' },
+  // 20261225a 依需求移除「寒霜領域」卡片（後端仍保留 frostDomainSlow 安全相容）
   { id: 'armor_pierce',   rarity: 'legendary', cat: 'special', icon: '🗡️', name: '破甲彈藥',   armorPierce: 0.50, weight: 11, desc: () => '本局你的防禦塔與技能無視敵人 50% 護甲（高難度利器）' },
   { id: 'build_discount', rarity: 'rare',      cat: 'special', icon: '🏷️', name: '工程折扣',   discountPct: 0.12, weight: 9,  desc: () => '本局你建造與升級防禦塔費用 -12%（可疊加至 -36%）' },
 ];
@@ -3012,7 +3012,8 @@ export const DRAFT_GOLD_RARITY_MULT = { common: 0.85, rare: 1.0, legendary: 1.2 
 
 export function draftGoldBase(wave = 1) {
   const w = Math.max(1, Math.floor(Number(wave) || 1));
-  return 130 + w * 28; // 以普通純金幣卡（補給資金）為基準
+  void w;
+  return 130; // 20261225a 固定基準（= 普通純金幣卡「補給資金」），不再隨波數增加
 }
 
 export function isPureGoldDraftCard(card) {

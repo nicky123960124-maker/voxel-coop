@@ -1,7 +1,7 @@
 // ☁️🔥 天空怪物塔／熔岩煉獄塔 3D 外觀 ＋ 20 種新怪物 3D 積木造型
 import * as THREE from 'three';
 // 20261224i 場景升級第 1 批：天空／熔岩怪物塔改用純體素 V2（載入失敗時自動退回舊版造型）
-import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224j';
+import * as SceneLM from '/voxel-scene-landmarks.js?v=20261225a';
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const matCache = new Map();

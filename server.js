@@ -9,7 +9,7 @@ import {
   WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
-  tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, isConnectedToMainIsland, wouldConnectToMainIsland, NOT_LINKED_MAIN_ISLAND_MSG, findPath, findPathFrom, canBuildTower,
+  tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
   monsterTilesForCount, isAnyMonsterCrystalTile, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
@@ -3724,13 +3724,12 @@ function placeTower(p, msg) {
   if (autoFloor) {
     if (game.highlandTiles.has(tKey)) return reject('這裡是高地岩盤，無法建造防禦塔');
     if (!canPlaceTile(tgx, tgz, game.playerTiles, game.monsterTiles)) return reject('請蓋在地板上或地圖範圍內的空位');
-    // 方案 C：自動補地板只能補在已連通主島的地板旁，避免靠自動補地板在孤島蓋塔
-    if (!wouldConnectToMainIsland(tgx, tgz, game.playerTiles)) return reject(NOT_LINKED_MAIN_ISLAND_MSG);
+    // 20261224g：不再要求連通主島；自動補地板只需緊鄰任一既有玩家地板（含孤立地板），避免在完全不相鄰的空海面直接蓋塔
+    if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => game.playerTiles.has(tkey(tgx + dx, tgz + dz)))) return reject('請蓋在地板上，或緊鄰現有地板的空位');
     if ((game.floorQuota || 0) < 1) return reject('地板建材不足！請先補充建材或蓋在現有地板上');
   } else {
     if (!canBuildTower(x, z, game.playerTiles, others)) return reject('這裡不能建造');
-    // 方案 C：防禦塔只能蓋在已連通主島的地板上
-    if (!isConnectedToMainIsland(tgx, tgz, game.playerTiles)) return reject(NOT_LINKED_MAIN_ISLAND_MSG);
+    // 20261224g：防禦塔可蓋在任何合法地板上（含不連通主島的孤立地板），不再檢查是否連通主島
   }
   const planTiles = autoFloor ? new Set(game.playerTiles).add(tKey) : game.playerTiles;
   const curOcc = new Set();

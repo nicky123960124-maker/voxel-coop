@@ -8,7 +8,7 @@ let pingSfxOk = false;
 import {
   WORLD_SEED, TILE_SIZE, FLOOR_Y, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_MAX_QUOTA, HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, CORE_POS, CRYSTAL_POS, CORE_TILE, CRYSTAL_TILE, MONSTER_ISLANDS, setMonsterIslandPositions,
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
-  getTileHeight, canPlaceTile, isConnectedToMainIsland, wouldConnectToMainIsland, NOT_LINKED_MAIN_ISLAND_MSG, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
+  getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
   RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
@@ -4205,12 +4205,12 @@ function updateGhostCore() {
   ghostFloor.visible = autoFloor;
   const hasAutoFloorQuota = !autoFloor || (Number(gs.floorQuota) || 0) >= 1;
   ghostValid = !towerPillarBlocked && !towerHighlandBlocked && !canyonWalls.has(ck) && (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost && hasAutoFloorQuota;
-  // 方案 C：防禦塔只能蓋在已連通主島的地板上（自動補地板則補上後必須連通主島）
-  const towerNotLinked = ghostValid && (autoFloor ? !wouldConnectToMainIsland(cgx, cgz, playerTiles) : (playerTiles.has(ck) && !isConnectedToMainIsland(cgx, cgz, playerTiles)));
-  if (towerNotLinked) ghostValid = false;
+  // 20261224g：防禦塔可蓋在任何合法地板上（含不連通主島的孤立地板）；自動補地板只需緊鄰任一既有玩家地板
+  const autoFloorTouchesFloor = !autoFloor || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => playerTiles.has(tkey(cgx + dx, cgz + dz)));
+  if (!autoFloorTouchesFloor) ghostValid = false;
   if (towerPillarBlocked) ghostRejectReason = '柱子阻擋，無法建造防禦塔';
   else if (towerHighlandBlocked) ghostRejectReason = '這裡是高地岩盤，無法建造防禦塔';
-  else if (towerNotLinked) ghostRejectReason = NOT_LINKED_MAIN_ISLAND_MSG;
+  else if (!autoFloorTouchesFloor) ghostRejectReason = '請蓋在地板上，或緊鄰現有地板的空位';
   else if (!hasAutoFloorQuota) ghostRejectReason = '地板建材不足！請先補充建材或蓋在現有地板上';
   if (autoFloor && (ck === '0,0' || isAnyMonsterCrystalTile(cgx, cgz, gs.unlockedIslands || 1))) ghostValid = false;
   if (ghostValid) {
@@ -4572,9 +4572,11 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat) toggleSpeed();
   if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) toggleDmgMode(); }
   // 開始波次 / 繼續挑戰：按 G 或 0（Enter 保留給聊天打字）
+  // 20261224g：G 同時可開關「自動下一波」。只在 G 目前沒有「立刻開戰／繼續挑戰」作用、且人在關卡內時，才切換自動下一波，避免打架
   if (!e.repeat && (e.code === 'KeyG' || e.code === 'Digit0' || e.code === 'Numpad0')) {
     if (!gs.over && canContinueIsland()) { e.preventDefault(); continueAfterIsland(); }
     else if (!gs.over && canPickDifficulty()) { e.preventDefault(); startChallenge('endless'); }
+    else if (e.code === 'KeyG' && hub.phase === 'combat' && !hubActive() && !lobbyOpen && !invOpen && !settingsOpen && !seedPanelOpen && !gs.over) { e.preventDefault(); toggleAutoNext(); }
   }
   // 無盡開戰中按 N：把下一波疊加進來一起打（建造模式中也有效）
   if (e.code === 'KeyN' && !e.repeat) { e.preventDefault(); callNextWave(); }
@@ -7150,8 +7152,18 @@ function handleTowerShot(m) {
   audio.playSfx('towerShot', { towerType: m.towerType, branch: m.branch, pos: m.from, listener: camera.position });
   const tv = towerViews.get(m.towerId);
   if (tv && tv.glbModel) triggerGlbRecoil(tv);
-  const from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
   const br = m.branch || (tv && tv.branch) || null;
+  // 20261224g 戰鬥機（mg C）：飛彈／槍口焰／尾煙必須從天上飛行中的戰機發出，不能從底下停機坪的砲口發出
+  const isJetShot = m.towerType === 'mg' && (br === 'c' || (tv && tv.branch === 'c'));
+  let from;
+  if (isJetShot) {
+    const jv = jetViews.get(m.towerId);
+    if (jv) { const jp = jv.group.position; from = { x: jp.x, y: jp.y - 0.3, z: jp.z }; } // 優先用前端正在天上飛的戰機模型座標（機腹下方）
+    else if (m.from && Number.isFinite(m.from.y)) from = { x: m.from.x, y: m.from.y, z: m.from.z }; // 其次用伺服器傳來的戰機空中座標
+    else from = { x: m.from ? m.from.x : 0, y: FLOOR_Y + 4.1, z: m.from ? m.from.z : 0 };
+  } else {
+    from = (tv && m.towerType !== 'spikes' ? getTowerMuzzlePos(tv, m.to) : null) || m.from;
+  }
   if (m.towerType === 'spikes' && tv) tv.spikePop = 1.0; // 保留地刺本體彈出動畫
   if (m.towerType === 'spikes') {
     spawnAuxTowerVfx('spikes', tv, { x: m.from.x, y: vfxGroundY(tv, m.from.y - 0.1), z: m.from.z }, null, { branch: br });

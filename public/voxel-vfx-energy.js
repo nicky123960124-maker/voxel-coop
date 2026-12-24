@@ -265,11 +265,31 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
     projectiles.splice(i, 1);
   }
 
+
+  // 20261224g 修正：瞬發類特效（如寒冰 D 冬天塔的冰霜光束、地面冰環、雪花）是把「世界座標」直接寫進
+  // 位於原點的特效群組子物件。先前對整個群組乘上 0.7× 縮放、flash 動畫又逐幀縮放群組，
+  // 會把所有世界座標往世界原點拉，導致光束從塔底附近射出、方向偏離怪物。
+  // 改為：只縮小各子物件本身的尺寸，保持子物件的世界座標位置不變。
+  function isWorldSpaceFxGroup(g) {
+    if (!g || g.position.lengthSq() > 1e-8) return false;
+    for (const c of g.children) if (c.position.lengthSq() > 0.25) return true;
+    return false;
+  }
+  function scaleWorldSpaceFx(g, vs, anim = 1) {
+    const k = vs * anim;
+    for (const c of g.children) {
+      if (!c.userData._wsBase) c.userData._wsBase = c.scale.clone();
+      const b = c.userData._wsBase;
+      if (c.isMesh && b.z > Math.max(b.x, b.y) * 2.2) c.scale.set(b.x * k, b.y * k, b.z); // 光束／線段：只縮粗細，保留長度與兩端點
+      else c.scale.set(b.x * k, b.y * k, b.z * k);
+    }
+  }
   function addFx(e) {
     if (effects.length >= maxFx) {
       killFx(0);
       stats.evictedFx++;
     }
+    e.worldSpace = isWorldSpaceFxGroup(e.g);
     effects.push(e);
     root.add(e.g);
     stats.spawnedFx++;
@@ -1497,7 +1517,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
     if (vs !== 1) {
       for (let i = fxStart; i < effects.length; i++) {
         effects[i].vs = vs;
-        effects[i].g.scale.multiplyScalar(vs);
+        if (effects[i].worldSpace) scaleWorldSpaceFx(effects[i].g, vs); else effects[i].g.scale.multiplyScalar(vs);
       }
     }
 
@@ -1508,7 +1528,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
       if (vs !== 1) {
         for (let i = s0; i < effects.length; i++) {
           effects[i].vs = vs;
-          effects[i].g.scale.multiplyScalar(vs);
+          if (effects[i].worldSpace) scaleWorldSpaceFx(effects[i].g, vs); else effects[i].g.scale.multiplyScalar(vs);
         }
       }
       return true;
@@ -1548,7 +1568,7 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
       if (vs !== 1) {
         for (let i = s0; i < effects.length; i++) {
           effects[i].vs = vs;
-          effects[i].g.scale.multiplyScalar(vs);
+          if (effects[i].worldSpace) scaleWorldSpaceFx(effects[i].g, vs); else effects[i].g.scale.multiplyScalar(vs);
         }
       }
     }
@@ -1608,9 +1628,17 @@ export function createEnergyVfxSystem(THREE, scene, opts = {}) {
       }
       case 'flash': {
         const s = 1 + (e.grow || 0) * k;
+        if (e.worldSpace) { e._flashAnim = Math.max(0.01, s * (1 - k * k)); break; } // 世界座標特效：不縮放整個群組（否則會被拉向原點）
         e.g.scale.setScalar(Math.max(0.01, s * (1 - k * k)));
         break;
       }
+    }
+    if (e.worldSpace) {
+      e.g.scale.set(1, 1, 1);
+      const vsW = (e.vs && e.vs !== 1) ? e.vs : 1;
+      const anW = e.kind === 'flash' ? (e._flashAnim ?? 1) : (e.kind === 'debris' && k > 0.7 ? Math.max(0.01, 1 - (k - 0.7) / 0.3) : 1);
+      if (vsW !== 1 || e._wsTouched || anW !== 1) { scaleWorldSpaceFx(e.g, vsW, anW); e._wsTouched = true; }
+      return k >= 1;
     }
     if (e.vs && e.vs !== 1) e.g.scale.multiplyScalar(e.vs);
     return k >= 1;

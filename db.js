@@ -7,7 +7,7 @@ import {
   refundRemovedPlayerTowerTech, makeStarterTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped,
   normalizeClearedStages, normalizeSupplyBuffs, normalizeAppearance,
-  normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout,
+  normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, effectiveTowerBranchUnlocked, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES,
 } from './shared/world.js';
 import {
   normalizeCareerStats, normalizeAchievements, normalizeMastery,
@@ -164,7 +164,7 @@ function rowToProfile(r) {
     classProgress: normalizeClassProgress(parseJsonField(r.class_progress, {})),
     towerBranchStats: normalizeTowerBranchStats(parseJsonField(r.tower_branch_stats, {})),
     towerBranchUnlocked: normalizeTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {})),
-    towerBranchLoadout: normalizeTowerBranchLoadout(parseJsonField(r.tower_branch_loadout, {}), normalizeTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {}))),
+    towerBranchLoadout: normalizeTowerBranchLoadout(parseJsonField(r.tower_branch_loadout, {}), effectiveTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {}))),
   };
 }
 
@@ -221,7 +221,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   const hasTbl = towerBranchLoadout !== undefined && towerBranchLoadout !== null && typeof towerBranchLoadout === 'object';
   const normTbs = hasTbs ? normalizeTowerBranchStats(towerBranchStats) : null;
   const normTbu = hasTbu ? normalizeTowerBranchUnlocked(towerBranchUnlocked, normTbs) : (hasTbs ? normalizeTowerBranchUnlocked({}, normTbs) : null);
-  const normTbl = hasTbl ? normalizeTowerBranchLoadout(towerBranchLoadout, normTbu) : null;
+  const normTbl = hasTbl ? normalizeTowerBranchLoadout(towerBranchLoadout, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES ? effectiveTowerBranchUnlocked(normTbu) : normTbu) : null;
   const hasDia = diamonds !== undefined && diamonds !== null;
   const hasGear = Array.isArray(towerGearBag);
   const normBag = hasGear ? normalizeTowerGearBag(towerGearBag) : null;
@@ -308,7 +308,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasRed) r.red_diamonds = Math.max(0, Math.round(redDiamonds));
   if (hasTbs) r.tower_branch_stats = normTbs;
   if (hasTbu) r.tower_branch_unlocked = normalizeTowerBranchUnlocked(towerBranchUnlocked, r.tower_branch_stats);
-  if (hasTbl) r.tower_branch_loadout = normalizeTowerBranchLoadout(towerBranchLoadout, r.tower_branch_unlocked);
+  if (hasTbl) r.tower_branch_loadout = normalizeTowerBranchLoadout(towerBranchLoadout, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES ? effectiveTowerBranchUnlocked(r.tower_branch_unlocked) : r.tower_branch_unlocked); // 解鎖表本身仍存真實值
   await saveJson();
 }
 

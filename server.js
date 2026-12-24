@@ -27,7 +27,7 @@ import {
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
   PLAYER_CRIT_MULT, WARGOD_RADIUS_TILES, WARGOD_DURATION, HUNTER_EXTRA_CHANCE, applyWarGodToStats,
-  TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCHES, TOWER_BRANCH_MILESTONES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, getTowerBranchMilestoneProgress, isValidTargetPriority, normalizeTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
+  TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCHES, TOWER_BRANCH_MILESTONES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, effectiveTowerBranchUnlocked, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES, getTowerBranchMilestoneProgress, isValidTargetPriority, normalizeTargetPriority, TOWER_NO_ANTI_AIR, AURA_COMBO_BONUS,
   createRuinsLayout, createStormLayout, createGraveyardLayout, isStormWave, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS,
   STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, featuredDropText,
   OVERCLOCK_TILE_HASTE, CURSE_TILE_SLOW, CURSE_TILE_VULN, GOLD_ORE_MAX_HP, RANDOM_WEATHER_DEFS, RANDOM_WEATHER_IDS, RANDOM_EVENT_DEFS, RANDOM_EVENT_IDS,
@@ -646,7 +646,7 @@ function ensureClassProgress(p) {
   if (!p.classProgress || typeof p.classProgress !== 'object' || !CLASS_IDS.every((c) => p.classProgress[c] && typeof p.classProgress[c] === 'object')) p.classProgress = normalizeClassProgress(p.classProgress);
   p.towerBranchStats = normalizeTowerBranchStats(p.towerBranchStats);
   p.towerBranchUnlocked = normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats);
-  p.towerBranchLoadout = normalizeTowerBranchLoadout(p.towerBranchLoadout, p.towerBranchUnlocked);
+  p.towerBranchLoadout = normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats));
   return p.classProgress;
 }
 function classProgressPayload(p) {
@@ -1145,8 +1145,9 @@ function metaPayload(p) {
     towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
     towerGearBag: bag, towerGearEquipped: eq,
     towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats),
-    towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats),
-    towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)),
+    towerBranchUnlocked: effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), // 🧪 下發顯示用（測試全解鎖時為全部 A/B/C/D）
+    towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)),
+    testUnlockAll: TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES,
     maxHp: p.maxHp || 100, hp: p.hp, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
     clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
     playerColor: playerColorOf(p), ownedMounts: normalizeOwnedMounts(p.ownedMounts), equippedMount: validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)),
@@ -2834,7 +2835,7 @@ function setTowerBranchLoadout(p, msg) {
   if (!TOWER_DEFS[tk]) return reject('未知的防禦塔');
   ensurePlayerBranchData(p);
   p.towerBranchUnlocked = normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats);
-  const avail = p.towerBranchUnlocked[tk] || ['a', 'b'];
+  const avail = effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)[tk] || ['a', 'b']; // 🧪 測試全解鎖時 C/D 可攜帶
   const raw = Array.isArray(msg.branches) ? msg.branches : [];
   const picked = [];
   for (const b of raw) {
@@ -6038,7 +6039,7 @@ function profileOut(a) {
     towerLoadout: normalizeLoadout(a.towerLoadout, a.clearedStages),
     towerBranchStats: normalizeTowerBranchStats(a.towerBranchStats),
     towerBranchUnlocked: normalizeTowerBranchUnlocked(a.towerBranchUnlocked, a.towerBranchStats),
-    towerBranchLoadout: normalizeTowerBranchLoadout(a.towerBranchLoadout, normalizeTowerBranchUnlocked(a.towerBranchUnlocked, a.towerBranchStats)),
+    towerBranchLoadout: normalizeTowerBranchLoadout(a.towerBranchLoadout, effectiveTowerBranchUnlocked(a.towerBranchUnlocked, a.towerBranchStats)),
     towerGearBag,
     towerGearEquipped,
     clearedStages: normalizeClearedStages(a.clearedStages),
@@ -6437,7 +6438,7 @@ async function savePlayer(p) {
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
     ensurePlayerProgression(p);
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
@@ -8002,6 +8003,10 @@ wss.on('connection', (ws) => {
               pending.playerClass = validClass(profile.playerClass);
               pending.playerColor = profile.playerColor; pending.ownedMounts = profile.ownedMounts; pending.equippedMount = profile.equippedMount; pending.mailbox = Array.isArray(profile.mailbox) ? profile.mailbox : []; pending.appearance = normalizeAppearance(profile.appearance);
               pending.careerStats = normalizeCareerStats(profile.careerStats); pending.achievements = normalizeAchievements(profile.achievements); pending.mastery = normalizeMastery(profile.mastery); pending.pinnedMedals = normalizePinnedMedals(profile.pinnedMedals, computeUnlockedMedals(pending.achievements, pending.mastery)); pending.playerExp = normalizePlayerExp(profile.playerExp); pending.claimedLevelMilestones = normalizeClaimedMilestones(profile.claimedLevelMilestones); pending.towerMeta = normalizeTowerMeta(profile.towerMeta, pending.mastery); pending.classProgress = normalizeClassProgress(profile.classProgress); claimPlayerMilestones(pending, playerLevelFromExp(pending.playerExp));
+              // 🌿 20261224f 讀回帳號真實的分支里程碑統計、真實已解鎖分支與戰前 4 選 2 攜帶（攜帶只依「可否選用」判斷過濾，測試全解鎖時 C/D 攜帶不會被丟掉）
+              pending.towerBranchStats = normalizeTowerBranchStats(profile.towerBranchStats);
+              pending.towerBranchUnlocked = normalizeTowerBranchUnlocked(profile.towerBranchUnlocked, pending.towerBranchStats);
+              pending.towerBranchLoadout = normalizeTowerBranchLoadout(profile.towerBranchLoadout, effectiveTowerBranchUnlocked(pending.towerBranchUnlocked, pending.towerBranchStats));
               checkAndAwardAchievements(pending, { silent: true });
               applyTech(pending, profile.techTree);
               pending.hp = pending.maxHp;

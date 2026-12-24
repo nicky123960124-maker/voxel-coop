@@ -2,7 +2,7 @@
 import { icon } from '/icons.js';
 import {
   TOWER_DEFS, LOADOUT_TOWERS, TOWER_BRANCHES, TOWER_BRANCH_LEVEL, TOWER_COMBOS, getCombosForTower,
-  TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES,
+  TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES,
   TOWER_NO_ANTI_AIR, BOSS_DEFS, BOSS_AFFIXES, STAGES,
 } from '/shared/world.js';
 import { NEW_MOB_TYPES, NEW_MOB_CODEX, SPAWNER_TYPES } from '/shared/new-mobs.js';
@@ -222,7 +222,7 @@ function towerListHtml() {
     const d = TOWER_DEFS[k];
     return '<button type="button" class="cxItem' + (k === selTower ? ' sel' : '') + '" data-cxtower="' + k + '">'
       + '<span class="cxItemIco">' + icon(d.icon) + '</span><span class="cxItemTxt"><b>' + esc(d.name) + '</b><small>' + d.cost + 'G'
-      + (TOWER_UNLOCK_STAGE[k] ? ' · 🔒' : '') + '</small></span></button>';
+      + (TOWER_UNLOCK_STAGE[k] && !TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES ? ' · 🔒' : '') + '</small></span></button>';
   }).join('');
 }
 function mobListHtml() {
@@ -274,7 +274,7 @@ function towerDetailHtml(k) {
   if (d.charmDur) stats.push(['魅惑', d.charmDur + ' 秒']);
   if (d.auraRate) stats.push(['光環', '攻速+' + pct(d.auraRate) + ' 暴擊+' + pct(d.auraCrit)]);
   stats.push(['對空攻擊', noAir ? ((k === 'aura' || k === 'miner') ? '— 不攻擊' : '🚫 無法對空') : '✅ 可以']);
-  const unlock = TOWER_UNLOCK_STAGE[k] ? '<span class="cxBadge lock">🔒 通關' + esc(STAGE_SHORT_NAMES[TOWER_UNLOCK_STAGE[k]] || '') + '解鎖</span>' : '<span class="cxBadge">預設解鎖</span>';
+  const unlock = TOWER_UNLOCK_STAGE[k] && !TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES ? '<span class="cxBadge lock">🔒 通關' + esc(STAGE_SHORT_NAMES[TOWER_UNLOCK_STAGE[k]] || '') + '解鎖</span>' : (TOWER_UNLOCK_STAGE[k] ? '<span class="cxBadge">🧪 測試中全解鎖</span>' : '<span class="cxBadge">預設解鎖</span>');
 
   const setVars = TOWER_EXCLUSIVE_SET_VARIANTS[k];
   const setVarHtml = setVars

@@ -627,9 +627,9 @@ export function spawnShowcaseFrame(THREE, scene, type, branch, from, to, opts = 
 // 20261224c 統一入口：整合 mg（本體）＋ weapons（cannon/sniper/flamethrower/sky_cannon）
 //   ＋ energy（ice/tesla/charm/aura，接進遊戲整體 0.7×）＋ utility（barracks/spikes/miner/summoner，預設 0.65×）
 // ============================================================================
-import { createWeaponVfxSystem, WEAPON_VFX_TYPES } from '/voxel-vfx-weapons.js?v=20261224e';
-import { createEnergyVfxSystem, ENERGY_VFX_TYPES } from '/voxel-vfx-energy.js?v=20261224e';
-import { createUtilityVfxSystem, UTILITY_VFX_TYPES, UTILITY_VFX_DEFAULT_SCALE } from '/voxel-vfx-utility.js?v=20261224e';
+import { createWeaponVfxSystem, WEAPON_VFX_TYPES } from '/voxel-vfx-weapons.js?v=20261224f';
+import { createEnergyVfxSystem, ENERGY_VFX_TYPES } from '/voxel-vfx-energy.js?v=20261224f';
+import { createUtilityVfxSystem, UTILITY_VFX_TYPES, UTILITY_VFX_DEFAULT_SCALE } from '/voxel-vfx-utility.js?v=20261224f';
 
 export const ENERGY_VFX_GAME_SCALE = 0.7;   // 恩楷拍板：第 2 組接進遊戲整體 0.7×
 export const UTILITY_VFX_GAME_SCALE = UTILITY_VFX_DEFAULT_SCALE; // 第 3 組模組預設 0.65×

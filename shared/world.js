@@ -91,8 +91,15 @@ export const DEFAULT_LOADOUT = ['mg', 'ice', 'cannon'];
 // 通關解鎖的新防禦塔（未列出的原本 5 座預設解鎖）
 export const TOWER_UNLOCK_STAGE = { sniper: 'plains', aura: 'tundra', tesla: 'hell' };
 export const STAGE_SHORT_NAMES = { plains: '平原', tundra: '冰原', hell: '地獄' };
+// 🧪 測試期間全解鎖開關（20261224f）：true = 所有玩家（含新帳號與訪客）皆視為
+// 13 座防禦塔本體全部解鎖、且每座塔的 A/B/C/D 4 個升級分支全部解鎖（戰前 4 選 2 配裝流程維持不變）。
+// 只影響「可否選擇／配裝驗證／下發給前端顯示」的判斷，不會改寫玩家存檔中真實的 clearedStages 與 towerBranchUnlocked。
+// 之後正式上線時把這裡改成 false，即恢復原本的關卡通關／里程碑解鎖規則。
+export const TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES = true;
+
 export function isTowerUnlocked(type, clearedStages) {
   if (!LOADOUT_TOWERS.includes(type)) return false;
+  if (TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES) return true;
   const need = TOWER_UNLOCK_STAGE[type];
   if (!need) return true;
   return Array.isArray(clearedStages) && clearedStages.includes(need);
@@ -2449,6 +2456,17 @@ export function normalizeTowerBranchUnlocked(raw, stats = null) {
     out[tk] = TOWER_BRANCH_IDS.filter((b) => set.has(b));
   }
   return out;
+}
+
+// 🧪 「可否選用」用的分支解鎖表：測試全解鎖開啟時每座塔 A/B/C/D 皆視為已解鎖；
+// 關閉時等同真實的 normalizeTowerBranchUnlocked。存檔一律使用真實的 normalizeTowerBranchUnlocked，請勿用這個寫檔。
+export function effectiveTowerBranchUnlocked(raw, stats = null) {
+  if (TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES) {
+    const out = {};
+    for (const tk of LOADOUT_TOWERS) out[tk] = [...TOWER_BRANCH_IDS];
+    return out;
+  }
+  return normalizeTowerBranchUnlocked(raw, stats);
 }
 
 export function normalizeTowerBranchLoadout(raw, unlocked = null) {

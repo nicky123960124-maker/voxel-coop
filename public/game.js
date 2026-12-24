@@ -21,7 +21,7 @@ import {
   computeTechBonuses, getBranchPoints, techRequirementError,
   checkGlobalTechUpgrade, globalTechTotalPointsForLevel, globalTechSpentPoints, globalTechAvailablePoints, globalTechTier, getBranchTier1Points, GLOBAL_TECH_MAX_POINTS, GLOBAL_TECH_TIER_REQ_LV, GLOBAL_TECH_TIER_NAMES, GLOBAL_TECH_TIER2_BRANCH_PTS, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, chestTenCost, chestTenPityRarity, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
-  TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCH_SLOT_COLORS, TOWER_BRANCH_SLOT_LABELS, TOWER_BRANCH_MILESTONES, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, getTowerBranchMilestoneProgress, TOWER_COMBOS, getCombosForTower,
+  TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCH_SLOT_COLORS, TOWER_BRANCH_SLOT_LABELS, TOWER_BRANCH_MILESTONES, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, effectiveTowerBranchUnlocked, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES, getTowerBranchMilestoneProgress, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
@@ -7620,7 +7620,7 @@ function applyMeta(m) {
   if (m.towerGearEquipped) meta.towerGearEquipped = normalizeTowerGearEquipped(m.towerGearEquipped, meta.towerGearBag);
   if (m.towerBranchStats) meta.towerBranchStats = normalizeTowerBranchStats(m.towerBranchStats);
   if (m.towerBranchUnlocked) meta.towerBranchUnlocked = normalizeTowerBranchUnlocked(m.towerBranchUnlocked, meta.towerBranchStats);
-  if (m.towerBranchLoadout) meta.towerBranchLoadout = normalizeTowerBranchLoadout(m.towerBranchLoadout, meta.towerBranchUnlocked);
+  if (m.towerBranchLoadout) meta.towerBranchLoadout = normalizeTowerBranchLoadout(m.towerBranchLoadout, effectiveTowerBranchUnlocked(meta.towerBranchUnlocked, meta.towerBranchStats));
   if (m.maxHp) me.maxHp = m.maxHp;
   if (m.moveSpeedMult) me.speedMult = m.moveSpeedMult;
   if (m.playerLevel) setPlayerLevelHud(m.playerLevel);
@@ -7902,6 +7902,7 @@ function renderLobby() {
     }).join('');
     if ($('loadoutCount')) $('loadoutCount').textContent = String(draft.length);
   }
+  if ($('loadoutTestUnlockTag')) $('loadoutTestUnlockTag').classList.toggle('hidden', !TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES);
   updateTowerTechTabBadge();
   renderTacticalTowerTechPane();
   for (const id of ['lobbyEnterBtn', 'lobbyNextMatchBtn']) {
@@ -8309,8 +8310,8 @@ function renderGearCardTitleHtml(g, r) {
 let tblDrawerTower = null;
 function tblBranchInfo(tk) {
   const stats = normalizeTowerBranchStats(meta.towerBranchStats);
-  const unl = normalizeTowerBranchUnlocked(meta.towerBranchUnlocked, stats)[tk] || ['a', 'b'];
-  const lo = normalizeTowerBranchLoadout(meta.towerBranchLoadout, meta.towerBranchUnlocked)[tk] || ['a', 'b'];
+  const unl = effectiveTowerBranchUnlocked(meta.towerBranchUnlocked, stats)[tk] || ['a', 'b']; // 🧪 測試全解鎖時顯示 4/4
+  const lo = normalizeTowerBranchLoadout(meta.towerBranchLoadout, effectiveTowerBranchUnlocked(meta.towerBranchUnlocked, stats))[tk] || ['a', 'b'];
   return { stats, unl, lo };
 }
 function tblSlotColor(tk, bid) {
@@ -8392,7 +8393,7 @@ function tblPickBranch(tk, bid, unlocked) {
   if (lobbyBusy) return;
   if (!unlocked) { showToast('🔒 此分支尚未解鎖，達成卡片下方的里程碑條件即可解鎖', 2.6); return; }
   // normalizeTowerBranchLoadout 第二參數要是「每座塔 → 已解鎖分支」物件，不能傳單塔陣列（否則 C/D 會被當成未解鎖而掉回 A/B）
-  const unlMap = normalizeTowerBranchUnlocked(meta.towerBranchUnlocked, normalizeTowerBranchStats(meta.towerBranchStats));
+  const unlMap = effectiveTowerBranchUnlocked(meta.towerBranchUnlocked, normalizeTowerBranchStats(meta.towerBranchStats));
   const cur = [...(normalizeTowerBranchLoadout(meta.towerBranchLoadout, unlMap)[tk] || ['a', 'b'])];
   if (cur.includes(bid)) { showToast('此分支已在攜帶清單中，請點擊另一張已解鎖分支卡片來替換', 2.4); return; }
   const next = [cur[1] || cur[0] || 'a', bid];

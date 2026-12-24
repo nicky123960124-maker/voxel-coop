@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261224e" />
-<link rel="stylesheet" href="/codex.css?v=20261224e" />
+<link rel="stylesheet" href="/style.css?v=20261224f" />
+<link rel="stylesheet" href="/codex.css?v=20261224f" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261224e", "/audio.js": "/audio.js?v=20261224e", "/icons.js": "/icons.js?v=20261224e", "/avatar-models.js": "/avatar-models.js?v=20261224e", "/shop-3d.js": "/shop-3d.js?v=20261224e", "/shared/progression.js": "/shared/progression.js?v=20261224e", "/shared/class-meta.js": "/shared/class-meta.js?v=20261224e", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261224e", "/profile-ui.js": "/profile-ui.js?v=20261224e", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261224e", "/stage-intro.js": "/stage-intro.js?v=20261224e", "/soldier-models.js": "/soldier-models.js?v=20261224e", "/voxel-turrets.js": "/voxel-turrets.js?v=20261224e", "/voxel-vfx.js": "/voxel-vfx.js?v=20261224e" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261224f", "/audio.js": "/audio.js?v=20261224f", "/icons.js": "/icons.js?v=20261224f", "/avatar-models.js": "/avatar-models.js?v=20261224f", "/shop-3d.js": "/shop-3d.js?v=20261224f", "/shared/progression.js": "/shared/progression.js?v=20261224f", "/shared/class-meta.js": "/shared/class-meta.js?v=20261224f", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261224f", "/profile-ui.js": "/profile-ui.js?v=20261224f", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261224f", "/stage-intro.js": "/stage-intro.js?v=20261224f", "/soldier-models.js": "/soldier-models.js?v=20261224f", "/voxel-turrets.js": "/voxel-turrets.js?v=20261224f", "/voxel-vfx.js": "/voxel-vfx.js?v=20261224f" } }
 </script>
 </head>
 <body>
@@ -245,7 +245,7 @@
       <div class="lobbyPane hidden" data-pane="loadout">
         <div id="loadoutSlots" class="loadoutSlots"></div>
         <div id="loadoutGrid" class="loadoutGrid"></div>
-        <p class="small" id="loadoutHint">選擇 <b>3</b> 座防禦塔上陣（已選 <span id="loadoutCount">3</span>/3）。點卡片選取，再點一次取消；[1]、[2]、[3] 號建造槽依選取順序排列。</p>
+        <p class="small" id="loadoutHint"><span id="loadoutTestUnlockTag" class="hidden" style="color:#fbbf24">🧪 測試中全解鎖（13 座塔＋全部分支）</span> 選擇 <b>3</b> 座防禦塔上陣（已選 <span id="loadoutCount">3</span>/3）。點卡片選取，再點一次取消；[1]、[2]、[3] 號建造槽依選取順序排列。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="gear">
         <div class="gearModeBar">
@@ -603,11 +603,11 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261224e"></script>
-<script type="module" src="/mount-models.js?v=20261224e"></script>
-<script type="module" src="/crop-models.js?v=20261224e"></script>
-<script src="/sfx-synth.js?v=20261224e"></script>
-<script type="module" src="/game.js?v=20261224e"></script>
-<script type="module" src="/codex.js?v=20261224e"></script>
+<script type="module" src="/tower-branch-models.js?v=20261224f"></script>
+<script type="module" src="/mount-models.js?v=20261224f"></script>
+<script type="module" src="/crop-models.js?v=20261224f"></script>
+<script src="/sfx-synth.js?v=20261224f"></script>
+<script type="module" src="/game.js?v=20261224f"></script>
+<script type="module" src="/codex.js?v=20261224f"></script>
 </body>
 </html>

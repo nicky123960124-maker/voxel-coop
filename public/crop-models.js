@@ -3,8 +3,8 @@
 // 座標系：group 原點在核心島地面頂面中央（y=0 為地面），作物往 +Y 生長。
 // 效能：所有幾何體與材質皆為模組內共用快取（userData.shared），重建／移除時不會產生 GPU 洩漏。
 import * as THREE from 'three';
-// 20261224h 場景升級第 2 批：中央大樹／水晶樹／神木／無盡魔豆樹改用純體素模型（失敗時退回舊版作物造型）
-import * as SceneNat from '/voxel-scene-nature.js?v=20261224h';
+// 20261224i 場景升級第 2 批：中央大樹／水晶樹／神木／無盡魔豆樹改用純體素模型（失敗時退回舊版作物造型）
+import * as SceneNat from '/voxel-scene-nature.js?v=20261224i';
 const VOXEL_TREE_FOR_SEED = { normal: 'plains_oak', nightmare: 'crystal_tree', hell: 'sacred_tree', beanstalk: 'beanstalk' };
 
 const GEO = {
@@ -430,7 +430,7 @@ function animateCrop(g, dt, t) {
 
 function disposeCrop(g) {
   if (!g) return;
-  // 20261224h 體素大樹有自己合併的幾何與專用材質，移除時一併釋放
+  // 20261224i 體素大樹有自己合併的幾何與專用材質，移除時一併釋放
   const vts = [];
   g.traverse((o) => { if (o.userData && o.userData.voxelTree) vts.push(o); });
   for (const vt of vts) { try { SceneNat.disposeNature(vt); } catch (e) { if (vt.parent) vt.parent.remove(vt); } }

@@ -114,7 +114,8 @@ function buildGeometry(builder, kind, range = null) {
       // 將面切成子格（每子格 ≤ 0.125 世界單位）做 AO 與色差
       const lu = Math.hypot(f.u[0] * b.s[0], f.u[1] * b.s[1], f.u[2] * b.s[2]);
       const lv = Math.hypot(f.v[0] * b.s[0], f.v[1] * b.s[1], f.v[2] * b.s[2]);
-      const nu = Math.max(1, Math.round(lu / 0.125)), nv = Math.max(1, Math.round(lv / 0.125));
+      // 20261224i 效能優化：每個方塊面保持單一四邊形＋四角頂點 AO（避免 0.125 微格切分造成百萬三角形）
+      const nu = 1, nv = 1;
       // 面中心（世界）與法線外側取樣點
       const center = new THREE.Vector3().setFromMatrixPosition(b.m);
       const halfN = 0.5 * Math.abs(f.n[0] * b.s[0]) + 0.5 * Math.abs(f.n[1] * b.s[1]) + 0.5 * Math.abs(f.n[2] * b.s[2]);
@@ -342,23 +343,57 @@ function flowerCluster(B, x, y, z, s, petal, core, R) {
   }
 }
 
-// 粒子：以共用單位方塊建立，預先配置
+// 粒子：以單一 InstancedMesh 批次渲染（20261224i 效能優化：每座地景粒子 14~22 draw calls -> 1~2 draw calls）
+const _pCol = new THREE.Color();
+const instGlowMat = () => cachedMat('instGlow', () => new THREE.MeshBasicMaterial({ color: 0xffffff }));
+const instSolidMat = () => cachedMat('instSolid', () => new THREE.MeshLambertMaterial({ color: 0xffffff }));
 function natureParticles(parent, count, fn) {
   const parts = [];
+  const glowIdx = [], solidIdx = [];
   for (let i = 0; i < count; i++) {
     const d = fn(i, count);
-    const m = new THREE.Mesh(UNIT_BOX, d.glow === false ? solidColor(d.color) : glowColor(d.color));
+    const m = new THREE.Object3D();
     m.scale.setScalar(d.size);
-    m.castShadow = false;
-    parent.add(m);
-    parts.push({ m, ph: i / count, ...d, i });
+    const p = { m, ph: i / count, ...d, i, _im: null, _ii: 0 };
+    parts.push(p);
+    if (d.glow === false) solidIdx.push(p); else glowIdx.push(p);
   }
+  const insts = [];
+  const makeBatch = (arr, mat) => {
+    if (!arr.length) return;
+    const im = new THREE.InstancedMesh(UNIT_BOX, mat, arr.length);
+    im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
+    for (let k = 0; k < arr.length; k++) {
+      const p = arr[k];
+      p._im = im; p._ii = k;
+      p.m.updateMatrix();
+      im.setMatrixAt(k, p.m.matrix);
+      im.setColorAt(k, _pCol.set(p.color));
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    parent.add(im);
+    insts.push(im);
+  };
+  makeBatch(glowIdx, instGlowMat());
+  makeBatch(solidIdx, instSolidMat());
+  parts._insts = insts;
   return parts;
 }
+function flushNatureParticles(parts) {
+  if (!parts || !parts._insts || !parts._insts.length) return;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p._im) continue;
+    p.m.updateMatrix();
+    p._im.setMatrixAt(p._ii, p.m.matrix);
+  }
+  for (const im of parts._insts) im.instanceMatrix.needsUpdate = true;
+}
 
-function finishRoot(root, B, st, scale = 1) {
+function finishRoot(root, B, st, scale = 1, castShadow = true) {
   const body = new THREE.Group();
-  makeMeshes(B, body, true);
+  makeMeshes(B, body, castShadow);
   root.add(body);
   st.body = body;
   root.userData.nat = st;
@@ -442,7 +477,7 @@ function mountainPlains(B, root, st, R, v) {
   st.flowPath = { fx, top, bot };
   st.parts = natureParticles(root, 14, (i) => ({ color: i % 3 ? 0xdff6ff : 0xffffff, size: 0.08 + (i % 3) * 0.03, glow: true, a: R() * 6.28, r: 0.5 + R() * 0.7, spd: 0.25 + R() * 0.3 }));
   st.mistAt = { x: fx, y: 1.15, z: 2.6 };
-  const light = new THREE.PointLight(0x4fc3f7, 4, 7); light.position.set(fx, 2.4, 2.2); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
 }
 
 function mountainTundra(B, root, st, R, v) {
@@ -483,7 +518,7 @@ function mountainTundra(B, root, st, R, v) {
   voxelPine(B, -2.2, 1.38, -0.9, 1.0, [0x5d4037, 0x1f5a3a, 0x2a6e46, 0x357f52], 0xf4fbff);
   voxelPine(B, 2.2, 1.78, 0.7, 0.8, [0x5d4037, 0x1f5a3a, 0x2a6e46, 0x357f52], 0xf4fbff);
   voxelPine(B, 0.9, 1.38, 2.1, 0.65, [0x5d4037, 0x1f5a3a, 0x2a6e46, 0x357f52], 0xf4fbff);
-  const light = new THREE.PointLight(0x7fe7ff, 4, 7); light.position.set(1.4, 2.8, 1.6); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
   st.parts = natureParticles(root, 26, (i) => ({ color: i % 4 ? 0xffffff : 0xdff4ff, size: 0.07 + (i % 3) * 0.025, glow: true, a: R() * 6.28, r: 1.0 + R() * 2.8, spd: 0.08 + R() * 0.08, sw: R() * 6.28 }));
 }
 
@@ -529,7 +564,7 @@ function mountainHell(B, root, st, R, v) {
   // 黑曜石尖刺
   crystalShard(B, -2.7, 0.4, -1.2, 0.28, 1.6, [0x2c2433, 0x3d3346, 0x4c4058], { kind: 'solid', rz: 0.2 });
   crystalShard(B, 2.8, 0.4, -0.8, 0.26, 1.3, [0x2c2433, 0x3d3346, 0x4c4058], { kind: 'solid', rz: -0.25 });
-  const light = new THREE.PointLight(0xff6a1a, 9, 10); light.position.set(0, 4.8, 0.4); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
   st.lavaGlow = [];
   root.userData._lavaPending = true;
   // 上升橘紅火星＋灰黑火山煙
@@ -593,7 +628,7 @@ function mountainSky(B, root, st, R, v) {
   // 小樹與花
   voxelPine(B, -1.25, topY + 0.9 + 0.12, -1.15, 0.6, [0x8d6e63, 0x4caf50, 0x66bb6a, 0x81c784]);
   flowerCluster(B, 1.8, topY, 1.0, 0.8, [0xfff59d, 0xffffff], 0xffca28, R);
-  const light = new THREE.PointLight(0xffe082, 4, 7); light.position.set(0.35, topY + 1.6, 0.6); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
   st.parts = natureParticles(root, 18, (i) => ({ color: i % 3 ? 0xfff1c4 : 0xffffff, size: 0.06 + (i % 3) * 0.025, glow: true, a: R() * 6.28, r: 1.2 + R() * 2.0, spd: 0.1 + R() * 0.1 }));
 }
 
@@ -623,7 +658,7 @@ function mountainEndless(B, root, st, R, v) {
   crystalShard(B, -1.9, 1.25, -0.6, 0.24, 1.2, cc, { rz: 0.55, rx: -0.2 });
   crystalShard(B, -0.6, 3.9, 0.7, 0.2, 1.0, cc, { rx: 0.4 });
   crystalShard(B, 2.3, 0.4, 1.6, 0.22, 1.0, cc, { rz: -0.2 });
-  const light = new THREE.PointLight(0xb388ff, 7, 9); light.position.set(0.2, 6.0, 0.6); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
   // 環繞浮空碎岩
   st.orbit = [];
   for (let i = 0; i < 6; i++) {
@@ -650,7 +685,7 @@ export function buildBiomeMountain(biome = 'plains', variant = 0, scale = 1) {
   const R = mulberry(7919 + variant * 131 + b.length * 17);
   const st = { type: 'mountain', biome: b, variant };
   MOUNTAINS[b](B, root, st, R, variant);
-  finishRoot(root, B, st, scale);
+  finishRoot(root, B, st, scale, false);
   if (b === 'hell') {
     st.lavaOwn = [];
     st.body.traverse(o => { if (o.isMesh && o.material === glowVC()) st.lavaOwn.push(o); });
@@ -811,6 +846,7 @@ export function animateNatureProp(root, dt, elapsed) {
       p.m.scale.setScalar(Math.max(0.001, p.size * (1 - p.ph * 0.8)));
     }
   }
+  flushNatureParticles(st.parts);
 }
 
 // ================================================================ 純體素大樹
@@ -993,7 +1029,7 @@ function crystalTree(B, root, st, R, stage) {
     st.floaters.push({ g, a: i / 6 * 6.28, r: 2.6 * s + 0.6, y: h * 0.55 + (i % 3) * 0.8 * s });
   }
   st.parts = natureParticles(root, stage >= 4 ? 18 : 9, (i) => ({ color: i % 3 === 0 ? 0xffffff : (i % 2 ? 0xbfeaff : 0x6fd3ff), size: 0.06 + (i % 3) * 0.025, glow: true, a: R() * 6.28, r: (1.0 + R() * 2.2) * s + 0.2, spd: 0.1 + R() * 0.1 }));
-  const light = new THREE.PointLight(0x6fd3ff, 5, 9); light.position.set(0, h + 1.0, 0.5); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
 }
 
 function sacredTree(B, root, st, R, stage) {
@@ -1050,7 +1086,7 @@ function sacredTree(B, root, st, R, stage) {
   });
   st.top = h + 3.4 * s; st.radius = 3.3 * s + 0.4;
   st.parts = natureParticles(root, stage >= 4 ? 20 : 10, (i) => { const dust = i % 3 === 0; return { color: dust ? 0xffe58a : [0xffd1e0, 0xf3e08a, 0xcde08a][i % 3], size: dust ? 0.06 : 0.15, glow: dust, dust, a: R() * 6.28, r: (1.0 + R() * 2.4) * s + 0.3, spd: dust ? 0.12 + R() * 0.08 : 0.06 + R() * 0.04, sw: R() * 6.28 }; });
-  const light = new THREE.PointLight(0xffd27a, 4, 10); light.position.set(0, h + 0.8, 0.8); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
 }
 
 function beanstalkTree(B, root, st, R, stage) {
@@ -1133,7 +1169,7 @@ function beanstalkTree(B, root, st, R, stage) {
   st.top = topY + 1.6; st.radius = 3.4;
   st.flowerY = topY;
   st.parts = natureParticles(root, stage >= 4 ? 24 : 10, (i) => ({ color: i % 4 === 0 ? 0xfff6c8 : (i % 2 ? 0xffd95e : 0xf6c945), size: 0.07 + (i % 3) * 0.03, glow: true, a: R() * 6.28, r: 1.4 + R() * 1.4, spd: 0.07 + R() * 0.06 }));
-  const light = new THREE.PointLight(0xffd95e, 6, 12); light.position.set(0, topY + 1.0, 0.5); root.add(light); st.light = light;
+  st.light = null; // 20261224i 移除多餘 PointLight 避免全場 Shader 重編譯
 }
 
 const TREES = { plains_oak: oakTree, crystal_tree: crystalTree, sacred_tree: sacredTree, beanstalk: beanstalkTree };
@@ -1187,6 +1223,7 @@ export function animateVoxelTree(root, dt, elapsed) {
       if (p.ph > 0.9) p.m.scale.multiplyScalar((1 - p.ph) / 0.1);
     }
   }
+  flushNatureParticles(st.parts);
 }
 
 // 釋放：只釋放本模組自行建立的幾何與非共用材質

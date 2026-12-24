@@ -115,7 +115,8 @@ function buildGeometry(builder, kind, range = null) {
       // 將面切成子格（每子格 ≤ 0.125 世界單位）做 AO 與色差
       const lu = Math.hypot(f.u[0] * b.s[0], f.u[1] * b.s[1], f.u[2] * b.s[2]);
       const lv = Math.hypot(f.v[0] * b.s[0], f.v[1] * b.s[1], f.v[2] * b.s[2]);
-      const nu = Math.max(1, Math.round(lu / 0.125)), nv = Math.max(1, Math.round(lv / 0.125));
+      // 20261224i 效能優化：每個方塊面保持單一四邊形＋四角頂點 AO
+      const nu = 1, nv = 1;
       // 面中心（世界）與法線外側取樣點
       const center = new THREE.Vector3().setFromMatrixPosition(b.m);
       const halfN = 0.5 * Math.abs(f.n[0] * b.s[0]) + 0.5 * Math.abs(f.n[1] * b.s[1]) + 0.5 * Math.abs(f.n[2] * b.s[2]);
@@ -257,17 +258,52 @@ function ringGroup(radius, count, size, color, opts = {}) {
   return g;
 }
 
-// 粒子：預先配置
+// 粒子：以 InstancedMesh 批次渲染（20261224i 效能優化）
+const _lmPCol = new THREE.Color();
+const instGlowMat = () => cachedMat('instGlow', () => new THREE.MeshBasicMaterial({ color: 0xffffff }));
+const instSolidMat = () => cachedMat('instSolid', () => new THREE.MeshLambertMaterial({ color: 0xffffff }));
 function makeParticles(root, count, fn) {
   const parts = [];
+  const glowIdx = [], solidIdx = [];
   for (let i = 0; i < count; i++) {
     const d = fn(i, count);
-    const m = new THREE.Mesh(UNIT_BOX, d.glow === false ? solidColor(d.color) : glowColor(d.color));
+    const m = new THREE.Object3D();
     m.scale.setScalar(d.size);
-    root.add(m);
-    parts.push({ m, ...d, i });
+    const p = { m, ...d, i, _im: null, _ii: 0 };
+    parts.push(p);
+    if (d.glow === false) solidIdx.push(p); else glowIdx.push(p);
   }
+  const insts = [];
+  const makeBatch = (arr, mat) => {
+    if (!arr.length) return;
+    const im = new THREE.InstancedMesh(UNIT_BOX, mat, arr.length);
+    im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
+    for (let k = 0; k < arr.length; k++) {
+      const p = arr[k];
+      p._im = im; p._ii = k;
+      p.m.updateMatrix();
+      im.setMatrixAt(k, p.m.matrix);
+      im.setColorAt(k, _lmPCol.set(p.color));
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    root.add(im);
+    insts.push(im);
+  };
+  makeBatch(glowIdx, instGlowMat());
+  makeBatch(solidIdx, instSolidMat());
+  parts._insts = insts;
   return parts;
+}
+function flushLandmarkParticles(parts) {
+  if (!parts || !parts._insts || !parts._insts.length) return;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p._im) continue;
+    p.m.updateMatrix();
+    p._im.setMatrixAt(p._ii, p.m.matrix);
+  }
+  for (const im of parts._insts) im.instanceMatrix.needsUpdate = true;
 }
 
 // ================================================================ 生態配色
@@ -403,7 +439,7 @@ export function buildCoreSanctuary(biome = 'plains') {
   cry.traverse(o => { if (o.isMesh) root.userData.lm.cryOwn.push(own(o)); });
   shards.traverse(o => { if (o.isMesh) root.userData.lm.cryOwn.push(own(o)); });
   for (const r of ringMeshes) r.mesh.material = own(r.mesh);
-  for (const p of parts) { const m = p.m.material.clone(); m.userData.shared = false; p.m.material = m; p.tag = 'p'; }
+  if (parts._insts) for (const im of parts._insts) { const m = im.material.clone(); m.userData.shared = false; im.material = m; }
   setCoreBiome(root, biome);
   return root;
 }
@@ -435,7 +471,7 @@ function applyCoreAlertColors(root) {
   if (st.coloredAlert === want && st.coloredBiome === st.biome) return;
   // 光環：以材質顏色乘上頂點色
   for (const r of st.ringMeshes) r.mesh.material.color.set(want ? ALERT.rune : 0xffffff);
-  for (const p of st.parts) p.m.material.color.set(want ? ALERT.rune2 : 0xffffff);
+  if (st.parts && st.parts._insts) for (const im of st.parts._insts) im.material.color.set(want ? ALERT.rune2 : 0xffffff);
   st.coloredAlert = want; st.coloredBiome = st.biome;
   // 內核／晶殼：以 tag 重新上色（從生態色 → 警戒色 或反向）
   const pairs = [['crystal', P.crystal, ALERT.crystal], ['crystalDeep', P.crystalDeep, ALERT.crystalDeep], ['crystalLight', P.crystalLight, ALERT.crystalLight], ['rune', P.rune, ALERT.rune], ['rune2', P.rune2, ALERT.rune2], ['lamp', P.lamp, ALERT.lamp]];
@@ -477,6 +513,7 @@ export function animateCoreSanctuary(root, dt, elapsed, hpRatio = 1) {
     const s = p.size * Math.sin(Math.PI * Math.min(1, p.y0 * 1.15)) * 1.2 + 0.001;
     p.m.scale.setScalar(s);
   }
+  flushLandmarkParticles(st.parts);
 }
 
 // ================================================================ 怪物出生島暗黑祭壇
@@ -625,6 +662,7 @@ export function animateMonsterAltar(root, dt, elapsed) {
       for (const m of st.pulseMats) m.opacity = 1 - t * t;
     }
   }
+  flushLandmarkParticles(st.parts);
 }
 
 // ================================================================ 天空怪物塔 V2
@@ -791,6 +829,7 @@ export function animateSkySpireV2(root, dt, elapsed, active = false) {
     if (p.feather) p.m.scale.set(p.size * 0.6 * fade + 0.001, p.size * 2.4 * fade + 0.001, p.size * 0.35 * fade + 0.001);
     else p.m.scale.setScalar(p.size * fade + 0.001);
   }
+  flushLandmarkParticles(st.parts);
 }
 
 // ================================================================ 熔岩煉獄塔 V2
@@ -969,6 +1008,7 @@ export function animateMagmaSpireV2(root, dt, elapsed, active = false) {
     const fade = p.smoke ? (0.5 + 0.9 * p.y0) * (1 - Math.max(0, p.y0 - 0.75) * 3.2) : (1 - p.y0 * 0.8);
     p.m.scale.setScalar(Math.max(0.001, p.size * fade));
   }
+  flushLandmarkParticles(st.parts);
 }
 
 // 釋放：只釋放本模組自行建立的幾何與非共用材質（共用 BoxGeometry 與材質快取保留）

@@ -155,8 +155,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   background: linear-gradient(180deg, #f8fafc, #cbd5e1); color: #0f172a; border: 1px solid #94a3b8; border-bottom-width: 2px;
   font: 800 11px/1 "Segoe UI", system-ui, sans-serif; box-shadow: 0 1px 2px rgba(0,0,0,.4); text-shadow: none; }
 
-.panel.glass { background: var(--glass); border: 1px solid var(--glassLine); border-radius: 14px; backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2);
-  box-shadow: 0 6px 20px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.panel.glass { background: var(--glass); border: 1px solid var(--glassLine); border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 .hudIco { display: inline-flex; width: 22px; height: 22px; flex: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.5)); }
 
 /* 左上 */
@@ -207,8 +206,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 /* 快捷列（共用格子） */
 .hotbar, .buildbar { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: flex-end; gap: 6px; padding: 7px; max-width: calc(100vw - 24px);
-  background: rgba(10, 15, 28, 0.55); border: 1px solid rgba(255,255,255,.16); border-radius: 16px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); z-index: 14; }
+  background: rgba(10, 15, 28, 0.80); border: 1px solid rgba(255,255,255,.16); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); z-index: 14; }
 .buildbar { display: none; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); white-space: nowrap; font-size: 14px; }
 .buildbar.on { display: flex; background: rgba(8, 30, 18, 0.62); border-color: rgba(124, 252, 0, .45); }
 .slot { position: relative; width: 66px; height: 66px; flex: none; padding: 0; border-radius: 11px; cursor: pointer; font-family: inherit; color: #fff;
@@ -241,15 +239,15 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* 說明按鈕 */
 .helpWrap { position: fixed; right: 12px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 16; }
 .helpBtn { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(10,15,28,.6); color: #e2e8f0; font: 900 18px/1 sans-serif; cursor: pointer;
-  backdrop-filter: blur(8px); box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+  box-shadow: 0 4px 12px rgba(0,0,0,.3); }
 .helpBtn:hover, .helpBtn.on { background: rgba(59, 130, 246, .7); color: #fff; }
 .helpPop { position: absolute; right: 0; bottom: 42px; width: 330px; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 12px; background: rgba(10,15,28,.86); border: 1px solid rgba(255,255,255,.16);
-  color: #e2e8f0; font-size: 12px; backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  color: #e2e8f0; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 .helpPop span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 2px; border-radius: 7px; background: rgba(255,255,255,.06); }
 
 /* 靠近防禦塔提示 */
 #socketPrompt { bottom: calc(108px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 12px; border-radius: 14px; border-width: 2px; background: rgba(10,15,28,.68);
-  backdrop-filter: blur(10px); box-shadow: 0 6px 18px rgba(0,0,0,.35); font-size: 14px; }
+  box-shadow: 0 6px 18px rgba(0,0,0,.35); font-size: 14px; }
 #socketPrompt .pRow { display: flex; align-items: center; gap: 8px; }
 #socketPrompt .pItem { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 4px; border-radius: 10px; background: rgba(255,255,255,.07); }
 #socketPrompt .pItem.off { opacity: .45; }
@@ -259,7 +257,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 #socketPrompt b.lv { color: #fde68a; }
 
 /* 背包：圖示卡片 */
-#inventory { backdrop-filter: blur(6px); }
+#inventory { }
 .invCard { width: 720px; border-radius: 18px; border: 1px solid rgba(255,255,255,.18); background: linear-gradient(180deg, rgba(20, 28, 48, .94), rgba(10, 15, 28, .96)); box-shadow: 0 20px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08); padding: 16px 20px; }
 .invHead { align-items: center; gap: 10px; }
 .invHead h2 { display: flex; align-items: center; gap: 8px; font-size: 24px; }
@@ -300,8 +298,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* 登入畫面 */
 #join { background: radial-gradient(circle at 50% 40%, rgba(30, 58, 110, .35), rgba(5, 10, 25, .7)); }
 .card.loginCard { position: relative; width: 380px; padding: 58px 34px 22px; margin-top: 30px; border-radius: 22px; border: 1px solid rgba(255,255,255,.18);
-  background: linear-gradient(180deg, rgba(24, 33, 56, .9), rgba(10, 15, 28, .94)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.1); color: #e2e8f0; }
+  background: linear-gradient(180deg, rgba(24, 33, 56, .9), rgba(10, 15, 28, .94)); box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.1); color: #e2e8f0; }
 .loginEmblem { position: absolute; top: -44px; left: 50%; transform: translateX(-50%); width: 92px; height: 92px; padding: 10px; border-radius: 24px;
   background: linear-gradient(180deg, #1e293b, #0f172a); border: 1px solid rgba(125, 211, 252, .55); box-shadow: 0 0 30px rgba(56, 189, 248, .45), inset 0 1px 0 rgba(255,255,255,.15); }
 .card.loginCard h1 { color: #f8fafc; font-size: 30px; letter-spacing: 3px; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 18px rgba(56,189,248,.45); }
@@ -319,7 +316,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .card.loginCard .recordBox b { color: #fde68a; }
 
 #toasts { top: 150px; }
-.toast { border-radius: 10px; border-width: 2px; backdrop-filter: blur(6px); }
+.toast { border-radius: 10px; border-width: 2px; }
 
 /* 背包緊湊化：一頁看完武器／屬性／鎚子 */
 .invCard { width: 760px; max-height: 97vh; padding: 12px 18px 10px; }
@@ -340,7 +337,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 /* ---------- Boss 頂部血條 / 警報 ---------- */
 #bossHud { position: fixed; top: 150px; left: 50%; transform: translateX(-50%); width: min(560px, 86vw); z-index: 18; pointer-events: none; display: flex; flex-direction: column; gap: 6px; }
 #bossHud.hidden { display: none; }
-.bossRow { background: linear-gradient(180deg, rgba(20,8,12,.82), rgba(8,6,14,.78)); border: 1px solid var(--bc); border-radius: 12px; padding: 6px 10px 8px; box-shadow: 0 0 18px color-mix(in srgb, var(--bc) 55%, transparent), inset 0 0 14px rgba(0,0,0,.5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #fff; }
+.bossRow { background: linear-gradient(180deg, rgba(20,8,12,.82), rgba(8,6,14,.78)); border: 1px solid var(--bc); border-radius: 12px; padding: 6px 10px 8px; box-shadow: 0 0 18px color-mix(in srgb, var(--bc) 55%, transparent), inset 0 0 14px rgba(0,0,0,.5); color: #fff; }
 .bossRow.mini { transform: scale(.92); transform-origin: top center; }
 .bossName { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 16px; color: var(--bc); text-shadow: 0 2px 0 #000, 0 0 10px var(--bc); margin-bottom: 4px; }
 .bossName small { font-size: 11px; color: #fde68a; }
@@ -353,7 +350,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .bossShield { position: relative; height: 12px; margin-top: 4px; border-radius: 6px; background: rgba(0,20,30,.7); border: 1px solid #67e8f9; overflow: hidden; }
 .bossShieldFill { height: 100%; background: linear-gradient(90deg, #0891b2, #67e8f9, #e0faff); box-shadow: 0 0 10px #67e8f9; transition: width .15s linear; }
 .bossShield b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #ecfeff; text-shadow: 0 1px 2px #000; }
-#bossBanner { position: fixed; top: 31%; left: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; text-align: center; padding: 14px 34px; border-radius: 16px; font-weight: 900; font-size: 30px; color: #fff; background: linear-gradient(180deg, rgba(10,6,16,.78), rgba(10,6,16,.62)); border: 2px solid var(--bc, #ff5722); box-shadow: 0 0 30px var(--bc, #ff5722); text-shadow: 0 3px 0 #000, 0 0 14px var(--bc, #ff5722); backdrop-filter: blur(8px); }
+#bossBanner { position: fixed; top: 31%; left: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; text-align: center; padding: 14px 34px; border-radius: 16px; font-weight: 900; font-size: 30px; color: #fff; background: linear-gradient(180deg, rgba(10,6,16,.78), rgba(10,6,16,.62)); border: 2px solid var(--bc, #ff5722); box-shadow: 0 0 30px var(--bc, #ff5722); text-shadow: 0 3px 0 #000, 0 0 14px var(--bc, #ff5722); }
 #bossBanner small { display: block; font-size: 15px; margin-top: 6px; color: #f1f5f9; text-shadow: 0 2px 0 #000; }
 #bossBanner.hidden { display: none; }
 #bossBanner.pop { animation: bossPop .45s ease-out; }
@@ -369,7 +366,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .invDiamond { display: inline-flex; align-items: center; gap: 4px; color: #67e8f9; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(8, 47, 73, .6); border: 1px solid rgba(103, 232, 249, .4); }
 #toLobbyBtn.lobbyBtn { background: linear-gradient(180deg, #0e7490, #155e75); border-color: #67e8f9; color: #ecfeff; }
 
-#lobby { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(10, 20, 40, .55), rgba(2, 6, 16, .85)); backdrop-filter: blur(6px); }
+#lobby { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(10, 20, 40, .55), rgba(2, 6, 16, .85)); }
 #lobby.hidden { display: none; }
 .lobbyCard { width: min(920px, 94vw); max-height: 92vh; display: flex; flex-direction: column; color: #e2e8f0; background: linear-gradient(160deg, rgba(15, 23, 42, .92), rgba(8, 15, 30, .94)); border: 1px solid rgba(148, 163, 184, .28); border-radius: 20px; box-shadow: 0 20px 60px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08); padding: 18px 22px 14px; }
 .lobbyHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -608,7 +605,7 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 
 /* ================= 面對防禦塔按 E：防禦塔詳情與升級介面 ================= */
 #towerInspector { position: fixed; inset: 0; z-index: 35; display: flex; align-items: center; justify-content: center;
-  background: rgba(2, 6, 23, .62); backdrop-filter: blur(4px); }
+  background: rgba(2, 6, 23, .62); }
 #towerInspector.hidden { display: none !important; }
 .tiCard { width: min(560px, 94vw); max-height: 90vh; overflow-y: auto; padding: 18px 20px; border-radius: 16px;
   background: linear-gradient(180deg, rgba(15, 23, 42, .96), rgba(9, 13, 28, .97));
@@ -798,7 +795,7 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 /* ---- 聊天系統（Enter 開啟輸入） ---- */
 .chatBox { position: fixed; left: 14px; bottom: 112px; width: 330px; max-width: calc(100vw - 28px); z-index: 35; pointer-events: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .chatLog { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; padding: 4px 0; }
-.chatLine { background: rgba(15, 23, 42, 0.72); color: #f8fafc; padding: 4px 8px; border-radius: 6px; border-left: 3px solid #38bdf8; word-break: break-word; line-height: 1.35; backdrop-filter: blur(4px); }
+.chatLine { background: rgba(15, 23, 42, 0.72); color: #f8fafc; padding: 4px 8px; border-radius: 6px; border-left: 3px solid #38bdf8; word-break: break-word; line-height: 1.35; }
 .chatLine b { margin-right: 6px; }
 .chatInputWrap { pointer-events: auto; }
 .chatInputWrap input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1.5px solid #38bdf8; background: rgba(15, 23, 42, 0.92); color: #fff; font-size: 13px; outline: none; }
@@ -1462,8 +1459,7 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
   padding: 11px 16px; border-radius: 14px;
   background: rgba(15, 23, 42, 0.94); border: 2px solid #38bdf8;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.3);
-  color: #f8fafc; backdrop-filter: blur(10px);
-}
+  color: #f8fafc; }
 .tradeInviteBanner.hidden { display: none; }
 .tiText { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 .tiIco { font-size: 18px; }
@@ -1483,8 +1479,7 @@ button.exitBadge { font-family: inherit; font-size: inherit; cursor: pointer; }
 .tradeOverlay {
   position: fixed; inset: 0; z-index: 70;
   display: flex; align-items: center; justify-content: center; padding: 16px;
-  background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px);
-}
+  background: rgba(2, 6, 23, 0.72); }
 .tradeOverlay.hidden { display: none; }
 
 .ppCard, .tradeCard {
@@ -2232,7 +2227,6 @@ body.eventBannerActive #mapHud { top: 160px; }
   inset: 0;
   z-index: 95;
   background: rgba(2, 6, 23, 0.84);
-  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2949,8 +2943,7 @@ body.stageIntroActive #hotbar {
   font-weight: 700;
   letter-spacing: 0.4px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(8px);
-}
+  }
 .stageIntroSkipBtn {
   padding: 10px 18px;
   border-radius: 12px;
@@ -3245,14 +3238,13 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .ttCanvas .rtBranch .ttLockIco { left: -4px; top: -4px; }
 
 /* ===== 20261222v Esc 設定頁改版：深色毛玻璃 + 上下分區 + 滑動開關 ===== */
-#settingsPanel { background: rgba(2, 6, 23, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#settingsPanel { background: rgba(2, 6, 23, 0.55); }
 .settingsCard.setV2 {
   width: 720px; max-width: calc(100vw - 32px); max-height: calc(100vh - 24px); box-sizing: border-box;
   padding: 0 22px 14px; border-radius: 20px; color: #e2e8f0;
   background: radial-gradient(circle at top right, rgba(56, 189, 248, .14), transparent 48%),
               linear-gradient(180deg, rgba(15, 23, 42, .90), rgba(8, 13, 28, .94));
   border: 1px solid rgba(125, 211, 252, .38);
-  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: 0 28px 80px rgba(0, 0, 0, .7), 0 0 0 1px rgba(56, 189, 248, .08), inset 0 1px 0 rgba(255, 255, 255, .10);
 }
 .setV2 .setHead { display: flex; align-items: center; justify-content: space-between; padding: 14px 0 12px; border-bottom: 1px solid rgba(148, 163, 184, .2); }
@@ -3344,7 +3336,7 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 
 
 /* ⏱️ 遊戲結束 10 秒自動領獎倒數條 */
-#autoClaimBar { position: fixed; top: 136px; left: 50%; transform: translateX(-50%); z-index: 32; width: min(460px, 88vw); padding: 8px 16px 9px; border-radius: 14px; background: rgba(15, 23, 42, .72); border: 1px solid rgba(196, 181, 253, .45); box-shadow: 0 8px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #f1f5f9; pointer-events: none; text-align: center; transition: border-color .25s, box-shadow .25s; }
+#autoClaimBar { position: fixed; top: 136px; left: 50%; transform: translateX(-50%); z-index: 32; width: min(460px, 88vw); padding: 8px 16px 9px; border-radius: 14px; background: rgba(15, 23, 42, .72); border: 1px solid rgba(196, 181, 253, .45); box-shadow: 0 8px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08); color: #f1f5f9; pointer-events: none; text-align: center; transition: border-color .25s, box-shadow .25s; }
 #autoClaimBar.hidden, #autoClaimToast.hidden { display: none; }
 #autoClaimBar .acText { font-weight: 800; font-size: 16px; letter-spacing: .3px; text-shadow: 0 1px 2px rgba(0,0,0,.6); white-space: nowrap; }
 #autoClaimBar .acTrack { margin-top: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,.14); overflow: hidden; }
@@ -3353,7 +3345,7 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 #autoClaimBar.acUrgent .acFill { background: linear-gradient(90deg, #fbbf24, #f97316); }
 @keyframes acPulse { 0%,100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.025); } }
 /* 🌳 回主城後自動領獎入帳通知 */
-#autoClaimToast { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 45; width: min(520px, 90vw); padding: 14px 20px 14px; border-radius: 18px; background: rgba(15, 23, 42, .86); border: 1px solid rgba(250, 204, 21, .55); box-shadow: 0 12px 36px rgba(0,0,0,.45), 0 0 24px rgba(250,204,21,.22); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: #f8fafc; pointer-events: none; text-align: center; }
+#autoClaimToast { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 45; width: min(520px, 90vw); padding: 14px 20px 14px; border-radius: 18px; background: rgba(15, 23, 42, .86); border: 1px solid rgba(250, 204, 21, .55); box-shadow: 0 12px 36px rgba(0,0,0,.45), 0 0 24px rgba(250,204,21,.22); color: #f8fafc; pointer-events: none; text-align: center; }
 #autoClaimToast.acShow { animation: acToastIn .35s cubic-bezier(.2,.9,.3,1.2) both; }
 @keyframes acToastIn { from { opacity: 0; transform: translateX(-50%) translateY(-14px) scale(.96); } to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } }
 #autoClaimToast .acToastTitle { font-size: 19px; font-weight: 900; color: #fde68a; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
@@ -3366,7 +3358,7 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 #autoClaimToast .acGear.acNone { color: #94a3b8; border-color: #475569; }
 
 /* 🔎 準心／滑鼠指向特殊格子的用途介紹小卡 */
-#tileTip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; max-width: 300px; min-width: 190px; padding: 9px 12px 10px; border-radius: 12px; color: #e5e7eb; background: linear-gradient(160deg, rgba(17, 24, 39, 0.86), rgba(10, 14, 26, 0.8)); border: 1px solid color-mix(in srgb, var(--ttc, #a78bfa) 55%, transparent); box-shadow: 0 8px 26px rgba(0,0,0,.45), 0 0 18px color-mix(in srgb, var(--ttc, #a78bfa) 28%, transparent), inset 0 1px 0 rgba(255,255,255,.08); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s linear .16s; font-size: 12.5px; line-height: 1.45; }
+#tileTip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; max-width: 300px; min-width: 190px; padding: 9px 12px 10px; border-radius: 12px; color: #e5e7eb; background: linear-gradient(160deg, rgba(17, 24, 39, 0.86), rgba(10, 14, 26, 0.8)); border: 1px solid color-mix(in srgb, var(--ttc, #a78bfa) 55%, transparent); box-shadow: 0 8px 26px rgba(0,0,0,.45), 0 0 18px color-mix(in srgb, var(--ttc, #a78bfa) 28%, transparent), inset 0 1px 0 rgba(255,255,255,.08); opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s linear .16s; font-size: 12.5px; line-height: 1.45; }
 #tileTip.show { opacity: 1; visibility: visible; transition: opacity .14s ease; }
 #tileTip .ttHead { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 #tileTip .ttIco { font-size: 16px; line-height: 1; filter: drop-shadow(0 0 6px var(--ttc, #a78bfa)); }
@@ -3781,7 +3773,7 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .chestCard .chestTenBtn em { font-style: normal; font-size: 11px; opacity: .9; margin-left: 2px; }
 .chestPity { margin-top: 8px; font-size: 12px; color: #e2e8f0; padding: 3px 8px; border-radius: 999px; border: 1px dashed color-mix(in srgb, var(--pc) 60%, transparent); display: inline-block; }
 .chestLack { margin-top: 4px; font-size: 12px; color: #fca5a5; }
-.chestTenOverlay { position: fixed; inset: 0; z-index: 96; background: rgba(2,6,23,.78); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; }
+.chestTenOverlay { position: fixed; inset: 0; z-index: 96; background: rgba(2,6,23,.78); display: flex; align-items: center; justify-content: center; }
 .chestTenOverlay.hidden { display: none; }
 .chestTenPanel { width: min(1080px, 96vw); max-height: 96vh; box-sizing: border-box; padding: 16px 20px 14px; border-radius: 20px; border: 1px solid rgba(148,163,184,.35); background: linear-gradient(160deg, rgba(15,23,42,.92), rgba(30,27,75,.88)); box-shadow: 0 20px 60px rgba(0,0,0,.6), inset 0 0 40px rgba(99,102,241,.08); color: #e2e8f0; display: flex; flex-direction: column; gap: 10px; }
 .chestTenHead { text-align: center; }
@@ -3915,18 +3907,16 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .waveDraftOverlay {
   position: fixed; inset: 0; z-index: 950;
   display: flex; align-items: center; justify-content: center;
-  background: radial-gradient(ellipse at 50% 42%, rgba(30, 41, 79, 0.62), rgba(5, 8, 18, 0.84) 72%);
-  backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px);
+  background: radial-gradient(ellipse at 50% 42%, rgba(22, 30, 58, 0.80), rgba(4, 7, 16, 0.91) 72%);
   padding: 16px;
-  transition: backdrop-filter 0.3s ease;
+  will-change: opacity;
 }
 .waveDraftOverlay.hidden { display: none !important; }
-.waveDraftOverlay.wdEnter { animation: wdBackdropIn 0.32s ease-out both; }
+.waveDraftOverlay.wdEnter { animation: wdBackdropIn 0.24s ease-out both; }
 @keyframes wdBackdropIn {
-  from { opacity: 0; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
-  to { opacity: 1; backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.waveDraftOverlay:not(.hidden) { backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); }
 .waveDraftBox {
   position: relative;
   width: min(960px, 95vw);
@@ -3944,8 +3934,7 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 }
 .waveDraftOverlay.wdEnter .waveDraftBox { animation: wdBoxIn 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.15) both; }
 @keyframes wdBoxIn {
-  0% { opacity: 0; transform: scale(0.9) translateY(14px); box-shadow: 0 0 0 rgba(129, 140, 248, 0); }
-  60% { box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), 0 0 90px rgba(129, 140, 248, 0.55); }
+  0% { opacity: 0; transform: scale(0.92) translateY(12px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 .waveDraftHead {
@@ -4027,8 +4016,8 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 /* 進場：依序交錯彈入 */
 .waveDraftOverlay.wdEnter .waveDraftCard { animation: wdCardIn 0.5s cubic-bezier(0.2, 0.85, 0.3, 1.2) both; animation-delay: calc(var(--i, 0) * 90ms + 80ms); }
 @keyframes wdCardIn {
-  0% { opacity: 0; transform: translateY(46px) scale(0.86) rotateX(14deg); filter: brightness(1.8); }
-  100% { opacity: 1; transform: translateY(0) scale(1) rotateX(0); filter: brightness(1); }
+  0% { opacity: 0; transform: translateY(32px) scale(0.9); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 /* 微光掃過 */
 .wdShine {
@@ -4743,7 +4732,6 @@ body.stageIntroActive #comboHud { display: none !important; }
   padding: 6px 10px 5px; border-radius: 16px;
   background: rgba(10, 18, 34, 0.72);
   border: 1px solid rgba(148, 210, 255, 0.28);
-  backdrop-filter: blur(12px) saturate(1.25); -webkit-backdrop-filter: blur(12px) saturate(1.25);
   box-shadow: 0 8px 26px rgba(2, 6, 23, .5), inset 0 1px 0 rgba(255, 255, 255, .14), 0 0 0 1px rgba(56, 189, 248, .06);
 }
 .top-center .tcMainRow { display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -4839,8 +4827,7 @@ body.preCombatHud #mapHud { top: 86px; }
   position: absolute; inset: 0; z-index: 80;
   display: flex; align-items: center; justify-content: center;
   padding: 18px; border-radius: 20px;
-  background: rgba(2, 6, 16, .66); backdrop-filter: blur(3px);
-  animation: tblFade .16s ease-out;
+  background: rgba(2, 6, 16, .66); animation: tblFade .16s ease-out;
 }
 .tblOverlay.hidden { display: none; }
 @keyframes tblFade { from { opacity: 0; } to { opacity: 1; } }

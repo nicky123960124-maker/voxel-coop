@@ -37,9 +37,9 @@ import { renderTowerIconSvg, renderTowerTechTreeHtml, towerThemeColor } from '/t
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
-// 20261224h 場景升級第 1、2 批：核心水晶聖殿／怪物島暗影祭壇／生態山地／海面岩柱
-import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224h';
-import * as SceneNat from '/voxel-scene-nature.js?v=20261224h';
+// 20261224i 場景升級第 1、2 批：核心水晶聖殿／怪物島暗影祭壇／生態山地／海面岩柱
+import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224i';
+import * as SceneNat from '/voxel-scene-nature.js?v=20261224i';
 const sceneBiomeKey = (b) => (b === 'sky_islands' ? 'sky' : (b === 'plains' || b === 'tundra' || b === 'hell' || b === 'sky' || b === 'endless') ? b : (b === 'boss_rush' ? 'endless' : 'plains'));
 const sceneDt = (dt) => (Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0);
 function releaseLandmark(root) { if (!root) return; try { SceneLM.disposeLandmark(root); } catch (e) { if (root.parent) root.parent.remove(root); } }
@@ -748,10 +748,10 @@ function pillarPaletteForBiome(biome) {
 }
 
 function buildSolidPillars(pillars = solidPillars, biome = currentBiome) {
-  // 20261224h 舊版 clearGroupMeshes 只釋放直接子節點，岩柱群組內的幾何會殘留 → 改為整棵釋放
+  // 20261224i 舊版 clearGroupMeshes 只釋放直接子節點，岩柱群組內的幾何會殘留 → 改為整棵釋放
   for (const c of [...solidPillarGroup.children]) { solidPillarGroup.remove(c); if (c.userData && c.userData.pillarV2) releaseNature(c); else disposeObject3D(c); }
   if (!Array.isArray(pillars) || !pillars.length || biome === 'hub') return;
-  // 20261224h 海面實心岩柱改用純體素 V2（第 2 批）；任何一根建立失敗就整批退回舊版外觀
+  // 20261224i 海面實心岩柱改用純體素 V2（第 2 批）；任何一根建立失敗就整批退回舊版外觀
   try {
     const v2 = [];
     let vi = 0;
@@ -829,7 +829,7 @@ function syncSolidPillars(pillars) {
 }
 
 // ---------- 地區專屬場景布置與水晶底座風格（純遠景／核心底座裝飾，完全位於可建造區外圍）----------
-const voxelMountainProps = []; // 20261224h 外圍純體素山地（每幀驅動粒子）
+const voxelMountainProps = []; // 20261224i 外圍純體素山地（每幀驅動粒子）
 function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'undefined' && hub.landmarkSeed) || 0) {
   for (const c of [...biomeLandmarkGroup.children]) { biomeLandmarkGroup.remove(c); if (c.userData && c.userData.mountainV2) releaseNature(c); else disposeObject3D(c); }
   voxelMountainProps.length = 0;
@@ -874,7 +874,7 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
     return pts;
   };
 
-  // 20261224h 外圍遠景改為各生態純體素山地地標（第 2 批），放在原本遠海環帶；失敗時保留舊版遠景方塊
+  // 20261224i 外圍遠景改為各生態純體素山地地標（第 2 批），放在原本遠海環帶；失敗時保留舊版遠景方塊
   let voxelMountainsOk = false;
   try {
     const mb = sceneBiomeKey(biome);
@@ -962,7 +962,7 @@ function buildBiomeLandmarks(biome = currentBiome, lSeed = (typeof hub !== 'unde
 // ---------- 核心水晶 & 多方向怪物水晶（最多 4 座）----------
 let coreCrystal = null, coreRing = null, corePedestal = null;
 let coreRoot = null; // 🔁 中央核心整組（重連重蓋前先移除並釋放）
-let coreSanctuary = null; // 20261224h 純體素核心水晶聖殿
+let coreSanctuary = null; // 20261224i 純體素核心水晶聖殿
 let coreShown = true; // 戰鬥關卡種植作物時隱藏核心
 const corePedestalBlocks = [];
 let monsterCrystal = null, monsterCrystalGroup = null, monsterLight = null, monsterRing = null;
@@ -971,7 +971,7 @@ let shatterTimer = 0;
 function makeMonsterIslandLandmark(isl) {
   const M = isl.pos;
   const mg = new THREE.Group();
-  // 20261224h 原版怪物水晶改為純體素暗影祭壇（第 1 批）；建立失敗時退回舊版黑曜底座＋緋紅水晶
+  // 20261224i 原版怪物水晶改為純體素暗影祭壇（第 1 批）；建立失敗時退回舊版黑曜底座＋緋紅水晶
   let altar = null;
   try { altar = SceneLM.buildMonsterAltar(); } catch (e) { console.warn('[scene] 暗影祭壇建立失敗，改用舊版怪物水晶', e); altar = null; }
   if (altar) altar.position.y = M.y;
@@ -1151,7 +1151,7 @@ function syncMonsterIslands(count, islandsList) {
   }
   rebuildBlockCells();
 }
-// 20261224h 每幀驅動場景升級模型（核心聖殿、岩柱、山地）；dt／elapsed 非有限值時跳過，避免 NaN
+// 20261224i 每幀驅動場景升級模型（核心聖殿、岩柱、山地）；dt／elapsed 非有限值時跳過，避免 NaN
 function updateVoxelSceneModels(dt, elapsed) {
   const d = sceneDt(dt);
   const t = Number.isFinite(elapsed) ? elapsed : 0;
@@ -1163,7 +1163,7 @@ function updateVoxelSceneModels(dt, elapsed) {
   for (const g of solidPillarGroup.children) if (g.userData && g.userData.pillarV2) { try { SceneNat.animateNatureProp(g, d, t); } catch (e) { /* ignore */ } }
   if (biomeLandmarkGroup.visible) for (const m of voxelMountainProps) { try { SceneNat.animateNatureProp(m, d, t); } catch (e) { /* ignore */ } }
 }
-// 20261224h 出怪脈衝：找出離出怪點最近的怪物島
+// 20261224i 出怪脈衝：找出離出怪點最近的怪物島
 function pulseMonsterAltarForSpawn(mob) {
   if (!mob || !Number.isFinite(mob.x) || !Number.isFinite(mob.z)) return;
   let best = null, bd = Infinity;
@@ -1184,7 +1184,7 @@ function buildLandmarks() {
   coreCrystal = null; coreRing = null; corePedestal = null; corePedestalBlocks.length = 0;
   const C = CORE_POS;
   const core = new THREE.Group();
-  // 20261224h 核心水晶改為純體素水晶聖殿（第 1 批，含生態配色與低血量紅警）；失敗時退回舊版
+  // 20261224i 核心水晶改為純體素水晶聖殿（第 1 批，含生態配色與低血量紅警）；失敗時退回舊版
   let sanct = null;
   try { sanct = SceneLM.buildCoreSanctuary(sceneBiomeKey(currentBiome)); } catch (e) { console.warn('[scene] 核心水晶聖殿建立失敗，改用舊版核心', e); sanct = null; }
   if (sanct && !(sanct.userData && sanct.userData.lm)) sanct = null;
@@ -1240,7 +1240,7 @@ function buildLandmarks() {
   // 緋紅怪物水晶（開局先建第 1 座東方怪物島，之後隨波次動態增建其餘方向）
   if (!monsterCrystalViews.has(0)) makeMonsterIslandLandmark(MONSTER_ISLANDS[0]);
 }
-// 20261224h 釋放怪物島上的體素祭壇／怪物塔 V2 資源
+// 20261224i 釋放怪物島上的體素祭壇／怪物塔 V2 資源
 function releaseMonsterViewModels(v) {
   if (!v) return;
   if (v.altar) { releaseLandmark(v.altar); v.altar = null; }
@@ -6902,7 +6902,7 @@ function handle(m) {
     case 'mob_spawn': {
       const mv = upsertMob(m.mob);
       mv.alive = true; mv.group.visible = true;
-      pulseMonsterAltarForSpawn(m.mob); // 20261224h 出怪時怪物島祭壇／怪物塔脈衝
+      pulseMonsterAltarForSpawn(m.mob); // 20261224i 出怪時怪物島祭壇／怪物塔脈衝
       burst(m.mob.x, m.mob.y + 0.5, m.mob.z, m.mob.faction === 'sky' ? 0xbae6fd : m.mob.faction === 'magma' ? 0xf97316 : 0xff5252, 8, 3);
       break;
     }
@@ -9391,7 +9391,7 @@ function tick() {
       }
     }
   }
-  updateVoxelSceneModels(dt, elapsed); // 20261224h 場景升級第 1、2 批動畫與粒子
+  updateVoxelSceneModels(dt, elapsed); // 20261224i 場景升級第 1、2 批動畫與粒子
   if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; const baseY = hubActive() ? CORE_POS.y + 1.65 : CORE_POS.y + 3.0; coreCrystal.position.y = baseY + Math.sin(elapsed * 2) * (hubActive() ? 0.08 : 0.2); coreRing.rotation.z += dt * 0.8; }
   for (const view of monsterCrystalViews.values()) {
     if (view.themeModel) { if (view.themeModel.visible && view.root.visible) animateSpawnerModel(view.themeModel, dt, elapsed, gs.crystalState === 'active'); continue; }
@@ -10757,7 +10757,7 @@ function updateHubVisuals(dt, t) {
   const showNpc = hubActive();
   if (hubGroup.visible !== showNpc) hubGroup.visible = showNpc;
   if (coreSanctuary) {
-    // 20261224h 主城中核心聖殿縮小，與舊版核心水晶在主城的縮小比例一致
+    // 20261224i 主城中核心聖殿縮小，與舊版核心水晶在主城的縮小比例一致
     coreSanctuary.scale.setScalar(showNpc ? 0.5 : 1.0);
     coreSanctuary.visible = coreShown;
   }
@@ -13944,10 +13944,9 @@ function openWaveDraftModal(m) {
       + '</button>';
   }).join('');
 
-  el.classList.remove('hidden', 'wdReady', 'wdShake');
+  el.classList.remove('hidden', 'wdReady', 'wdShake', 'wdEnter');
   el.classList.add('wdLocked');
-  void el.offsetWidth;
-  el.classList.add('wdEnter');
+  requestAnimationFrame(() => { if (waveDraftState.open) el.classList.add('wdEnter'); });
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
   try { audio.playSfx('draftOpen'); } catch (e) {}
   clearWaveDraftLockTimers();

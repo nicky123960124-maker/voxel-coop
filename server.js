@@ -4817,20 +4817,20 @@ function towerTick(dt, now) {
     } else if (projDef) {
       const pTarget = target;
       launchProjectile({ tid: t.id, type: t.type, target: pTarget, flight: projFly, aoe: projIsAoe(t.type, st, pTarget), expected: st.damage,
-        resolve: (info) => resolveTowerShotImpact(t, st, def, pTarget, by, from, now, sniperDmgMult, info) });
+        resolve: (info) => resolveTowerShotImpact(t, st, def, pTarget, by, from, now, sniperDmgMult, info, skyFly) });
     } else {
-    resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult, null);
+    resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult, null, skyFly);
     }
   }
 }
 
 // 命中結算（原本開火當下立即執行的傷害／狀態／連鎖／統計全部移到這裡；飛行子彈在抵達時呼叫）
-function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult, info) {
+function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult, info, skyFly = 0) {
     if (info && info.deadTarget && info.last) { target.x = info.last.x; target.y = info.last.y; target.z = info.last.z; }
     const to = { x: r2(target.x), y: r2(target.y + 0.7), z: r2(target.z) };
     if (t.type === 'cannon' || t.type === 'sky_cannon') {
       if (t.type === 'sky_cannon') {
-        const fly = skyFly;
+        const fly = skyFly > 0 ? skyFly : Math.min(2.0, 0.35 + Math.hypot(target.x - t.x, target.z - t.z) / 45);
         if (skyShells.length < 80) { skyShells.push({ left: fly, x: target.x, z: target.z, tid: t.id, by, st, tgt: target, expected: Math.max(0, st.damage || 0) }); if (!target._dead) target.incomingDmg = (target.incomingDmg || 0) + Math.max(0, st.damage || 0); }
         else resolveSkyImpact(t.id, t, st, target.x, target.z, by);
       } else if (st.branch === 'b') {

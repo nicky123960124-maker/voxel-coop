@@ -5,7 +5,7 @@
 #codexBtn.hidden { display: none; }
 #codexBtn:hover { background: linear-gradient(180deg, #0284c7, #0369a1); border-color: #bae6fd; color: #fff; transform: translateY(-1px); }
 #codexBtn kbd, .cxHeadHint kbd { font: 800 11px/1 sans-serif; padding: 2px 5px; border-radius: 4px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); color: #fde68a; }
-#codexPanel { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 18, .76); backdrop-filter: blur(6px); }
+#codexPanel { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 18, .76); }
 #codexPanel.hidden { display: none; }
 .cxCard { width: min(1240px, 95vw); height: min(920px, 93vh); display: flex; flex-direction: column; border-radius: 18px; overflow: hidden;
   background: radial-gradient(circle at top right, rgba(14,165,233,.12), transparent 45%), linear-gradient(180deg, rgba(15, 23, 42, .98), rgba(7, 11, 24, .99));

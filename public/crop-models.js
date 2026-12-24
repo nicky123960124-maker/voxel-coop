@@ -4,7 +4,7 @@
 // 效能：所有幾何體與材質皆為模組內共用快取（userData.shared），重建／移除時不會產生 GPU 洩漏。
 import * as THREE from 'three';
 // 20261224i 場景升級第 2 批：中央大樹／水晶樹／神木／無盡魔豆樹改用純體素模型（失敗時退回舊版作物造型）
-import * as SceneNat from '/voxel-scene-nature.js?v=20261224i';
+import * as SceneNat from '/voxel-scene-nature.js?v=20261224j';
 const VOXEL_TREE_FOR_SEED = { normal: 'plains_oak', nightmare: 'crystal_tree', hell: 'sacred_tree', beanstalk: 'beanstalk' };
 
 const GEO = {

@@ -38,8 +38,8 @@ import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileDat
 import { createStageIntro } from '/stage-intro.js';
 import { buildSpawnerModel, animateSpawnerModel, buildNewMobModel, animateNewMob } from '/spawner-models.js';
 // 20261224i 場景升級第 1、2 批：核心水晶聖殿／怪物島暗影祭壇／生態山地／海面岩柱
-import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224i';
-import * as SceneNat from '/voxel-scene-nature.js?v=20261224i';
+import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224j';
+import * as SceneNat from '/voxel-scene-nature.js?v=20261224j';
 const sceneBiomeKey = (b) => (b === 'sky_islands' ? 'sky' : (b === 'plains' || b === 'tundra' || b === 'hell' || b === 'sky' || b === 'endless') ? b : (b === 'boss_rush' ? 'endless' : 'plains'));
 const sceneDt = (dt) => (Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0);
 function releaseLandmark(root) { if (!root) return; try { SceneLM.disposeLandmark(root); } catch (e) { if (root.parent) root.parent.remove(root); } }
@@ -1905,12 +1905,18 @@ function updateHpBar(bar, ratio, color, shieldRatio = 0) {
 // ---------- 每 10 波元素領主 Boss：模型 / 特效 / 頂部血條 ----------
 const BOSS_FX_MAX = 64;
 const bossFx = [];
+// 20261224j 天空砲特效卡住不消失修正：舊特效（天空砲落彈 kind:'orbital' 等）的更新回呼裡會再呼叫 addFx
+// （A 集束彈落地爆點、shockRing…）。當 bossFx 已達上限 64 時，addFx 會 shift() 掉最舊的一筆，使陣列索引整體前移，
+// updateBossFx 接著用原本的索引 splice(i) 就會把「另一個」特效從清單移除，卻沒把它從 scene 拿掉 → 永遠殘留在場上
+// （金色集束彈懸在半空、青藍軌道光柱停在半透明、金色光束＋底部光球不消失）。
+// 修正：更新期間不淘汰（延後到整輪更新結束），且結束時以物件本身而非索引從清單移除。
+let bossFxUpdating = false;
+function removeBossFxMesh(f) { scene.remove(f.mesh); disposeObject3D(f.mesh); }
+function trimBossFx() {
+  while (bossFx.length > BOSS_FX_MAX) removeBossFxMesh(bossFx.shift());
+}
 function addFx(mesh, life, update) {
-  if (bossFx.length >= BOSS_FX_MAX) {
-    const old = bossFx.shift();
-    scene.remove(old.mesh);
-    disposeObject3D(old.mesh);
-  }
+  if (!bossFxUpdating && bossFx.length >= BOSS_FX_MAX) removeBossFxMesh(bossFx.shift());
   scene.add(mesh);
   bossFx.push({ mesh, life, max: life, t: 0, update });
 }
@@ -1922,13 +1928,29 @@ function shockRing(x, y, z, color, from, to, life, vertical = false) {
   addFx(m, life, (f, k) => { const r = from + (to - from) * k; f.mesh.scale.set(r, r, 1); f.mesh.material.opacity = 0.9 * (1 - k); });
 }
 function updateBossFx(dt) {
-  for (let i = bossFx.length - 1; i >= 0; i--) {
-    const f = bossFx[i];
-    f.t += dt;
-    const k = Math.min(1, f.t / f.max);
-    f.update(f, k);
-    if (k >= 1) { scene.remove(f.mesh); disposeObject3D(f.mesh); bossFx.splice(i, 1); }
+  bossFxUpdating = true;
+  try {
+    // 20261224j 只走訪本幀開始時已存在的項目；回呼中新增的特效下一幀才開始更新
+    const snapshot = bossFx.slice();
+    for (let i = snapshot.length - 1; i >= 0; i--) {
+      const f = snapshot[i];
+      if (f.dead) continue;
+      f.t += dt;
+      // 20261224j 生命週期非有限值時直接結束，避免 NaN 讓特效永遠不消失
+      const k = Number.isFinite(f.max) && f.max > 0 ? Math.min(1, f.t / f.max) : 1;
+      let failed = false;
+      try { f.update(f, k); } catch (err) { console.error('[bossFx] update failed', err); failed = true; }
+      if (k >= 1 || failed) {
+        f.dead = true;
+        removeBossFxMesh(f);
+        const idx = bossFx.indexOf(f);
+        if (idx >= 0) bossFx.splice(idx, 1);
+      }
+    }
+  } finally {
+    bossFxUpdating = false;
   }
+  trimBossFx();
 }
 function makeBossModel(m, g) {
   const extra = { orbit: null, aura: null, dome: null, flames: [] };

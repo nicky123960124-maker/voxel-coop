@@ -1,5 +1,7 @@
 // ☁️🔥 天空怪物塔／熔岩煉獄塔 3D 外觀 ＋ 20 種新怪物 3D 積木造型
 import * as THREE from 'three';
+// 20261224h 場景升級第 1 批：天空／熔岩怪物塔改用純體素 V2（載入失敗時自動退回舊版造型）
+import * as SceneLM from '/voxel-scene-landmarks.js?v=20261224h';
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const matCache = new Map();
@@ -33,6 +35,15 @@ function wingPair(parent, color, y, spread, len, thick = 0.1, depth = 0.5, glow 
 
 // ---------------- 怪物塔外觀 ----------------
 export function buildSpawnerModel(kind, baseY = 0) {
+  if (kind === 'sky' || kind === 'magma') {
+    try {
+      const v2 = kind === 'sky' ? SceneLM.buildSkySpireV2(baseY) : SceneLM.buildMagmaSpireV2(baseY);
+      if (v2 && v2.userData && v2.userData.lm) { v2.userData.kind = kind; v2.userData.lmV2 = true; return v2; }
+    } catch (e) { console.warn('[spawner] 體素怪物塔 V2 建立失敗，改用舊版造型', e); }
+  }
+  return buildSpawnerModelLegacy(kind, baseY);
+}
+function buildSpawnerModelLegacy(kind, baseY = 0) {
   const root = new THREE.Group();
   const anim = { rings: [], particles: [], core: null, wings: [] };
   if (kind === 'sky') {
@@ -125,6 +136,14 @@ export function buildSpawnerModel(kind, baseY = 0) {
 }
 
 export function animateSpawnerModel(root, dt, elapsed, active) {
+  if (root && root.userData.lmV2) {
+    const d = Number.isFinite(dt) ? dt : 0, t = Number.isFinite(elapsed) ? elapsed : 0;
+    try {
+      if (root.userData.lm && root.userData.lm.type === 'sky') SceneLM.animateSkySpireV2(root, d, t, !!active);
+      else SceneLM.animateMagmaSpireV2(root, d, t, !!active);
+    } catch (e) { /* 動畫錯誤不影響遊戲 */ }
+    return;
+  }
   const a = root && root.userData.anim; if (!a) return;
   for (const r of a.rings) r.g.rotation.y += dt * r.spd * (active ? 1.8 : 1);
   for (const p of a.particles) {

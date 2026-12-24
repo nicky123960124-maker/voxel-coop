@@ -3,6 +3,9 @@
 // 座標系：group 原點在核心島地面頂面中央（y=0 為地面），作物往 +Y 生長。
 // 效能：所有幾何體與材質皆為模組內共用快取（userData.shared），重建／移除時不會產生 GPU 洩漏。
 import * as THREE from 'three';
+// 20261224h 場景升級第 2 批：中央大樹／水晶樹／神木／無盡魔豆樹改用純體素模型（失敗時退回舊版作物造型）
+import * as SceneNat from '/voxel-scene-nature.js?v=20261224h';
+const VOXEL_TREE_FOR_SEED = { normal: 'plains_oak', nightmare: 'crystal_tree', hell: 'sacred_tree', beanstalk: 'beanstalk' };
 
 const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
@@ -377,11 +380,21 @@ function buildCrop(seedId, stage) {
   const body = new THREE.Group();
   body.userData.body = true;
   g.add(body);
-  if (seedId === 'hard') pumpkin(body, s);
-  else if (seedId === 'nightmare') crystalTree(body, s);
-  else if (seedId === 'hell') sacredTree(body, s);
-  else if (seedId === 'beanstalk') beanstalk(body, s);
-  else wheat(body, s);
+  const vk = VOXEL_TREE_FOR_SEED[seedId] || (seedId === 'hard' ? null : 'plains_oak');
+  let usedVoxel = false;
+  if (vk) {
+    try {
+      const tree = SceneNat.buildVoxelTree(vk, s);
+      if (tree) { tree.userData.voxelTree = true; body.add(tree); usedVoxel = true; }
+    } catch (e) { console.warn('[crop] 體素大樹建立失敗，改用舊版作物造型', e); }
+  }
+  if (!usedVoxel) {
+    if (seedId === 'hard') pumpkin(body, s);
+    else if (seedId === 'nightmare') crystalTree(body, s);
+    else if (seedId === 'hell') sacredTree(body, s);
+    else if (seedId === 'beanstalk') beanstalk(body, s);
+    else wheat(body, s);
+  }
   g.userData.stage = s;
   g.userData.seedId = seedId;
   return g;
@@ -402,6 +415,10 @@ function animateCrop(g, dt, t) {
   });
   const body = g.children.find((c) => c.userData.body);
   if (body) {
+    const vt = body.children.find((c) => c.userData && c.userData.voxelTree);
+    if (vt) { try { SceneNat.animateVoxelTree(vt, Number.isFinite(dt) ? dt : 0, Number.isFinite(t) ? t : 0); } catch (e) { /* ignore */ } }
+  }
+  if (body) {
     if (g.userData.bounce > 0) {
       g.userData.bounce = Math.max(0, g.userData.bounce - dt);
       const k = g.userData.bounce / 1.2;
@@ -413,9 +430,10 @@ function animateCrop(g, dt, t) {
 
 function disposeCrop(g) {
   if (!g) return;
-  g.traverse((o) => {
-    if (o.isLight) return;
-  });
+  // 20261224h 體素大樹有自己合併的幾何與專用材質，移除時一併釋放
+  const vts = [];
+  g.traverse((o) => { if (o.userData && o.userData.voxelTree) vts.push(o); });
+  for (const vt of vts) { try { SceneNat.disposeNature(vt); } catch (e) { if (vt.parent) vt.parent.remove(vt); } }
   if (g.parent) g.parent.remove(g);
 }
 

@@ -2334,6 +2334,35 @@ function recordTowerDamage(by, amount) {
     grantMasteryExp(owner, 'tower', t.type, expGain);
   }
 }
+// 🧊 控場改版（方案 A）：凍結／定身不再讓怪物停在原地，改為「強緩速」，並保留最低移速下限
+const FREEZE_SLOW_MULT = 0.25;   // 凍結：減速 75%（吃 slowResist 減免）
+const ROOT_SLOW_MULT = 0.30;     // 定身：減速 70%（吃 slowResist 減免）
+const NORMAL_SLOW_MULT = 0.45;   // 一般緩速：減速 55%（吃 slowResist 減免）
+const MIN_MOB_SPEED_MULT = 0.22; // 普通怪：所有緩速疊加後最低保留 22% 原速
+const MIN_BOSS_SPEED_MULT = 0.30; // Boss：所有緩速疊加後最低保留 30% 原速
+// 只計算控場造成的減速係數（凍結／定身狀態旗標本身保留，易傷、破甲、碎冰、連攜與前端 frozen/rooted 特效不受影響）
+function ccSlowMult(m) {
+  const resist = Math.max(0, Math.min(1, m.slowResist || 0));
+  let slow = 1;
+  if (m.slowLeft > 0) slow *= NORMAL_SLOW_MULT + resist * (1 - NORMAL_SLOW_MULT);
+  if (m.freezeLeft > 0) slow *= FREEZE_SLOW_MULT + resist * (1 - FREEZE_SLOW_MULT);
+  if (m.rootLeft > 0) slow *= ROOT_SLOW_MULT + resist * (1 - ROOT_SLOW_MULT);
+  return slow;
+}
+// 完整移速係數：控場減速 → 詛咒地塊 → 新怪物陣營（免疫減速／加速）→ 尾段衝刺，最後套用最低移速下限
+function mobMoveSlowMult(m) {
+  let slow = ccSlowMult(m);
+  if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z) && !NEW_MOB_TYPES[m.kind]?.curseImmune) slow *= (1 - CURSE_TILE_SLOW);
+  if (m.faction) { if (NEW_MOB_TYPES[m.kind]?.slowImmune && m.slowLeft > 0 && !(m.freezeLeft > 0) && !(m.rootLeft > 0)) slow = 1; slow *= newMobSpeedMult(m); }
+  if (m.tailRush && slow > 0) slow = Math.max(slow, 1);
+  if (slow < 1) slow = Math.max(slow, m.boss ? MIN_BOSS_SPEED_MULT : MIN_MOB_SPEED_MULT);
+  return slow;
+}
+// 🛡️ 位移保護：任何把怪物往回推的擊退／拉回，同一隻怪在保護時間內不會再次被往回推，避免被多座塔輪流擊退無限卡在原地
+const DISPLACE_IMMUNE_MS = 3000;      // 普通怪 3 秒
+const DISPLACE_IMMUNE_BOSS_MS = 2000; // Boss 2 秒
+function canDisplaceMob(m, nowMs = Date.now()) { return !((m.kbImmuneUntil || 0) > nowMs); }
+function markDisplaced(m, nowMs = Date.now()) { m.kbImmuneUntil = nowMs + (m.boss ? DISPLACE_IMMUNE_BOSS_MS : DISPLACE_IMMUNE_MS); }
 function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
   // 🪽 雲翼滑翔兵：受到傷害時有機率滑翔閃避
@@ -2394,7 +2423,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   const cp = creditPlayer(by);
   if (cp) cp.damageDealt = (cp.damageDealt || 0) + dealt;
   m.hp = Math.max(0, m.hp - dmg);
-  if (kb > 0) { m.progress = Math.max(0, m.progress - kb); placeMob(m); }
+  if (kb > 0 && canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, m.progress - kb); placeMob(m); }
   emitHit({ mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) });
   if (m.kind === 'sky_aegis') m.shieldRegenCd = 4.5;
   if (m.kind === 'sky_glider' && dealt > 0) m.dashLeft = Math.max(m.dashLeft || 0, 0.8);
@@ -4078,7 +4107,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     }
     if (m._dead) continue;
     if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) {
-      m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m);
+      if (canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m); }
       if (hasSyn(st, 'pair_cannon_inferno')) { m.burnLeft = Math.max(m.burnLeft || 0, 4.0); m.burnDmg = Math.max(m.burnDmg || 0, Math.max(2, st.damage * 0.24)); m.burnBy = by; }
     }
     if (sky && hasTr(st, 'sky_heavy')) m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
@@ -4620,7 +4649,7 @@ function towerTick(dt, now) {
             if (m._dead || m.charmedLeft > 0) continue;
             if (Math.hypot(m.x - t.x, m.z - t.z) <= pr) {
               m.slowLeft = Math.max(m.slowLeft || 0, ast.branch === 'b' ? 2.0 : 1.5);
-              if (ast.branch === 'b' && !m.boss && !m.flying) { m.progress = Math.max(0, (m.progress || 0) - 0.35); placeMob(m); }
+              if (ast.branch === 'b' && !m.boss && !m.flying && canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, (m.progress || 0) - 0.35); placeMob(m); }
             }
           }
           emitGearFx({ kind: 'shock', x: r2(t.x), y: r2(t.y + 1.2), z: r2(t.z) });
@@ -4855,8 +4884,8 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
         const pushList = [target, ...mobs.filter((o) => o !== target && !o._dead && !o.flying && !(o.charmedLeft > 0) && o.islandId === target.islandId && (o.progress || 0) <= (target.progress || 0) && Math.hypot(o.x - target.x, o.z - target.z) <= 3.8).slice(0, 4)];
         for (const pm of pushList) {
           if (pm._dead || pm.boss || pm.flying) continue;
-          if ((pm.kbImmuneUntil || 0) > nowMs) continue;
-          pm.kbImmuneUntil = nowMs + 2000;
+          if (!canDisplaceMob(pm, nowMs)) continue;
+          markDisplaced(pm, nowMs);
           pm.progress = Math.max(0, (pm.progress || 0) - 1.45);
           placeMob(pm);
         }
@@ -4890,7 +4919,8 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
           // 🔥 熱浪擊退：classic 三件套保留烈焰擊退；基礎與分支 A 維持原本推力
           const isFlameClassic = st.exclusiveSetKey === 'classic';
           const kbCdMs = isFlameClassic ? 1200 : (st.branch === 'a' ? 1500 : 2200);
-          if (!m._dead && !((m.flameKbCd || 0) > now) && (!m.boss || isFlameClassic)) {
+          if (!m._dead && !((m.flameKbCd || 0) > now) && canDisplaceMob(m, now) && (!m.boss || isFlameClassic)) {
+            markDisplaced(m, now);
             m.flameKbCd = now + kbCdMs;
             const push = m.boss ? 0.1 : (st.branch === 'a' ? 0.55 : (isFlameClassic ? 0.4 : 0.22));
             m.progress = Math.max(0, (m.progress || 0) - push);
@@ -8422,8 +8452,8 @@ setInterval(() => {
           const dx = opp.x - m.x, dz = opp.z - m.z, dist = Math.hypot(dx, dz) || 0.001;
           m.yaw = Math.atan2(dx, dz);
           const reach = opp.boss ? 2.3 : 1.35;
-          if (dist > reach && !(m.freezeLeft > 0) && !(m.rootLeft > 0)) {
-            const step = Math.min(dist - reach * 0.8, m.speed * 1.15 * sdt);
+          if (dist > reach) {
+            const step = Math.min(dist - reach * 0.8, m.speed * 1.15 * ccSlowMult(m) * sdt);
             m.x += (dx / dist) * step;
             m.z += (dz / dist) * step;
             if (game.pillars.length) { const fc = resolvePillarCollision(m.x, m.z, PILLAR_AIR_PAD, game.pillars, FLYING_MOB_Y); m.x = fc.x; m.z = fc.z; }
@@ -8465,9 +8495,9 @@ setInterval(() => {
         const reach = opp.boss ? 2.3 : 1.35;
         const deltaP = oppSamePath ? ((opp.progress || 0) - (m.progress || 0)) : 0;
         const inReach = dist <= reach || (oppSamePath && Math.abs(deltaP) <= 0.15 && dist <= reach + 0.6);
-        if (!inReach && oppSamePath && mPoly && !(m.freezeLeft > 0) && !(m.rootLeft > 0)) {
+        if (!inReach && oppSamePath && mPoly) {
           const dir = deltaP > 0 ? 1 : -1;
-          const step = Math.min(Math.abs(deltaP), m.speed * 1.15 * sdt);
+          const step = Math.min(Math.abs(deltaP), m.speed * 1.15 * ccSlowMult(m) * sdt);
           m.progress = Math.max(0, Math.min(mPoly.total, (m.progress || 0) + dir * step));
           placeMob(m, dir);
         } else if (inReach) {
@@ -8485,8 +8515,8 @@ setInterval(() => {
           placeMob(m, deltaP > 0 ? 1 : -1);
         }
       } else if (mPoly) {
-        if (!(m.freezeLeft > 0) && !(m.rootLeft > 0) && (m.progress || 0) > 0) {
-          m.progress = Math.max(0, (m.progress || 0) - m.speed * 1.15 * sdt);
+        if ((m.progress || 0) > 0) {
+          m.progress = Math.max(0, (m.progress || 0) - m.speed * 1.15 * ccSlowMult(m) * sdt);
         }
         placeMob(m, -1);
       }
@@ -8536,10 +8566,8 @@ setInterval(() => {
         }
       }
     }
-    let slow = (m.freezeLeft > 0 || m.rootLeft > 0) ? 0 : (m.slowLeft > 0 ? (0.45 + (m.slowResist || 0) * 0.55) : 1);
-    if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z) && !NEW_MOB_TYPES[m.kind]?.curseImmune) slow *= (1 - CURSE_TILE_SLOW);
-    if (m.faction) { if (NEW_MOB_TYPES[m.kind]?.slowImmune && m.slowLeft > 0 && m.freezeLeft <= 0 && m.rootLeft <= 0) slow = 1; slow *= newMobSpeedMult(m); }
-    if (m.tailRush && slow > 0) slow = Math.max(slow, 1);
+    // 🧊 凍結／定身改為強緩速，疊加後仍保留最低移速（普通怪 22%、Boss 30%），不再被控場卡在原地
+    const slow = mobMoveSlowMult(m);
     const rushMult = m.tailRush ? TAIL_RUSH_SPEED : 1;
     const frenzyMult = rushMult * (m.frenzyActive ? BOSS_AFFIXES.frenzy.frenzySpeed : 1) * ((activeWeatherDef() && activeWeatherDef().speedMult) || 1);
     if (m.isGoldenRunner) {

@@ -1,5 +1,5 @@
 // 🐎 坐騎 3D 體素模型（T-77 重製）：既有 4 隻全面重製外型 ＋ 新增 3 隻主題坐騎
-// 對外 API：window.MountModels.buildMount(mountId) / animateMount(mount, dt, moving) / MOUNT_IDS
+// 對外 API：window.MountModels.buildMount(mountId) / animateMount(mount, dt, moving, motion?) / MOUNT_IDS
 // 座標系：坐騎前方為 +Z；騎手（玩家）腳底在 avatar 座標 y=0，坐騎 group 掛在 y=-0.35，
 // 因此鞍座頂面約在坐騎座標 y≈0.33，讓騎手自然站／坐在鞍上而不穿模。
 import * as THREE from 'three';
@@ -335,69 +335,423 @@ function buildPhoenix(g, a) {
 }
 
 // ======================================================================
-// 🌌 虛空星界龍（新）：深紫星辰巨龍——星河流光、虛空能量翼、漂浮星環與星屑
+// 🌌 虛空星界龍（純方塊精緻奇幻版）：黑曜靛藍鱗甲、紫晶裝甲、星金鑲邊、
+//    S 型四節裝甲頸、兇猛龍頭＋後掠多段龍角＋浮空星冠、胸前虛空星核、
+//    三關節星座巨翼、五節蛇尾＋雙弦月尾刃、純方塊雙星盤環與環繞星屑
+//    （全部只用 BoxGeometry：bx / gb / 旋轉方塊）
 // ======================================================================
-function buildVoidDragon(g, a) {
-  const DARK = 0x1e1b4b, BODY = 0x3b0764, MID = 0x6d28d9, LIGHT = 0xa78bfa, PINK = 0xf0abfc, CYAN = 0x22d3ee;
-  bx(g, 0.76, 0.54, 1.35, BODY, 0, 0, -0.05);
-  bx(g, 0.62, 0.14, 1.15, MID, 0, -0.25, -0.05);
-  // 星河流光紋路
-  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) gb(g, 0.03, 0.06, 0.14, i % 2 ? PINK : CYAN, s * 0.385, 0.04 + (i % 2) * 0.1, 0.4 - i * 0.28);
-  // 背部虛空晶刺
-  for (let i = 0; i < 5; i++) spike(g, i % 2 ? PINK : LIGHT, 0, 0.36, 0.45 - i * 0.25, 0.07, 0.3 - i * 0.02, { glow: true, opacity: 0.95 });
-  // 頸部
-  const neck = grp(g, 0, 0.18, 0.56);
-  neck.rotation.x = -0.55;
-  bx(neck, 0.46, 0.46, 0.5, BODY, 0, 0.2, 0.12);
-  bx(neck, 0.4, 0.42, 0.42, MID, 0, 0.58, 0.16);
-  gb(neck, 0.08, 0.5, 0.04, PINK, 0, 0.4, 0.38);
-  const head = grp(neck, 0, 0.9, 0.26);
-  head.rotation.x = 0.55;
-  bx(head, 0.52, 0.42, 0.58, MID, 0, 0, 0.1);
-  bx(head, 0.36, 0.24, 0.44, LIGHT, 0, -0.08, 0.54);
-  bx(head, 0.32, 0.06, 0.38, DARK, 0, -0.2, 0.5);
+function buildVoidDragon(mountRoot, a) {
+  // V2：整體放大 1.3 倍，並下移／前移讓鞍座頂面與位置維持原樣（騎手不陷入也不浮空）
+  const g = grp(mountRoot);
+  const OB0 = 0x140c2e, OB1 = 0x1f1147, OB2 = 0x31146b;
+  const AM1 = 0x4c1d95, AM2 = 0x6d28d9, AM3 = 0x8b5cf6;
+  const GOLD = 0xfbbf24, GOLDL = 0xfde68a;
+  const MAG = 0xe879f9, CYAN = 0x22d3ee, WHITE = 0xf8fafc, DEEP = 0x0a0618;
+  // 沿局部軸堆疊的階梯方塊串（用來雕龍角、爪、尾刃）
+  const chain = (p, steps) => steps.map((s) => {
+    const m = s.glow ? gb(p, s.w, s.h, s.d, s.c, s.x, s.y, s.z, s.op ?? 1) : bx(p, s.w, s.h, s.d, s.c, s.x, s.y, s.z, s.em || 0, s.ei || 0);
+    if (s.rx) m.rotation.x = s.rx;
+    if (s.ry) m.rotation.y = s.ry;
+    if (s.rz) m.rotation.z = s.rz;
+    return m;
+  });
+
+  // ---------------- 軀幹：寬胸 → 精壯腰身 ----------------
+  // V3：胸腔加深加高（頂面不動，往下延伸），腰臀逐段收窄
+  bx(g, 0.82, 0.72, 0.64, OB1, 0, -0.09, 0.26);          // 胸腔（頂 0.27）
+  bx(g, 0.70, 0.20, 0.50, OB2, 0, -0.50, 0.24);          // 胸骨龍骨
+  bx(g, 0.50, 0.10, 0.40, AM1, 0, -0.62, 0.22);          // 龍骨底
+  bx(g, 0.72, 0.62, 0.52, OB1, 0, -0.08, -0.24);         // 腰腹（頂 0.23）
+  bx(g, 0.62, 0.52, 0.34, OB2, 0, -0.06, -0.62);         // 臀部
+  // 肩峰：翼根與頸部交會處隆起的裝甲肩丘
+  bx(g, 0.62, 0.20, 0.40, OB2, 0, 0.34, 0.40);
+  bx(g, 0.46, 0.14, 0.30, AM1, 0, 0.48, 0.42);
+  bx(g, 0.30, 0.08, 0.22, AM2, 0, 0.57, 0.42);
+  bx(g, 0.34, 0.03, 0.24, GOLD, 0, 0.62, 0.42);
+  bx(g, 0.66, 0.10, 0.56, OB2, 0, 0.28, 0.28);           // 背部裝甲（胸）
+  bx(g, 0.58, 0.08, 0.30, OB2, 0, 0.25, -0.62);          // 背部裝甲（臀）
+  // 紫晶腹甲分節
+  for (let i = 0; i < 5; i++) {
+    const w = 0.56 - i * 0.035;
+    const yy = i < 3 ? -0.66 : -0.40;
+    bx(g, w, 0.07, 0.17, i % 2 ? AM1 : AM2, 0, yy, 0.46 - i * 0.2);
+    bx(g, w * 0.55, 0.025, 0.05, GOLD, 0, yy - 0.04, 0.46 - i * 0.2);
+  }
+  // 側腹層疊肋鱗
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const pl = bx(g, 0.05, 0.44 - i * 0.04, 0.16, i % 2 ? OB2 : AM1, s * (0.415 - i * 0.012), -0.08, 0.40 - i * 0.24);
+    pl.rotation.x = -0.25;
+    gb(g, 0.025, 0.05, 0.05, i % 2 ? MAG : CYAN, s * (0.435 - i * 0.012), 0.06, 0.40 - i * 0.24);   // 星脈符文
+  }
+  // 胸前虛空星核（嵌在胸骨，脈動）
+  bx(g, 0.36, 0.40, 0.06, GOLD, 0, -0.08, 0.585);                 // 金框
+  bx(g, 0.30, 0.34, 0.07, OB0, 0, -0.08, 0.595);
+  const coreFrame = gb(g, 0.24, 0.24, 0.06, MAG, 0, -0.08, 0.61, 0.9); coreFrame.rotation.z = Math.PI / 4;
+  const core = gb(g, 0.16, 0.16, 0.08, CYAN, 0, -0.08, 0.625); core.rotation.z = Math.PI / 4;
+  const coreIn = gb(g, 0.08, 0.08, 0.09, WHITE, 0, -0.08, 0.635); coreIn.rotation.z = Math.PI / 4;
+  a.flames.push({ obj: core, base: 1, pulse: true });
+  a.flames.push({ obj: coreIn, base: 1, pulse: true });
+  for (const s of [-1, 1]) {   // 星核兩側金色胸甲飾條
+    const t = bx(g, 0.06, 0.42, 0.05, GOLD, s * 0.25, -0.08, 0.585); t.rotation.z = s * 0.35;
+  }
+  // 肩甲（翼根）：階梯式金邊紫晶肩鎧
   for (const s of [-1, 1]) {
-    gb(head, 0.1, 0.08, 0.05, CYAN, s * 0.26, 0.08, 0.3);
-    bx(head, 0.1, 0.08, 0.24, DARK, s * 0.25, 0.19, 0.28);
-    // 新月形向後大角
-    const h1 = spike(head, DARK, s * 0.2, 0.3, -0.2, 0.08, 0.62, { rx: -0.8 });
-    h1.rotation.z = s * -0.35;
-    spike(head, PINK, s * 0.3, 0.56, -0.5, 0.04, 0.22, { rx: -1.2, glow: true });
-    spike(head, LIGHT, s * 0.28, -0.04, -0.02, 0.045, 0.24, { rz: s * Math.PI / 2, glow: true });
+    bx(g, 0.22, 0.16, 0.40, AM1, s * 0.42, 0.22, 0.16);
+    bx(g, 0.18, 0.10, 0.32, AM2, s * 0.47, 0.33, 0.14);
+    bx(g, 0.20, 0.035, 0.36, GOLD, s * 0.47, 0.385, 0.14);
+    const sp = bx(g, 0.08, 0.08, 0.08, GOLDL, s * 0.56, 0.30, 0.30); sp.rotation.set(0.6, 0.6, 0);
   }
-  // 額頭星辰寶石
-  shape(head, GEO.octa, CYAN, 0, 0.24, 0.2, 0.14, 0.2, 0.14, 0, 0, true);
-  // 龍腳
-  for (const s of [-1, 1]) for (const zz of [0.38, -0.48]) {
-    const leg = grp(g, s * 0.37, -0.2, zz);
-    bx(leg, 0.18, 0.34, 0.22, DARK, 0, -0.14, 0);
-    bx(leg, 0.22, 0.08, 0.3, MID, 0, -0.32, 0.05);
-    for (let k = -1; k <= 1; k++) spike(leg, LIGHT, k * 0.07, -0.34, 0.22, 0.025, 0.12, { rx: Math.PI / 2, glow: true });
-    a.legs.push({ obj: leg, phase: (s > 0 ? 0 : Math.PI) + (zz > 0 ? 0 : Math.PI), amp: 0.35 });
+
+  // ---------------- S 型四節裝甲頸（由胸前向上、微後收、再向前探出） ----------------
+  const neckSegs = [
+    { y: 0.42, z: 0.56, w: 0.50, h: 0.42, d: 0.40 },
+    { y: 0.84, z: 0.52, w: 0.45, h: 0.42, d: 0.38 },
+    { y: 1.24, z: 0.60, w: 0.41, h: 0.40, d: 0.38 },
+    { y: 1.52, z: 0.82, w: 0.37, h: 0.36, d: 0.40 },
+  ];
+  neckSegs.forEach((sg, i) => {
+    const n = grp(g, 0, sg.y, sg.z);
+    (a.neck ||= []).push(n);
+    bx(n, sg.w, sg.h, sg.d, i % 2 ? OB2 : OB1, 0, 0, 0);
+    // 喉部星脈（前側）
+    bx(n, sg.w * 0.72, sg.h * 0.7, 0.05, AM1, 0, -0.02, sg.d / 2 + 0.005);
+    gb(n, sg.w * 0.30, sg.h * 0.55, 0.035, i % 2 ? CYAN : MAG, 0, -0.02, sg.d / 2 + 0.035);
+    // 背部重疊黑曜甲板（後上側）
+    const dp = bx(n, sg.w * 0.80, 0.08, sg.d * 0.9, OB0, 0, sg.h * 0.32, -sg.d / 2 - 0.02); dp.rotation.x = 0.35;
+    bx(n, sg.w * 0.5, 0.025, 0.05, GOLD, 0, sg.h * 0.36, -sg.d / 2 - 0.07);
+    // 階梯背鰭晶
+    const fh = 0.18 - i * 0.02;
+    bx(n, 0.06, fh * 0.6, 0.13, AM2, 0, sg.h * 0.42, -sg.d / 2 - 0.08);
+    gb(n, 0.045, fh * 0.6, 0.08, i % 2 ? MAG : CYAN, 0, sg.h * 0.42 + fh * 0.55, -sg.d / 2 - 0.12);
+    // 頸側鱗
+    for (const s of [-1, 1]) bx(n, 0.04, sg.h * 0.6, sg.d * 0.6, AM1, s * (sg.w / 2 + 0.01), 0, 0);
+  });
+
+  // ---------------- 龍頭 ----------------
+  const head = grp(g, 0, 1.56, 1.08);
+  a.head = head;
+  head.rotation.x = 0.06;
+  bx(head, 0.54, 0.58, 0.50, AM1, 0, 0.06, 0.02);                 // 顱骨
+  bx(head, 0.42, 0.09, 0.42, OB0, 0, 0.33, -0.02);                // 頭頂甲板
+  bx(head, 0.12, 0.035, 0.30, GOLD, 0, 0.385, -0.02);              // 頭頂金線
+  // V3：頭頂脊線改為嵌入顱骨的階梯甲片（深紫＋金邊），不再像貼上去的平板
+  bx(head, 0.22, 0.06, 0.14, OB2, 0, 0.40, 0.08);
+  bx(head, 0.16, 0.06, 0.12, OB2, 0, 0.40, -0.16);
+  bx(head, 0.08, 0.03, 0.30, GOLD, 0, 0.44, -0.03);
+  for (const s of [-1, 1]) {
+    bx(head, 0.06, 0.05, 0.30, AM2, s * 0.14, 0.385, -0.03);
+    const bw = bx(head, 0.17, 0.09, 0.28, OB2, s * 0.17, 0.27, 0.18); bw.rotation.z = s * -0.2;   // 厚眉脊
+    bx(head, 0.15, 0.03, 0.24, GOLD, s * 0.17, 0.325, 0.18);
+    bx(head, 0.19, 0.05, 0.19, AM2, s * 0.18, 0.40, -0.18);        // 角根甲片
   }
-  // 尾巴＋星形尾端
-  const tail = grp(g, 0, 0.02, -0.7);
-  bx(tail, 0.34, 0.3, 0.55, BODY, 0, 0, -0.26);
-  const tail2 = grp(tail, 0, 0.02, -0.52);
-  bx(tail2, 0.24, 0.22, 0.5, MID, 0, 0, -0.24);
-  const star = shape(tail2, GEO.octa, PINK, 0, 0.02, -0.66, 0.3, 0.3, 0.5, 0, 0, true);
-  a.flames.push({ obj: star, base: 1, pulse: true });
-  a.tails.push({ obj: tail, axis: 'y', amp: 0.25, speed: 0.7 });
-  a.tails.push({ obj: tail2, axis: 'y', amp: 0.35, speed: 0.7, offset: 0.8 });
-  // 虛空能量翼（上揚蝙蝠翼＋星點）
+  bx(head, 0.08, 0.05, 0.34, AM2, 0, 0.15, 0.42);                  // 鼻樑脊
+  // 上顎口鼻：階梯收窄
+  bx(head, 0.42, 0.34, 0.26, AM1, 0, -0.05, 0.34);
+  bx(head, 0.33, 0.28, 0.18, AM1, 0, -0.06, 0.52);
+  bx(head, 0.26, 0.23, 0.10, AM2, 0, -0.07, 0.64);
+  bx(head, 0.26, 0.05, 0.30, OB0, 0, 0.11, 0.40);                 // 鼻樑脊
+  for (const s of [-1, 1]) {
+    bx(head, 0.05, 0.04, 0.05, DEEP, s * 0.07, -0.005, 0.685);    // 鼻孔
+    bx(head, 0.04, 0.05, 0.10, AM3, s * 0.15, 0.03, 0.62);        // 鼻翼脊
+  }
+  // 口腔輝光
+  gb(head, 0.22, 0.03, 0.40, CYAN, 0, -0.19, 0.46, 0.85);
+  // 下顎（微張、帶尖牙）
+  const jaw = grp(head, 0, -0.21, 0.16);
+  jaw.rotation.x = 0.20;
+  bx(jaw, 0.34, 0.13, 0.34, OB1, 0, -0.04, 0.16);
+  bx(jaw, 0.27, 0.11, 0.22, AM1, 0, -0.04, 0.42);
+  bx(jaw, 0.21, 0.10, 0.10, AM2, 0, -0.04, 0.50);
+  bx(jaw, 0.23, 0.025, 0.40, GOLD, 0, -0.11, 0.30);              // 下顎金邊
+  for (const s of [-1, 1]) {
+    // 上顎尖牙
+    bx(head, 0.05, 0.12, 0.05, WHITE, s * 0.13, -0.25, 0.60);
+    bx(head, 0.04, 0.09, 0.04, WHITE, s * 0.15, -0.22, 0.52);
+    bx(head, 0.035, 0.07, 0.035, WHITE, s * 0.155, -0.215, 0.40);
+    // 下顎尖牙
+    bx(jaw, 0.04, 0.08, 0.04, WHITE, s * 0.11, 0.05, 0.56);
+    bx(jaw, 0.03, 0.06, 0.03, WHITE, s * 0.13, 0.04, 0.42);
+    // 下巴鬚刺
+    const b1 = bx(jaw, 0.05, 0.12, 0.05, AM3, s * 0.06, -0.12, 0.50); b1.rotation.x = 0.5;
+    const b2 = bx(jaw, 0.04, 0.09, 0.04, MAG, s * 0.06, -0.20, 0.46, MAG, 0.5);
+  }
+  bx(jaw, 0.04, 0.10, 0.04, GOLDL, 0, -0.13, 0.58).rotation.x = 0.4;
+
+  for (const s of [-1, 1]) {
+    // 眉脊（階梯、往前壓低 → 兇狠）
+    const br1 = bx(head, 0.16, 0.08, 0.26, OB0, s * 0.17, 0.24, 0.16); br1.rotation.z = s * -0.18;
+    const br2 = bx(head, 0.12, 0.06, 0.14, OB0, s * 0.19, 0.20, 0.33); br2.rotation.x = 0.35;
+    // 眼窩＋銳利細長發光眼
+    bx(head, 0.07, 0.18, 0.28, DEEP, s * 0.25, 0.09, 0.16);
+    const eye = gb(head, 0.08, 0.12, 0.22, CYAN, s * 0.30, 0.09, 0.17); eye.rotation.x = -0.18;
+    gb(head, 0.035, 0.06, 0.07, WHITE, s * 0.345, 0.11, 0.23);
+    bx(head, 0.09, 0.06, 0.30, OB0, s * 0.30, 0.24, 0.16);   // 壓低的眉骨
+    gb(head, 0.03, 0.03, 0.10, MAG, s * 0.29, 0.005, 0.16, 0.85);
+    gb(head, 0.02, 0.02, 0.18, MAG, s * 0.245, 0.025, 0.20, 0.8);   // 眼下星紋
+    // 正面可見的銳利眼神（顱骨前臉兩側）
+    // 口鼻根部兩側的發光眼神（露在鼻樑外側）
+    gb(head, 0.05, 0.07, 0.12, CYAN, s * 0.205, 0.09, 0.40);
+    gb(head, 0.03, 0.035, 0.04, WHITE, s * 0.23, 0.105, 0.43);
+    // 臉頰裝甲
+    bx(head, 0.05, 0.18, 0.22, AM1, s * 0.235, -0.04, 0.02);
+    // 後掠多段龍角（5 節，先上揚再往後掃，黑曜 → 紫 → 洋紅尖端）
+    chain(head, [
+      { w: 0.18, h: 0.18, d: 0.18, c: OB0, x: s * 0.18, y: 0.38, z: -0.18, rx: -0.5 },
+      { w: 0.16, h: 0.16, d: 0.20, c: OB1, x: s * 0.24, y: 0.56, z: -0.30, rx: -0.85 },
+      { w: 0.13, h: 0.13, d: 0.22, c: AM1, x: s * 0.30, y: 0.68, z: -0.48, rx: -1.3 },
+      { w: 0.10, h: 0.10, d: 0.22, c: AM3, x: s * 0.35, y: 0.70, z: -0.68, rx: -1.7 },
+      { w: 0.075, h: 0.075, d: 0.22, c: MAG, x: s * 0.38, y: 0.64, z: -0.88, rx: -2.0, em: MAG, ei: 1.0 },
+    ]);
+    bx(head, 0.17, 0.045, 0.17, GOLD, s * 0.25, 0.57, -0.31);
+    const hr = bx(head, 0.16, 0.05, 0.16, GOLD, s * 0.16, 0.35, -0.19); hr.rotation.x = -0.6;   // 角根金環
+    // 副角（較短、外側）
+    const horn2 = grp(head, s * 0.22, 0.10, -0.20);
+    horn2.rotation.z = s * -0.75;
+    chain(horn2, [
+      { w: 0.08, h: 0.08, d: 0.14, c: OB1, x: 0, y: 0.0, z: -0.06, rx: -1.3 },
+      { w: 0.06, h: 0.06, d: 0.14, c: AM2, x: 0, y: 0.02, z: -0.18, rx: -1.6 },
+      { w: 0.04, h: 0.04, d: 0.12, c: CYAN, x: 0, y: 0.01, z: -0.29, rx: -1.9, em: CYAN, ei: 0.8 },
+    ]);
+    // 臉頰／下顎鰭（後掠階梯鰭片）
+    const fin = grp(head, s * 0.24, -0.06, -0.06);
+    fin.rotation.y = s * 0.35;
+    chain(fin, [
+      { w: 0.04, h: 0.16, d: 0.16, c: AM1, x: s * 0.02, y: 0.0, z: -0.06 },
+      { w: 0.035, h: 0.12, d: 0.14, c: AM2, x: s * 0.04, y: -0.02, z: -0.19 },
+      { w: 0.03, h: 0.08, d: 0.12, c: MAG, x: s * 0.05, y: -0.04, z: -0.30, em: MAG, ei: 0.6 },
+    ]);
+  }
+  // 浮空星冠（巢狀旋轉發光方塊）
+  const crown = grp(head, 0, 0.60, 0.02);
+  const cw1 = gb(crown, 0.16, 0.16, 0.16, GOLD, 0, 0, 0, 0.95); cw1.rotation.set(0.7, 0.78, 0);
+  const cw2 = gb(crown, 0.10, 0.10, 0.10, CYAN, 0, 0, 0); cw2.rotation.set(0.3, 0.4, 0.5);
+  gb(crown, 0.05, 0.05, 0.05, WHITE, 0, 0, 0);
+  for (let i = 0; i < 4; i++) {
+    const an = i * Math.PI / 2 + Math.PI / 4;
+    const k = gb(crown, 0.045, 0.07, 0.045, i % 2 ? MAG : GOLDL, Math.cos(an) * 0.17, 0, Math.sin(an) * 0.17);
+    k.rotation.y = -an;
+  }
+  a.spins.push({ obj: crown, speed: 1.2 });
+
+  // ---------------- 四條肌肉感趾行龍腿 ----------------
+  for (const s of [-1, 1]) for (const zz of [0.36, -0.52]) {
+    const front = zz > 0;
+    const leg = grp(g, s * (front ? 0.40 : 0.36), -0.30, zz);
+    // 大腿裝甲
+    bx(leg, 0.26, 0.50, 0.32, OB2, 0, -0.21, front ? 0.0 : -0.02);
+    bx(leg, 0.28, 0.14, 0.34, AM1, s * 0.02, -0.06, front ? 0.0 : -0.02);
+    bx(leg, 0.29, 0.035, 0.30, GOLD, s * 0.02, 0.02, front ? 0.0 : -0.02);
+    bx(leg, 0.22, 0.10, 0.26, AM2, 0, -0.36, front ? 0.0 : -0.02);
+    // 小腿（趾行：前腳往前、後腳膝往後折）
+    const shin = grp(leg, 0, -0.46, 0);
+    shin.rotation.x = front ? -0.35 : 0.55;
+    bx(shin, 0.18, 0.48, 0.20, OB1, 0, -0.23, 0);
+    bx(shin, 0.20, 0.06, 0.22, AM2, 0, -0.06, 0);
+    // 金色腳踝環
+    bx(shin, 0.21, 0.05, 0.23, GOLD, 0, -0.45, 0);
+    // 腳掌
+    const foot = grp(shin, 0, -0.49, 0.02);
+    foot.rotation.x = front ? 0.35 : -0.55;
+    bx(foot, 0.22, 0.09, 0.26, OB2, 0, -0.03, 0.04);
+    bx(foot, 0.18, 0.03, 0.10, AM1, 0, 0.025, -0.04);
+    for (let k = -1; k <= 1; k++) {
+      const c1 = bx(foot, 0.055, 0.05, 0.10, AM3, k * 0.07, -0.045, 0.19); c1.rotation.x = 0.35;
+      const c2 = gb(foot, 0.04, 0.04, 0.09, k === 0 ? CYAN : MAG, k * 0.07, -0.075, 0.27); c2.rotation.x = 0.75;
+    }
+    // 後爪
+    bx(foot, 0.045, 0.04, 0.08, AM3, 0, -0.05, -0.11).rotation.x = -0.5;
+    a.legs.push({ obj: leg, phase: (s > 0 ? 0 : Math.PI) + (front ? 0 : Math.PI), amp: 0.35 });
+  }
+
+  // ---------------- 五節蛇形長尾＋雙弦月尾刃 ----------------
+  // V3：尾巴先微微下沉、再向上揚起，形成自然的 S 弧線
+  const tailSpec = [
+    { w: 0.42, h: 0.38, d: 0.36, rx: -0.38 },
+    { w: 0.36, h: 0.32, d: 0.36, rx: -0.30 },
+    { w: 0.30, h: 0.27, d: 0.36, rx: 0.12 },
+    { w: 0.25, h: 0.23, d: 0.34, rx: 0.42 },
+    { w: 0.20, h: 0.19, d: 0.32, rx: 0.48 },
+  ];
+  let tp = grp(g, 0, -0.02, -0.74);
+  a.tailRoot = tp;
+  tailSpec.forEach((ts, i) => {
+    const t = i === 0 ? tp : grp(tp, 0, 0, -tailSpec[i - 1].d + 0.04);
+    t.rotation.x = ts.rx;
+    tp = t;
+    bx(t, ts.w, ts.h, ts.d, i % 2 ? OB2 : OB1, 0, 0, -ts.d / 2 + 0.02);
+    bx(t, ts.w * 0.7, 0.05, ts.d * 0.8, AM1, 0, -ts.h / 2 - 0.005, -ts.d / 2 + 0.02);   // 尾腹甲
+    // 階梯背鰭晶
+    const fh = 0.17 - i * 0.02;
+    bx(t, 0.055, fh * 0.6, 0.12, AM2, 0, ts.h / 2 + fh * 0.25, -ts.d / 2 + 0.02);
+    gb(t, 0.04, fh * 0.6, 0.07, i % 2 ? CYAN : MAG, 0, ts.h / 2 + fh * 0.8, -ts.d / 2 - 0.01);
+    if (i > 0 && i < 4) for (const s of [-1, 1]) gb(t, 0.02, 0.04, 0.06, i % 2 ? MAG : CYAN, s * (ts.w / 2 + 0.005), 0.02, -ts.d / 2);
+    a.tails.push({ obj: t, axis: 'y', amp: 0.10 + i * 0.05, speed: 0.7, offset: i * 0.7 });
+  });
+  // 尾刃：雙弦月（黑曜＋金邊），中央脈動星晶
+  const blade = grp(tp, 0, 0, -tailSpec[4].d + 0.04);
+  bx(blade, 0.20, 0.20, 0.18, GOLD, 0, 0, -0.04);
+  for (const v of [-1, 1]) {
+    const cres = grp(blade, 0, 0, -0.06);
+    chain(cres, [
+      { w: 0.12, h: 0.18, d: 0.32, c: OB0, x: 0, y: v * 0.14, z: -0.10, rx: v * -0.7 },
+      { w: 0.11, h: 0.16, d: 0.32, c: OB2, x: 0, y: v * 0.36, z: -0.24, rx: v * -1.2 },
+      { w: 0.09, h: 0.14, d: 0.30, c: AM2, x: 0, y: v * 0.50, z: -0.44, rx: v * -1.75 },
+      { w: 0.07, h: 0.11, d: 0.26, c: GOLD, x: 0, y: v * 0.50, z: -0.66, rx: v * -2.3, em: GOLD, ei: 0.4 },
+      { w: 0.05, h: 0.08, d: 0.18, c: MAG, x: 0, y: v * 0.42, z: -0.84, rx: v * -2.7, em: MAG, ei: 0.9 },
+    ]);
+  }
+  // 中央向後的刃脊
+  chain(blade, [
+    { w: 0.07, h: 0.09, d: 0.30, c: OB1, x: 0, y: 0, z: -0.20 },
+    { w: 0.05, h: 0.06, d: 0.22, c: GOLDL, x: 0, y: 0, z: -0.44 },
+  ]);
+  const tstar1 = gb(blade, 0.34, 0.34, 0.34, MAG, 0, 0, -0.14, 0.9); tstar1.rotation.set(0.7, 0.78, 0);
+  const tstar2 = gb(blade, 0.16, 0.16, 0.16, CYAN, 0, 0, -0.14); tstar2.rotation.set(0.2, 0.3, 0.6);
+  gb(blade, 0.08, 0.08, 0.08, WHITE, 0, 0, -0.14);
+  a.flames.push({ obj: tstar1, base: 1, pulse: true });
+  a.tails.push({ obj: blade, axis: 'y', amp: 0.3, speed: 0.7, offset: 3.6 });
+
+  // ---------------- 三關節星座巨翼 ----------------
   for (const sd of [-1, 1]) {
-    const w = batWing(g, sd, DARK, 0x7c3aed, PINK, { span: 1.08, opacity: 0.8, glowEdge: true, stars: [CYAN, 0xfdf4ff] });
-    a.wings.push({ ...w, side: sd, amp: 0.32 });
+    const root = grp(g, sd * 0.40, 0.26, 0.14);
+    root.rotation.z = sd * 0.55;
+    root.rotation.y = sd * -0.10;
+    root.rotation.x = -0.22;   // 翼面微向前傾，正面看得到翼膜厚度
+    root.scale.setScalar(1.3); // V4：翼展與翼弦放大 1.3 倍
+    // 根段翼臂（粗壯階梯黑曜）
+    bx(root, 0.80, 0.18, 0.20, OB0, sd * 0.39, 0.02, 0.30);
+    bx(root, 0.70, 0.07, 0.10, OB0, sd * 0.38, 0.11, 0.30);
+    bx(root, 0.16, 0.18, 0.20, GOLD, sd * 0.76, 0.02, 0.30);          // 肘部金護甲
+    // 翼拇指爪
+    const thumb = grp(root, sd * 0.74, 0.06, 0.36);
+    thumb.rotation.y = sd * -0.5;
+    chain(thumb, [
+      { w: 0.07, h: 0.07, d: 0.14, c: OB0, x: 0, y: 0, z: 0.06, rx: -0.3 },
+      { w: 0.05, h: 0.05, d: 0.12, c: AM2, x: 0, y: 0.04, z: 0.17, rx: -0.7 },
+      { w: 0.035, h: 0.035, d: 0.10, c: GOLDL, x: 0, y: 0.09, z: 0.25, rx: -1.1 },
+    ]);
+    // 內翼膜（多層半透明深紫）＋前臂內側膜
+    gb(root, 0.80, 0.06, 1.10, 0x7c3aed, sd * 0.40, -0.03, -0.26, 0.92);
+    gb(root, 0.70, 0.02, 0.50, 0x7c3aed, sd * 0.40, -0.012, -0.10, 0.55);
+    gb(root, 0.66, 0.025, 0.22, 0x581c87, sd * 0.36, -0.02, 0.46, 0.7);
+    // 指骨
+    for (let i = 0; i < 2; i++) {
+      const f = bx(root, 0.86, 0.04, 0.045, OB2, sd * 0.40, -0.005, 0.02 - i * 0.34);
+      f.rotation.y = sd * (-0.12 - i * 0.12);
+    }
+    // 扇貝狀洋紅後緣
+    for (let i = 0; i < 4; i++) {
+      const sc = gb(root, 0.17, 0.03, 0.12, MAG, sd * (0.10 + i * 0.20), -0.03, -0.64 - (i % 2) * 0.04, 0.9);
+      sc.rotation.y = sd * (i - 1.5) * 0.08;
+    }
+    for (let i = 0; i < 3; i++) gb(root, 0.05, 0.04, 0.05, i % 2 ? CYAN : WHITE, sd * (0.18 + i * 0.24), 0.0, -0.30 - (i % 2) * 0.16);
+
+    const mid = grp(root, sd * 0.78, 0, 0.0);
+    mid.rotation.z = sd * 0.10;
+    bx(mid, 0.76, 0.15, 0.17, OB0, sd * 0.37, 0.02, 0.28);
+    bx(mid, 0.66, 0.06, 0.08, OB0, sd * 0.36, 0.10, 0.28);
+    bx(mid, 0.13, 0.15, 0.17, GOLD, sd * 0.72, 0.02, 0.27);           // 腕部金護甲
+    gb(mid, 0.78, 0.06, 1.26, 0x7c3aed, sd * 0.38, -0.03, -0.36, 0.92);
+    gb(mid, 0.66, 0.02, 0.56, 0x7c3aed, sd * 0.38, -0.012, -0.16, 0.55);
+    for (let i = 0; i < 3; i++) {
+      const f = bx(mid, 0.92, 0.04, 0.045, OB2, sd * 0.42, -0.005, 0.10 - i * 0.30);
+      f.rotation.y = sd * (-0.05 - i * 0.2);
+    }
+    for (let i = 0; i < 4; i++) {
+      const sc = gb(mid, 0.16, 0.03, 0.13, MAG, sd * (0.09 + i * 0.19), -0.03, -0.80 - (i % 2) * 0.05, 0.9);
+      sc.rotation.y = sd * (i - 1.5) * 0.1;
+    }
+    // 星座星點
+    const cons = [[0.14, -0.18], [0.30, -0.40], [0.46, -0.22], [0.58, -0.50], [0.36, -0.62]];
+    cons.forEach(([cx0, cz0], i) => {
+      gb(mid, i % 2 ? 0.06 : 0.045, 0.04, i % 2 ? 0.06 : 0.045, i % 2 ? WHITE : CYAN, sd * cx0, 0.0, cz0);
+    });
+    // 星座連線（細小發光點）
+    [[0.22, -0.29], [0.38, -0.31], [0.52, -0.36]].forEach(([cx0, cz0]) => gb(mid, 0.025, 0.035, 0.025, CYAN, sd * cx0, 0.0, cz0, 0.8));
+
+    const tip = grp(mid, sd * 0.74, 0, 0.0);
+    tip.rotation.z = sd * 0.08;
+    bx(tip, 0.62, 0.09, 0.11, OB2, sd * 0.31, 0.01, 0.24);
+    gb(tip, 0.68, 0.055, 1.00, 0x8b5cf6, sd * 0.32, -0.025, -0.28, 0.9);
+    for (let i = 0; i < 2; i++) {
+      const f = bx(tip, 0.70, 0.035, 0.04, OB2, sd * 0.32, -0.005, 0.06 - i * 0.28);
+      f.rotation.y = sd * (-0.1 - i * 0.22);
+    }
+    for (let i = 0; i < 3; i++) gb(tip, 0.17, 0.03, 0.12, MAG, sd * (0.10 + i * 0.19), -0.025, -0.60 - (i % 2) * 0.04, 0.9);
+    gb(tip, 0.05, 0.04, 0.05, WHITE, sd * 0.26, 0.0, -0.22);
+    gb(tip, 0.04, 0.04, 0.04, CYAN, sd * 0.44, 0.0, -0.36);
+    // 翼尖刃
+    chain(tip, [
+      { w: 0.18, h: 0.06, d: 0.07, c: OB0, x: sd * 0.68, y: 0.01, z: 0.22 },
+      { w: 0.16, h: 0.045, d: 0.05, c: AM2, x: sd * 0.83, y: 0.01, z: 0.20 },
+      { w: 0.12, h: 0.035, d: 0.035, c: MAG, x: sd * 0.95, y: 0.01, z: 0.18, em: MAG, ei: 0.9 },
+    ]);
+    a.wings.push({ root, mid, tip, side: sd, amp: 0.30 });
   }
-  // 星界鞍座
-  bx(g, 0.72, 0.05, 0.74, DARK, 0, 0.26, -0.08);
-  saddle(g, { leather: 0x2e1065, trim: 0xe879f9, pad: 0x4c1d95, z: -0.08 });
-  // 漂浮星環（斜向）與環繞星屑
-  const halo = ring(g, PINK, 0, 0.05, -0.1, 1.25, 0.04, 0.75, Math.PI / 2 + 0.35);
-  a.spins.push({ obj: halo, speed: 0.6, axis: 'z' });
-  const orbit = grp(g, 0, 0.3, 0);
-  for (let i = 0; i < 6; i++) { const an = i * Math.PI / 3; shape(orbit, GEO.octa, i % 2 ? CYAN : 0xfdf4ff, Math.cos(an) * 1.35, Math.sin(an * 3) * 0.25, Math.sin(an) * 1.35, 0.1, 0.1, 0.1, 0, 0, true); }
-  a.spins.push({ obj: orbit, speed: -1.1 });
+
+  // ---------------- 皇家星界鞍座 ----------------
+  bx(g, 0.72, 0.05, 0.74, OB0, 0, 0.27, -0.08);
+  saddle(g, { leather: 0x2e1065, trim: GOLD, pad: 0x4c1d95, z: -0.08 });
+  for (const s of [-1, 1]) {   // 鞍側星金飾片＋發光寶石
+    bx(g, 0.02, 0.18, 0.30, GOLD, s * 0.43, 0.13, -0.08);
+    const gem = gb(g, 0.05, 0.05, 0.05, CYAN, s * 0.445, 0.13, -0.08); gem.rotation.x = Math.PI / 4;
+  }
+  // 鞍座前後背鰭（不擋騎手）
+  bx(g, 0.06, 0.12, 0.12, AM2, 0, 0.34, 0.40);
+  gb(g, 0.045, 0.08, 0.07, MAG, 0, 0.43, 0.38);
+  bx(g, 0.06, 0.14, 0.12, AM2, 0, 0.30, -0.56);
+  gb(g, 0.045, 0.09, 0.07, CYAN, 0, 0.40, -0.58);
+
+  // ---------------- 純方塊雙星盤環（反向旋轉）與環繞星屑 ----------------
+  // V2：緊密連續的細方塊弧段星盤環——星金＋深紫洋紅，少量星白節點
+  const mkAstrolabe = (radius, tilt, segs, nodeEvery, cz, thick) => {
+    const holder = grp(g, 0, 0.42, cz);
+    holder.rotation.x = tilt[0]; holder.rotation.z = tilt[1];
+    const spin = grp(holder, 0, 0, 0);
+    const segLen = (2 * Math.PI * radius / segs) * 1.08;
+    for (let i = 0; i < segs; i++) {
+      const an = (i / segs) * Math.PI * 2;
+      const node = i % nodeEvery === 0;
+      const gold = Math.floor(i / nodeEvery) % 2 === 0;
+      if (node) {
+        const c = gold ? GOLD : WHITE;
+        const mk = gb(spin, thick * 2.4, thick * 2.4, thick * 2.4, c, Math.cos(an) * radius, 0, Math.sin(an) * radius);
+        mk.rotation.set(Math.PI / 4, -an, Math.PI / 4);
+      } else {
+        const c = (i % 2) ? 0x9333ea : MAG;
+        const seg = gb(spin, segLen, thick, thick * 1.3, c, Math.cos(an) * radius, 0, Math.sin(an) * radius, 0.95);
+        seg.rotation.y = -(an + Math.PI / 2);
+      }
+    }
+    // 內圈細金環
+    const inner = radius - thick * 2.2;
+    const inLen = (2 * Math.PI * inner / segs) * 1.08;
+    for (let i = 0; i < segs; i++) {
+      const an = ((i + 0.5) / segs) * Math.PI * 2;
+      const seg = gb(spin, inLen, thick * 0.6, thick * 0.7, i % 6 === 0 ? GOLDL : GOLD, Math.cos(an) * inner, 0, Math.sin(an) * inner, 0.9);
+      seg.rotation.y = -(an + Math.PI / 2);
+    }
+    return spin;
+  };
+  const astro1 = mkAstrolabe(1.55, [Math.PI / 2 - 0.18, 0.0], 48, 6, -0.02, 0.05);
+  a.spins.push({ obj: astro1, speed: 0.55 });
+  const astro2 = mkAstrolabe(1.85, [Math.PI / 2 - 0.42, 0.55], 54, 9, -0.05, 0.045);
+  a.spins.push({ obj: astro2, speed: -0.4 });
+  // 環繞星屑
+  const orbit = grp(g, 0, 0.25, -0.05);
+  for (let i = 0; i < 10; i++) {
+    const an = i * Math.PI / 5;
+    const r = 1.25 + (i % 3) * 0.22;
+    const sh = gb(orbit, 0.045 + (i % 2) * 0.02, 0.045 + (i % 2) * 0.02, 0.045 + (i % 2) * 0.02, i % 3 === 0 ? WHITE : i % 3 === 1 ? GOLDL : MAG, Math.cos(an) * r, Math.sin(an * 2) * 0.45 - 0.05, Math.sin(an) * r);
+    sh.rotation.set(an, an * 0.7, 0.6);
+  }
+  a.spins.push({ obj: orbit, speed: -0.9 });
+  a.bob = true;
+  a.body = g;
+  a.flightRig = true;
+  const S = 1.3;
+  g.scale.setScalar(S);
+  g.position.set(0, 0.33 * (1 - S), -0.08 * (1 - S));
 }
 
 // ======================================================================
@@ -603,11 +957,271 @@ export function buildMount(mountId) {
   group.position.y = -0.35;
   group.visible = false;
   group.userData.mountModel = true;
+  // 虛空星界龍：半透明翼膜／符文／星盤環在海面上空時，會被同為半透明的海面（renderOrder 0）
+  // 依物件中心距離排序而蓋在後面，看起來變淡藍。把龍身上的半透明網格排到海面之後繪製，
+  // 仍保留 depthTest，讓龍骨、騎手等實體物件正常遮擋。
+  if (id === 'void_dragon') {
+    group.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (mats.some((m) => m.transparent)) o.renderOrder = 5;
+    });
+  }
   return { group, mountId: id, phase: Math.random() * 6, anim: a, wingL: null, wingR: null, flames: [] };
 }
 
-export function animateMount(m, dt, moving) {
+
+// ======================================================================
+// 🐉 虛空星界龍：方向飛行動作＋有機甩翼（V5）
+// motion = { fwd: -1..1（前/後）, strafe: -1..1（右/左）, speed: 0..1 }
+// ======================================================================
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const damp = (cur, tgt, rate, dt) => cur + (tgt - cur) * (1 - Math.exp(-rate * dt));
+const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const UP_FRAC = 0.6; // 上拍佔一個週期的 60%（慢），下拍 40%（快而有力）
+
+// 不對稱拍翅曲線：回傳 { s: -1(最低)..1(最高), up: 是否上拍, k: 0..1 該段進度 }
+function strokeCurve(u) {
+  u = u - Math.floor(u);
+  if (u < UP_FRAC) {
+    const k = u / UP_FRAC;
+    return { s: -Math.cos(Math.PI * k), up: true, k };
+  }
+  const k = (u - UP_FRAC) / (1 - UP_FRAC);
+  const kk = Math.pow(k, 0.8);
+  return { s: Math.cos(Math.PI * kk), up: false, k };
+}
+
+function initFlight(m) {
+  const a = m.anim;
+  const fs = {
+    t: Math.random() * 10, u: Math.random(),
+    fwd: 0, strafe: 0, speed: 0,
+    wHover: 1, wFwd: 0, wBack: 0, wStrafe: 0,
+    pitch: 0, roll: 0, yaw: 0,
+    mode: 'flap', flapsLeft: 2 + Math.floor(Math.random() * 2), glideT: 0, glideDur: 1, glideBlend: 0,
+    fwdTime: 0, flaps: 0, glides: 0, downPulse: 0, prevDown: false,
+    base: null,
+  };
+  const snap = (o) => o ? { rx: o.rotation.x, ry: o.rotation.y, rz: o.rotation.z, px: o.position.x, py: o.position.y, pz: o.position.z } : null;
+  fs.base = {
+    body: snap(a.body),
+    neck: (a.neck || []).map(snap),
+    head: snap(a.head),
+    tail: snap(a.tailRoot),
+    legs: a.legs.map((l) => snap(l.obj)),
+    wings: a.wings.map((w) => ({ root: snap(w.root), mid: snap(w.mid), tip: snap(w.tip) })),
+  };
+  m.flightState = fs;
+  return fs;
+}
+
+function animateVoidFlight(m, dt, moving, motion) {
+  const a = m.anim;
+  const fs = m.flightState || initFlight(m);
+  dt = clamp(dt || 0, 0, 0.1);
+  fs.t += dt;
+  const t = fs.t;
+
+  // ---- 輸入平滑 ----
+  let tf = 0, ts = 0, tsp = 0;
+  if (motion && typeof motion === 'object') {
+    tf = Number.isFinite(motion.fwd) ? clamp(motion.fwd, -1, 1) : 0;
+    ts = Number.isFinite(motion.strafe) ? clamp(motion.strafe, -1, 1) : 0;
+    tsp = Number.isFinite(motion.speed) ? clamp(motion.speed, 0, 1) : Math.hypot(tf, ts);
+  } else if (moving) {
+    // 沒給方向（例如商店展示台）：當作緩慢向前飛，保留拍翅
+    tf = 0.6; tsp = 0.6;
+  }
+  fs.fwd = damp(fs.fwd, tf, 5, dt);
+  fs.strafe = damp(fs.strafe, ts, 5, dt);
+  fs.speed = damp(fs.speed, tsp, 5, dt);
+  const fwd = fs.fwd, strafe = fs.strafe, speed = fs.speed;
+
+  // ---- 四種姿勢權重 ----
+  const movingW = smooth((speed - 0.05) / 0.2);
+  const dirLen = Math.hypot(fwd, strafe) || 1;
+  const fN = fwd / dirLen, sN = strafe / dirLen;
+  const tHover = 1 - movingW;
+  const tFwd = movingW * Math.max(0, fN);
+  const tBack = movingW * Math.max(0, -fN);
+  const tStrafe = movingW * Math.abs(sN);
+  fs.wHover = damp(fs.wHover, tHover, 3.2, dt);
+  fs.wFwd = damp(fs.wFwd, tFwd, 3.2, dt);
+  fs.wBack = damp(fs.wBack, tBack, 3.2, dt);
+  fs.wStrafe = damp(fs.wStrafe, tStrafe, 3.2, dt);
+  const wH = fs.wHover, wF = fs.wFwd, wB = fs.wBack;
+
+  // ---- 有機拍翅節奏 ----
+  const rateMod = 1 + 0.11 * Math.sin(t * 1.31 + 0.7) + 0.07 * Math.sin(t * 2.87 + 2.1) + 0.04 * Math.sin(t * 0.53);
+  const rate = (1.05 + 0.55 * wF + 0.25 * fs.wStrafe + 0.1 * wB) * rateMod; // 每秒拍翅次數
+  const sustainedFwd = wF > 0.55 && speed > 0.35;
+  fs.fwdTime = sustainedFwd ? fs.fwdTime + dt : 0;
+
+  if (fs.mode === 'glide') {
+    fs.glideT += dt;
+    if (fs.glideT >= fs.glideDur || !sustainedFwd) {
+      fs.mode = 'flap';
+      fs.flapsLeft = 2 + (Math.random() < 0.5 ? 0 : 1);
+    }
+  }
+  const gliding = fs.mode === 'glide';
+  fs.glideBlend = damp(fs.glideBlend, gliding ? 1 : 0, gliding ? 4 : 6, dt);
+  const flapDrive = 1 - fs.glideBlend;
+
+  if (!gliding) {
+    const prevU = fs.u;
+    fs.u += dt * rate * (0.55 + 0.45 * flapDrive);
+    if (Math.floor(fs.u) > Math.floor(prevU)) {
+      fs.flaps++;
+      if (sustainedFwd && fs.fwdTime > 1.2) {
+        fs.flapsLeft--;
+        if (fs.flapsLeft <= 0) {
+          fs.mode = 'glide';
+          fs.glideT = 0;
+          fs.glideDur = 0.7 + Math.random() * 0.5;
+          fs.glides++;
+        }
+      }
+    }
+  }
+  const u = fs.u;
+  const rootC = strokeCurve(u);
+  const midC = strokeCurve(u - 0.09);
+  const tipC = strokeCurve(u - 0.19);
+
+  // 下拍瞬間：身體上衝
+  const inDown = !rootC.up;
+  if (inDown && !fs.prevDown && flapDrive > 0.5) fs.downPulse = 1;
+  fs.prevDown = inDown;
+  fs.downPulse = Math.max(0, fs.downPulse - dt * 3.2);
+  const impulse = Math.sin(Math.PI * clamp(1 - fs.downPulse, 0, 1)) * fs.downPulse * (0.035 + 0.03 * wF);
+
+  // ---- 身體俯仰 / 側傾 ----
+  const breathe = Math.sin(t * 1.6);
+  const pitchT = -0.14 * wH + 0.20 * wF - 0.28 * wB + 0.04 * fs.wStrafe * (1 - wF) + breathe * 0.012 * wH;
+  const bankDir = Math.sign(strafe) || 0;
+  const rollT = -strafe * 0.42 * movingW; // 往右側飛時右側下沉
+  fs.pitch = damp(fs.pitch, pitchT, 3.0, dt);
+  fs.roll = damp(fs.roll, rollT, 3.0, dt);
+  fs.yaw = damp(fs.yaw, strafe * 0.10 * movingW, 3.0, dt);
+
+  const body = a.body, bb = fs.base.body;
+  if (body && bb) {
+    body.rotation.x = bb.rx + fs.pitch;
+    body.rotation.z = bb.rz + fs.roll;
+    body.rotation.y = bb.ry + fs.yaw;
+  }
+
+  // ---- 頸部與頭 ----
+  (a.neck || []).forEach((n, i) => {
+    const b = fs.base.neck[i]; if (!b) return;
+    const k = (i + 1) / 4;
+    n.rotation.x = b.rx + 0.16 * wF * k - 0.12 * wB * k - 0.04 * wH * k + Math.sin(t * 1.6 - i * 0.5) * 0.02 * wH;
+    n.rotation.z = b.rz - strafe * 0.10 * k * movingW;
+    n.rotation.y = b.ry + strafe * 0.06 * k * movingW;
+    n.position.z = b.pz + 0.05 * wF * k - 0.04 * wB * k;
+    n.position.y = b.py - 0.07 * wF * k + 0.03 * wB * k + breathe * 0.008 * wH;
+  });
+  if (a.head && fs.base.head) {
+    const b = fs.base.head;
+    a.head.rotation.x = b.rx - 0.10 * wF + 0.10 * wB + 0.05 * wH + Math.sin(t * 1.6 - 2) * 0.02 * wH;
+    a.head.rotation.y = b.ry + strafe * 0.22 * movingW;
+    a.head.rotation.z = b.rz - strafe * 0.12 * movingW;
+    a.head.position.z = b.pz + 0.08 * wF - 0.06 * wB;
+    a.head.position.y = b.py - 0.12 * wF + 0.05 * wB;
+  }
+
+  // ---- 腿 ----
+  a.legs.forEach((l, i) => {
+    const b = fs.base.legs[i]; if (!b) return;
+    const relax = Math.sin(t * 1.3 + l.phase) * 0.04;
+    // rotation.x 正值把向下的腿往後掃（-z）
+    const pose = 0.12 * wH + relax * wH + 0.85 * wF - 0.38 * wB;
+    l.obj.rotation.x = b.rx + pose;
+    l.obj.rotation.z = b.rz - fs.roll * 0.35;
+  });
+
+  // ---- 尾巴 ----
+  const tailPhase = t * (1.1 + 1.6 * wF + 0.6 * fs.wStrafe);
+  a.tails.forEach((tl, i) => {
+    const baseWave = Math.sin(tailPhase * tl.speed / 0.7 * 0.8 + (tl.offset || 0));
+    if (tl.axis === 'y') {
+      const ampH = tl.amp * 1.3, ampF = tl.amp * (1.2 + 0.6 * wF);
+      let v = baseWave * (ampH * wH + ampF * (1 - wH)) + Math.sin(tailPhase * 0.5 + i) * 0.05 * wH;
+      v += -strafe * (0.10 + i * 0.035) * movingW;
+      tl.obj.rotation.y = v;
+    } else {
+      tl.obj.rotation.x = baseWave * tl.amp;
+    }
+  });
+  if (a.tailRoot && fs.base.tail) {
+    const b = fs.base.tail;
+    a.tailRoot.rotation.x = b.rx + 0.10 * wH + Math.sin(tailPhase * 2) * 0.06 * wH - 0.22 * wF + 0.30 * wB;
+    a.tailRoot.rotation.z = Math.cos(tailPhase) * 0.08 * wH - strafe * 0.08 * movingW;
+  }
+
+  // ---- 翅膀：三關節甩動 ----
+  const ampBase = 0.46 + 0.16 * wF + 0.06 * wB;
+  a.wings.forEach((w, i) => {
+    const sd = w.side;
+    const b = fs.base.wings[i];
+    const inner = bankDir !== 0 && Math.sign(sd) === bankDir ? 1 : 0;
+    const outer = bankDir !== 0 && Math.sign(sd) === -bankDir ? 1 : 0;
+    const bankAmt = Math.abs(strafe) * movingW;
+    const amp = ampBase * (1 - 0.28 * inner * bankAmt) * (1 + 0.12 * outer * bankAmt);
+    const liftBias = 0.10 * outer * bankAmt - 0.08 * inner * bankAmt + 0.06 * wH;
+
+    const foldMid = midC.up ? Math.sin(Math.PI * midC.k) : 0;
+    const foldTip = tipC.up ? Math.sin(Math.PI * tipC.k) : 0;
+    const foldRoot = rootC.up ? Math.sin(Math.PI * rootC.k) : 0;
+    const extMid = !midC.up ? Math.sin(Math.PI * midC.k) : 0;
+    const extTip = !tipC.up ? Math.sin(Math.PI * tipC.k) : 0;
+
+    const tremor = (Math.sin(t * 23 + sd) * 0.012 + Math.sin(t * 37 + sd * 2) * 0.008) * fs.glideBlend;
+    const glideHold = 0.22 + Math.sin(t * 1.7) * 0.03;
+
+    const rs = rootC.s * flapDrive + glideHold * fs.glideBlend;
+    const ms = midC.s * flapDrive + glideHold * 0.6 * fs.glideBlend;
+    const ps = tipC.s * flapDrive + glideHold * 0.3 * fs.glideBlend;
+
+    w.root.rotation.z = b.root.rz + sd * (rs * amp + liftBias);
+    w.root.rotation.y = b.root.ry + sd * (-0.30 * wB + 0.06 * foldRoot * flapDrive - 0.05 * wF);
+    w.root.rotation.x = b.root.rx + 0.05 * rs * flapDrive;
+
+    if (w.mid) {
+      w.mid.rotation.z = b.mid.rz + sd * (ms * amp * 0.55 - foldMid * 0.42 * flapDrive - extMid * 0.06 * flapDrive + liftBias * 0.5);
+      w.mid.rotation.y = b.mid.ry + sd * (-foldMid * 0.30 * flapDrive - 0.10 * wB);
+      w.mid.rotation.x = b.mid.rx + 0.10 * ms * flapDrive;
+    }
+    if (w.tip) {
+      w.tip.rotation.z = b.tip.rz + sd * (ps * amp * 0.6 - foldTip * 0.55 * flapDrive - extTip * 0.10 * flapDrive) + sd * tremor;
+      w.tip.rotation.y = b.tip.ry + sd * (-foldTip * 0.38 * flapDrive + 0.12 * ps * flapDrive);
+      w.tip.rotation.x = b.tip.rx + 0.22 * (tipC.up ? -1 : 1) * Math.sin(Math.PI * tipC.k) * flapDrive + tremor * 2;
+    }
+  });
+
+  // ---- 發光 / 旋轉部件沿用原本邏輯 ----
+  m.phase += dt * (moving ? 12 : 5);
+  const p = m.phase;
+  for (const f of a.flames) {
+    if (f.pulse) { const s = 0.85 + Math.sin(p * 1.7 + f.obj.position.x * 3) * 0.25; f.obj.scale.x = s * (f.obj.userData.bx ?? (f.obj.userData.bx = f.obj.scale.x)); }
+    else if (f.sway) f.obj.rotation.z = Math.sin(p * 0.8) * 0.12;
+    else { const s = 0.8 + Math.sin(p * 2.2) * 0.3 + (moving ? 0.25 : 0); f.obj.scale.y = f.base * s; }
+  }
+  for (const s of a.spins) { if (s.axis === 'z') s.obj.rotation.z += dt * s.speed; else s.obj.rotation.y += dt * s.speed; }
+
+  const bob = Math.sin(t * 1.6) * 0.03 * (0.6 + 0.4 * wH) + impulse - 0.02 * fs.glideBlend;
+  m.group.position.y = -0.35 + bob;
+  fs.bob = bob;
+  fs.wingRootZ = a.wings[1] ? a.wings[1].root.rotation.z : 0;
+  fs.wingMidZ = a.wings[1] && a.wings[1].mid ? a.wings[1].mid.rotation.z : 0;
+  fs.wingTipZ = a.wings[1] && a.wings[1].tip ? a.wings[1].tip.rotation.z : 0;
+}
+
+export function animateMount(m, dt, moving, motion) {
   if (!m || !m.group.visible || !m.anim) return;
+  if (m.anim.flightRig) { animateVoidFlight(m, dt, moving, motion); return; }
   const a = m.anim;
   m.phase += dt * (moving ? 12 : 5);
   const p = m.phase;

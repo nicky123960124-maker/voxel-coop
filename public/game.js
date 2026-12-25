@@ -3563,10 +3563,28 @@ function ensureMountMesh(av, mountId) {
   av.group.add(av.bird.group);
   return av.bird;
 }
-function animateBird(bird, dt, flying) {
+function animateBird(bird, dt, flying, motion) {
   if (!bird || !bird.group.visible) return;
   const MM = window.MountModels;
-  if (MM && MM.animateMount && bird.anim) MM.animateMount(bird, dt, flying);
+  if (MM && MM.animateMount && bird.anim) MM.animateMount(bird, dt, flying, motion);
+}
+// 🐉 把水平位移換算成坐騎自身朝向座標：fwd 前(+)/後(-)、strafe 右(+)/左(-)、speed 0..1
+// 本機與遠端玩家都用「這一幀實際移動的距離」推算，撞牆停住時會自然回到懸停姿勢。
+const MOUNT_MOTION_REF_SPEED = 7.5;
+function mountMotionFromDelta(bird, dt, dx, dz, yaw) {
+  if (!bird) return undefined;
+  const mm = bird._motion || (bird._motion = { fwd: 0, strafe: 0, speed: 0 });
+  if (!(dt > 0)) return mm;
+  let vx = dx / dt, vz = dz / dt;
+  if (!Number.isFinite(vx) || !Number.isFinite(vz) || Math.hypot(vx, vz) > 60) { vx = 0; vz = 0; } // 傳送／重生的瞬間跳動忽略
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);       // 角色本地 +z ＝ 面向方向
+  const rx = -Math.cos(yaw), rz = Math.sin(yaw);      // 面向方向的右手邊
+  const sp = Math.hypot(vx, vz);
+  const ref = Math.max(MOUNT_MOTION_REF_SPEED, sp);
+  const tF = (vx * fx + vz * fz) / ref, tS = (vx * rx + vz * rz) / ref, tP = Math.min(1, sp / MOUNT_MOTION_REF_SPEED);
+  const k = Math.min(1, dt * 10);
+  mm.fwd += (tF - mm.fwd) * k; mm.strafe += (tS - mm.strafe) * k; mm.speed += (tP - mm.speed) * k;
+  return mm;
 }
 function trialFlightLeft() { const v = myTrialFlight; return typeof v === 'number' ? v : 0; }
 function hasMount() { return (normalizeOwnedMounts(meta.ownedMounts).length > 0 && !!meta.equippedMount) || trialFlightLeft() > 0; }
@@ -9278,7 +9296,16 @@ function updateLocal(dt) {
 
   avatar.group.position.copy(me.pos);
   if (mounted && meta.equippedMount) ensureMountMesh(avatar, meta.equippedMount);
-  if (avatar.bird) { avatar.bird.group.visible = mounted; animateBird(avatar.bird, dt, mounted); }
+  if (avatar.bird) {
+    avatar.bird.group.visible = mounted;
+    let motion;
+    if (mounted) {
+      const lp = avatar.bird._lastPos;
+      motion = lp ? mountMotionFromDelta(avatar.bird, dt, me.pos.x - lp.x, me.pos.z - lp.z, me.yaw) : undefined;
+      avatar.bird._lastPos = { x: me.pos.x, z: me.pos.z };
+    } else avatar.bird._lastPos = null;
+    animateBird(avatar.bird, dt, mounted, motion);
+  }
   avatar.group.rotation.y = me.yaw;
   animatePlayer(avatar, moving, dt);
 
@@ -9487,7 +9514,15 @@ function tick() {
       const g = r.avatar.group;
       _tmpPrevPos.copy(g.position);
       g.position.lerp(r.target, Math.min(1, dt * 12));
-      if (r.avatar.bird) animateBird(r.avatar.bird, dt, r.mounted);
+      if (r.avatar.bird) {
+        let motion;
+        const lp = r.avatar.bird._lastPos;
+        if (r.mounted && r.avatar.bird.group.visible) {
+          motion = lp ? mountMotionFromDelta(r.avatar.bird, dt, g.position.x - lp.x, g.position.z - lp.z, g.rotation.y) : undefined;
+          r.avatar.bird._lastPos = { x: g.position.x, z: g.position.z };
+        } else r.avatar.bird._lastPos = null;
+        animateBird(r.avatar.bird, dt, r.mounted, motion);
+      }
       const rgy = heightAt(g.position.x, g.position.z);
       if (g.position.y < rgy) g.position.y = rgy;
       let dy = r.yaw - g.rotation.y;

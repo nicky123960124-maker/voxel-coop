@@ -1,7 +1,7 @@
 // 立體角色捏外形 + 升級版立體發光造型（局內角色與 3D 櫥窗商店共用）
 import * as THREE from 'three';
 import { validSkin, normalizeAppearance } from '/shared/world.js';
-import { buildOutfitRig, validOutfit } from './player-outfits.js?v=20261225d';
+import { buildOutfitRig, validSkinRig } from './player-outfits.js?v=20261226a';
 
 const SKIN_LOOKS = {
   default: null,
@@ -181,8 +181,8 @@ function buildHeadwear(head, hw) {
     g.add(vx(0.03, 0.12, 0.03, 0x1e293b, 0.20, 0.03, z));
     g.add(vx(0.03, 0.12, 0.03, 0x1e293b, 0.04, 0.03, z));
     g.add(vx(0.08, 0.03, 0.03, 0x1e293b, 0, 0.04, z));
-    g.add(vx(0.13, 0.09, 0.015, 0xbae6fd, -0.12, 0.03, z - 0.005, { opacity: 0.35 }));
-    g.add(vx(0.13, 0.09, 0.015, 0xbae6fd, 0.12, 0.03, z - 0.005, { opacity: 0.35 }));
+    g.add(vx(0.13, 0.09, 0.015, 0xdbeafe, -0.12, 0.03, z - 0.005));
+    g.add(vx(0.13, 0.09, 0.015, 0xdbeafe, 0.12, 0.03, z - 0.005));
   } else if (hw === 'crown') {
     g.add(vx(0.42, 0.08, 0.42, 0xfacc15, 0, 0.35, 0));
     g.add(vx(0.09, 0.14, 0.09, 0xfde047, -0.16, 0.44, 0.16));
@@ -277,16 +277,16 @@ function buildWing(side, colors, style = 'angel') {
 
 export function applyAvatarLook(p, skinId, appearance) {
   if (!p || !p.parts) return;
-  skinId = validSkin(skinId);
+  skinId = validSkinRig(validSkin(skinId));
   const ap = normalizeAppearance(appearance);
   const apKey = JSON.stringify(ap);
-  if (p.skinId === skinId && p.appearanceKey === apKey) { if (p.outfitRig && p.outfitRig.outfit !== validOutfit(p.outfit)) buildOutfitRig(p, validOutfit(p.outfit)); return; }
+  if (p.skinId === skinId && p.appearanceKey === apKey && p.outfitRig && p.outfitRig.skin === skinId) return;
   p.skinId = skinId;
   p.appearanceKey = apKey;
   p.appearance = ap;
 
   const parts = p.parts;
-  // 清掉舊的造型與自訂群組
+  // 清掉舊版造型配件與自訂群組（舊版 skinGroup 不再使用）
   if (p.skinGroup) { p.group.remove(p.skinGroup); disposeGroup(p.skinGroup); p.skinGroup = null; }
   if (p.headCustomGroup) { parts.head.remove(p.headCustomGroup); disposeGroup(p.headCustomGroup); p.headCustomGroup = null; }
   p.auraParticles = [];
@@ -296,189 +296,23 @@ export function applyAvatarLook(p, skinId, appearance) {
   for (let i = 0; i < Math.min(3, parts.head.children.length); i++) parts.head.children[i].visible = false;
   for (const c of parts.head.children.slice(3)) { parts.head.remove(c); disposeGroup(c); }
 
-  const look = SKIN_LOOKS[skinId];
-  // 套用膚色（任何造型皆保留玩家膚色）
-  if (parts.headCube && parts.headCube.material) parts.headCube.material.color.setHex(hexInt(ap.skinTone, 0xf1c9a5));
-  // 套用身體、手臂、雙腿顏色（探險家用捏人顏色；特殊造型用盔甲配色）
-  const shirtHex = look ? look.body : hexInt(ap.shirtColor, 0x4f81d9);
-  const armHex = look ? look.arms : hexInt(ap.shirtColor, 0x4f81d9);
-  const legHex = look ? look.legs : hexInt(ap.pantsColor, 0x34495e);
-  parts.body.material.color.setHex(shirtHex);
-  parts.armL.children[0].material.color.setHex(armHex);
-  parts.armR.children[0].material.color.setHex(armHex);
-  parts.legL.children[0].material.color.setHex(legHex);
-  parts.legR.children[0].material.color.setHex(legHex);
+  // 舊版基礎方塊全部隱藏，外觀完全由純方塊造型骨架負責
+  if (parts.body) parts.body.visible = false;
+  if (parts.headCube) parts.headCube.visible = false;
 
-  // 頭部自訂群組（五官＋髮型＋頭飾）
-  const hc = new THREE.Group();
-  p.headCustomGroup = hc;
-  parts.head.add(hc);
-  buildFace(hc, ap.face, skinId);
-  if (!look || !look.hideHair) buildHair(hc, ap.hairStyle, hexInt(ap.hairColor, 0x4a2f1b));
-  if (!look || !look.hideHeadwear) {
+  // 只有原皮「探險家」套用免費捏外形（表情／髮型／頭飾）；其他 11 款造型有自己的頭盔與臉部設計
+  if (skinId === 'default') {
+    const hc = new THREE.Group();
+    p.headCustomGroup = hc;
+    parts.head.add(hc);
+    buildFace(hc, ap.face, 'default');
+    buildHair(hc, ap.hairStyle, hexInt(ap.hairColor, 0x4a2f1b));
     const hw = buildHeadwear(hc, ap.headwear);
     if (hw) hw.traverse((o) => { if (o.userData?.animKind) p.animNodes.push(o); });
   }
-
-  // 特殊造型 3D 立體配件＋發光邊條＋環繞粒子
-  const g = new THREE.Group();
-  p.skinGroup = g;
-  p.group.add(g);
-  const head = parts.head;
-
-  if (skinId === 'gold_knight') {
-    // 頭盔＋立體羽冠
-    head.add(vx(0.58, 0.20, 0.58, 0xeab308, 0, 0.26, 0));
-    head.add(vx(0.58, 0.26, 0.08, 0xca8a04, 0, 0.04, -0.27));
-    head.add(vx(0.08, 0.24, 0.44, 0xef4444, 0, 0.44, -0.02));
-    head.add(gvx(0.60, 0.04, 0.60, 0xfef08a, 0, 0.17, 0, 1.1));
-    // 雙層重裝肩甲＋發光邊條
-    g.add(vx(0.32, 0.18, 0.34, 0xfacc15, -0.44, 1.41, 0, { rz: 0.18 }));
-    g.add(vx(0.32, 0.18, 0.34, 0xfacc15, 0.44, 1.41, 0, { rz: -0.18 }));
-    g.add(gvx(0.34, 0.04, 0.36, 0xfef08a, -0.44, 1.50, 0, 1.15, 1, [0, 0, 0.18]));
-    g.add(gvx(0.34, 0.04, 0.36, 0xfef08a, 0.44, 1.50, 0, 1.15, 1, [0, 0, -0.18]));
-    // 胸甲＋紅寶石核心＋緋紅王者披風
-    g.add(vx(0.64, 0.42, 0.06, 0xfacc15, 0, 1.16, 0.21));
-    g.add(gvx(0.14, 0.14, 0.05, 0xef4444, 0, 1.18, 0.25, 1.25));
-    g.add(vx(0.64, 0.10, 0.42, 0x7c2d12, 0, 0.76, 0));
-    g.add(vx(0.58, 0.86, 0.05, 0xb91c1c, 0, 0.96, -0.25, { rx: 0.14 }));
-    g.add(gvx(0.60, 0.05, 0.06, 0xfde047, 0, 0.56, -0.31, 0.95));
-    p.auraParticles = makeAuraParticles(g, 0xfef08a, 8, 0.68, 0.5, 1.9);
-  } else if (skinId === 'shadow_ninja') {
-    // 忍者額帶＋飄帶＋面罩
-    head.add(vx(0.58, 0.10, 0.58, 0xbe123c, 0, 0.14, 0));
-    head.add(gvx(0.18, 0.07, 0.05, 0xf43f5e, 0, 0.14, 0.30, 1.15));
-    head.add(vx(0.10, 0.10, 0.38, 0xe11d48, -0.05, 0.10, -0.42, { rx: -0.22 }));
-    head.add(vx(0.08, 0.10, 0.30, 0xbe123c, 0.07, 0.06, -0.38, { rx: -0.35 }));
-    head.add(vx(0.54, 0.16, 0.06, 0x0f0f15, 0, -0.14, 0.285));
-    // 紅焰圍巾＋胸甲發光邊條＋背後交叉雙太刀
-    g.add(vx(0.66, 0.14, 0.44, 0x9f1239, 0, 1.38, 0));
-    g.add(gvx(0.66, 0.04, 0.05, 0xf43f5e, 0, 1.05, 0.21, 1.15));
-    g.add(vx(0.26, 0.12, 0.28, 0x1e1e29, -0.43, 1.39, 0));
-    g.add(vx(0.26, 0.12, 0.28, 0x1e1e29, 0.43, 1.39, 0));
-    g.add(vx(0.07, 0.96, 0.07, 0x334155, -0.02, 1.18, -0.24, { rz: 0.56 }));
-    g.add(gvx(0.04, 0.62, 0.04, 0xf43f5e, -0.14, 1.34, -0.26, 1.25, 1, [0, 0, 0.56]));
-    g.add(vx(0.07, 0.96, 0.07, 0x334155, 0.02, 1.18, -0.26, { rz: -0.56 }));
-    g.add(gvx(0.04, 0.62, 0.04, 0xf43f5e, 0.14, 1.34, -0.28, 1.25, 1, [0, 0, -0.56]));
-    p.auraParticles = makeAuraParticles(g, 0xf43f5e, 10, 0.72, 0.45, 1.85);
-  } else if (skinId === 'cyber_neon') {
-    // 全息發光護目鏡＋天線
-    head.add(gvx(0.58, 0.13, 0.08, 0x22d3ee, 0, 0.04, 0.285, 1.35, 0.92));
-    head.add(vx(0.58, 0.09, 0.58, 0x1e1b4b, 0, 0.29, 0));
-    head.add(gvx(0.06, 0.32, 0.06, 0xf472b6, 0.22, 0.48, -0.08, 1.25));
-    // 雙色霓虹肩甲＋胸口核心＋電能噴翼
-    g.add(vx(0.32, 0.16, 0.32, 0x1e1b4b, -0.44, 1.42, 0));
-    g.add(vx(0.32, 0.16, 0.32, 0x1e1b4b, 0.44, 1.42, 0));
-    g.add(gvx(0.34, 0.05, 0.34, 0x22d3ee, -0.44, 1.51, 0, 1.35));
-    g.add(gvx(0.34, 0.05, 0.34, 0xf472b6, 0.44, 1.51, 0, 1.35));
-    g.add(gvx(0.46, 0.06, 0.05, 0x22d3ee, 0, 1.18, 0.21, 1.25));
-    g.add(gvx(0.18, 0.18, 0.06, 0xf472b6, 0, 1.02, 0.21, 1.3));
-    g.add(gvx(0.64, 0.05, 0.40, 0x22d3ee, 0, 0.74, 0, 1.0));
-    const wL = buildWing(-1, { bone: 0x1e1b4b, main: 0x3b0764, edge: 0x22d3ee }, 'mecha');
-    const wR = buildWing(1, { bone: 0x1e1b4b, main: 0x3b0764, edge: 0xf472b6 }, 'mecha');
-    g.add(wL, wR); p.animNodes.push(wL, wR);
-    p.auraParticles = makeAuraParticles(g, 0x22d3ee, 10, 0.74, 0.5, 1.95);
-  } else if (skinId === 'flame_mage') {
-    // 尖頂法師帽＋金光帽帶
-    head.add(vx(0.70, 0.07, 0.70, 0x450a0a, 0, 0.26, 0));
-    head.add(gvx(0.50, 0.05, 0.50, 0xfb923c, 0, 0.32, 0, 1.15));
-    head.add(vx(0.44, 0.24, 0.44, 0x7f1d1d, 0, 0.45, -0.02));
-    head.add(vx(0.28, 0.24, 0.28, 0x6b1414, 0, 0.67, -0.08));
-    head.add(vx(0.14, 0.22, 0.14, 0x450a0a, 0, 0.87, -0.15));
-    // 火紋法袍＋肩部火晶＋烈焰披風
-    g.add(vx(0.68, 0.46, 0.44, 0x7f1d1d, 0, 0.56, 0));
-    g.add(gvx(0.70, 0.05, 0.46, 0xfb923c, 0, 0.35, 0, 1.1));
-    g.add(gvx(0.18, 0.18, 0.05, 0xf97316, 0, 1.16, 0.21, 1.35, 1, [0, 0, Math.PI / 4]));
-    g.add(gvx(0.16, 0.22, 0.16, 0xfb923c, -0.46, 1.48, 0, 1.25, 1, [0, 0, 0.25]));
-    g.add(gvx(0.16, 0.22, 0.16, 0xfb923c, 0.46, 1.48, 0, 1.25, 1, [0, 0, -0.25]));
-    g.add(vx(0.56, 0.84, 0.05, 0x991b1b, 0, 0.96, -0.24, { rx: 0.12 }));
-    p.auraParticles = makeAuraParticles(g, 0xfb923c, 12, 0.72, 0.45, 2.0);
-  } else if (skinId === 'frost_lord') {
-    // 漂浮寒冰王冠
-    const crown = new THREE.Group();
-    crown.position.set(0, 2.12, 0);
-    crown.userData = { animKind: 'floatSpin', floatBaseY: 2.12 };
-    crown.add(gvx(0.48, 0.06, 0.48, 0xbae6fd, 0, 0, 0, 0.9));
-    for (const [x, z, h] of [[-0.20, -0.20, 0.24], [0.20, -0.20, 0.24], [-0.20, 0.20, 0.24], [0.20, 0.20, 0.24], [0, -0.22, 0.34], [0, 0.22, 0.34]]) {
-      crown.add(gvx(0.08, h, 0.08, 0x67e8f9, x, h / 2, z, 1.25));
-    }
-    g.add(crown); p.animNodes.push(crown);
-    // 水晶肩刺＋冰晶胸甲＋背後懸浮寒冰星環
-    g.add(gvx(0.18, 0.34, 0.18, 0x67e8f9, -0.46, 1.48, 0, 1.15, 0.92, [0, 0, 0.34]));
-    g.add(gvx(0.18, 0.34, 0.18, 0x67e8f9, 0.46, 1.48, 0, 1.15, 0.92, [0, 0, -0.34]));
-    g.add(gvx(0.42, 0.36, 0.06, 0x38bdf8, 0, 1.12, 0.21, 0.85, 0.9));
-    const iceRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.44, 0.035, 8, 24),
-      new THREE.MeshLambertMaterial({ color: 0xa5f3fc, emissive: 0x38bdf8, emissiveIntensity: 1.2 })
-    );
-    iceRing.position.set(0, 1.24, -0.30);
-    iceRing.userData = { animKind: 'spinZ' };
-    g.add(iceRing); p.animNodes.push(iceRing);
-    p.auraParticles = makeAuraParticles(g, 0x67e8f9, 12, 0.78, 0.45, 2.05);
-  } else if (skinId === 'royal_mecha') {
-    // 機甲頭盔＋V字金天線＋發光藍眼罩
-    head.add(vx(0.58, 0.22, 0.58, 0xf8fafc, 0, 0.26, 0));
-    head.add(gvx(0.56, 0.11, 0.08, 0x38bdf8, 0, 0.04, 0.285, 1.35));
-    head.add(gvx(0.06, 0.28, 0.06, 0xfacc15, -0.14, 0.46, 0.14, 1.15, 1, [0, 0, 0.45]));
-    head.add(gvx(0.06, 0.28, 0.06, 0xfacc15, 0.14, 0.46, 0.14, 1.15, 1, [0, 0, -0.45]));
-    // 重裝肩甲＋胸口藍光反應爐＋雙噴射光翼
-    g.add(vx(0.36, 0.22, 0.36, 0xf1f5f9, -0.46, 1.44, 0));
-    g.add(vx(0.36, 0.22, 0.36, 0xf1f5f9, 0.46, 1.44, 0));
-    g.add(gvx(0.38, 0.05, 0.38, 0xfacc15, -0.46, 1.56, 0, 1.1));
-    g.add(gvx(0.38, 0.05, 0.38, 0xfacc15, 0.46, 1.56, 0, 1.1));
-    g.add(vx(0.64, 0.46, 0.07, 0xf8fafc, 0, 1.14, 0.21));
-    g.add(gvx(0.20, 0.20, 0.06, 0x38bdf8, 0, 1.16, 0.25, 1.4));
-    const wL = buildWing(-1, { bone: 0xcbd5e1, main: 0xf8fafc, edge: 0x38bdf8 }, 'mecha');
-    const wR = buildWing(1, { bone: 0xcbd5e1, main: 0xf8fafc, edge: 0x38bdf8 }, 'mecha');
-    g.add(wL, wR); p.animNodes.push(wL, wR);
-    p.auraParticles = makeAuraParticles(g, 0x38bdf8, 12, 0.78, 0.5, 2.0);
-  } else if (skinId === 'abyss_dragon') {
-    // 黑紫龍盔＋雙曲龍角＋發光紫紅眼裂
-    head.add(vx(0.58, 0.24, 0.58, 0x1e102b, 0, 0.24, 0));
-    head.add(gvx(0.56, 0.06, 0.07, 0xe879f9, 0, 0.05, 0.29, 1.4));
-    head.add(vx(0.11, 0.34, 0.11, 0x3b0764, -0.24, 0.44, -0.02, { rz: 0.42, rx: -0.22 }));
-    head.add(vx(0.11, 0.34, 0.11, 0x3b0764, 0.24, 0.44, -0.02, { rz: -0.42, rx: -0.22 }));
-    head.add(gvx(0.07, 0.22, 0.07, 0xf43f5e, -0.34, 0.62, -0.08, 1.35, 1, [-0.15, 0, 0.25]));
-    head.add(gvx(0.07, 0.22, 0.07, 0xf43f5e, 0.34, 0.62, -0.08, 1.35, 1, [-0.15, 0, -0.25]));
-    // 骨刺肩甲＋裂紋紫焰胸甲＋展開惡魔龍翼
-    g.add(vx(0.36, 0.20, 0.36, 0x271338, -0.46, 1.42, 0, { rz: 0.22 }));
-    g.add(vx(0.36, 0.20, 0.36, 0x271338, 0.46, 1.42, 0, { rz: -0.22 }));
-    g.add(gvx(0.09, 0.26, 0.09, 0xc084fc, -0.54, 1.60, 0, 1.3, 1, [0, 0, 0.45]));
-    g.add(gvx(0.09, 0.26, 0.09, 0xc084fc, 0.54, 1.60, 0, 1.3, 1, [0, 0, -0.45]));
-    g.add(vx(0.64, 0.48, 0.07, 0x1e102b, 0, 1.12, 0.21));
-    g.add(gvx(0.24, 0.24, 0.06, 0xf43f5e, 0, 1.14, 0.25, 1.45, 1, [0, 0, Math.PI / 4]));
-    g.add(gvx(0.64, 0.05, 0.40, 0xc084fc, 0, 0.74, 0, 1.25));
-    const wL = buildWing(-1, { bone: 0x1e102b, mem: 0x581c87, edge: 0xf43f5e }, 'dragon');
-    const wR = buildWing(1, { bone: 0x1e102b, mem: 0x581c87, edge: 0xf43f5e }, 'dragon');
-    g.add(wL, wR); p.animNodes.push(wL, wR);
-    p.auraParticles = makeAuraParticles(g, 0xe879f9, 14, 0.84, 0.4, 2.15);
-  } else if (skinId === 'celestial_seraph') {
-    // 聖金懸浮光環＋額冠
-    head.add(gvx(0.56, 0.06, 0.56, 0xfacc15, 0, 0.26, 0, 1.15));
-    const haloWrap = new THREE.Group();
-    haloWrap.position.set(0, 2.16, 0);
-    haloWrap.userData = { animKind: 'floatSpin', floatBaseY: 2.16 };
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.32, 0.04, 10, 26),
-      new THREE.MeshLambertMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 1.45 })
-    );
-    halo.rotation.x = Math.PI / 2;
-    haloWrap.add(halo);
-    g.add(haloWrap); p.animNodes.push(haloWrap);
-    // 聖金肩甲＋白金披風＋多層展開發光能量光翼
-    g.add(vx(0.34, 0.18, 0.34, 0xfef08a, -0.45, 1.43, 0, { rz: 0.18 }));
-    g.add(vx(0.34, 0.18, 0.34, 0xfef08a, 0.45, 1.43, 0, { rz: -0.18 }));
-    g.add(gvx(0.36, 0.05, 0.36, 0xffffff, -0.45, 1.52, 0, 1.2, 1, [0, 0, 0.18]));
-    g.add(gvx(0.36, 0.05, 0.36, 0xffffff, 0.45, 1.52, 0, 1.2, 1, [0, 0, -0.18]));
-    g.add(gvx(0.18, 0.28, 0.05, 0xfacc15, 0, 1.14, 0.21, 1.35));
-    g.add(vx(0.58, 0.88, 0.05, 0xf8fafc, 0, 0.96, -0.24, { rx: 0.12 }));
-    g.add(gvx(0.60, 0.05, 0.06, 0xfde047, 0, 0.56, -0.30, 1.3));
-    const wL = buildWing(-1, { main: 0xfef9c3, edge: 0xfacc15 }, 'angel');
-    const wR = buildWing(1, { main: 0xfef9c3, edge: 0xfacc15 }, 'angel');
-    g.add(wL, wR); p.animNodes.push(wL, wR);
-    p.auraParticles = makeAuraParticles(g, 0xfef08a, 16, 0.86, 0.45, 2.2);
-  }
-  buildOutfitRig(p, validOutfit(p.outfit));
+  // skinId 是唯一依據：舊存檔的 outfit 欄位一律忽略
+  p.outfit = skinId;
+  buildOutfitRig(p, skinId, ap);
 }
 
 export function animateAvatarEffects(p, dt, timeSec) {

@@ -1494,15 +1494,18 @@ export function appraiseGear(gear, chance, rnd = Math.random) {
 
 // ---------- 造型商店 ----------
 export const SKINS = {
-  default:          { id: 'default',          name: '探險家',   cost: 0,   rarity: 'common',    desc: '自由套用捏外形（髮型／表情／配色／頭飾完全呈現）' },
-  gold_knight:      { id: 'gold_knight',      name: '黃金騎士', cost: 35,  rarity: 'rare',      desc: '立體金冠頭盔＋重裝肩甲＋緋紅披風＋金光邊條' },
-  shadow_ninja:     { id: 'shadow_ninja',     name: '暗影忍者', cost: 45,  rarity: 'rare',      desc: '紅焰面罩圍巾＋背後雙太刀＋發光紅眼＋暗影微粒' },
-  cyber_neon:       { id: 'cyber_neon',       name: '霓虹賽博', cost: 60,  rarity: 'epic',      desc: '全息護目鏡＋雙色霓虹肩甲＋胸口核心＋電能噴翼' },
-  flame_mage:       { id: 'flame_mage',       name: '火焰法師', cost: 75,  rarity: 'epic',      desc: '尖頂魔導帽＋烈焰符文胸甲＋火紋披風＋上升火星' },
-  frost_lord:       { id: 'frost_lord',       name: '冰霜領主', cost: 90,  rarity: 'legendary', desc: '漂浮寒冰王冠＋水晶肩刺＋寒冰星環＋霜晶粒子' },
-  royal_mecha:      { id: 'royal_mecha',      name: '皇家機甲', cost: 120, rarity: 'legendary', desc: '白金機甲面罩＋重裝肩炮＋雙噴射光翼＋反應爐核心' },
-  abyss_dragon:     { id: 'abyss_dragon',     name: '深淵魔龍', cost: 160, rarity: 'mythic',    desc: '黑紫雙龍角盔＋展開惡魔龍翼＋紫焰裂紋胸甲＋龍息粒子' },
-  celestial_seraph: { id: 'celestial_seraph', name: '聖光天使', cost: 180, rarity: 'mythic',    desc: '懸浮聖金光環＋多層發光能量翼＋聖金肩甲披風＋光羽粒子' },
+  default:          { id: 'default',          name: '探險家',       cost: 0,   rarity: 'common',    desc: '自由套用捏外形（髮型／表情／配色／頭飾完全呈現）' },
+  engineer:         { id: 'engineer',         name: '重裝方塊工兵', cost: 20,  rarity: 'common',    desc: '銅鐵工程頭盔＋推到額頭的護目鏡＋重裝肩甲＋雙電池動力背包' },
+  warden:           { id: 'warden',           name: '森林守望者',   cost: 25,  rarity: 'rare',      desc: '層疊綠兜帽＋樹皮胸甲＋植物結晶背包＋往外飄的葉邊短斗篷' },
+  commander:        { id: 'commander',        name: '植核指揮官',   cost: 30,  rarity: 'rare',      desc: '戰術頭盔＋發光護目鏡＋胸前植核徽章＋金邊藍色披風' },
+  gold_knight:      { id: 'gold_knight',      name: '黃金騎士',     cost: 35,  rarity: 'rare',      desc: '立體金冠頭盔＋重裝肩甲＋緋紅披風＋金光邊條' },
+  shadow_ninja:     { id: 'shadow_ninja',     name: '暗影忍者',     cost: 45,  rarity: 'rare',      desc: '紅焰面罩圍巾＋背後雙太刀＋發光紅眼＋暗影微粒' },
+  cyber_neon:       { id: 'cyber_neon',       name: '霓虹賽博',     cost: 60,  rarity: 'epic',      desc: '全息護目鏡＋雙色霓虹肩甲＋胸口核心＋電能噴翼' },
+  flame_mage:       { id: 'flame_mage',       name: '火焰法師',     cost: 75,  rarity: 'epic',      desc: '尖頂魔導帽＋烈焰符文胸甲＋火紋披風＋上升火星' },
+  frost_lord:       { id: 'frost_lord',       name: '冰霜領主',     cost: 90,  rarity: 'legendary', desc: '漂浮寒冰王冠＋水晶肩刺＋寒冰星環＋霜晶粒子' },
+  royal_mecha:      { id: 'royal_mecha',      name: '皇家機甲',     cost: 120, rarity: 'legendary', desc: '白金機甲面罩＋重裝肩炮＋雙噴射光翼＋反應爐核心' },
+  abyss_dragon:     { id: 'abyss_dragon',     name: '深淵魔龍',     cost: 160, rarity: 'mythic',    desc: '黑紫雙龍角盔＋展開惡魔龍翼＋紫焰裂紋胸甲＋龍息粒子' },
+  celestial_seraph: { id: 'celestial_seraph', name: '聖光天使',     cost: 180, rarity: 'mythic',    desc: '懸浮聖金光環＋多層發光能量翼＋聖金肩甲披風＋光羽粒子' },
 };
 
 // ---------- 輕量角色捏外形（免費、多人即時同步、相容舊存檔）----------

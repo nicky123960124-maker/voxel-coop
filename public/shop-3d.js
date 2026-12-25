@@ -5,6 +5,7 @@ import {
   EXCLUSIVE_GEAR_IDS, makeTowerGear, normalizeAppearance, validSkin,
 } from '/shared/world.js';
 import { createShowcaseAvatar, applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
+import { animateOutfit } from '/player-outfits.js';
 import audio from '/audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -274,6 +275,7 @@ class ShopTurntable {
       if (this.outerRing) this.outerRing.position.y = 0.08 + Math.sin(this.elapsed * 2.2) * 0.03;
       if (this.avatar) {
         animateAvatarEffects(this.avatar, dt, this.elapsed);
+        animateOutfit(this.avatar, false, dt, this.elapsed);
         // 微呼吸與手臂輕擺
         const breathe = Math.sin(this.elapsed * 2.6) * 0.035;
         this.avatar.parts.armL.rotation.z = 0.06 + breathe;

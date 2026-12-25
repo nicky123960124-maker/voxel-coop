@@ -17,6 +17,7 @@ import {
   towerTechTierInvested, describeTowerPersonalTech, towerTechSummaryTitle, TOWER_TECH_TIER2_REQ, TOWER_TECH_TIER3_REQ, TOWER_TECH_TIER3_META_LV,
 } from '/shared/tower-tech-trees.js';
 import { createShowcaseAvatar, applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
+import { animateOutfit } from '/player-outfits.js';
 import { icon } from '/icons.js';
 import audio from '/audio.js';
 import { renderTowerIconSvg, renderTowerTechTreeHtml, towerThemeColor } from '/tower-tech-ui.js';
@@ -190,6 +191,7 @@ class ProfileTurntable {
       if (this.avatar) {
         this.avatar.group.position.y = 0.03 + Math.sin(this.elapsed * 2.1) * 0.03;
         animateAvatarEffects(this.avatar, dt, this.elapsed);
+        animateOutfit(this.avatar, false, dt, this.elapsed);
       }
       this.renderer.render(this.scene, this.camera);
     };

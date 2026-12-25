@@ -236,10 +236,11 @@ function capeCommander(bk) {
     const s = new THREE.Group();
     s.position.set(0, i === 0 ? 0 : -hs[i - 1], 0);
     const w = 0.56 + i * 0.05;
-    s.add(vx(w, hs[i], 0.05, cols[i], 0, -hs[i] / 2, 0));
-    s.add(vx(0.05, hs[i], 0.06, 0xd4a437, -w / 2 + 0.02, -hs[i] / 2, 0));
-    s.add(vx(0.05, hs[i], 0.06, 0xd4a437, w / 2 - 0.02, -hs[i] / 2, 0));
-    if (i === 2) s.add(vx(w, 0.05, 0.06, 0xd4a437, 0, -hs[i] + 0.02, 0));
+    // 披風布面往背後（-Z）外移 0.035，靜止時內側也不貼進背部
+    s.add(vx(w, hs[i], 0.05, cols[i], 0, -hs[i] / 2, -0.035));
+    s.add(vx(0.05, hs[i], 0.06, 0xd4a437, -w / 2 + 0.02, -hs[i] / 2, -0.035));
+    s.add(vx(0.05, hs[i], 0.06, 0xd4a437, w / 2 - 0.02, -hs[i] / 2, -0.035));
+    if (i === 2) s.add(vx(w, 0.05, 0.06, 0xd4a437, 0, -hs[i] + 0.02, -0.035));
     parent.add(s); parent = s; segs.push(s);
   }
   bk.userData.capeSegs = segs;
@@ -254,9 +255,11 @@ function packWarden(bk) {
   let parent = bk;
   for (let i = 0; i < 2; i++) {
     const s = new THREE.Group();
-    s.position.set(0, i === 0 ? 0.02 : -0.26, 0.0);
-    s.add(vx(0.6 + i * 0.04, 0.26, 0.05, i ? 0x2a5f34 : 0x2f6b3a, 0, -0.13, 0.06));
-    if (i === 1) for (const x of [-0.22, -0.07, 0.08, 0.23]) s.add(vx(0.1, 0.06, 0.04, 0x86efac, x, -0.28, 0.06));
+    // 第一段往下移到葉片披肩下緣（y≈1.33）以下，頂端才不會插進往後突出的披肩
+    s.position.set(0, i === 0 ? -0.05 : -0.26, 0.0);
+    // 原本 +0.06 讓短斗篷整片埋在背部裡；改放到背包外側（-0.36），往外飄時也不會插進背包
+    s.add(vx(0.6 + i * 0.04, 0.26, 0.05, i ? 0x2a5f34 : 0x2f6b3a, 0, -0.13, -0.36));
+    if (i === 1) for (const x of [-0.22, -0.07, 0.08, 0.23]) s.add(vx(0.1, 0.06, 0.04, 0x86efac, x, -0.28, -0.36));
     parent.add(s); parent = s; segs.push(s);
   }
   bk.userData.capeSegs = segs;
@@ -278,7 +281,7 @@ function packWarden(bk) {
 
 function packEngineer(bk) {
   const pk = new THREE.Group();
-  pk.position.set(0, -0.12, -0.12);
+  pk.position.set(0, -0.12, -0.15); // 往後移 0.03，背包前緣不再陷進背部
   pk.add(vx(0.5, 0.56, 0.24, 0x57534e, 0, 0, 0));
   pk.add(vx(0.54, 0.08, 0.28, 0x44403c, 0, 0.26, 0));
   pk.add(vx(0.54, 0.08, 0.28, 0x44403c, 0, -0.26, 0));
@@ -405,18 +408,39 @@ export function animateOutfit(p, moving, dt, timeSec) {
   for (const m of r.cores) m.material.emissiveIntensity = m.userData.baseEi * base + pulseGlow;
 
   // 披風連鎖擺動
+  // 角色面向 +Z、背後是 -Z；向下垂的布片 rotation.x 為「正」時下擺往 -Z（身體外側）飄。
+  // 舊版整段取負號，導致披風往 +Z 掃進背部與腿。現在每一段的角度都夾在「最小外傾角」以上，
+  // 擺動只會在外側起伏，永遠不會往內擺回身體。
   const segs = G.backSlot.userData.capeSegs;
   if (segs) {
     const run = r.speed;
+    const warden = r.outfit === 'warden';
+    const tt = timeSec + r.t;
     segs.forEach((s, i) => {
-      const wave = Math.sin(timeSec * (moving ? 9 : 2.4) - i * 0.9 + r.t) * (0.04 + run * 0.07);
-      s.rotation.x = -(i === 0 ? 0.08 + run * 0.55 : 0.04 + run * 0.12) + wave;
-      s.rotation.z = Math.sin(timeSec * 1.7 + i) * 0.03 * (1 - run * 0.5);
+      // 多頻疊加的自然風感（0..1），後段相位落後，形成由上往下傳遞的波浪
+      const f = moving ? 1 : 0;
+      const w1 = Math.sin(tt * (2.3 + f * 5.2) - i * 0.95);
+      const w2 = Math.sin(tt * (3.7 + f * 7.9) - i * 1.45 + 1.3);
+      const w3 = Math.sin(tt * (1.3 + f * 2.6) - i * 0.55 + 2.1);
+      const wave = (w1 * 0.5 + w2 * 0.32 + w3 * 0.18) * 0.5 + 0.5; // 0..1
+      let minA, amp;
+      if (i === 0) {
+        // 第一段決定整件披風離背的角度；跑步時抬到能讓下擺退到往後擺的腿後面
+        minA = (warden ? 0.14 : 0.12) + run * (warden ? 0.30 : 0.62);
+        amp = 0.05 + run * (warden ? 0.10 : 0.14);
+      } else {
+        // 後段再往外多折一點，布料下擺外翻
+        minA = 0.06 + run * (warden ? 0.10 : 0.16);
+        amp = 0.06 + run * 0.12;
+      }
+      s.rotation.x = minA + amp * wave;
+      s.rotation.z = Math.sin(tt * 1.7 + i) * 0.03 * (1 - run * 0.5);
     });
   }
   const pk = G.backSlot.userData.pack;
   if (pk) {
-    pk.rotation.x = r.speed * 0.12 + (moving ? Math.sin(p.anim * 2) * 0.05 : Math.sin(timeSec * 2.2 + r.t) * 0.012);
+    // 背包晃動同樣只往外（+rotation.x 讓下緣往 -Z），不會往內壓進背部
+    pk.rotation.x = r.speed * 0.12 + (moving ? (Math.sin(p.anim * 2) * 0.5 + 0.5) * 0.05 : (Math.sin(timeSec * 2.2 + r.t) * 0.5 + 0.5) * 0.012);
     pk.position.y = (r.outfit === 'warden' ? -0.2 : -0.12) + (moving ? Math.abs(Math.sin(p.anim)) * 0.025 : 0);
   }
 }

@@ -1,7 +1,7 @@
 // 立體角色捏外形 + 升級版立體發光造型（局內角色與 3D 櫥窗商店共用）
 import * as THREE from 'three';
 import { validSkin, normalizeAppearance } from '/shared/world.js';
-import { buildOutfitRig, validOutfit } from './player-outfits.js?v=20261225b';
+import { buildOutfitRig, validOutfit } from './player-outfits.js?v=20261225d';
 
 const SKIN_LOOKS = {
   default: null,

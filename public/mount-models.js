@@ -340,6 +340,162 @@ function buildPhoenix(g, a) {
 //    三關節星座巨翼、五節蛇尾＋雙弦月尾刃、純方塊雙星盤環與環繞星屑
 //    （全部只用 BoxGeometry：bx / gb / 旋轉方塊）
 // ======================================================================
+// ---------- 效能優化：同一剛性部位內的靜態方塊合併成頂點著色網格 ----------
+// 只合併「同一個父節點底下、不會被 animateMount 直接改動、本身沒有子物件」的方塊網格，
+// 所以每個會動的關節（翼根／中段／翼尖、尾節、腿、頸、頭、身體、旋轉環、脈動星核）都維持原本的階層與動作。
+// 顏色改存進頂點色，材質參數（光照／自發光／透明度／雙面／深度寫入）完全沿用原本的材質，外觀不變。
+function collectAnimatedObjects(a) {
+  const set = new Set();
+  const add = (o) => { if (o && o.isObject3D) set.add(o); };
+  add(a.body); add(a.head); add(a.tailRoot);
+  for (const n of a.neck || []) add(n);
+  for (const w of a.wings || []) { add(w.root); add(w.mid); add(w.tip); }
+  for (const list of [a.tails, a.legs, a.flames, a.spins]) for (const e of list || []) add(e && e.obj ? e.obj : e);
+  return set;
+}
+
+const src0Transparent = (mesh) => !!(mesh.material && mesh.material.transparent);
+const MERGED_MATS = new Map();
+function mergedMaterialFor(src) {
+  const key = [
+    src.type, src.transparent ? 1 : 0, src.opacity.toFixed(3), src.depthWrite ? 1 : 0, src.depthTest ? 1 : 0,
+    src.side, src.blending, src.alphaTest, src.fog ? 1 : 0,
+    src.emissive ? src.emissive.getHexString() : '', src.emissiveIntensity ?? '',
+  ].join('|');
+  let m = MERGED_MATS.get(key);
+  if (!m) {
+    m = src.clone();
+    m.color.setRGB(1, 1, 1);
+    m.vertexColors = true;
+    m.userData.shared = true;
+    MERGED_MATS.set(key, m);
+  }
+  return m;
+}
+
+// 找出「同方向、共平面且面積重疊」的不透明方塊（合併後會改變誰蓋在誰上面）
+const FACE_DIRS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+function findCoplanarOverlapMeshes(meshes) {
+  const keep = new Set();
+  const faces = [];
+  const n = new THREE.Vector3(), c = new THREE.Vector3();
+  for (const o of meshes) {
+    if (!o.material || Array.isArray(o.material) || o.material.transparent || o.geometry !== GEO.box) continue;
+    for (const d of FACE_DIRS) {
+      n.set(d[0], d[1], d[2]).transformDirection(o.matrixWorld).normalize();
+      c.set(d[0] * 0.5, d[1] * 0.5, d[2] * 0.5).applyMatrix4(o.matrixWorld);
+      const ax = d[0] !== 0 ? [1, 2] : d[1] !== 0 ? [0, 2] : [0, 1];
+      const corners = [];
+      for (const s1 of [-0.5, 0.5]) for (const s2 of [-0.5, 0.5]) {
+        const p = new THREE.Vector3();
+        p.setComponent(d[0] !== 0 ? 0 : d[1] !== 0 ? 1 : 2, d[0] !== 0 ? d[0] * 0.5 : d[1] !== 0 ? d[1] * 0.5 : d[2] * 0.5);
+        p.setComponent(ax[0], s1); p.setComponent(ax[1], s2);
+        corners.push(p.applyMatrix4(o.matrixWorld));
+      }
+      faces.push({ o, n: n.clone(), c: c.clone(), box: new THREE.Box3().setFromPoints(corners) });
+    }
+  }
+  for (let i = 0; i < faces.length; i++) {
+    for (let j = i + 1; j < faces.length; j++) {
+      const A = faces[i], B = faces[j];
+      if (A.o === B.o) continue;
+      if (A.n.dot(B.n) < 0.9999) continue; // 只看朝同一方向的面；背對背相貼的面會被背面剔除
+      if (Math.abs(_coplanarTmp.subVectors(B.c, A.c).dot(A.n)) > 3e-3) continue;
+      _coplanarBox.copy(A.box).expandByScalar(-2e-3);
+      if (!_coplanarBox.intersectsBox(B.box)) continue;
+      keep.add(A.o); keep.add(B.o);
+    }
+  }
+  return keep;
+}
+const _coplanarTmp = new THREE.Vector3();
+const _coplanarBox = new THREE.Box3();
+
+function mergeStaticVoxelsInTree(rootGroup, animatedSet) {
+  rootGroup.updateMatrixWorld(true);
+  // 每個網格歸屬到「最近的會動祖先」（沒有的話就是坐騎根節點）：中間不會動的子群組
+  // （下顎、副角、鰭、翼拇指爪、小腿、腳掌、尾刃弦月等）相對祖先是固定的，可以一起合併進去。
+  const bucketsByOwner = new Map();
+  const meshes = [];
+  rootGroup.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  // 同方向、同一平面且互相重疊的不透明面，原本靠物件繪製順序決定誰在上面（例如金色肘甲與黑色翼臂）。
+  // 合併後這個順序會改變而出現閃爍斑點，所以這些互相重疊的方塊保留原本的獨立網格。
+  const coplanarKeep = findCoplanarOverlapMeshes(meshes);
+  for (const c of meshes) {
+    if (animatedSet.has(c) || c.children.length) continue;
+    if (c.geometry !== GEO.box || Array.isArray(c.material) || !c.visible) continue;
+    // 半透明方塊不合併：原本每個半透明物件各自依距離排序混色，合併後三角形順序固定，
+    // 翼膜星座符文、星盤環接縫的混色會跟原本不同，所以保留原本的半透明物件以維持外觀完全一致。
+    if (c.material.transparent) continue;
+    if (coplanarKeep.has(c)) continue;
+    let owner = c.parent, hidden = !c.visible;
+    while (owner && !animatedSet.has(owner) && owner !== rootGroup) { if (!owner.visible) hidden = true; owner = owner.parent; }
+    if (!owner || hidden) continue;
+    const mt = c.material;
+    // 同一類材質（同種類、同透明度、同混合／深度／面設定、同自發光）就能共用一張頂點著色材質，顏色由頂點色提供
+    const key = [
+      mt.type, mt.transparent ? 1 : 0, mt.opacity.toFixed(3), mt.depthWrite ? 1 : 0, mt.depthTest ? 1 : 0,
+      mt.side, mt.blending, mt.alphaTest, mt.fog ? 1 : 0,
+      mt.emissive ? mt.emissive.getHexString() : '', mt.emissiveIntensity ?? '',
+      c.renderOrder, c.castShadow ? 1 : 0, c.receiveShadow ? 1 : 0,
+    ].join('|');
+    if (!bucketsByOwner.has(owner)) bucketsByOwner.set(owner, new Map());
+    const buckets = bucketsByOwner.get(owner);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(c);
+  }
+  const nm = new THREE.Matrix3();
+  const v = new THREE.Vector3();
+  const rel = new THREE.Matrix4();
+  const invOwner = new THREE.Matrix4();
+  for (const [owner, buckets] of bucketsByOwner) {
+    invOwner.copy(owner.matrixWorld).invert();
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      // 不透明物件原本依材質 id 排序繪製：同一平面重疊的面由材質 id 較大者蓋在上面。
+      // 合併後三角形依寫入順序決定誰在上面，所以依原本材質 id（同材質再依物件 id）排序，維持原本的遮蓋關係。
+      if (!src0Transparent(list[0])) {
+        list.sort((x, y) => (x.material.id - y.material.id) || (x.id - y.id));
+      }
+      const pos = [], nor = [], col = [], idx = [];
+      let vOffset = 0;
+      for (const mesh of list) {
+        rel.multiplyMatrices(invOwner, mesh.matrixWorld);
+        nm.getNormalMatrix(rel);
+        const g = mesh.geometry;
+        const p = g.attributes.position, n = g.attributes.normal;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(rel);
+          pos.push(v.x, v.y, v.z);
+          v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
+          nor.push(v.x, v.y, v.z);
+          const mc = mesh.material.color;
+          col.push(mc.r, mc.g, mc.b);
+        }
+        const gi = g.index;
+        if (gi) for (let i = 0; i < gi.count; i++) idx.push(gi.getX(i) + vOffset);
+        else for (let i = 0; i < p.count; i++) idx.push(i + vOffset);
+        vOffset += p.count;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.setIndex(vOffset > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const src = list[0];
+      const merged = new THREE.Mesh(geo, mergedMaterialFor(src.material));
+      merged.castShadow = src.castShadow;
+      merged.receiveShadow = src.receiveShadow;
+      merged.renderOrder = src.renderOrder;
+      merged.userData.mergedVoxels = list.length;
+      for (const mesh of list) mesh.parent.remove(mesh);
+      owner.add(merged);
+    }
+  }
+}
+
 function buildVoidDragon(mountRoot, a) {
   // V2：整體放大 1.3 倍，並下移／前移讓鞍座頂面與位置維持原樣（騎手不陷入也不浮空）
   const g = grp(mountRoot);
@@ -752,6 +908,8 @@ function buildVoidDragon(mountRoot, a) {
   const S = 1.3;
   g.scale.setScalar(S);
   g.position.set(0, 0.33 * (1 - S), -0.08 * (1 - S));
+  // 效能優化：合併各剛性部位內的靜態方塊（外觀與動作不變）
+  mergeStaticVoxelsInTree(mountRoot, collectAnimatedObjects(a));
 }
 
 // ======================================================================

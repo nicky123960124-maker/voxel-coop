@@ -4258,7 +4258,9 @@ function tickShellsAndZones(dt) {
     resolveSkyImpact(sh.tid, t, sh.st, sh.x, sh.z, sh.by);
   }
   for (let i = burnZones.length - 1; i >= 0; i--) {
-    const z = burnZones[i]; z.left -= dt;
+    const z = burnZones[i];
+    if (!z) { burnZones.splice(i, 1); continue; }
+    z.left -= dt;
     if (z.left <= 0) { burnZones.splice(i, 1); continue; }
     z.tickCd -= dt;
     if (z.tickCd > 0) continue;
@@ -4285,14 +4287,18 @@ function tickBranchEntities(dt) {
   // 1) 定時炸彈倒數引爆
   for (const m of [...mobs]) {
     if (m._dead || !Array.isArray(m.timeBombs) || !m.timeBombs.length) continue;
-    for (let i = m.timeBombs.length - 1; i >= 0; i--) {
-      const bm = m.timeBombs[i];
+    // 先把這一輪到期的炸彈從身上取下，再逐顆引爆：引爆可能炸死這隻敵人，死亡結算會 splice(0) 清掉牠身上
+    // 其餘炸彈並提前引爆；舊寫法用索引倒序邊走邊 splice，陣列被清空後下一個索引讀到 undefined 就讓伺服器閃退。
+    const due = [];
+    const keep = [];
+    for (const bm of m.timeBombs) {
+      if (!bm || typeof bm !== 'object') continue; // 略過空項目
       bm.left -= dt;
-      if (bm.left <= 0) {
-        m.timeBombs.splice(i, 1);
-        detonateTimeBomb(bm, m.x, m.z);
-      }
+      if (bm.left <= 0) due.push(bm); else keep.push(bm);
     }
+    m.timeBombs = keep;
+    const bx = m.x, bz = m.z;
+    for (const bm of due) detonateTimeBomb(bm, bx, bz);
   }
   // 2) 機槍塔 C 戰鬥機盤旋追蹤與掃射
   for (const t of towers) {
@@ -4395,6 +4401,7 @@ function tickBranchEntities(dt) {
   // 5) 天空砲 C 生化酸雨池
   for (let i = acidZones.length - 1; i >= 0; i--) {
     const az = acidZones[i];
+    if (!az) { acidZones.splice(i, 1); continue; }
     az.left -= dt;
     if (az.left <= 0) { acidZones.splice(i, 1); continue; }
     az.tickCd -= dt;
@@ -4412,6 +4419,7 @@ function tickBranchEntities(dt) {
   // 6) 天空砲 D 補給軌道砲迷你機槍艙（7 秒）
   for (let i = dropPods.length - 1; i >= 0; i--) {
     const pod = dropPods[i];
+    if (!pod) { dropPods.splice(i, 1); continue; }
     pod.left -= dt;
     if (pod.left <= 0) { dropPods.splice(i, 1); continue; }
     pod.atkCd -= dt;
@@ -4441,6 +4449,7 @@ function tickBranchEntities(dt) {
   }
   for (let i = soldiers.length - 1; i >= 0; i--) {
     const s = soldiers[i];
+    if (!s) { soldiers.splice(i, 1); continue; }
     if (s.phantom && s.lifeLeft !== undefined) {
       s.lifeLeft -= dt;
       if (s.lifeLeft <= 0) soldiers.splice(i, 1);

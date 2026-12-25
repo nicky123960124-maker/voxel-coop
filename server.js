@@ -1363,7 +1363,6 @@ const MOB_TYPES = {
   golden_slime: { hp: 85, speed: 4.5, gold: 130, coreDmg: 0, isGoldenRunner: true },
   goblin: { hp: 22, speed: 3.8, gold: 7, coreDmg: 1 },
   golem: { hp: 110, speed: 1.3, gold: 18, coreDmg: 3 },
-  sky_drone: { hp: 42, speed: 3.0, gold: 14, coreDmg: 1, flying: true },
   wyvern: { hp: 105, speed: 2.35, gold: 26, coreDmg: 2, flying: true },
   // 地區專屬怪物（平原 / 冰原 / 地獄 / 浮空・無盡；數值經平衡校正以維持各波總難度平滑）
   thorn_boar: { hp: 42, speed: 2.6, gold: 12, coreDmg: 2, armor: 0.12 },
@@ -1746,11 +1745,10 @@ function endlessQueue(w) {
   const list = [];
   for (let i = 0; i < n; i++) {
     if (stQ && stQ.hasFlyingMobs) {
-      if (w === 1) list.push(i % 4 === 3 ? 'sky_drone' : i % 5 === 4 ? 'wind_sprite' : 'slime');
-      else if (w === 2) list.push(i % 3 === 2 ? 'sky_drone' : i % 4 === 3 ? 'wind_sprite' : 'slime');
+      if (w === 1) list.push(i % 4 === 3 || i % 5 === 4 ? 'wind_sprite' : 'slime');
+      else if (w === 2) list.push(i % 3 === 2 || i % 4 === 3 ? 'wind_sprite' : 'slime');
       else if (i % 6 === 5 && w >= 4) list.push('void_wisp');
       else if (i % 5 === 4 && w >= 3) list.push('wyvern');
-      else if (i % 3 === 2) list.push('sky_drone');
       else list.push(i % 4 === 3 ? 'wind_sprite' : i % 2 ? 'goblin' : 'slime');
       continue;
     }

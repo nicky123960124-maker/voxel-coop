@@ -15,8 +15,6 @@ const MOBS = [
     trait: '血量較低，但移動速度快，容易突破防線。第 2 波起混入隊伍；虛空召喚師也會召喚牠們。' },
   { kind: 'golem', name: '魔像', group: 'base', region: '全地區', regionColor: '#94a3b8', flying: false, hp: 110, speed: 1.3, gold: 18, coreDmg: 3,
     trait: '體型龐大的坦克怪，血量高、移動慢。突破核心時造成 3 點傷害。第 3 波起出現。' },
-  { kind: 'sky_drone', name: '天空無人機', group: 'base', region: '☁️ 浮空群島', regionColor: '#38bdf8', flying: true, hp: 42, speed: 3.0, gold: 14, coreDmg: 1,
-    trait: '飛行怪，會直接飛向核心，不受地板迷宮影響。出現在浮空群島・空戰關卡。' },
   { kind: 'wyvern', name: '翼龍', group: 'base', region: '☁️ 浮空群島', regionColor: '#e879f9', flying: true, hp: 105, speed: 2.35, gold: 26, coreDmg: 2,
     trait: '較強的飛行怪，血量高，突破核心時造成 2 點傷害。出現在浮空群島・空戰關卡第 3 波之後。' },
   // 地區專屬怪物
@@ -84,9 +82,6 @@ function mobSvg(kind) {
     b = r(28, 36, 44, 38, '#7d7f85') + r(35, 14, 30, 22, '#8d8f96') + r(41, 21, 5, 5, '#ff7043') + r(54, 21, 5, 5, '#ff7043')
       + r(13, 38, 14, 34, '#6b6d73') + r(73, 38, 14, 34, '#6b6d73') + r(32, 74, 15, 20, '#5f6167') + r(53, 74, 15, 20, '#5f6167')
       + r(44, 48, 12, 12, '#4fc3f7');
-  } else if (kind === 'sky_drone') {
-    b = '<polygon points="4,40 36,48 36,60 4,56" fill="#bae6fd" stroke="#141a26" stroke-width="1.5"/><polygon points="96,40 64,48 64,60 96,56" fill="#bae6fd" stroke="#141a26" stroke-width="1.5"/>'
-      + r(34, 38, 32, 24, '#0ea5e9') + r(44, 44, 12, 10, '#fef08a');
   } else if (kind === 'wyvern') {
     b = '<polygon points="2,30 40,44 40,62 2,58" fill="#e879f9" stroke="#141a26" stroke-width="1.5"/><polygon points="98,30 60,44 60,62 98,58" fill="#e879f9" stroke="#141a26" stroke-width="1.5"/>'
       + r(36, 40, 30, 26, '#9333ea') + r(58, 26, 24, 20, '#c026d3') + r(40, 66, 12, 22, '#6b21a8')

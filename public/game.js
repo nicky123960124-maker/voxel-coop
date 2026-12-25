@@ -2184,18 +2184,6 @@ function makeMob(m) {
     g.add(voxel(0.44, 0.62, 0.52, 0x52525b, -0.34, 0.31, 0));
     g.add(voxel(0.44, 0.62, 0.52, 0x52525b, 0.34, 0.31, 0));
     emBox(0.34, 0.34, 0.12, 0x38bdf8, 0, 1.18, 0.48, 0.95); // 符文胸核
-  } else if (m.kind === 'sky_drone') {
-    g.add(voxel(0.82, 0.46, 0.92, 0x0284c7, 0, 0.55, 0));
-    g.add(voxel(0.56, 0.22, 0.6, 0x38bdf8, 0, 0.82, -0.05));
-    emBox(0.42, 0.2, 0.12, 0xfef08a, 0, 0.56, 0.47, 1.0); // 掃描護目鏡
-    const wingL = new THREE.Group(); wingL.position.set(-0.42, 0.6, 0);
-    wingL.add(voxel(1.05, 0.09, 0.52, 0xbae6fd, -0.52, 0, 0));
-    wingL.add(voxel(0.28, 0.18, 0.28, 0x0369a1, -0.88, 0.05, 0));
-    const wingR = new THREE.Group(); wingR.position.set(0.42, 0.6, 0);
-    wingR.add(voxel(1.05, 0.09, 0.52, 0xbae6fd, 0.52, 0, 0));
-    wingR.add(voxel(0.28, 0.18, 0.28, 0x0369a1, 0.88, 0.05, 0));
-    g.add(wingL, wingR);
-    g.userData.wingL = wingL; g.userData.wingR = wingR;
   } else if (m.kind === 'wyvern') {
     g.add(voxel(0.98, 0.68, 1.4, 0x7e22ce, 0, 0.65, 0));
     g.add(voxel(0.22, 0.26, 1.1, 0xd946ef, 0, 1.06, -0.05)); // 背脊棘刺

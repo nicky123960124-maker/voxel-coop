@@ -4932,3 +4932,70 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
 .outfitPicker button:hover { border-color: #34d399; }
 .outfitPicker button.on { background: linear-gradient(135deg, #059669, #0e7490); border-color: #6ee7b7; color: #fff; box-shadow: 0 0 10px rgba(52, 211, 153, 0.45); }
 .outfitPicker.compact { margin: 14px 0 4px; }
+
+/* ===== 20261225e Esc 設定四分頁 + 一鍵關閉戰鬥特效 ===== */
+.settingsCard.setV2.setV3 { display: flex; flex-direction: column; width: 760px; overflow: hidden; padding-bottom: 14px; }
+.setV3 .setHead { flex: none; }
+.setV3 .setTabs { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 12px 0 0; padding: 5px; border-radius: 14px;
+  background: rgba(2, 6, 23, .55); border: 1px solid rgba(148, 163, 184, .22); }
+.setV3 .setTab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 6px; border-radius: 10px; cursor: pointer;
+  font: 800 14px inherit; white-space: nowrap; color: #94a3b8; background: transparent; border: 1px solid transparent; transition: .15s; }
+.setV3 .setTab span { font-size: 16px; line-height: 1; }
+.setV3 .setTab:hover { color: #e2e8f0; background: rgba(255, 255, 255, .05); }
+.setV3 .setTab.on { color: #f0f9ff; background: linear-gradient(180deg, rgba(56, 189, 248, .42), rgba(14, 116, 144, .55)); border-color: rgba(125, 211, 252, .7);
+  box-shadow: 0 0 14px rgba(56, 189, 248, .28), inset 0 1px 0 rgba(255, 255, 255, .18); }
+.setV3 .setTab:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; }
+.setV3 .setBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 2px 4px; }
+.setV3 .setPane { display: flex; flex-direction: column; gap: 12px; }
+.setV3 .setPane.hidden { display: none; }
+.setV3 .setPane .setGroup { margin: 0; }
+
+/* 一鍵關閉戰鬥特效：頂部大卡片 */
+.setV3 .vfxHero { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 16px;
+  background: linear-gradient(135deg, rgba(127, 29, 29, .38), rgba(30, 41, 59, .55) 70%); border: 1px solid rgba(248, 113, 113, .45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 8px 24px rgba(0, 0, 0, .25); transition: .2s; }
+.setV3 .vfxHero.on { background: linear-gradient(135deg, rgba(153, 27, 27, .62), rgba(69, 26, 26, .55) 75%); border-color: rgba(252, 165, 165, .85); box-shadow: 0 0 22px rgba(248, 113, 113, .28), inset 0 1px 0 rgba(255, 255, 255, .1); }
+.setV3 .vfxHeroText { flex: 1; min-width: 0; }
+.setV3 .vfxHeroTitle { font-size: 19px; font-weight: 900; letter-spacing: 1px; color: #fff1f2; }
+.setV3 .vfxHeroNote { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: #fecaca; }
+.setV3 .vfxHeroCtl { position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; flex: none; }
+.setV3 .vfxHeroSwitch { width: 62px; height: 32px; }
+.setV3 .vfxHeroSwitch::after { width: 26px; height: 26px; top: 2px; left: 2px; }
+.setV3 input.setSwitchInput:checked + .vfxHeroSwitch { background: linear-gradient(90deg, #ef4444, #f87171); border-color: rgba(254, 202, 202, .9); box-shadow: 0 0 14px rgba(248, 113, 113, .55); }
+.setV3 input.setSwitchInput:checked + .vfxHeroSwitch::after { transform: translateX(30px); }
+.setV3 .vfxHeroCtl .setState { width: 24px; font-size: 14px; }
+.setV3 input.setSwitchInput:checked ~ .setState { color: #fecaca; }
+.setV3 #setVfxLevel .setSegBtn[data-vfx="off"].on { background: linear-gradient(180deg, rgba(248, 113, 113, .5), rgba(153, 27, 27, .65)); border-color: rgba(252, 165, 165, .8); box-shadow: 0 0 14px rgba(248, 113, 113, .3), inset 0 1px 0 rgba(255, 255, 255, .18); }
+.setV3 #setVfxLevel .setSegBtn[data-vfx="reduced"].on { background: linear-gradient(180deg, rgba(250, 204, 21, .38), rgba(161, 98, 7, .55)); border-color: rgba(253, 224, 71, .75); }
+
+.setV3 .setGridOne { grid-template-columns: minmax(0, 240px); margin-top: 8px; }
+.setV3 .setTreeBox { margin: 0; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+.setV3 .setTreeSep { display: none; }
+.setV3 .setTreeToggle { justify-content: space-between; }
+.setV3 .setTreeModes .setSeg3 .setSegBtn { padding: 8px 6px; font-size: 13.5px; }
+.setV3 .setOutfitSlot:empty { display: none; }
+.setV3 .setOutfitSlot .outfitPicker { margin: 0; padding: 12px 14px; }
+.setV3 .setOutfitSlot .outfitPicker button { padding: 8px 14px; font-size: 14px; }
+.setV3 .setGrid .setLogoutTile { color: #fca5a5; background: rgba(127, 29, 29, .18); border-color: rgba(248, 113, 113, .42); }
+.setV3 .setGrid .setLogoutTile:hover { color: #fee2e2; background: rgba(153, 27, 27, .4); border-color: rgba(248, 113, 113, .8); }
+.setV3 .setFoot { flex: none; margin-top: 10px; padding-top: 12px; }
+.setV3 .setHint { flex: none; }
+
+@media (max-width: 760px) {
+  .settingsCard.setV2.setV3 { width: calc(100vw - 16px); max-width: calc(100vw - 16px); padding: 0 12px 10px; border-radius: 16px; }
+  .setV3 .setTabs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-top: 8px; }
+  .setV3 .setTab { flex-direction: column; gap: 2px; min-height: 50px; padding: 6px 2px; font-size: 11.5px; letter-spacing: 0; white-space: normal; line-height: 1.2; text-align: center; }
+  .setV3 .setTab span { font-size: 17px; }
+  .setV3 .vfxHero { padding: 12px; gap: 10px; }
+  .setV3 .vfxHeroTitle { font-size: 16.5px; }
+  .setV3 .vfxHeroNote { font-size: 12px; }
+  .setV3 .setRow .setLbl { flex-basis: 76px; }
+  .setV3 .setRow.setRowCol .setLbl { flex: none; }
+  .setV3 .setSeg3 .setSegBtn { font-size: 12px; padding: 8px 2px; }
+  .setV3 .setBtns.setGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setV3 .setGrid .setTile { white-space: normal; font-size: 13px; padding: 8px 6px; }
+  .setV3 .setOutfitSlot .outfitPicker { gap: 6px; }
+}
+@media (max-width: 380px) {
+  .setV3 .setTab { font-size: 10.5px; }
+}

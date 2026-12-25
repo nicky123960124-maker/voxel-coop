@@ -683,5 +683,74 @@ export function createVoxelVfxSystem(THREE, scene, opts = {}) {
     return out;
   }
   const roots = { mg: mg.root, weapons: weapons.root, energy: energy.root, utility: utility.root };
-  return { spawnTowerAttack, update, clear, dispose, stats, roots, subsystems: subs, scales };
+  installVfxLevelHooks(roots);
+  function setLevel(level) { setVfxLevel(level); applyVfxLevelVisibility(roots); return vfxLevel; }
+  const update0 = update;
+  function updateLeveled(dt) { update0(dt); if (vfxLevel !== 'full') applyVfxLevelVisibility(roots); }
+  const spawn0 = spawnTowerAttack;
+  function spawnLeveled(o = {}) { const ok = spawn0(o); if (ok && vfxLevel !== 'full') applyVfxLevelVisibility(roots); return ok; }
+  function levelStats() {
+    const out = { level: vfxLevel, fx: 0, proj: 0, fxVisible: 0, decor: 0, decorVisible: 0, unknown: 0 };
+    for (const k of Object.keys(roots)) {
+      for (const c of roots[k].children) {
+        const role = c.userData && c.userData.vfxRole;
+        if (role === 'proj') { out.proj++; continue; }
+        if (role !== 'fx') out.unknown++;
+        out.fx++;
+        if (c.visible) out.fxVisible++;
+        if (c.userData && c.userData.vfxDecor) { out.decor++; if (c.visible) out.decorVisible++; }
+      }
+    }
+    return out;
+  }
+  return { spawnTowerAttack: spawnLeveled, update: updateLeveled, clear, dispose, stats, roots, subsystems: subs, scales, setLevel, levelStats };
+}
+
+
+// ================= 20261225e 戰鬥特效強度（完整 full／精簡 reduced／全關 off） =================
+// 子系統（mg／weapons／energy／utility）各自把「特效群組」與「彈體群組」加到自己的 root；
+// 這裡攔截 root.add，依呼叫來源（addFx／addProj 與尾跡、碎塊等輔助函式）標記角色，
+// 再依強度隱藏：reduced 只藏尾跡／碎塊／砲口煙等裝飾粒子；off 藏掉所有裝飾特效，但保留彈體本身。
+// 只改 visible，不動生命週期與任何邏輯，所以命中與傷害完全不受影響。
+let vfxLevel = 'full';
+const VFX_LEVELS = ['full', 'reduced', 'off'];
+export function setVfxLevel(level) { vfxLevel = VFX_LEVELS.includes(level) ? level : 'full'; return vfxLevel; }
+export function getVfxLevel() { return vfxLevel; }
+const DECOR_CALLERS = /\b(spawnTrailParticle|debris|spawnDebris|coinFountain|blob)\b/;
+function classifyAdded(obj) {
+  let stack = '';
+  try { stack = new Error().stack || ''; } catch {}
+  const ud = obj.userData || (obj.userData = {});
+  if (/\baddProj\b/.test(stack)) { ud.vfxRole = 'proj'; ud.vfxDecor = false; }
+  else { ud.vfxRole = 'fx'; ud.vfxDecor = DECOR_CALLERS.test(stack); }
+}
+function installVfxLevelHooks(roots) {
+  for (const k of Object.keys(roots)) {
+    const root = roots[k];
+    if (!root || root.__vfxLevelHooked) continue;
+    root.__vfxLevelHooked = true;
+    const origAdd = root.add;
+    root.add = function (...objs) {
+      for (const o of objs) if (o && o.isObject3D) classifyAdded(o);
+      return origAdd.apply(this, objs);
+    };
+  }
+}
+function applyVfxLevelVisibility(roots) {
+  if (vfxLevel === 'full') {
+    // 回到完整：把先前被我們藏起來的特效還原（生命週期內系統自己會再管理 visible）
+    for (const k of Object.keys(roots)) for (const c of roots[k].children) {
+      if (c.userData && c.userData.vfxHiddenByLevel) { c.userData.vfxHiddenByLevel = false; c.visible = true; }
+    }
+    return;
+  }
+  for (const k of Object.keys(roots)) {
+    for (const c of roots[k].children) {
+      const ud = c.userData || {};
+      if (ud.vfxRole === 'proj') continue;
+      const hide = vfxLevel === 'off' || !!ud.vfxDecor;
+      if (hide) { if (c.visible) { ud.vfxHiddenByLevel = true; c.visible = false; } else if (ud.vfxHiddenByLevel !== true && c.visible === false) { /* 系統本身隱藏（延遲中） */ } }
+      else if (ud.vfxHiddenByLevel) { ud.vfxHiddenByLevel = false; c.visible = true; }
+    }
+  }
 }

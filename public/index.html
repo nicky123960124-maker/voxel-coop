@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261225d" />
-<link rel="stylesheet" href="/codex.css?v=20261225d" />
+<link rel="stylesheet" href="/style.css?v=20261225e" />
+<link rel="stylesheet" href="/codex.css?v=20261225e" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261225d", "/audio.js": "/audio.js?v=20261225d", "/icons.js": "/icons.js?v=20261225d", "/avatar-models.js": "/avatar-models.js?v=20261225d", "/player-outfits.js": "/player-outfits.js?v=20261225d", "/shop-3d.js": "/shop-3d.js?v=20261225d", "/shared/progression.js": "/shared/progression.js?v=20261225d", "/shared/class-meta.js": "/shared/class-meta.js?v=20261225d", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261225d", "/profile-ui.js": "/profile-ui.js?v=20261225d", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261225d", "/stage-intro.js": "/stage-intro.js?v=20261225d", "/soldier-models.js": "/soldier-models.js?v=20261225d", "/voxel-turrets.js": "/voxel-turrets.js?v=20261225d", "/voxel-vfx.js": "/voxel-vfx.js?v=20261225d" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261225e", "/audio.js": "/audio.js?v=20261225e", "/icons.js": "/icons.js?v=20261225e", "/avatar-models.js": "/avatar-models.js?v=20261225e", "/player-outfits.js": "/player-outfits.js?v=20261225e", "/shop-3d.js": "/shop-3d.js?v=20261225e", "/shared/progression.js": "/shared/progression.js?v=20261225e", "/shared/class-meta.js": "/shared/class-meta.js?v=20261225e", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261225e", "/profile-ui.js": "/profile-ui.js?v=20261225e", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261225e", "/stage-intro.js": "/stage-intro.js?v=20261225e", "/soldier-models.js": "/soldier-models.js?v=20261225e", "/voxel-turrets.js": "/voxel-turrets.js?v=20261225e", "/voxel-vfx.js": "/voxel-vfx.js?v=20261225e" } }
 </script>
 </head>
 <body>
@@ -138,59 +138,106 @@
 <div id="towerInspector" class="hidden"></div>
 
 <div id="settingsPanel" class="hidden">
-  <div class="settingsCard setV2">
+  <div class="settingsCard setV2 setV3">
     <div class="setHead">
-      <div class="setHeadL"><span class="setHeadIco">⚙️</span><div><h2>設定</h2><small>音效、操控與畫面顯示</small></div></div>
+      <div class="setHeadL"><span class="setHeadIco">⚙️</span><div><h2>設定</h2><small>畫面特效、音效操控、遊戲便利與外觀系統</small></div></div>
       <button id="setX" type="button" class="setX" title="關閉 (Esc)" aria-label="關閉">✕</button>
     </div>
 
-    <div class="setTop">
-      <section class="setGroup">
-        <h3 class="setGroupTitle"><span>🔊</span>音效與操控</h3>
-        <label class="setRow"><span class="setLbl">滑鼠靈敏度</span><input id="setSens" class="setRange" type="range" min="0.2" max="3" step="0.1" value="1" /><b id="setSensVal" class="setVal">1.0</b></label>
-        <label class="setRow"><span class="setLbl">主音量</span><input id="setMaster" class="setRange" type="range" min="0" max="100" step="1" value="75" /><b id="setMasterVal" class="setVal">75%</b></label>
-        <label class="setRow"><span class="setLbl">背景音樂</span><input id="setBgm" class="setRange" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal" class="setVal">45%</b></label>
-        <label class="setRow"><span class="setLbl">遊戲音效</span><input id="setSfx" class="setRange" type="range" min="0" max="100" step="1" value="80" /><b id="setSfxVal" class="setVal">80%</b></label>
-        <label class="setRow muteRow"><span class="setLbl">全部靜音</span><span class="setCtl"><input id="setMute" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setMuteVal" class="setState">關</b></span></label>
-      </section>
-      <section class="setGroup">
-        <h3 class="setGroupTitle"><span>🖥️</span>畫面與戰鬥顯示</h3>
-        <div class="setRow setRowCol"><span class="setLbl">畫面品質</span>
-          <div class="setSeg" id="setQuality" role="radiogroup" aria-label="畫面品質">
-            <button type="button" class="setSegBtn on" data-quality="high" role="radio" aria-checked="true">✨ 標準畫質</button>
-            <button type="button" class="setSegBtn" data-quality="low" role="radio" aria-checked="false">⚡ 流暢省電</button>
+    <div class="setTabs" id="setTabs" role="tablist" aria-label="設定分頁">
+      <button type="button" class="setTab on" role="tab" data-settab="gfx" aria-selected="true" aria-controls="setPaneGfx"><span>🖥️</span>畫面與特效</button>
+      <button type="button" class="setTab" role="tab" data-settab="audio" aria-selected="false" aria-controls="setPaneAudio"><span>🔊</span>音效與操控</button>
+      <button type="button" class="setTab" role="tab" data-settab="conv" aria-selected="false" aria-controls="setPaneConv"><span>🎮</span>遊戲便利</button>
+      <button type="button" class="setTab" role="tab" data-settab="sys" aria-selected="false" aria-controls="setPaneSys"><span>👤</span>外觀與系統</button>
+    </div>
+
+    <div class="setBody">
+      <section class="setPane" id="setPaneGfx" data-setpane="gfx" role="tabpanel">
+        <div class="vfxHero" id="vfxHero">
+          <div class="vfxHeroText">
+            <div class="vfxHeroTitle">🚫 一鍵關閉戰鬥特效</div>
+            <p class="vfxHeroNote">關閉粒子、彈道尾焰、爆炸與震動，保留 Boss 預警圈與血條</p>
           </div>
-          <p class="setDesc" id="setQualityDesc">完整解析度、柔和陰影與完整戰鬥特效</p>
+          <label class="vfxHeroCtl" title="開啟後立即關閉戰鬥特效；再次關閉會回到先前的完整或精簡模式">
+            <input id="setVfxOff" class="setSwitchInput" type="checkbox" />
+            <span class="setSwitch vfxHeroSwitch" aria-hidden="true"></span>
+            <b id="setVfxOffVal" class="setState">關</b>
+          </label>
         </div>
-        <label class="setRow"><span class="setLbl">顯示傷害數字</span><span class="setCtl"><input id="setDmgNum" class="setSwitchInput" type="checkbox" checked /><span class="setSwitch" aria-hidden="true"></span><b id="setDmgNumVal" class="setState">開</b></span></label>
-        <p class="setDesc setDescPad">關閉後，攻擊命中與受到傷害時不再跳出傷害數字，畫面更清爽。</p>
+
+        <section class="setGroup">
+          <h3 class="setGroupTitle"><span>✨</span>戰鬥特效強度</h3>
+          <div class="setRow setRowCol">
+            <div class="setSeg setSeg3" id="setVfxLevel" role="radiogroup" aria-label="戰鬥特效強度">
+              <button type="button" class="setSegBtn on" data-vfx="full" role="radio" aria-checked="true">✨ 完整特效</button>
+              <button type="button" class="setSegBtn" data-vfx="reduced" role="radio" aria-checked="false">⚡ 精簡模式</button>
+              <button type="button" class="setSegBtn" data-vfx="off" role="radio" aria-checked="false">🚫 全部關閉</button>
+            </div>
+            <p class="setDesc" id="setVfxLevelDesc">完整顯示粒子、彈道尾焰、爆炸、光束與螢幕震動。</p>
+          </div>
+        </section>
+
+        <section class="setGroup">
+          <h3 class="setGroupTitle"><span>🖥️</span>畫面與戰鬥顯示</h3>
+          <div class="setRow setRowCol"><span class="setLbl">畫面品質</span>
+            <div class="setSeg" id="setQuality" role="radiogroup" aria-label="畫面品質">
+              <button type="button" class="setSegBtn on" data-quality="high" role="radio" aria-checked="true">✨ 標準畫質</button>
+              <button type="button" class="setSegBtn" data-quality="low" role="radio" aria-checked="false">⚡ 流暢省電</button>
+            </div>
+            <p class="setDesc" id="setQualityDesc">完整解析度、柔和陰影與完整戰鬥特效</p>
+          </div>
+          <label class="setRow"><span class="setLbl">顯示傷害數字</span><span class="setCtl"><input id="setDmgNum" class="setSwitchInput" type="checkbox" checked /><span class="setSwitch" aria-hidden="true"></span><b id="setDmgNumVal" class="setState">開</b></span></label>
+          <p class="setDesc setDescPad">關閉後，攻擊命中與受到傷害時不再跳出傷害數字，畫面更清爽。</p>
+        </section>
+      </section>
+
+      <section class="setPane hidden" id="setPaneAudio" data-setpane="audio" role="tabpanel">
+        <section class="setGroup">
+          <h3 class="setGroupTitle"><span>🔊</span>音效與操控</h3>
+          <label class="setRow"><span class="setLbl">滑鼠靈敏度</span><input id="setSens" class="setRange" type="range" min="0.2" max="3" step="0.1" value="1" /><b id="setSensVal" class="setVal">1.0</b></label>
+          <label class="setRow"><span class="setLbl">主音量</span><input id="setMaster" class="setRange" type="range" min="0" max="100" step="1" value="75" /><b id="setMasterVal" class="setVal">75%</b></label>
+          <label class="setRow"><span class="setLbl">背景音樂</span><input id="setBgm" class="setRange" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal" class="setVal">45%</b></label>
+          <label class="setRow"><span class="setLbl">遊戲音效</span><input id="setSfx" class="setRange" type="range" min="0" max="100" step="1" value="80" /><b id="setSfxVal" class="setVal">80%</b></label>
+          <label class="setRow muteRow"><span class="setLbl">全部靜音</span><span class="setCtl"><input id="setMute" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setMuteVal" class="setState">關</b></span></label>
+          <div class="setBtns setGrid setGridOne">
+            <button id="setTest" type="button" class="setTile"><span class="setTileIco">🔊</span><span>測試音效</span></button>
+          </div>
+        </section>
+      </section>
+
+      <section class="setPane hidden" id="setPaneConv" data-setpane="conv" role="tabpanel">
+        <section class="setGroup">
+          <h3 class="setGroupTitle"><span>🌳</span>大樹獎勵</h3>
+          <div class="setTreeBox" id="setTreeBox">
+            <label class="setTreeToggle" title="開啟後，大樹有可領的豐收獎勵時會自動幫你領取，不用走過去按 E。"><span class="setLbl">🌳 自動領大樹獎</span><span class="setCtl"><input id="setAutoTree" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setAutoTreeVal" class="setState">關</b></span></label>
+            <span class="setTreeSep" aria-hidden="true"></span>
+            <div class="setTreeModes"><span class="setTreeModeLbl">大獎彈窗</span>
+              <div class="setSeg setSeg3" id="setTreePopup" role="radiogroup" aria-label="大獎展示彈窗">
+                <button type="button" class="setSegBtn" data-treepopup="all" role="radio" aria-checked="false" title="全部彈窗：領到的裝備都會依序進入大獎展示視窗（可用 E 連看下一件）。">🎁 全部</button>
+                <button type="button" class="setSegBtn on" data-treepopup="legend" role="radio" aria-checked="true" title="僅傳說／神話彈窗（推薦）：只有傳說／神話以上才跳大獎展示視窗；史詩以下直接靜默入袋並用小提示通知。">🌟 傳說以上</button>
+                <button type="button" class="setSegBtn" data-treepopup="silent" role="radio" aria-checked="false" title="全部靜默入袋：所有獎品直接入袋並用小提示通知，完全不打斷操作。">🔕 靜默</button>
+              </div>
+            </div>
+            <span class="setTreeHint" id="setTreePopupDesc" hidden></span>
+          </div>
+        </section>
+      </section>
+
+      <section class="setPane hidden" id="setPaneSys" data-setpane="sys" role="tabpanel">
+        <div id="setOutfitSlot" class="setOutfitSlot"></div>
+        <div class="setSecTitle">系統與遊戲功能</div>
+        <div class="setBtns setGrid">
+          <button id="openMyProfileBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🏅</span><span>3D 個人資料與成就</span></button>
+          <button id="accountInfoBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">👤</span><span>帳號資訊</span></button>
+          <button id="unstuckBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🧭</span><span>脫離卡死</span></button>
+          <button id="toLobbyBtn" type="button" class="lobbyBtn setTile setTileCyan"><span class="setTileIco">🏠</span><span>返回主城安全島</span></button>
+          <button id="setReset" type="button" class="setTile"><span class="setTileIco">↺</span><span>恢復預設</span></button>
+          <button id="logoutBtn" type="button" class="guestBtn setTile setLogoutTile"><span class="setTileIco">🚪</span><span>登出 / 切換帳號</span></button>
+        </div>
       </section>
     </div>
 
-    <div class="setTreeBox" id="setTreeBox">
-      <label class="setTreeToggle" title="開啟後，大樹有可領的豐收獎勵時會自動幫你領取，不用走過去按 E。"><span class="setLbl">🌳 自動領大樹獎</span><span class="setCtl"><input id="setAutoTree" class="setSwitchInput" type="checkbox" /><span class="setSwitch" aria-hidden="true"></span><b id="setAutoTreeVal" class="setState">關</b></span></label>
-      <span class="setTreeSep" aria-hidden="true"></span>
-      <div class="setTreeModes"><span class="setTreeModeLbl">大獎彈窗</span>
-        <div class="setSeg setSeg3" id="setTreePopup" role="radiogroup" aria-label="大獎展示彈窗">
-          <button type="button" class="setSegBtn" data-treepopup="all" role="radio" aria-checked="false" title="全部彈窗：領到的裝備都會依序進入大獎展示視窗（可用 E 連看下一件）。">🎁 全部</button>
-          <button type="button" class="setSegBtn on" data-treepopup="legend" role="radio" aria-checked="true" title="僅傳說／神話彈窗（推薦）：只有傳說／神話以上才跳大獎展示視窗；史詩以下直接靜默入袋並用小提示通知。">🌟 傳說以上</button>
-          <button type="button" class="setSegBtn" data-treepopup="silent" role="radio" aria-checked="false" title="全部靜默入袋：所有獎品直接入袋並用小提示通知，完全不打斷操作。">🔕 靜默</button>
-        </div>
-      </div>
-      <span class="setTreeHint" id="setTreePopupDesc" hidden></span>
-    </div>
-
-    <div class="setSecTitle">系統與遊戲功能</div>
-    <div class="setBtns setGrid">
-      <button id="setTest" type="button" class="setTile"><span class="setTileIco">🔊</span><span>測試音效</span></button>
-      <button id="setReset" type="button" class="setTile"><span class="setTileIco">↺</span><span>恢復預設</span></button>
-      <button id="unstuckBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🧭</span><span>脫離卡死</span></button>
-      <button id="toLobbyBtn" type="button" class="lobbyBtn setTile setTileCyan"><span class="setTileIco">🏠</span><span>返回主城安全島</span></button>
-      <button id="openMyProfileBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🏅</span><span>3D 個人資料與成就</span></button>
-      <button id="accountInfoBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">👤</span><span>帳號資訊</span></button>
-    </div>
     <div class="setFoot">
-      <button id="logoutBtn" type="button" class="guestBtn setLogout">🚪 登出 / 切換帳號</button>
       <button id="setClose" type="button" class="primary setResume">▶ 繼續遊戲</button>
     </div>
     <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
@@ -603,11 +650,11 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261225d"></script>
-<script type="module" src="/mount-models.js?v=20261225d"></script>
-<script type="module" src="/crop-models.js?v=20261225d"></script>
-<script src="/sfx-synth.js?v=20261225d"></script>
-<script type="module" src="/game.js?v=20261225d"></script>
-<script type="module" src="/codex.js?v=20261225d"></script>
+<script type="module" src="/tower-branch-models.js?v=20261225e"></script>
+<script type="module" src="/mount-models.js?v=20261225e"></script>
+<script type="module" src="/crop-models.js?v=20261225e"></script>
+<script src="/sfx-synth.js?v=20261225e"></script>
+<script type="module" src="/game.js?v=20261225e"></script>
+<script type="module" src="/codex.js?v=20261225e"></script>
 </body>
 </html>

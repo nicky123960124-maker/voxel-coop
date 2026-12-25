@@ -48,7 +48,7 @@ function releaseNature(root) { if (!root) return; try { SceneNat.disposeNature(r
 import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
 import { hasVoxelTurret, createVoxelTurretInstance, VOXEL_AIM_TYPES } from '/voxel-turrets.js';
-import { createVoxelVfxSystem, VFX_SUPPORTED_TYPES } from '/voxel-vfx.js';
+import { createVoxelVfxSystem, VFX_SUPPORTED_TYPES, setVfxLevel as setVoxelVfxLevel } from '/voxel-vfx.js';
 let stageIntro = null;
 
 // ---------------- DOM ----------------
@@ -1642,7 +1642,7 @@ function initOutfitUI() {
   };
   const sp = document.getElementById('settingsPanel');
   const card = sp && (sp.querySelector('.settingsCard') || sp);
-  if (card) { const head = card.querySelector('.setHead'); if (head) head.insertAdjacentElement('afterend', mk(false)); else card.appendChild(mk(false)); }
+  if (card) { const slot = card.querySelector('#setOutfitSlot'); const head = card.querySelector('.setHead'); if (slot) slot.appendChild(mk(false)); else if (head) head.insertAdjacentElement('afterend', mk(false)); else card.appendChild(mk(false)); }
   const home = document.querySelector('.lobbyPane[data-pane="home"]');
   if (home) home.appendChild(mk(true));
   syncOutfitButtons();
@@ -1940,17 +1940,19 @@ function removeBossFxMesh(f) { scene.remove(f.mesh); disposeObject3D(f.mesh); }
 function trimBossFx() {
   while (bossFx.length > BOSS_FX_MAX) removeBossFxMesh(bossFx.shift());
 }
-function addFx(mesh, life, update) {
+function addFx(mesh, life, update, keep = false) {
   if (!bossFxUpdating && bossFx.length >= BOSS_FX_MAX) removeBossFxMesh(bossFx.shift());
   scene.add(mesh);
-  bossFx.push({ mesh, life, max: life, t: 0, update });
+  // keep = Boss 技能範圍圈等重要提示：特效全關時仍保留
+  if (!keep && vfxOff()) mesh.visible = false;
+  bossFx.push({ mesh, life, max: life, t: 0, update, keep });
 }
 function glowMat(color, opacity = 0.8) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide }); }
-function shockRing(x, y, z, color, from, to, life, vertical = false) {
+function shockRing(x, y, z, color, from, to, life, vertical = false, keep = false) {
   const m = new THREE.Mesh(VFX_GEO.ring, glowMat(color, 0.9));
   if (!vertical) m.rotation.x = -Math.PI / 2;
   m.position.set(x, y + 0.08, z);
-  addFx(m, life, (f, k) => { const r = from + (to - from) * k; f.mesh.scale.set(r, r, 1); f.mesh.material.opacity = 0.9 * (1 - k); });
+  addFx(m, life, (f, k) => { const r = from + (to - from) * k; f.mesh.scale.set(r, r, 1); f.mesh.material.opacity = 0.9 * (1 - k); }, keep);
 }
 function updateBossFx(dt) {
   bossFxUpdating = true;
@@ -1965,6 +1967,7 @@ function updateBossFx(dt) {
       const k = Number.isFinite(f.max) && f.max > 0 ? Math.min(1, f.t / f.max) : 1;
       let failed = false;
       try { f.update(f, k); } catch (err) { console.error('[bossFx] update failed', err); failed = true; }
+      if (!f.keep && settings.vfxLevel === 'off' && f.mesh.visible) f.mesh.visible = false;
       if (k >= 1 || failed) {
         f.dead = true;
         removeBossFxMesh(f);
@@ -2883,6 +2886,7 @@ function syncTowers(list) {
 const soldierViews = new Map();
 const soldierEvolveRings = [];
 function spawnSoldierEvolveRing(x, y, z, colorHex = 0xfde047) {
+  if (vfxOff()) return;
   const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 24), mat);
   ring.rotation.x = Math.PI / 2;
@@ -3037,8 +3041,10 @@ const partGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
 sharedGeos.add(partGeo);
 
 function burst(x, y, z, color, n = 10, power = 4) {
+  if (vfxOff()) return;
   let count = Math.min(n, 16);
   if (settings.quality === 'low') count = Math.max(1, Math.ceil(count / 2));
+  if (vfxReduced()) count = Math.max(1, Math.round(count * 0.35));
   const mat = sharedLambert(color);
   for (let i = 0; i < count; i++) {
     let p = null;
@@ -3152,6 +3158,7 @@ function showComboLabel(text, x, y, z, color, dmg = 0, auraBoosted = false) {
 const comboOrbGeo = new THREE.SphereGeometry(0.65, 14, 12);
 sharedGeos.add(comboOrbGeo);
 function spawnComboRing(x, z, colorHex, maxScale, dur = 0.52, yOff = 0.16) {
+  if (vfxOff()) return;
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.35, 0.72, 28),
     new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false })
@@ -3162,6 +3169,7 @@ function spawnComboRing(x, z, colorHex, maxScale, dur = 0.52, yOff = 0.16) {
   spawnerFxRings.push({ mesh: ring, t: 0, dur, max: maxScale });
 }
 function spawnComboFlashSphere(x, y, z, colorHex, maxScale = 2.6, dur = 0.34) {
+  if (vfxOff()) return;
   const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, depthWrite: false });
   const orb = new THREE.Mesh(comboOrbGeo, mat);
   orb.position.set(x, y, z);
@@ -3464,7 +3472,9 @@ const voxelBits = [];
 const voxelBitGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
 sharedGeos.add(voxelBitGeo);
 function voxelBurst(x, y, z, color, n = 8) {
-  const count = Math.min(n, 10);
+  if (vfxOff()) return;
+  let count = Math.min(n, 10);
+  if (vfxReduced()) count = Math.max(1, Math.round(count * 0.35));
   const mat = sharedLambert(color);
   for (let i = 0; i < count; i++) {
     let b = null;
@@ -3513,6 +3523,7 @@ const tracers = [];
 let tracerCursor = 0;
 const _trStart = new THREE.Vector3(), _trEnd = new THREE.Vector3();
 function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
+  if (vfxOff()) return;
   _trStart.set(a.x, a.y, a.z);
   _trEnd.set(b.x, b.y, b.z);
   const len = Math.max(0.05, _trStart.distanceTo(_trEnd));
@@ -4999,6 +5010,7 @@ function selectClassRequest(cls) {
 const FX_RING_MAX = 32;
 const fxRings = [];
 function spawnRing(x, y, z, radius, color, dur = 0.6) {
+  if (vfxOff()) return;
   if (fxRings.length >= FX_RING_MAX) {
     const old = fxRings.shift();
     scene.remove(old.mesh);
@@ -5029,6 +5041,7 @@ function slashArcGeometry(inner, totalDeg) {
   return g;
 }
 function spawnSlashArc(x, y, z, dir, range, color, opts = {}) {
+  if (vfxOff()) return;
   if (fxArcs.length >= FX_ARC_MAX) {
     const old = fxArcs.shift();
     scene.remove(old.mesh);
@@ -6938,16 +6951,16 @@ function handle(m) {
     case 'boss_skill': {
       const d = bossUiDef(m.kind);
       if (m.skill === 'lava_slam') {
-        shockRing(m.x, m.y, m.z, 0xff6d00, 0.8, m.radius || 7, 0.9);
-        shockRing(m.x, m.y, m.z, 0xffab40, 0.5, m.stunRadius || 8, 1.2);
+        shockRing(m.x, m.y, m.z, 0xff6d00, 0.8, m.radius || 7, 0.9, false, true);
+        shockRing(m.x, m.y, m.z, 0xffab40, 0.5, m.stunRadius || 8, 1.2, false, true);
         burst(m.x, m.y + 0.5, m.z, 0xff6d00, 40, 8);
         showBossBanner('🌋 ' + d.name + ' 使出【熔岩震地】！附近砲台麻痺 ' + (m.stunTime || 3) + ' 秒', d.color, 2200);
       } else if (m.skill === 'frost_shield') {
-        shockRing(m.x, m.y, m.z, 0x67e8f9, 3.2, 5.5, 1.0);
+        shockRing(m.x, m.y, m.z, 0x67e8f9, 3.2, 5.5, 1.0, false, true);
         burst(m.x, m.y + 2, m.z, 0x67e8f9, 40, 6);
         showBossBanner('❄️ ' + d.name + ' 展開【極寒護盾】！', d.color, 2600);
       } else if (m.skill === 'void_summon') {
-        shockRing(m.x, m.y, m.z, 0xa855f7, 0.6, 4.2, 1.0);
+        shockRing(m.x, m.y, m.z, 0xa855f7, 0.6, 4.2, 1.0, false, true);
         const vor = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.22, 8, 32), glowMat(0xc084fc, 0.9));
         vor.position.set(m.x, m.y + 2.2, m.z);
         addFx(vor, 1.1, (f, k) => { f.mesh.rotation.z += 0.25; f.mesh.rotation.x = Math.PI / 2 + Math.sin(k * 6) * 0.3; const sc = 0.4 + k * 1.3; f.mesh.scale.set(sc, sc, sc); f.mesh.material.opacity = 0.9 * (1 - k); });
@@ -7087,6 +7100,7 @@ const sniperFx = [];
 const SNIPER_BEAM_LIFE = 0.32;
 const SNIPER_FX_MAX = 36;
 function pushSniperFx(mesh, baseScale, life, grow) {
+  if (vfxOff()) return;
   if (sniperFx.length >= SNIPER_FX_MAX) {
     const old = sniperFx.shift();
     scene.remove(old.m);
@@ -9408,6 +9422,7 @@ const _camBack = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camDesir
 let camShake = 0;
 function addCameraShake(amount, wx, wz) {
   if (!me.id) return;
+  if (settings.vfxLevel === 'off' || settings.vfxLevel === 'reduced') return;
   const dist = Math.hypot((wx || 0) - me.pos.x, (wz || 0) - me.pos.z);
   const atten = Math.max(0, 1 - dist / 46);
   if (atten <= 0.05) return;
@@ -10488,8 +10503,11 @@ invEl.addEventListener('click', (e) => { if (e.target === invEl) toggleInventory
 
 
 // ---------- 設定（滑鼠靈敏度 / 音量）與 Esc 選單 ----------
+const VFX_LEVELS = ['full', 'reduced', 'off'];
+function vfxOff() { return settings.vfxLevel === 'off'; }
+function vfxReduced() { return settings.vfxLevel === 'reduced'; }
 const SETTINGS_KEY = 'voxel_coop_settings';
-const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true, autoTreeClaim: false, treePopupMode: 'legend' };
+const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true, autoTreeClaim: false, treePopupMode: 'legend', vfxLevel: 'full', vfxLastOn: 'full' };
 const TREE_POPUP_MODES = ['all', 'legend', 'silent'];
 let settings = loadSettings();
 let settingsOpen = false;
@@ -10507,6 +10525,8 @@ function loadSettings() {
       if (typeof raw.showDamage === 'boolean') s.showDamage = raw.showDamage;
       if (typeof raw.autoTreeClaim === 'boolean') s.autoTreeClaim = raw.autoTreeClaim;
       if (TREE_POPUP_MODES.includes(raw.treePopupMode)) s.treePopupMode = raw.treePopupMode;
+      if (VFX_LEVELS.includes(raw.vfxLevel)) s.vfxLevel = raw.vfxLevel;
+      if (raw.vfxLastOn === 'full' || raw.vfxLastOn === 'reduced') s.vfxLastOn = raw.vfxLastOn;
     }
   } catch {}
   return s;
@@ -10529,6 +10549,8 @@ function syncSettingsUI() {
   $('setDmgNum').checked = settings.showDamage !== false;
   $('setDmgNumVal').textContent = settings.showDamage !== false ? '開' : '關';
   syncAutoTreeSettingsUI();
+  syncVfxSettingsUI();
+  applyVfxLevel();
   applyGraphicsQuality();
   audio.setVolumes(settings);
   if (window.VoxelSFX) VoxelSFX.setVolumes({ master: settings.master, bgm: settings.bgm, sfx: settings.sfx, muted: settings.muted });
@@ -10575,6 +10597,79 @@ for (const b of document.querySelectorAll('#setQuality .setSegBtn')) b.addEventL
 });
 $('setX').addEventListener('click', () => $('setClose').click());
 
+// ---------- 20261225e 戰鬥特效強度（完整／精簡／全關）＋ Esc 設定四分頁 ----------
+const VFX_LEVEL_DESC = {
+  full: '完整顯示粒子、彈道尾焰、爆炸、光束與螢幕震動。',
+  reduced: '粒子減至約 35%，省略尾跡、碎塊與螢幕震動，保留彈體、光束與範圍提示。',
+  off: '關閉粒子、彈道尾焰、爆炸與震動，保留 Boss 預警圈與血條。',
+};
+function syncVfxSettingsUI() {
+  const lv = VFX_LEVELS.includes(settings.vfxLevel) ? settings.vfxLevel : 'full';
+  settings.vfxLevel = lv;
+  for (const b of document.querySelectorAll('#setVfxLevel .setSegBtn')) {
+    const on = b.dataset.vfx === lv;
+    b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  if ($('setVfxLevelDesc')) $('setVfxLevelDesc').textContent = VFX_LEVEL_DESC[lv];
+  const off = lv === 'off';
+  if ($('setVfxOff')) $('setVfxOff').checked = off;
+  if ($('setVfxOffVal')) $('setVfxOffVal').textContent = off ? '開' : '關';
+  if ($('vfxHero')) $('vfxHero').classList.toggle('on', off);
+}
+function clearDecorativeVfx() {
+  for (const p of particles) if (p.active) { p.active = false; p.m.visible = false; }
+  for (const b of voxelBits) if (b.active) { b.active = false; b.m.visible = false; }
+  for (const t of tracers) if (t.active) { t.active = false; t.m.visible = false; }
+  const drop = (arr, meshOf, dispose) => {
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const m = meshOf(arr[i]);
+      scene.remove(m);
+      if (dispose) { if (m.material && m.material.dispose) m.material.dispose(); }
+      arr.splice(i, 1);
+    }
+  };
+  drop(fxRings, (r) => r.mesh, true);
+  drop(fxArcs, (a) => a.mesh, false);
+  drop(sniperFx, (f) => f.m, true);
+  drop(spawnerFxRings, (r) => r.mesh, false);
+  // bossFx：保留 Boss 技能範圍圈（keep），其餘裝飾光束／爆炸立刻移除
+  for (let i = bossFx.length - 1; i >= 0; i--) {
+    const f = bossFx[i];
+    if (f.keep) continue;
+    removeBossFxMesh(f);
+    bossFx.splice(i, 1);
+  }
+  camShake = 0;
+}
+function applyVfxLevel() {
+  const lv = VFX_LEVELS.includes(settings.vfxLevel) ? settings.vfxLevel : 'full';
+  try { setVoxelVfxLevel(lv); if (voxelVfx && voxelVfx.setLevel) voxelVfx.setLevel(lv); } catch (e) { console.warn('[vfx] level', e); }
+  if (lv === 'off') clearDecorativeVfx();
+  else if (lv === 'reduced') camShake = 0;
+}
+function setVfxLevelSetting(lv, announce = false) {
+  lv = VFX_LEVELS.includes(lv) ? lv : 'full';
+  if (lv !== 'off') settings.vfxLastOn = lv;
+  settings.vfxLevel = lv;
+  syncSettingsUI(); saveSettings();
+  if (announce) showMsg(lv === 'off' ? '🚫 已關閉戰鬥特效（保留 Boss 預警圈與血條）' : lv === 'reduced' ? '⚡ 戰鬥特效：精簡模式' : '✨ 戰鬥特效：完整特效');
+}
+for (const b of document.querySelectorAll('#setVfxLevel .setSegBtn')) b.addEventListener('click', () => setVfxLevelSetting(b.dataset.vfx));
+if ($('setVfxOff')) $('setVfxOff').addEventListener('change', () => {
+  if ($('setVfxOff').checked) setVfxLevelSetting('off', true);
+  else setVfxLevelSetting(settings.vfxLastOn === 'reduced' ? 'reduced' : 'full', true);
+});
+let settingsTab = 'gfx';
+function setSettingsTab(tab) {
+  settingsTab = ['gfx', 'audio', 'conv', 'sys'].includes(tab) ? tab : 'gfx';
+  for (const b of document.querySelectorAll('#setTabs .setTab')) {
+    const on = b.dataset.settab === settingsTab;
+    b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  for (const pane of document.querySelectorAll('#settingsPanel .setPane')) pane.classList.toggle('hidden', pane.dataset.setpane !== settingsTab);
+}
+for (const b of document.querySelectorAll('#setTabs .setTab')) b.addEventListener('click', () => setSettingsTab(b.dataset.settab));
+
 // 畫面品質：標準 = 完整解析度(上限 2x) + 陰影 + 完整粒子；流暢省電 = 解析度上限 1x + 關閉陰影 + 粒子減半
 function applyGraphicsQuality() {
   const low = settings.quality === 'low';
@@ -10612,6 +10707,7 @@ function openSettings() {
   clearHeldButtons();
   keysClear();
   $('settingsPanel').classList.remove('hidden');
+  setSettingsTab('gfx');
   syncSettingsUI();
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -10635,7 +10731,7 @@ function handleEscapeKey() {
 }
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
-window.__voxelSettings = () => ({ ...settings, settingsOpen, mode: audio.getMode(), audioState: audio.state(), pixelRatio: renderer.getPixelRatio(), shadows: renderer.shadowMap.enabled, activeParticles: particles.filter((p) => p.active).length, floaters: floaters.length, dmgFloaters: floaters.filter((f) => f.dmg).length });
+window.__voxelSettings = () => ({ ...settings, settingsTab, settingsOpen, voxelVfxLevel: (window.__voxelVfx && window.__voxelVfx.levelStats) ? window.__voxelVfx.levelStats() : null, activeVoxelBits: voxelBits.filter((b) => b.active).length, activeTracers: tracers.filter((t) => t.active).length, bossFxCount: bossFx.length, bossFxKept: bossFx.filter((f) => f.keep).length, camShake, mode: audio.getMode(), audioState: audio.state(), pixelRatio: renderer.getPixelRatio(), shadows: renderer.shadowMap.enabled, activeParticles: particles.filter((p) => p.active).length, floaters: floaters.length, dmgFloaters: floaters.filter((f) => f.dmg).length });
 
 // ==================== 主城安全島 / 主題關卡（前端）====================
 const hub = { phase: 'hub', stage: null, biome: 'hub', landmarkSeed: 0, launchStage: null, launchLeft: 0, launchSeen: 0, result: null, resultLeft: 0, resultSeen: 0, cleared: [], supply: { hammer: 0, gold: 0 }, retreatVotes: [] };

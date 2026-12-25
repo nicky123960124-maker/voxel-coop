@@ -1,6 +1,7 @@
 // 立體角色捏外形 + 升級版立體發光造型（局內角色與 3D 櫥窗商店共用）
 import * as THREE from 'three';
 import { validSkin, normalizeAppearance } from '/shared/world.js';
+import { buildOutfitRig, validOutfit } from './player-outfits.js?v=20261225b';
 
 const SKIN_LOOKS = {
   default: null,
@@ -279,7 +280,7 @@ export function applyAvatarLook(p, skinId, appearance) {
   skinId = validSkin(skinId);
   const ap = normalizeAppearance(appearance);
   const apKey = JSON.stringify(ap);
-  if (p.skinId === skinId && p.appearanceKey === apKey) return;
+  if (p.skinId === skinId && p.appearanceKey === apKey) { if (p.outfitRig && p.outfitRig.outfit !== validOutfit(p.outfit)) buildOutfitRig(p, validOutfit(p.outfit)); return; }
   p.skinId = skinId;
   p.appearanceKey = apKey;
   p.appearance = ap;
@@ -477,6 +478,7 @@ export function applyAvatarLook(p, skinId, appearance) {
     g.add(wL, wR); p.animNodes.push(wL, wR);
     p.auraParticles = makeAuraParticles(g, 0xfef08a, 16, 0.86, 0.45, 2.2);
   }
+  buildOutfitRig(p, validOutfit(p.outfit));
 }
 
 export function animateAvatarEffects(p, dt, timeSec) {

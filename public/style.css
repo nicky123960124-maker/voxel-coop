@@ -4924,3 +4924,11 @@ body.preCombatHud #mapHud { top: 86px; }
 #autoNextToggle.tcAutoNext:active { transform: translateY(1px); }
 body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: none !important; }
 @media (max-width: 900px) { #autoNextToggle.tcAutoNext { font-size: 11px; padding: 2px 7px 2px 4px; } #autoNextToggle .anTxt { display: none; } }
+
+/* 🧍 角色造型選擇 */
+.outfitPicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 18px 16px; padding: 10px 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.25); }
+.outfitPicker .outfitLbl { font-weight: 700; color: #e2e8f0; margin-right: 4px; }
+.outfitPicker button { cursor: pointer; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.4); background: rgba(30, 41, 59, 0.85); color: #e2e8f0; font-size: 14px; }
+.outfitPicker button:hover { border-color: #34d399; }
+.outfitPicker button.on { background: linear-gradient(135deg, #059669, #0e7490); border-color: #6ee7b7; color: #fff; box-shadow: 0 0 10px rgba(52, 211, 153, 0.45); }
+.outfitPicker.compact { margin: 14px 0 4px; }

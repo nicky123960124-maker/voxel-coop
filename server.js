@@ -66,6 +66,7 @@ const ROUTES = {
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/game.js': ['public/game.js', 'text/javascript; charset=utf-8'],
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
+  '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
   '/voxel-turrets.js': ['public/voxel-turrets.js', 'text/javascript; charset=utf-8'],
@@ -777,7 +778,7 @@ function publicPlayer(p) {
   return { id: p.id, name: p.name, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), weapon: p.weapon, hp: p.hp, kills: p.kills, gold: p.gold,
     gunType: p.equippedGun?.weaponType || 'rifle', gunLevel: p.equippedGun?.level || 1, bladeLevel: p.equippedBlade?.level || 1,
     playerClass: validClass(p.playerClass), equippedWeaponSkin: equippedWeaponSkinOf(p, validClass(p.playerClass)), equippedSkins: equippedWeaponSkinsOf(p), classLevels: classLevelsOf(p), classTech: normalizeClassTech(p.classTech), classLocked: classLocked(), damageDealt: Math.round(p.damageDealt || 0), account: !!p.accountKey,
-    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', appearance: normalizeAppearance(p.appearance), moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
+    maxHp: p.maxHp || 100, diamonds: p.diamonds || 0, skin: p.skin || 'default', outfit: p.outfit || 'commander', appearance: normalizeAppearance(p.appearance), moveSpeedMult: r2(p.speedMult || 1), chilled: !!p.chilled,
     personalTowerCap: personalTowerCap(p), color: playerColorOf(p), pinnedMedals: playerPinnedMedals(p), mounted: !!p.mounted, mountId: p.equippedMount || '', trialFlight: game.stage === 'sky_islands' && game.phase === 'combat' && !validEquippedMount(p.equippedMount, normalizeOwnedMounts(p.ownedMounts)) ? Math.ceil(p.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) : undefined };
 }
 function publicTower(t) {
@@ -8120,6 +8121,12 @@ wss.on('connection', (ws) => {
     }
     // 訪客在大廳購買科技 / 造型：只存在本次連線（不寫入資料庫）
     if (msg.type === 'guest_meta') { guestMeta(me, msg); return; }
+    if (msg.type === 'set_outfit') {
+      const o = String(msg.outfit || '');
+      me.outfit = ['commander', 'warden', 'engineer'].includes(o) ? o : 'commander';
+      broadcast({ type: 'player_outfit', id: me.id, outfit: me.outfit });
+      return;
+    }
     if (msg.type === 'sync_loadout') {
       if ((game.crystalState === 'dormant' || game.crystalState === 'ready' || game.gameover || inHub())) {
         me.activeLoadout = normalizeLoadout(me.towerLoadout, me.clearedStages);

@@ -72,7 +72,7 @@ export const DIFFICULTIES = {
 
 export const TOWER_DEFS = {
   mg: { key: 'mg', name: '機槍塔', icon: 'turret', cost: 100, range: 9, cooldown: 0.3, damage: 6, desc: '高速單體連射，穩定壓制小怪' },
-  ice: { key: 'ice', name: '寒冰塔', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 4, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間；被寒冰減速或凍結的敵人受到所有傷害 +25%' },
+  ice: { key: 'ice', name: '寒冰塔', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 5.5, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間；被寒冰減速或凍結的敵人受到所有傷害 +25%' },
   cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 32, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
   barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '士兵固定駐守在旁邊一格陸地擋怪，敵人要先打倒士兵才能通過（Lv5 起 3 名）' },
   spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
@@ -1022,15 +1022,15 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       damage = Math.max(1, Math.round(damage * 0.62));
       splash = +Math.max(1.4, splash * 0.72).toFixed(2);
     } else if (towerType === 'cannon' && activeBranch === 'd') {
-      // 推推炮：重砲沿路徑擊退目標與後方敵人
-      damage = Math.max(1, Math.round(damage * 1.08));
+      // 推推炮：重砲沿路徑擊退目標與後方敵人（方案 C：傷害 +22%，確保 DPS 不低於本體）
+      damage = Math.max(1, Math.round(damage * 1.22));
       cooldown = +(cooldown * 1.12).toFixed(3);
     } else if (towerType === 'barracks' && activeBranch === 'a') {
       soldierHp = Math.round(soldierHp * 1.45);
       thornsPct = +(thornsPct + 0.30).toFixed(3);
     } else if (towerType === 'barracks' && activeBranch === 'b') {
       soldierCount += 1;
-      soldierAtkCd = Math.max(0.22, +(soldierAtkCd * 0.80).toFixed(3));
+      soldierAtkCd = Math.max(0.22, +(soldierAtkCd * 0.88).toFixed(3));
     } else if (towerType === 'barracks' && activeBranch === 'c') {
       // 投矛獵兵：4.5 格遠程破甲投矛（可對空）
       soldierDmg = Math.round(soldierDmg * 1.12);
@@ -1042,14 +1042,14 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     } else if (towerType === 'spikes' && activeBranch === 'b') {
       cooldown = Math.max(0.25, +(cooldown * 0.75).toFixed(3));
     } else if (towerType === 'spikes' && activeBranch === 'c') {
-      cooldown = Math.max(1.4, +(cooldown * 1.25).toFixed(3));
+      // 彈簧跳板：維持原本刺擊冷卻（彈飛有單怪 5 秒免疫），不再因分支變成 DPS 下修
     } else if (towerType === 'spikes' && activeBranch === 'd') {
-      cooldown = Math.max(3.5, cooldown);
+      // 貪婪捕獸夾：維持原本刺擊冷卻；捕獸夾本身每 3.5 秒重裝一次（伺服器處理）
     } else if (towerType === 'sniper' && activeBranch === 'b') {
       critChance = Math.min(0.95, +(critChance + 0.20).toFixed(3));
     } else if (towerType === 'sniper' && activeBranch === 'c') {
       // 棱鏡灼燒：持續雷射升溫，每 0.5 秒遞增傷害最高 3.2×
-      cooldown = 0.5;
+      cooldown = 0.68;
       damage = Math.max(1, Math.round(damage * 0.42));
     } else if (towerType === 'aura' && activeBranch === 'a') {
       range = +(range + 1.8).toFixed(2);
@@ -1060,7 +1060,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     } else if (towerType === 'tesla' && activeBranch === 'c') {
       // 蓄能雷柱：每 3.8 秒降下必暴擊重擊雷柱
       cooldown = 3.8;
-      damage = Math.max(1, Math.round(damage * 3.1));
+      damage = Math.max(1, Math.round(damage * 6.4));
       critChance = 1.0;
     } else if (towerType === 'tesla' && activeBranch === 'd') {
       range = +(range + 1.0).toFixed(2);
@@ -1080,7 +1080,6 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       burnDur = +(burnDur + 1.0).toFixed(2);
     } else if (towerType === 'miner' && activeBranch === 'a') {
       mineGold = Math.round(mineGold * 1.45);
-      cooldown = Math.max(1.8, +(cooldown * 0.82).toFixed(3));
       oreRadius = 7.0;
     } else if (towerType === 'miner' && activeBranch === 'b') {
       oreFloorChance = 0.80;
@@ -1093,8 +1092,8 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       summonerSpeedMult = +(summonerSpeedMult * 1.15).toFixed(3);
     } else if (towerType === 'summoner' && activeBranch === 'b') {
       cooldown = Math.max(2.0, +(cooldown * 0.70).toFixed(3));
-      soldierDmg = Math.round(soldierDmg * 1.30);
-      soldierAtkCd = Math.max(0.20, +(soldierAtkCd * 0.80).toFixed(3));
+      soldierDmg = Math.round(soldierDmg * 1.18);
+      soldierAtkCd = Math.max(0.20, +(soldierAtkCd * 0.88).toFixed(3));
     } else if (towerType === 'summoner' && activeBranch === 'c') {
       // 秘法弓法團：遠程齊射可對空
       soldierHp = Math.round(soldierHp * 0.82);
@@ -2251,7 +2250,7 @@ export const TOWER_BRANCH_SLOT_LABELS = { a: 'A 分支', b: 'B 分支', c: 'C �
 
 export const TOWER_BRANCHES = {
   mg: {
-    a: { id: 'a', name: '加特林', shortName: '加特林', icon: '🔫', color: '#fbbf24', slotColor: '#fbbf24', tag: '連射加速', desc: '連續鎖定同一目標射擊時，攻速隨連射次數越打越快（最高 2.2×），切換目標時重置並附帶短暫散熱手感' },
+    a: { id: 'a', name: '加特林', shortName: '加特林', icon: '🔫', color: '#fbbf24', slotColor: '#fbbf24', tag: '連射加速', desc: '連續鎖定同一目標射擊時，攻速隨連射次數越打越快（最高 1.8×），切換目標時重置並附帶短暫散熱手感；每第 3 發貫穿後方 4.5 格內另一名敵人（85% 傷害）' },
     b: { id: 'b', name: '抑制槍', shortName: '抑制', icon: '📡', color: '#38bdf8', slotColor: '#38bdf8', tag: '定身沉默', desc: '對同一目標連續射擊滿 6 發後，於目標周圍釋放壓制脈衝，造成範圍「定身」並「沉默（怪物技能失效）」（Boss 沉默＋短暫強減速）' },
     c: { id: 'c', name: '戰鬥機', shortName: '戰機', icon: '✈️', color: '#a855f7', slotColor: '#a855f7', tag: '停機坪空襲', desc: '防禦塔外觀轉為停機坪，派出 1 架戰鬥機於場上追蹤怪物移動並邊飛邊攻擊，目標死亡自動轉向下一隻或返航' },
     d: { id: 'd', name: '金幣槍', shortName: '金幣', icon: '🪙', color: '#ef4444', slotColor: '#ef4444', tag: '賞金標記', desc: '命中的敵人掛上「金幣標記」，該敵人死亡時（不限金幣槍尾刀）額外掉落金幣；AI 優先瞄準尚未被標記的目標' },
@@ -2259,32 +2258,32 @@ export const TOWER_BRANCHES = {
   ice: {
     a: { id: 'a', name: '單冰塔', shortName: '單冰', icon: '🧊', color: '#fbbf24', slotColor: '#fbbf24', tag: '疊層凍結', desc: '持續鎖定單一敵人疊加減速層數，疊滿 4 層觸發硬控「凍結」；解凍後給予 3.5 秒抗凍冷卻，避免無限控死 Boss' },
     b: { id: 'b', name: '群冰塔', shortName: '群冰', icon: '❄️', color: '#38bdf8', slotColor: '#38bdf8', tag: '範圍緩速', desc: '在射程範圍內穩定對所有命中半徑 3.6 格敵人施加範圍緩速控場，全面拖慢怪群推進' },
-    c: { id: 'c', name: '破綻塔', shortName: '破綻', icon: '🎯', color: '#a855f7', slotColor: '#a855f7', tag: '易傷暴擊', desc: '取消原本的減速與疊加緩速效果，改為給命中的敵人掛上「破綻」狀態（受到所有傷害 +28%、被暴擊率 +18%）' },
+    c: { id: 'c', name: '破綻塔', shortName: '破綻', icon: '🎯', color: '#a855f7', slotColor: '#a855f7', tag: '易傷暴擊', desc: '取消原本的減速與疊加緩速效果，改為給命中的敵人掛上「破綻」狀態（受到所有傷害 +45%，明顯高於寒冰緩速的 +25%；被暴擊率 +18%）' },
     d: { id: 'd', name: '冬天塔', shortName: '冬天', icon: '🌨️', color: '#ef4444', slotColor: '#ef4444', tag: '全圖寒潮', desc: '每隔 8 秒觸發一次全地圖寒潮，為場上所有存活怪物統一上一層減速，並搭配全圖飄雪視覺提示' },
   },
   cannon: {
     a: { id: 'a', name: '超級大砲', shortName: '超砲', icon: '💥', color: '#fbbf24', slotColor: '#fbbf24', tag: '巨爆高傷', desc: '大幅提高爆炸範圍（×1.5）與單發傷害（+55%），搭配較長裝填冷卻與強烈落地巨爆震波回饋' },
     b: { id: 'b', name: '定時塔', shortName: '定時', icon: '💣', color: '#38bdf8', slotColor: '#38bdf8', tag: '黏著引爆', desc: '將定時炸藥直接黏在敵人身上倒數 2.5 秒後大範圍引爆；若敵人在引爆前提前死亡，炸藥立即在原地引爆（單怪最多 2 顆）' },
-    c: { id: 'c', name: '散射炮', shortName: '散射', icon: '🎆', color: '#a855f7', slotColor: '#a855f7', tag: '全體齊射', desc: '單發傷害較低（62%），但開火時射程內每一個敵人皆同時受到砲彈轟炸（單次上限 16 名目標防卡頓）' },
-    d: { id: 'd', name: '推推炮', shortName: '推推', icon: '🌊', color: '#ef4444', slotColor: '#ef4444', tag: '路徑擊退', desc: '射出重砲，命中後將該目標與後方路徑上最多 4 名敵人沿路徑向後推回一段距離（Boss 免疫位移並具 2 秒抗連推）' },
+    c: { id: 'c', name: '散射炮', shortName: '散射', icon: '🎆', color: '#a855f7', slotColor: '#a855f7', tag: '全體齊射', desc: '單發傷害較低（62%），但開火時射程內每一個敵人（含飛行怪）皆同時受到砲彈轟炸（單次上限 16 名目標；同一隻怪每次齊射最多承受 2 發砲彈的爆炸，避免過度疊加）' },
+    d: { id: 'd', name: '推推炮', shortName: '推推', icon: '🌊', color: '#ef4444', slotColor: '#ef4444', tag: '路徑擊退', desc: '射出重砲，單發傷害 +22%、冷卻 +12%，命中後將該目標與後方路徑上最多 4 名敵人沿路徑向後推回一段距離（Boss 免疫位移，同一隻怪 3 秒內不會再次被推）' },
   },
   barracks: {
     a: { id: 'a', name: '鐵壁盾衛', shortName: '盾衛', icon: '🛡️', color: '#fbbf24', slotColor: '#fbbf24', tag: '反傷主坦', desc: '士兵最大血量 +45%，受擊反彈 30% 傷害並使攻擊者緩速 1.2 秒，穩固前線' },
-    b: { id: 'b', name: '精銳劍陣', shortName: '劍陣', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '四兵橫掃', desc: '士兵上限 +1、攻速 +20%，每第 3 刀發動 1.6× 範圍橫掃斬擊' },
+    b: { id: 'b', name: '精銳劍陣', shortName: '劍陣', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '四兵橫掃', desc: '士兵上限 +1、攻速 +12%，每第 3 刀發動 1.6× 範圍橫掃斬擊' },
     c: { id: 'c', name: '投矛獵兵', shortName: '投矛', icon: '🔱', color: '#a855f7', slotColor: '#a855f7', tag: '遠程對空', desc: '無怪貼身時向 4.5 格內（含飛行怪）投擲破甲長矛，兼具近戰阻擋與防空火力' },
-    d: { id: 'd', name: '狂戰死士', shortName: '死士', icon: '🔥', color: '#ef4444', slotColor: '#ef4444', tag: '烈焰自爆', desc: '重生時間減半、移速大幅提升，陣亡時原地引爆烈焰震波造成高額範圍傷害與 0.9 秒暈眩' },
+    d: { id: 'd', name: '狂戰死士', shortName: '死士', icon: '🔥', color: '#ef4444', slotColor: '#ef4444', tag: '烈焰自爆', desc: '士兵傷害 +22%、攻速 +15%、血量 -18%、重生時間減半，陣亡時原地引爆烈焰震波：2.8 格內敵人受到士兵傷害 2.2 倍的範圍傷害並暈眩 0.9 秒（暈眩為強緩速，Boss 改為短暫強減速）' },
   },
   spikes: {
     a: { id: 'a', name: '倒鉤血刺', shortName: '血刺', icon: '🩸', color: '#fbbf24', slotColor: '#fbbf24', tag: '疊層流血', desc: '刺中敵人疊加最多 3 層流血（持續扣血，對 Boss 設單次上限）並附加 1.5 秒減速' },
     b: { id: 'b', name: '彈射飛針', shortName: '飛針', icon: '🌵', color: '#38bdf8', slotColor: '#38bdf8', tag: '飛針對空', desc: '觸發冷卻縮短 25%，刺出時向 3.5 格內彈射 2 根對空飛刺（65% 傷害）' },
-    c: { id: 'c', name: '彈簧跳板', shortName: '跳板', icon: '🌀', color: '#a855f7', slotColor: '#a855f7', tag: '彈飛回推', desc: '踩中後將最多 3 隻普通怪彈飛回路徑 2.2 格前並短暈 0.7 秒（單怪 5 秒免疫防無限彈）' },
-    d: { id: 'd', name: '貪婪捕獸夾', shortName: '捕獸夾', icon: '🪤', color: '#ef4444', slotColor: '#ef4444', tag: '定身賞金', desc: '大型捕獸夾定身首名踏入敵人 1.8 秒並掛上賞金標記（死亡額外掉金幣，3.5 秒重裝）' },
+    c: { id: 'c', name: '彈簧跳板', shortName: '跳板', icon: '🌀', color: '#a855f7', slotColor: '#a855f7', tag: '彈飛回推', desc: '維持原本刺擊傷害與冷卻，踩中後將最多 3 隻怪沿路徑彈回 2.2 格（Boss 只退 0.7 格）並短暈 0.7 秒（同一隻怪 5 秒內不會再次被彈飛）' },
+    d: { id: 'd', name: '貪婪捕獸夾', shortName: '捕獸夾', icon: '🪤', color: '#ef4444', slotColor: '#ef4444', tag: '定身賞金', desc: '維持原本刺擊傷害與冷卻；捕獸夾每 3.5 秒重裝一次，夾住首名踏入的敵人定身 1.8 秒（強緩速）並掛上賞金標記，該敵人死亡時額外掉落金幣（不限尾刀）' },
   },
   sniper: {
     a: { id: 'a', name: '貫穿死光', shortName: '死光', icon: '🔦', color: '#fbbf24', slotColor: '#fbbf24', tag: '直線穿透', desc: '雷射貫穿主目標後方直線 8 格內所有敵人（75% 傷害），專門清理成排怪群' },
     b: { id: 'b', name: '獵王狙擊', shortName: '獵王', icon: '🎯', color: '#38bdf8', slotColor: '#38bdf8', tag: '斬殺連發', desc: '暴擊率 +20%、對 Boss 與血量低於 40% 敵人傷害 +45%，擊殺目標立即返還 50% 冷卻' },
-    c: { id: 'c', name: '棱鏡灼燒', shortName: '棱鏡', icon: '🔺', color: '#a855f7', slotColor: '#a855f7', tag: '升溫雷射', desc: '持續照射單一目標升溫光束，每 0.5 秒傷害遞增最高達 3.2×，切換目標時重置' },
-    d: { id: 'd', name: '衛星定位塔', shortName: '定位', icon: '🛰️', color: '#ef4444', slotColor: '#ef4444', tag: '軌道補刀', desc: '為目標掛上 4 秒雷射鎖定（全隊對其傷害 +22%），每累積 10 次友塔命中即召喚免費軌道雷射補刀' },
+    c: { id: 'c', name: '棱鏡灼燒', shortName: '棱鏡', icon: '🔺', color: '#a855f7', slotColor: '#a855f7', tag: '升溫雷射', desc: '持續照射單一目標升溫光束，每 0.68 秒發射一次（每發為原傷害 42%），每發傷害遞增最高達 2.1×，切換目標時重置' },
+    d: { id: 'd', name: '衛星定位塔', shortName: '定位', icon: '🛰️', color: '#ef4444', slotColor: '#ef4444', tag: '軌道補刀', desc: '為目標掛上 4 秒雷射鎖定（全隊對其傷害 +28%），每累積 7 次友塔命中即召喚免費軌道雷射補刀（1.8 倍傷害）' },
   },
   aura: {
     a: { id: 'a', name: '超頻增幅', shortName: '超頻', icon: '🔆', color: '#fbbf24', slotColor: '#fbbf24', tag: '極限強化', desc: '光環半徑 +1.8 格，提供的攻速與暴擊加成再額外提升 30%，最大化周圍輸出' },
@@ -2294,37 +2293,37 @@ export const TOWER_BRANCHES = {
   },
   tesla: {
     a: { id: 'a', name: '高壓連鎖', shortName: '連鎖', icon: '⚡', color: '#fbbf24', slotColor: '#fbbf24', tag: '廣域彈跳', desc: '電弧彈跳目標 +3 名、距離 +1.5 格，並掛上 3 秒感電易傷（受雷電傷害 +20%）' },
-    b: { id: 'b', name: '磁暴電場', shortName: '電場', icon: '🌀', color: '#38bdf8', slotColor: '#38bdf8', tag: '持續電域', desc: '主目標傷害 +25%，每次放電在目標腳下留存 2.5 秒高壓電場持續電擊周圍敵人' },
-    c: { id: 'c', name: '蓄能雷柱', shortName: '雷柱', icon: '🌩️', color: '#a855f7', slotColor: '#a855f7', tag: '必暴重擊', desc: '每 3.8 秒蓄滿降下巨型雷柱重創最高血量目標（必暴擊＋暈眩 1.0 秒＋周圍敵人感電）' },
+    b: { id: 'b', name: '磁暴電場', shortName: '電場', icon: '🌀', color: '#38bdf8', slotColor: '#38bdf8', tag: '持續電域', desc: '主目標傷害 +25%，每次放電在目標腳下留存 2.5 秒高壓電場持續電擊周圍敵人（每跳 18% 傷害，同一隻怪同時最多受到 2 個電場的電擊）' },
+    c: { id: 'c', name: '蓄能雷柱', shortName: '雷柱', icon: '🌩️', color: '#a855f7', slotColor: '#a855f7', tag: '必暴重擊', desc: '每 3.8 秒蓄滿降下巨型雷柱重創目標（原傷害 6.4 倍、必暴擊＋定身 1.0 秒＋周圍敵人感電），並保留電弧連鎖' },
     d: { id: 'd', name: '電磁脈衝塔', shortName: 'EMP', icon: '📡', color: '#ef4444', slotColor: '#ef4444', tag: '破盾沉默', desc: '釋放環形 EMP 震波震碎敵人護盾、對飛行怪施加強力減速並短暫沉默 2.0 秒' },
   },
   sky_cannon: {
     a: { id: 'a', name: '集束轟炸', shortName: '集束', icon: '☄️', color: '#fbbf24', slotColor: '#fbbf24', tag: '地毯轟炸', desc: '主砲落地後分裂 3 枚子彈頭大範圍覆蓋轟炸（各 45% 傷害、半徑 2.0 格）' },
     b: { id: 'b', name: '軌道精準', shortName: '軌道', icon: '🛰️', color: '#38bdf8', slotColor: '#38bdf8', tag: '極速破甲', desc: '砲彈飛行時間縮短 45%，對飛行怪與 Boss 傷害 +40% 並附帶 3 秒破甲（+20% 易傷）' },
-    c: { id: 'c', name: '生化酸雨彈', shortName: '酸雨', icon: '🧪', color: '#a855f7', slotColor: '#a855f7', tag: '腐蝕酸池', desc: '砲彈落地形成 5 秒腐蝕酸池，持續對範圍敵人扣血並施加破甲易傷' },
-    d: { id: 'd', name: '補給軌道砲', shortName: '空投艙', icon: '📦', color: '#ef4444', slotColor: '#ef4444', tag: '迷你機槍', desc: '落地爆炸後就地展開 7 秒「迷你自動機槍艙」掃射附近敵人（每座天空砲上限 2 座）' },
+    c: { id: 'c', name: '生化酸雨彈', shortName: '酸雨', icon: '🧪', color: '#a855f7', slotColor: '#a855f7', tag: '腐蝕酸池', desc: '砲彈落地形成 5 秒腐蝕酸池，持續對範圍敵人扣血（每跳為砲彈傷害的 8%）並施加破甲易傷；同一隻怪同時最多受到 2 個酸池的腐蝕' },
+    d: { id: 'd', name: '補給軌道砲', shortName: '空投艙', icon: '📦', color: '#ef4444', slotColor: '#ef4444', tag: '迷你機槍', desc: '落地爆炸後就地展開 7 秒「迷你自動機槍艙」掃射附近敵人（每 0.45 秒 38% 傷害；每座天空砲同時上限 1 座）' },
   },
   flamethrower: {
     a: { id: 'a', name: '爆燃推力', shortName: '推力', icon: '💨', color: '#fbbf24', slotColor: '#fbbf24', tag: '熱浪擊退', desc: '週期性熱浪將普通地面怪擊退 0.55 格並減速，同時延長燃燒時間 +1.5 秒' },
     b: { id: 'b', name: '煉獄焦土', shortName: '焦土', icon: '🌋', color: '#38bdf8', slotColor: '#38bdf8', tag: '火海持續', desc: '擴大射程 +1.8 格與扇形 25%，每第 4 次噴射在目標腳下點燃持續 3.0 秒的焦土火海' },
     c: { id: 'c', name: '藍焰熔爐', shortName: '藍焰', icon: '🔵', color: '#a855f7', slotColor: '#a855f7', tag: '高溫融甲', desc: '窄束遠距藍白高溫噴流，持續融甲（+22% 易傷）並對護盾造成雙倍傷害' },
-    d: { id: 'd', name: '引爆火油槍', shortName: '火油', icon: '🛢️', color: '#ef4444', slotColor: '#ef4444', tag: '疊層引爆', desc: '前 3 次噴射塗抹火油施加緩速與油層，第 4 次噴射引爆範圍內所有沾油敵人造成疊層巨爆' },
+    d: { id: 'd', name: '引爆火油槍', shortName: '火油', icon: '🛢️', color: '#ef4444', slotColor: '#ef4444', tag: '疊層引爆', desc: '前 3 次噴射塗抹火油施加緩速與油層，第 4 次噴射引爆範圍內所有沾油敵人，依油層造成範圍爆炸（1 層 0.8 倍、2 層 1.05 倍、3 層 1.3 倍傷害）' },
   },
   charm: {
     a: { id: 'a', name: '狂亂支配', shortName: '狂亂', icon: '😈', color: '#fbbf24', slotColor: '#fbbf24', tag: '狂暴叛軍', desc: '魅惑時間 +2.0 秒、叛軍攻速 +35% 且傷害 +40%；對 Boss 改為 4 倍精神傷害' },
     b: { id: 'b', name: '心靈震盪', shortName: '震盪', icon: '🔮', color: '#38bdf8', slotColor: '#38bdf8', tag: '群體易傷', desc: '命中釋放半徑 3.5 格心靈衝擊波，範圍敵人減速 2.0 秒並附加 3.5 秒全傷害易傷 +20%' },
-    c: { id: 'c', name: '恐懼尖塔', shortName: '恐懼', icon: '👻', color: '#a855f7', slotColor: '#a855f7', tag: '逆行恐懼', desc: '取消魅惑互打，改施加「恐懼」使普通敵人沿路徑往回狂奔 1.8 秒（結束後 6 秒免疫恐懼）' },
+    c: { id: 'c', name: '恐懼尖塔', shortName: '恐懼', icon: '👻', color: '#a855f7', slotColor: '#a855f7', tag: '逆行恐懼', desc: '取消魅惑互打，命中傷害 +60%，並施加「恐懼」使普通敵人沿路徑往回狂奔 1.8 秒（結束後 6 秒免疫恐懼）；Boss 不會逃跑，改為恐懼期間強減速' },
     d: { id: 'd', name: '傀儡複製體', shortName: '幻影', icon: '🎭', color: '#ef4444', slotColor: '#ef4444', tag: '亡魂召喚', desc: '對目標掛上 5 秒魂印，敵人期間死亡時原地誕生 1 隻紫色幻影替我方作戰 6 秒（每塔上限 3 隻）' },
   },
   miner: {
-    a: { id: 'a', name: '深層鑽探', shortName: '鑽探', icon: '⛏️', color: '#fbbf24', slotColor: '#fbbf24', tag: '高產金幣', desc: '採礦產金量 +45%、冷卻縮短 18%，金礦鄰近連線範圍擴大至 3.5 格' },
+    a: { id: 'a', name: '深層鑽探', shortName: '鑽探', icon: '⛏️', color: '#fbbf24', slotColor: '#fbbf24', tag: '高產金幣', desc: '每波結算產金量 +45%，金礦偵測範圍擴大至 7 格' },
     b: { id: 'b', name: '建材精煉', shortName: '建材', icon: '🧱', color: '#38bdf8', slotColor: '#38bdf8', tag: '穩定地板', desc: '金礦旁 80% 機率產出 +2 塊地板，無金礦時也有 25% 機率產出 +1 塊地板' },
     c: { id: 'c', name: '賞金雷射鑽', shortName: '雷射鑽', icon: '💎', color: '#a855f7', slotColor: '#a855f7', tag: '採礦兼輸出', desc: '被動產金略降，改在戰鬥中主動發射雷射切割敵人並依傷害噴出額外金幣' },
     d: { id: 'd', name: '淘金賭場', shortName: '賭場', icon: '🎰', color: '#ef4444', slotColor: '#ef4444', tag: '波末大獎', desc: '每波結束進行幸運開礦，有機率觸發 2.5× 暴富金幣大獎、額外地板建材或裝備碎片' },
   },
   summoner: {
     a: { id: 'a', name: '聖光軍團', shortName: '聖光', icon: '🛡️', color: '#fbbf24', slotColor: '#fbbf24', tag: '重裝坦線', desc: '高血聖騎士（血量 +45%、推進 +15%），每第 3 刀釋放聖光緩速震波' },
-    b: { id: 'b', name: '狂風先鋒', shortName: '先鋒', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '快攻人海', desc: '召喚冷卻縮短 30%、盟友傷害 +30% 且攻速 +20%，高速人海壓境' },
+    b: { id: 'b', name: '狂風先鋒', shortName: '先鋒', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '快攻人海', desc: '召喚冷卻縮短 30%、盟友傷害 +18% 且攻速 +12%，高速人海壓境' },
     c: { id: 'c', name: '秘法弓法團', shortName: '弓法', icon: '🏹', color: '#a855f7', slotColor: '#a855f7', tag: '遠程對空', desc: '召喚遠程秘法弓手／法師盟友，拉開安全距離齊射且可攻擊空中飛行怪' },
     d: { id: 'd', name: '方塊巨像', shortName: '巨像', icon: '🗿', color: '#ef4444', slotColor: '#ef4444', tag: '巨型重擊', desc: '上限改為 1 隻，召喚 2 倍體型高血量符文方塊巨像，每次攻擊造成大範圍震地重擊' },
   },

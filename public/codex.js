@@ -23,7 +23,7 @@ const MOBS = [
     skills: ['荊棘硬皮：受到傷害減少 12%（處於減速／凍結／標記狀態時減傷減半）。'] },
   { kind: 'wind_sprite', name: '疾風精靈', group: 'regional', region: '🌿 平原・浮空', regionColor: '#2dd4bf', flying: false, hp: 22, speed: 4.1, gold: 11, coreDmg: 1,
     trait: '乘風低空疾行的靈體，是地面怪物中速度最快的單位！血量偏低，容易漏怪，建議配冰塔或機槍塔攔截。',
-    skills: ['疾風步：極高移動速度（4.1），低空飄浮但仍屬於地面目標（地刺與士兵塔皆可攔截）。'] },
+    skills: ['疾風步：極高移動速度（4.1），低空飄浮但仍屬於地面目標（地刺與英雄塔皆可攔截）。'] },
   { kind: 'frost_wolf', name: '霜牙冰狼', group: 'regional', region: '❄️ 冰原・無盡', regionColor: '#38bdf8', flying: false, hp: 34, speed: 3.3, gold: 13, coreDmg: 1, slowResist: 0.4,
     trait: '極地雪原的成群獵手，速度快且天生具備 40% 減速抗性，冰霜塔對牠的緩速效果會打折。',
     skills: ['抗寒毛皮：減速抗性 40%（被減速時仍保有較高跑速），但依然可以被完全凍結。'] },
@@ -38,7 +38,7 @@ const MOBS = [
     skills: ['黑曜重甲：常駐 20% 傷害減免（陷入減速／凍結／標記時減傷降至 10%）。', '焰體免疫：完全免疫燃燒傷害，是地獄關卡的高壓前排重裝單位。'] },
   { kind: 'void_wisp', name: '虛空幽魂', group: 'regional', region: '🌌 地獄・浮空・無盡', regionColor: '#c084fc', flying: true, hp: 44, speed: 2.8, gold: 18, coreDmg: 2, shieldPct: 0.25,
     trait: '漂浮在半空的虛空能量體，無視地面迷宮直飛核心，且進場自帶 25% 虛空護盾，是後期最棘手的空中威脅之一。',
-    skills: ['飛行：直接飛向核心，地刺與士兵塔無法攻擊。', '虛空護盾：出生自帶 25% 血量護盾，推薦以天空砲、狙擊塔或雷電塔擊落。'] },
+    skills: ['飛行：直接飛向核心，地刺無法攻擊，英雄塔僅「貫空龍騎」分支可攻擊。', '虛空護盾：出生自帶 25% 血量護盾，推薦以天空砲、狙擊塔或雷電塔擊落。'] },
 ];
 
 // ☁️🔥 天空怪物塔／熔岩煉獄塔新怪物（20 種＋熔岩史萊姆分裂出的小型熔岩渣）
@@ -263,8 +263,10 @@ function towerDetailHtml(k) {
     stats.push(['金礦加成', '射程內鎖定金礦每波 ×2']);
   } else if (k === 'summoner') {
     stats.push(['盟友上限', (d.soldierCount || 3) + ' 名（逆向推進）']);
+    stats.push(['盟友存在時間', '約 26 秒（分支 28 秒、巨像 36 秒），時間到或波次結束即退場']);
     stats.push(['等級進階', 'Lv1 盾衛 → Lv2 劍士 → Lv3 聖騎士']);
-  } else if (d.soldierCount) stats.push(['士兵', d.soldierCount + ' 名']);
+  } else if (k === 'barracks') { stats.push(['英雄', '1 位（可插旗移動集結點）']); stats.push(['英雄大招', '每 4.5～6.5 秒自動施放']); }
+  else if (d.soldierCount) stats.push(['士兵', d.soldierCount + ' 名']);
   if (d.burnDur) stats.push(['燃燒', d.burnDmg + '/秒・' + d.burnDur + '秒']);
   if (d.charmDur) stats.push(['魅惑', d.charmDur + ' 秒']);
   if (d.auraRate) stats.push(['光環', '攻速+' + pct(d.auraRate) + ' 暴擊+' + pct(d.auraCrit)]);
@@ -335,7 +337,7 @@ function mobDetailHtml(kind) {
       + extraStats.map(([a, b]) => '<div class="cxStat"><span>' + esc(a) + '</span><b>' + esc(b) + '</b></div>').join('') + '</div>'
       + '<p class="cxMuted">血量會隨波數、難度與關卡提高；無盡模式每 5 波輪替地區怪物群，移動速度也會隨波數加快。</p>'
       + '<h3 class="cxSec">✨ 特性與技能</h3><ul class="cxSkills">' + skills.map((s) => '<li>' + esc(s) + '</li>').join('') + '</ul>'
-      + (m.flying ? '<p class="cxMuted">🚫 地刺、士兵塔與光環輔助塔無法攻擊飛行怪。</p>' : '');
+      + (m.flying ? '<p class="cxMuted">🚫 地刺與光環輔助塔無法攻擊飛行怪；英雄塔僅「貫空龍騎」分支可攻擊飛行怪。</p>' : '');
   }
   const b = BOSS_DEFS[kind];
   if (!b) return '';

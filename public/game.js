@@ -45,7 +45,7 @@ const sceneBiomeKey = (b) => (b === 'sky_islands' ? 'sky' : (b === 'plains' || b
 const sceneDt = (dt) => (Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0);
 function releaseLandmark(root) { if (!root) return; try { SceneLM.disposeLandmark(root); } catch (e) { if (root.parent) root.parent.remove(root); } }
 function releaseNature(root) { if (!root) return; try { SceneNat.disposeNature(root); } catch (e) { if (root.parent) root.parent.remove(root); } }
-import { soldierVisualKey, buildBarracksSoldierModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
+import { soldierVisualKey, buildBarracksSoldierModel, buildHeroModel, buildSummonerAllyModel, buildMinerTowerParts, buildSummonerTowerParts } from '/soldier-models.js';
 import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
 import { hasVoxelTurret, createVoxelTurretInstance, VOXEL_AIM_TYPES } from '/voxel-turrets.js';
 import { createVoxelVfxSystem, VFX_SUPPORTED_TYPES, setVfxLevel as setVoxelVfxLevel } from '/voxel-vfx.js';
@@ -2392,7 +2392,7 @@ function makeTower(t) {
     g.add(head);
     g.userData.summonerParts = sp;
   } else if (t.type === 'barracks') {
-    // 士兵塔：體素小堡壘 + 城垛 + 旗幟
+    // 英雄塔：體素小堡壘 + 城垛 + 旗幟
     const base = lambert(0x8d8f96);
     const b = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.35, 1.95), base); b.position.y = 0.18; b.castShadow = true; g.add(b);
     const wall = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.25, 1.55), lambert(0xb48a5a)); wall.position.y = 0.96; wall.castShadow = true; g.add(wall);
@@ -2795,6 +2795,8 @@ function syncTowers(list) {
     tv.warGod = !!t.warGod;
     tv.overclock = !!t.overclock;
     tv.mineTarget = t.mineTarget || null;
+    tv.rallyPos = t.rallyPos || null;
+    tv.rallyRange = t.rallyRange || 8.5;
     tv.mineBoosted = !!t.mineBoosted;
     tv.metaLv = Math.max(1, Math.floor(Number(t.metaLv) || 1));
     tv.personalTech = t.personalTech || null;
@@ -2830,6 +2832,108 @@ function syncTowers(list) {
   if (inspectTowerId) renderTowerInspector();
 }
 
+
+// ---------- 🚩 英雄塔集結點旗幟與插旗模式 ----------
+const rallyFlagViews = new Map();
+let rallyPlaceTowerId = null;
+let rallyRing = null;
+let rallyGhost = null;
+function makeRallyFlagMesh() {
+  const g = new THREE.Group();
+  const stone = new THREE.MeshLambertMaterial({ color: 0x64748b });
+  const gold = new THREE.MeshLambertMaterial({ color: 0xf6c945 });
+  const poleM = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+  const cloth = new THREE.MeshLambertMaterial({ color: 0x2563eb });
+  const cloth2 = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.62), stone); base.position.y = 0.07; base.castShadow = true;
+  const base2 = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.12, 0.40), gold); base2.position.y = 0.20;
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.9, 0.08), poleM); pole.position.y = 1.2; pole.castShadow = true;
+  const tip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), gold); tip.position.y = 2.22;
+  const flag = new THREE.Group(); flag.position.set(0.04, 1.95, 0);
+  const f1 = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.46, 0.05), cloth); f1.position.set(0.43, -0.23, 0);
+  const f2 = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.16, 0.06), cloth2); f2.position.set(0.36, -0.23, 0);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.05), cloth); tail.position.set(0.92, -0.34, 0);
+  flag.add(f1, f2, tail);
+  g.add(base, base2, pole, tip, flag);
+  g.userData.flag = flag;
+  scene.add(g);
+  return g;
+}
+function syncRallyFlags() {
+  const seen = new Set();
+  for (const tv of towerViews.values()) {
+    if (tv.type !== 'barracks' || !tv.rallyPos) continue;
+    seen.add(tv.id);
+    let f = rallyFlagViews.get(tv.id);
+    if (!f) { f = makeRallyFlagMesh(); rallyFlagViews.set(tv.id, f); }
+    f.position.set(tv.rallyPos.x, FLOOR_Y, tv.rallyPos.z);
+    const fl = f.userData.flag;
+    if (fl) fl.rotation.y = Math.sin(performance.now() * 0.003 + tv.id) * 0.25;
+  }
+  for (const [id, f] of rallyFlagViews) if (!seen.has(id)) { scene.remove(f); disposeObject3D(f); rallyFlagViews.delete(id); }
+}
+function rallyGroundPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  if (d.y >= -0.001) return null;
+  const t = (FLOOR_Y - o.y) / d.y;
+  if (t <= 0 || t > 200) return null;
+  return { x: o.x + d.x * t, z: o.z + d.z * t };
+}
+function beginRallyPlacement(towerId) {
+  const tv = towerViews.get(towerId);
+  if (!tv || tv.type !== 'barracks') return;
+  closeTowerInspector();
+  rallyPlaceTowerId = towerId;
+  if (!rallyRing) {
+    rallyRing = new THREE.Mesh(new THREE.RingGeometry(0.96, 1.0, 64), new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }));
+    rallyRing.rotation.x = -Math.PI / 2;
+    scene.add(rallyRing);
+  }
+  const rr = tv.rallyRange || 8.5;
+  rallyRing.scale.set(rr, rr, 1);
+  rallyRing.position.set(tv.group.position.x, FLOOR_Y + 0.06, tv.group.position.z);
+  rallyRing.visible = true;
+  if (!rallyGhost) {
+    rallyGhost = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    scene.add(rallyGhost);
+  }
+  rallyGhost.visible = false;
+  showToast('🚩 點擊範圍內地板設定英雄集結點（右鍵或 Esc 取消）', 3);
+}
+function cancelRallyPlacement(quiet) {
+  if (!rallyPlaceTowerId) return;
+  rallyPlaceTowerId = null;
+  if (rallyRing) rallyRing.visible = false;
+  if (rallyGhost) rallyGhost.visible = false;
+  if (!quiet) showToast('已取消移動集結點', 1);
+}
+canvas.addEventListener('mousemove', (e) => {
+  if (!rallyPlaceTowerId || !rallyGhost) return;
+  const pt = rallyGroundPoint(e);
+  const tv = towerViews.get(rallyPlaceTowerId);
+  if (!pt || !tv) { rallyGhost.visible = false; return; }
+  rallyGhost.position.set(pt.x, FLOOR_Y + 0.08, pt.z);
+  const ok = Math.hypot(pt.x - tv.group.position.x, pt.z - tv.group.position.z) <= (tv.rallyRange || 8.5) + 0.01;
+  rallyGhost.material.color.setHex(ok ? 0x38bdf8 : 0xef4444);
+  rallyGhost.visible = true;
+});
+canvas.addEventListener('mousedown', (e) => {
+  if (!rallyPlaceTowerId) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (e.button === 2) { cancelRallyPlacement(); return; }
+  if (e.button !== 0) return;
+  const tv = towerViews.get(rallyPlaceTowerId);
+  const pt = rallyGroundPoint(e);
+  if (!tv || !pt) return;
+  if (Math.hypot(pt.x - tv.group.position.x, pt.z - tv.group.position.z) > (tv.rallyRange || 8.5) + 0.01) { showToast('超出英雄塔集結範圍，請點金色圈內的地板', 2); return; }
+  send({ type: 'set_rally', towerId: rallyPlaceTowerId, x: +pt.x.toFixed(2), z: +pt.z.toFixed(2) });
+  cancelRallyPlacement(true);
+}, true);
+
 // ---------------- barracks soldiers & summoner allies ----------------
 const soldierViews = new Map();
 const soldierEvolveRings = [];
@@ -2859,14 +2963,23 @@ function updateSoldierEvolveRings(dt) {
   }
 }
 function makeSoldier(s) {
-  const built = s.kind === 'summoner' ? buildSummonerAllyModel(s) : buildBarracksSoldierModel(s);
+  const built = s.kind === 'summoner' ? buildSummonerAllyModel(s) : buildHeroModel(s);
   const g = built.group;
   // 血條
-  const bar = new THREE.Group(); bar.position.y = (s.tier === 'paladin' || s.branch === 'a') ? 1.72 : 1.58;
+  const bar = new THREE.Group(); bar.position.y = s.kind === 'summoner' ? ((s.tier === 'paladin' || s.branch === 'a') ? 1.72 : 1.58) : 2.75;
   const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.11), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
   const fill = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.07), new THREE.MeshBasicMaterial({ color: s.kind === 'summoner' ? 0xfacc15 : 0x38bdf8, side: THREE.DoubleSide }));
   fill.position.z = 0.005;
   bar.add(bg, fill);
+  let lifeFill = null;
+  if (s.kind === 'summoner' && !s.phantom && s.maxLife) {
+    // ⏳ 召喚盟友存在時間條（血條下方細條）
+    const lbg = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.06), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
+    lbg.position.y = -0.09;
+    lifeFill = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.035), new THREE.MeshBasicMaterial({ color: 0xa78bfa, side: THREE.DoubleSide }));
+    lifeFill.position.set(0, -0.09, 0.005);
+    bar.add(lbg, lifeFill);
+  }
   g.add(bar);
   if (s.golem) g.scale.setScalar(2.0);
   if (s.phantom) g.traverse((o) => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.color?.setHex(0xc084fc); o.material.transparent = true; o.material.opacity = 0.78; } });
@@ -2877,7 +2990,7 @@ function makeSoldier(s) {
     id: s.id, kind: s.kind || 'barracks', tier: s.tier || null, branch: s.branch || null, level: s.level || 1, towerId: s.towerId,
     visualKey: soldierVisualKey(s),
     group: g, target: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw || 0,
-    bar, fill, swordArm: built.swordArm, offArm: built.offArm, legL: built.legL, legR: built.legR, auraRing: built.auraRing,
+    bar, fill, lifeFill, cape: built.cape || null, swordArm: built.swordArm, offArm: built.offArm, legL: built.legL, legR: built.legR, auraRing: built.auraRing,
     swing: 0, bob: Math.random() * 6,
   };
 }
@@ -2958,7 +3071,7 @@ function syncSoldiers(list) {
       sv = makeSoldier(s);
       soldierViews.set(s.id, sv);
     } else if (sv.visualKey !== nextKey) {
-      // ⭐ 士兵塔升級／選分支瞬間原地換裝煥新＋播放升級光環！
+      // ⭐ 英雄塔升級／選分支瞬間原地換裝煥新＋播放升級光環！
       const prevPos = sv.group.position.clone();
       const prevYaw = sv.group.rotation.y;
       scene.remove(sv.group);
@@ -2976,6 +3089,12 @@ function syncSoldiers(list) {
     sv.fill.position.x = -(1 - ratio) * 0.37;
     const baseCol = s.kind === 'summoner' ? (s.tier === 'paladin' ? 0xfde047 : 0x38bdf8) : (s.branch === 'b' ? 0xfb7185 : s.branch === 'a' ? 0x60a5fa : 0x38bdf8);
     sv.fill.material.color.setHex(ratio > 0.5 ? baseCol : ratio > 0.25 ? 0xfacc15 : 0xef4444);
+    sv.hpNow = s.hp; sv.hpMax = s.maxHp; sv.skillCdNow = s.skillCd;
+    if (sv.lifeFill && s.maxLife) {
+      const lr = Math.max(0, Math.min(1, (s.lifeLeft ?? s.maxLife) / s.maxLife));
+      sv.lifeFill.scale.x = Math.max(0.001, lr);
+      sv.lifeFill.position.x = -(1 - lr) * 0.37;
+    }
   }
   for (const [id, sv] of soldierViews) if (!seen.has(id)) { scene.remove(sv.group); disposeObject3D(sv.group); soldierViews.delete(id); }
 }
@@ -6833,6 +6952,9 @@ function handle(m) {
       break;
     }
     case 'tower_target_rejected': showMsg(m.reason); break;
+    case 'rally_rejected': showToast('🚩 ' + m.reason, 2); break;
+    case 'tower_rally_updated': if (m.towers) syncTowers(m.towers); if (m.soldiers) syncSoldiers(m.soldiers); syncRallyFlags(); showToast('🚩 英雄集結點已移動', 3); break;
+    case 'hero_skill': { if (m.x !== undefined) { spawnSoldierEvolveRing(m.x, FLOOR_Y, m.z, m.skill === 'd' ? 0xf97316 : m.skill === 'a' ? 0xfde047 : m.skill === 'c' ? 0xa78bfa : m.skill === 'b' ? 0x67e8f9 : 0xfacc15); burst(m.x, (m.y || FLOOR_Y) + 0.8, m.z, m.skill === 'd' ? 0xfb923c : 0xfde047, 8, 3.2); } break; }
     case 'tower_move_rejected': {
       if (m.reason) showMsg(m.reason);
       break;
@@ -7359,7 +7481,7 @@ function handleTowerShot(m) {
   tracer(from, m.to, 0xffee58, 0.08, 0.08);
   burst(from.x, from.y, from.z, 0xffd54f, 2, 1.6);
 }
-const _barracksVfxLast = new Map(); // 同一座士兵塔短時間內多名士兵連擊時節流門前集結特效
+const _barracksVfxLast = new Map(); // 同一座英雄塔短時間內多名士兵連擊時節流門前集結特效
 function handleSoldierHit(m) {
   const sv = soldierViews.get(m.soldierId);
   if (sv) sv.swing = 1.0;
@@ -8625,9 +8747,9 @@ function renderLobbyGearPane() {
   const st = computeTowerCombatStats(selectedGearTower, 1, eqGears, myTowerTech);
   const rows = selectedGearTower === 'barracks'
     ? [
-        ['士兵數量', st.soldierCount + ' 名'],
-        ['士兵血量', st.soldierHp],
-        ['士兵傷害', st.soldierDmg],
+        ['英雄', '1 位'],
+        ['英雄血量', st.soldierHp],
+        ['英雄傷害', st.soldierDmg],
         ['攻速', (1 / st.soldierAtkCd).toFixed(2) + '/秒'],
       ]
     : [
@@ -9582,8 +9704,10 @@ function tick() {
         sv.offArm.rotation.x = sv.swing > 0 ? -Math.sin(Math.min(1, sv.swing * 1.25) * Math.PI) * 1.15 : 0;
       }
       if (sv.auraRing) sv.auraRing.rotation.z += dt * 1.6;
+      if (sv.cape) { sv.bob += moved ? 0 : dt * 2.2; sv.cape.rotation.x = 0.06 + Math.sin(sv.bob * 0.7) * 0.07 + (moved ? 0.16 : 0); }
       sv.bar.quaternion.copy(camera.quaternion);
     }
+    syncRallyFlags();
     updateSoldierEvolveRings(dt);
     updateBossFx(dt);
     for (const mv of mobViews.values()) {
@@ -10035,9 +10159,9 @@ function renderTowerInspector() {
       ]
     : tv.type === 'barracks'
     ? [
-        ['士兵數量', stM.soldierCount + ' 名'],
-        ['士兵血量', stM.soldierHp],
-        ['士兵傷害', stM.soldierDmg],
+        ['英雄', '1 位（可插旗移動集結點）'],
+        ['英雄血量', (() => { const hs = [...soldierViews.values()].find((sv) => sv.kind !== 'summoner' && sv.towerId === tv.id); return hs ? (hs.hpNow + ' / ' + hs.hpMax + (hs.skillCdNow !== undefined ? '　大招 ' + (hs.skillCdNow > 0 ? hs.skillCdNow.toFixed(1) + 's' : '就緒') : '')) : '重生中'; })()],
+        ['英雄傷害', stM.soldierDmg],
         ['攻擊速度', (1 / stM.soldierAtkCd).toFixed(2) + '/秒'],
         ['暴擊率 / 暴傷', Math.round(stM.critChance * 100) + '% / ×' + stM.critMult],
         ['近戰反傷', Math.round(stM.thornsPct * 100) + '%'],
@@ -10091,7 +10215,7 @@ function renderTowerInspector() {
       : tv.type === 'summoner'
       ? ['盟友血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '盟友傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
       : tv.type === 'barracks'
-      ? ['士兵血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '士兵傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
+      ? ['英雄血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '英雄傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
       : ['傷害 ' + stM.damage + '→' + nextStM.damage, '攻速 ' + stM.aps + '→' + nextStM.aps + '/秒', '射程 ' + (stM.globalRange ? '全圖' : stM.range + '→' + nextStM.range)];
     upSub = '使用強化鎚 ×1（持有 ×' + hc + '） · ' + previews.join(' · ');
   }
@@ -10235,6 +10359,7 @@ function renderTowerInspector() {
     })()
     + '</div>'
     + '<div class="tiFoot"><div class="tiActions">'
+    + (tv.type === 'barracks' ? '<button type="button" class="tiUpgradeBtn tiRallyBtn" data-ti="rally"' + (tv.ownerId === me.id || (gs.hostId != null && gs.hostId === me.id) ? '' : ' disabled') + '>🚩 移動集結點<small>點擊後在金色範圍圈內點地板插旗，英雄會前往新集結點</small></button>' : '')
     + (branchLocked
       ? '<button type="button" class="tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" aria-disabled="true">🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支<small>' + esc(upSub) + '</small></button>'
       : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>')
@@ -10255,6 +10380,7 @@ if (inspectorEl) {
     const b = e.target.closest('button[data-ti]');
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
+    else if (b.dataset.ti === 'rally') beginRallyPlacement(inspectTowerId);
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
     else if (b.dataset.ti === 'upgrade_multi') send({ type: 'upgrade_tower_multi', towerId: inspectTowerId });
     else if (b.dataset.ti === 'upgrade_locked') {
@@ -10655,6 +10781,7 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
+  if (rallyPlaceTowerId) { cancelRallyPlacement(); escJustClosedInv = performance.now(); return; }
   if (seedPanelOpen) { closeSeedPanel(); escJustClosedInv = performance.now(); return; }
   if (!$('harvestModal').classList.contains('hidden')) { hideHarvestModal(); escJustClosedInv = performance.now(); return; }
   if (classMetaOverlayOpen()) { closeClassMetaOverlay(); escJustClosedInv = performance.now(); return; }
@@ -11433,7 +11560,7 @@ const STAGE_MAP_POS = { plains: [11, 70], canyon: [23, 25], tundra: [33, 82], ru
 // 島嶼尺寸與微浮動節奏略作變化（[縮放, 浮動秒數, 延遲秒數]）
 const STAGE_MAP_FLOAT = { plains: [1.06, 4.6, 0], canyon: [0.94, 5.4, 1.1], tundra: [1.0, 4.9, 0.6], ruins: [1.02, 5.8, 1.8], hell: [1.05, 4.3, 2.3], storm: [0.96, 5.1, 0.3], graveyard: [0.93, 5.6, 1.5], sky_islands: [1.0, 4.7, 2.7], boss_rush: [1.04, 6.2, 0.9], endless: [1.04, 6.6, 2.1] };
 // 主打掉落精簡標籤（完整說明仍在關卡詳情抽屜）
-const DROP_SHORT_NAMES = { mg: '機槍', barracks: '士兵', spikes: '地刺', ice: '寒冰', aura: '光環', cannon: '加農砲', flamethrower: '噴火槍', sky_cannon: '天空砲', charm: '迷惑', sniper: '狙擊', tesla: '雷電', miner: '挖礦', summoner: '召喚' };
+const DROP_SHORT_NAMES = { mg: '機槍', barracks: '英雄', spikes: '地刺', ice: '寒冰', aura: '光環', cannon: '加農砲', flamethrower: '噴火槍', sky_cannon: '天空砲', charm: '迷惑', sniper: '狙擊', tesla: '雷電', miner: '挖礦', summoner: '召喚' };
 function featuredDropShort(id) {
   const st = STAGES[id];
   if (!st || !Array.isArray(st.featuredTowers) || !st.featuredTowers.length) return '';
@@ -11547,7 +11674,7 @@ function stageIslandSvg(id) {
   return '<svg viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + (STAGE_ISLAND_SVG[id] || STAGE_ISLAND_SVG.plains)() + '</svg>';
 }
 const STAGE_GUIDE = {
-  plains: { quick: '精良～稀有', tips: ['新手友善的均衡關卡：怪物血量與速度為基準，共 10 波。', '路線單純，適合熟悉鋪路、架塔與升級節奏。', '經濟穩定後優先把主力塔升到 Lv5 選擇分支。'], towers: ['機槍塔', '加農砲', '士兵塔', '寒冰塔'] },
+  plains: { quick: '精良～稀有', tips: ['新手友善的均衡關卡：怪物血量與速度為基準，共 10 波。', '路線單純，適合熟悉鋪路、架塔與升級節奏。', '經濟穩定後優先把主力塔升到 Lv5 選擇分支。'], towers: ['機槍塔', '加農砲', '英雄塔', '寒冰塔'] },
   tundra: { quick: '稀有～史詩', tips: ['地形血量 ×1.65、移速 ×1.15，共 15 波，冰霜敵人更耐打。', '怪物跑得比較快，建議用寒冰塔或地刺減速爭取輸出時間。', '關底 Boss「極寒巨像」，記得保留金幣升級主力塔。'], towers: ['寒冰塔', '機槍塔', '地刺', '狙擊雷射塔'] },
   hell: { quick: '史詩～傳說', tips: ['超高血量重甲火焰與黑曜系敵人，地形血量 ×3.2、額外護甲 18%，共 20 波。', '第 10 波起開放第二面怪物島，需要同時防守兩個方向。', '關底 Boss「煉獄魔王」，建議準備範圍傷害與高階裝備。'], towers: ['加農砲', '噴火槍', '磁暴雷電塔', '狙擊雷射塔'] },
   sky_islands: { quick: '稀有～史詩', tips: ['飛行怪會無視迷宮直接飛向水晶，地面迷宮擋不住牠們。', '騎乘坐騎進行空戰傷害 +30%；天空砲對飛行怪 +35%，並擁有全圖射程。', '共 12 波，關底 Boss「蒼穹暴風領主」。'], towers: ['天空砲', '狙擊雷射塔', '磁暴雷電塔', '機槍塔'] },

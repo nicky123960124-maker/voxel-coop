@@ -425,7 +425,7 @@
       fm({ f: 740 * k, ratio: 1.41, index: 2.4, indexEnd: 0.1, t, dur: 0.16, vol: 0.2, out: v });
       sub({ t, f: 160, f2: 90, dur: 0.08, vol: 0.18, body: false, out: v });
     },
-    barracks(v, t, o, k) { // 士兵塔：軍鼓式電子擊
+    barracks(v, t, o, k) { // 英雄塔：軍鼓式電子擊
       nz({ t, dur: 0.08, vol: 0.24, freq: 1800, freq2: 500, q: 1, out: v });
       sub({ t, f: 200, f2: 90, dur: 0.14, vol: 0.34, out: v });
       pluck({ f: penta(2) * k, t: t + 0.02, dur: 0.1, vol: 0.1, out: v });
@@ -435,7 +435,7 @@
       fm({ f: 900 * k, f2: 260, ratio: 3.5, index: 1.6, indexEnd: 0.1, t, dur: 0.08, vol: 0.18, out: v });
     },
   };
-  const TOWER_LABEL = { mg: '機槍塔', bow: '弓箭塔（預設物理）', ice: '寒冰塔', cannon: '加農砲', flamethrower: '噴火槍', tesla: '磁暴雷電塔', sniper: '狙擊雷射塔', sky_cannon: '天空砲（鎖定）', charm: '迷惑塔', aura: '光環輔助塔', summoner: '召喚塔', miner: '挖礦塔', barracks: '士兵塔', spikes: '地刺' };
+  const TOWER_LABEL = { mg: '機槍塔', bow: '弓箭塔（預設物理）', ice: '寒冰塔', cannon: '加農砲', flamethrower: '噴火槍', tesla: '磁暴雷電塔', sniper: '狙擊雷射塔', sky_cannon: '天空砲（鎖定）', charm: '迷惑塔', aura: '光環輔助塔', summoner: '召喚塔', miner: '挖礦塔', barracks: '英雄塔', spikes: '地刺' };
   function towerCat(tt) { return TOWER_FN[tt] ? tt : 'bow'; }
   def('towerShot', { gap: 0, max: 99, jitter: 0.045, dur: 0.3, label: '防禦塔開火', cat: '防禦塔', fn(v, t, o, k) {
     const c = towerCat(o && o.towerType);

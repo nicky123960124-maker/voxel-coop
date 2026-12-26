@@ -74,7 +74,7 @@ export const TOWER_DEFS = {
   mg: { key: 'mg', name: '機槍塔', icon: 'turret', cost: 100, range: 9, cooldown: 0.3, damage: 6, desc: '高速單體連射，穩定壓制小怪' },
   ice: { key: 'ice', name: '寒冰塔', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 5.5, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間；被寒冰減速或凍結的敵人受到所有傷害 +25%' },
   cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 32, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
-  barracks: { key: 'barracks', name: '士兵塔', icon: 'barracks', cost: 150, range: 6.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 2, desc: '士兵固定駐守在旁邊一格陸地擋怪，敵人要先打倒士兵才能通過（Lv5 起 3 名）' },
+  barracks: { key: 'barracks', name: '英雄塔', icon: 'barracks', cost: 150, range: 8.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 1, desc: '召喚 1 位強力英雄駐守集結點：可自由插旗移動集結點（射程 8.5 格內），英雄會主動迎擊集結點周圍的地面怪並同時攔截最多 3 隻；每 6 秒施放「英勇重斬」（2.6 格 1.8× 範圍傷害＋短暫減速）；陣亡後於集結點重生' },
   spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
   sniper: { key: 'sniper', name: '狙擊雷射塔', icon: 'sniperTower', cost: 240, range: 15, cooldown: 2.2, damage: 70, critChance: 0.3, critDmg: 0.5, bossBonus: 0.25, desc: '超長射程高傷穿透雷射，優先瞄準最高血量的敵人，天生 30% 暴擊，對 Boss 額外 +25% 傷害（通關平原解鎖）' },
   aura: { key: 'aura', name: '光環輔助塔', icon: 'auraTower', cost: 220, range: 5.5, cooldown: 1.0, damage: 0, support: true, auraRate: 0.22, auraCrit: 0.10, auraCritDmg: 0.25, desc: '不直接攻擊，為半徑內友方防禦塔提升攻速、暴擊率與暴擊傷害（多座疊加遞減；通關冰原解鎖）' },
@@ -83,7 +83,7 @@ export const TOWER_DEFS = {
   flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
   charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）；被魅惑的敵人每秒流失 6% 最大生命，魅惑結束後 6 秒內免疫魅惑' },
   miner: { key: 'miner', name: '挖礦塔', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 0, damage: 0, support: true, waveSettle: true, mineGold: 45, oreBoostMult: 2.0, oreRadius: 6.0, oreFloorChance: 0.50, desc: '每波戰鬥結束時固定結算發放局內金幣；射程內鎖定發光金礦石時產金 ×2 並高機率附贈地板建材' },
-  summoner: { key: 'summoner', name: '召喚塔', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
+  summoner: { key: 'summoner', name: '召喚塔', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；盟友有存在時間限制（約 26 秒，巨像 36 秒），時間到會消失，波次結束也會退場，形成源源不絕的出兵節奏；怪物對盟友的反擊傷害會隨波次增強；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
 };
 export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm', 'miner', 'summoner'];
 export const LOADOUT_SIZE = 3; // 11 選 3：一次帶 3 座防禦塔上陣
@@ -448,10 +448,10 @@ export const GEAR_TEMPLATES = {
   cannon_howitzer: { id: 'cannon_howitzer', trait: 'cannon_knock', towerType: 'cannon', name: '重型榴彈管', icon: '💥', desc: '【加農砲專屬】加大爆炸半徑 +0.75 格、傷害 +16%（配合三件套放大二次彈跳爆破）；玩法：爆炸將普通敵人沿路徑往後震退 0.35 格', dmgPct: 0.16, splashBonus: 0.75 },
   cannon_thermite: { id: 'cannon_thermite', trait: 'cannon_burn', towerType: 'cannon', name: '鋁熱彈頭', icon: '🔥', desc: '【加農砲專屬】高溫破甲，傷害 +10%、對殘血／Boss 處決 +22%；玩法：爆炸範圍內敵人被點燃，2.5 秒內每秒受到砲彈 12% 的燃燒傷害', dmgPct: 0.10, execBonus: 0.22 },
   cannon_autoloader: { id: 'cannon_autoloader', trait: 'cannon_double', towerType: 'cannon', name: '自動裝彈機', icon: '⚙️', desc: '【加農砲專屬】攻速 +14%、20% 機率散射額外彈片分裂彈（65%傷）；玩法：每第 3 發追加一次副爆炸（45% 傷害）', ratePct: 0.14, splitChance: 0.20, splitDmgRatio: 0.65 },
-  // 4. 士兵塔（三件套 A：士兵正面攔截地面怪物，讓怪物停下來攻擊士兵）
-  barracks_shield: { id: 'barracks_shield', trait: 'bar_guard', towerType: 'barracks', name: '聖盾徽章', icon: '🛡️', desc: '【士兵塔專屬】士兵血量 +38%、受到近戰攻擊反彈 35% 傷害（湊齊三件套：士兵可擋住怪物對打）；玩法：士兵受到的傷害 -20%', soldierHpPct: 0.38, thornsPct: 0.35 },
-  barracks_warhorn: { id: 'barracks_warhorn', trait: 'bar_cleave', towerType: 'barracks', name: '衝鋒號角', icon: '📯', desc: '【士兵塔專屬】士兵攻速 +16%、18% 機率順劈連鎖鄰近敵人；玩法：士兵攻擊時順劈 2.2 格內另一名敵人（50% 傷害）', ratePct: 0.16, chainChance: 0.18, chainTargets: 2, chainDmgRatio: 0.55 },
-  barracks_banner: { id: 'barracks_banner', trait: 'bar_rally', towerType: 'barracks', name: '皇家戰旗', icon: '🚩', desc: '【士兵塔專屬】士兵血量 +24%、反傷 15%、擊殺額外 +4G；玩法：士兵陣亡後重生時間 -30%', soldierHpPct: 0.24, thornsPct: 0.15, killGold: 4 },
+  // 4. 英雄塔（三件套 A：士兵正面攔截地面怪物，讓怪物停下來攻擊士兵）
+  barracks_shield: { id: 'barracks_shield', trait: 'bar_guard', towerType: 'barracks', name: '聖盾徽章', icon: '🛡️', desc: '【英雄塔專屬】士兵血量 +38%、受到近戰攻擊反彈 35% 傷害（湊齊三件套：士兵可擋住怪物對打）；玩法：士兵受到的傷害 -20%', soldierHpPct: 0.38, thornsPct: 0.35 },
+  barracks_warhorn: { id: 'barracks_warhorn', trait: 'bar_cleave', towerType: 'barracks', name: '衝鋒號角', icon: '📯', desc: '【英雄塔專屬】士兵攻速 +16%、18% 機率順劈連鎖鄰近敵人；玩法：士兵攻擊時順劈 2.2 格內另一名敵人（50% 傷害）', ratePct: 0.16, chainChance: 0.18, chainTargets: 2, chainDmgRatio: 0.55 },
+  barracks_banner: { id: 'barracks_banner', trait: 'bar_rally', towerType: 'barracks', name: '皇家戰旗', icon: '🚩', desc: '【英雄塔專屬】士兵血量 +24%、反傷 15%、擊殺額外 +4G；玩法：士兵陣亡後重生時間 -30%', soldierHpPct: 0.24, thornsPct: 0.15, killGold: 4 },
   // 5. 地刺（三件套 A：踩到地刺的敵人被定身，後方敵人全擠在地刺上）
   spikes_barbs: { id: 'spikes_barbs', trait: 'spike_bleed', towerType: 'spikes', name: '倒鉤毒刺', icon: '🗡️', desc: '【地刺專屬】16% 機率短暫勾住凍結敵人 1.1 秒、暴擊率 +10%（湊齊三件套：必觸發定身聚怪）；玩法：被刺中的敵人流血 3 秒（每秒地刺 20% 傷害）', critChance: 0.10, freezeChance: 0.16, freezeDur: 1.1 },
   spikes_spring: { id: 'spikes_spring', trait: 'spike_bounce', towerType: 'spikes', name: '彈簧機構', icon: '🌀', desc: '【地刺專屬】觸發頻率 +16%、範圍 +10%、20% 機率額外二次連刺；玩法：刺中的敵人被彈開，傷害彈跳到 3 格內另一名敵人（50%）', ratePct: 0.16, rangePct: 0.10, splitChance: 0.20, splitDmgRatio: 0.70 },
@@ -487,8 +487,8 @@ export const GEAR_TEMPLATES = {
   ice_icicle: { id: 'ice_icicle', trait: 'ice_execute', towerType: 'ice', name: '霜矛凝結器', icon: '🗡️', desc: '【寒冰塔專屬】玩法：對減速或凍結中的殘血目標（<40% HP）追加 45% 冰矛斬殺傷害（傷害 +8%）', dmgPct: 0.08 },
   cannon_shrapnel: { id: 'cannon_shrapnel', trait: 'cannon_shrapnel', towerType: 'cannon', name: '破片霰彈艙', icon: '🧨', desc: '【加農砲專屬】玩法：爆炸向外飛散 3 枚破片，擊中 4.5 格內敵人造成 35% 傷害（爆炸半徑 +0.3 格）', splashBonus: 0.30 },
   cannon_gravity: { id: 'cannon_gravity', trait: 'cannon_pull', towerType: 'cannon', name: '引力震盪彈', icon: '🌀', desc: '【加農砲專屬】玩法：砲彈落地將半徑 3 格內普通敵人往爆心拉近 0.4 格聚怪（傷害 +6%）', dmgPct: 0.06 },
-  barracks_vanguard: { id: 'barracks_vanguard', trait: 'bar_lifesteal', towerType: 'barracks', name: '吸血聖劍', icon: '⚔️', desc: '【士兵塔專屬】玩法：士兵每次近戰攻擊回復自身 10% 最大生命（傷害 +10%）', dmgPct: 0.10 },
-  barracks_fortress: { id: 'barracks_fortress', trait: 'bar_shockwave', towerType: 'barracks', name: '震地戰靴', icon: '🥾', desc: '【士兵塔專屬】玩法：士兵每第 4 次攻擊震擊周圍 2.5 格敵人並減速 1.2 秒（士兵血量 +18%）', soldierHpPct: 0.18 },
+  barracks_vanguard: { id: 'barracks_vanguard', trait: 'bar_lifesteal', towerType: 'barracks', name: '吸血聖劍', icon: '⚔️', desc: '【英雄塔專屬】玩法：士兵每次近戰攻擊回復自身 10% 最大生命（傷害 +10%）', dmgPct: 0.10 },
+  barracks_fortress: { id: 'barracks_fortress', trait: 'bar_shockwave', towerType: 'barracks', name: '震地戰靴', icon: '🥾', desc: '【英雄塔專屬】玩法：士兵每第 4 次攻擊震擊周圍 2.5 格敵人並減速 1.2 秒（士兵血量 +18%）', soldierHpPct: 0.18 },
   spikes_venom: { id: 'spikes_venom', trait: 'spike_corrode', towerType: 'spikes', name: '腐蝕毒液槽', icon: '🧪', desc: '【地刺專屬】玩法：被刺中的敵人護甲腐蝕 3.5 秒，受到所有塔傷害 +14%（傷害 +6%）', dmgPct: 0.06 },
   spikes_tesla_pad: { id: 'spikes_tesla_pad', trait: 'spike_shock', towerType: 'spikes', name: '高壓感應板', icon: '⚡', desc: '【地刺專屬】玩法：同時刺中 2 名以上敵人時釋放電弧，額外造成 40% 範圍傷害（觸發頻率 +8%）', ratePct: 0.08 },
   sniper_ricochet: { id: 'sniper_ricochet', trait: 'sniper_bounce', towerType: 'sniper', name: '折射鏡片', icon: '💎', desc: '【狙擊雷射塔專屬】玩法：雷射擊殺目標後折射到 7 格內血量最高的敵人（70% 傷害）（射程 +6%）', rangePct: 0.06 },
@@ -949,9 +949,10 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
   const tierHpMult = allyTier === 'paladin' ? 1.45 : allyTier === 'blademaster' ? 1.15 : 1.0;
   const tierDmgMult = allyTier === 'paladin' ? 1.50 : allyTier === 'blademaster' ? 1.30 : 1.0;
   const tierAtkCdMult = allyTier === 'blademaster' ? 0.78 : allyTier === 'paladin' ? 0.92 : 1.0;
-  let soldierCount = towerType === 'barracks' ? (lv >= 5 ? 3 : (def.soldierCount || 2)) : towerType === 'summoner' ? (def.soldierCount || 3) : 0;
-  let soldierHp = (towerType === 'barracks' || towerType === 'summoner') ? Math.max(10, Math.round((def.soldierHp || 70) * lm.dmg * tierHpMult * (1 + soldierHpPct))) : 0;
-  let soldierDmg = towerType === 'barracks' ? damage : towerType === 'summoner' ? Math.max(1, Math.round(damage * tierDmgMult)) : 0;
+  let soldierCount = towerType === 'barracks' ? 1 : towerType === 'summoner' ? (def.soldierCount || 3) : 0;
+  // 🦸 英雄塔：單一英雄整合舊版 2～4 名士兵的戰力（血量約舊單兵 2.9 倍、攻擊約 3.5 倍）
+  let soldierHp = (towerType === 'barracks' || towerType === 'summoner') ? Math.max(10, Math.round((def.soldierHp || 70) * lm.dmg * tierHpMult * (1 + soldierHpPct) * (towerType === 'barracks' ? 2.9 : 1))) : 0;
+  let soldierDmg = towerType === 'barracks' ? Math.max(1, Math.round(damage * 3.5)) : towerType === 'summoner' ? Math.max(1, Math.round(damage * tierDmgMult)) : 0;
   let soldierAtkCd = (towerType === 'barracks' || towerType === 'summoner') ? Math.max(0.24, +(((def.soldierAtkCd || 0.85) * tierAtkCdMult) / Math.min(2.6, totalRate)).toFixed(3)) : 0;
   let mineGold = towerType === 'miner' ? Math.max(4, Math.round((def.mineGold || 14) * lm.dmg * (1 + dmgPct) * (1 + techDmg))) : 0;
   let oreRadius = towerType === 'miner' ? +(def.oreRadius || 6.0) : 0;
@@ -1029,8 +1030,9 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
       soldierHp = Math.round(soldierHp * 1.45);
       thornsPct = +(thornsPct + 0.30).toFixed(3);
     } else if (towerType === 'barracks' && activeBranch === 'b') {
-      soldierCount += 1;
-      soldierAtkCd = Math.max(0.22, +(soldierAtkCd * 0.88).toFixed(3));
+      // 狂風劍聖：高攻速高暴擊
+      soldierAtkCd = Math.max(0.20, +(soldierAtkCd * 0.72).toFixed(3));
+      critChance = Math.min(0.95, critChance + 0.18);
     } else if (towerType === 'barracks' && activeBranch === 'c') {
       // 投矛獵兵：4.5 格遠程破甲投矛（可對空）
       soldierDmg = Math.round(soldierDmg * 1.12);
@@ -1945,7 +1947,7 @@ export const GEAR_SYNERGIES = {
   storm_chain: { id: 'storm_chain', icon: '⚡', name: '風暴連鎖', need: ['split_prism', 'chain_coil'], desc: '連鎖閃電彈跳次數 +2，且分裂彈命中也能觸發連鎖閃電' },
   bounty_hunter: { id: 'bounty_hunter', icon: '💰', name: '賞金獵人', need: ['greed_gear', 'exec_chip'], desc: '擊殺 Boss 額外 +40G，且該塔總傷害 +18%' },
   heavy_overclock: { id: 'heavy_overclock', icon: '🔥', name: '重裝超頻', need: ['heavy_barrel', 'overclock_cap'], desc: '攻速 +20%、射程 +1.5 格，暴擊時對周圍小範圍造成爆震濺射' },
-  iron_legion: { id: 'iron_legion', icon: '🛡️', name: '鋼鐵軍團', need: ['legion_banner'], needAny: ['heavy_barrel', 'frost_core'], desc: '士兵塔：士兵血量 +35% 且攻擊附帶順劈與減速；其他塔：總傷害 +22%；光環塔：光環增益 +10%' },
+  iron_legion: { id: 'iron_legion', icon: '🛡️', name: '鋼鐵軍團', need: ['legion_banner'], needAny: ['heavy_barrel', 'frost_core'], desc: '英雄塔：士兵血量 +35% 且攻擊附帶順劈與減速；其他塔：總傷害 +22%；光環塔：光環增益 +10%' },
   same_origin: { id: 'same_origin', icon: '🌟', name: '同源共鳴', need: [], desc: '2 件相同模板：裝備基礎數值 ×1.15；3 件相同模板：×1.35' },
 };
 export const GEAR_SYNERGY_IDS = Object.keys(GEAR_SYNERGIES);
@@ -2268,10 +2270,10 @@ export const TOWER_BRANCHES = {
     d: { id: 'd', name: '推推炮', shortName: '推推', icon: '🌊', color: '#ef4444', slotColor: '#ef4444', tag: '路徑擊退', desc: '射出重砲，單發傷害 +22%、冷卻 +12%，命中後將該目標與後方路徑上最多 4 名敵人沿路徑向後推回一段距離（Boss 免疫位移，同一隻怪 3 秒內不會再次被推）' },
   },
   barracks: {
-    a: { id: 'a', name: '鐵壁盾衛', shortName: '盾衛', icon: '🛡️', color: '#fbbf24', slotColor: '#fbbf24', tag: '反傷主坦', desc: '士兵最大血量 +45%，受擊反彈 30% 傷害並使攻擊者緩速 1.2 秒，穩固前線' },
-    b: { id: 'b', name: '精銳劍陣', shortName: '劍陣', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '四兵橫掃', desc: '士兵上限 +1、攻速 +12%，每第 3 刀發動 1.6× 範圍橫掃斬擊' },
-    c: { id: 'c', name: '投矛獵兵', shortName: '投矛', icon: '🔱', color: '#a855f7', slotColor: '#a855f7', tag: '遠程對空', desc: '無怪貼身時向 4.5 格內（含飛行怪）投擲破甲長矛，兼具近戰阻擋與防空火力' },
-    d: { id: 'd', name: '狂戰死士', shortName: '死士', icon: '🔥', color: '#ef4444', slotColor: '#ef4444', tag: '烈焰自爆', desc: '士兵傷害 +22%、攻速 +15%、血量 -18%、重生時間減半，陣亡時原地引爆烈焰震波：2.8 格內敵人受到士兵傷害 2.2 倍的範圍傷害並暈眩 0.9 秒（暈眩為強緩速，Boss 改為短暫強減速）' },
+    a: { id: 'a', name: '鐵壁聖騎', shortName: '聖騎', icon: '🛡️', color: '#fbbf24', slotColor: '#fbbf24', tag: '嘲諷主坦', desc: '英雄血量 +45%，同時攔截最多 5 隻地面怪，受擊反彈 30% 傷害並使攻擊者緩速 1.2 秒；每 6.5 秒施放「聖盾嘲諷」：強制 4.0 格內地面怪停下轉火英雄，英雄獲得 3 秒減傷護盾並反傷、減速敵人' },
+    b: { id: 'b', name: '狂風劍聖', shortName: '劍聖', icon: '⚔️', color: '#38bdf8', slotColor: '#38bdf8', tag: '高速暴擊', desc: '英雄攻速 +28%、暴擊率 +18%，每第 3 刀發動 1.6× 範圍橫掃斬擊；每 4.5 秒施放「旋風斬」：對周圍 3.0 格所有敵人造成 2.4× 爆發群傷' },
+    c: { id: 'c', name: '貫空龍騎', shortName: '龍騎', icon: '🔱', color: '#a855f7', slotColor: '#a855f7', tag: '投矛對空', desc: '英雄可攻擊地面與飛行怪：以 5.8 格射程投擲破甲長矛；每 5.5 秒施放「雷霆貫穿槍」：對目標與周圍 3.2 格敵人（含飛行怪）造成 2.2× 雷霆傷害並破甲 4 秒' },
+    d: { id: 'd', name: '炎魔狂戰', shortName: '狂戰', icon: '🔥', color: '#ef4444', slotColor: '#ef4444', tag: '烈焰自爆', desc: '英雄傷害 +22%、攻速 +15%、血量 -18%、重生時間減半，血量越低攻速與傷害越高（最高 +45%）；每 5 秒施放「烈焰重劈」（2.1× 範圍灼燒），陣亡時原地引爆烈焰震波：2.8 格內敵人受到英雄傷害 2.8 倍的範圍傷害並暈眩 0.9 秒（Boss 改為短暫強減速）' },
   },
   spikes: {
     a: { id: 'a', name: '倒鉤血刺', shortName: '血刺', icon: '🩸', color: '#fbbf24', slotColor: '#fbbf24', tag: '疊層流血', desc: '刺中敵人疊加最多 3 層流血（持續扣血，對 Boss 設單次上限）並附加 1.5 秒減速' },
@@ -2343,8 +2345,8 @@ export const TOWER_BRANCH_MILESTONES = {
     d: { stat: 'kills', target: 400, label: '加農砲累計擊殺 400 名敵人' },
   },
   barracks: {
-    c: { stat: 'damage', target: 25000, altStat: 'builds', altTarget: 10, label: '士兵塔累計承傷／攻擊 25,000（或建造 10 次）' },
-    d: { stat: 'kills', target: 250, label: '士兵塔累計重生／擊殺 250 次' },
+    c: { stat: 'damage', target: 25000, altStat: 'builds', altTarget: 10, label: '英雄塔累計承傷／攻擊 25,000（或建造 10 次）' },
+    d: { stat: 'kills', target: 250, label: '英雄塔累計重生／擊殺 250 次' },
   },
   spikes: {
     c: { stat: 'hits', target: 350, label: '地刺累計刺傷 350 次' },
@@ -2556,7 +2558,7 @@ export const TOWER_COMBOS = [
     icon: '🛡️⚔️',
     color: '#60a5fa',
     towers: ['summoner', 'barracks'],
-    desc: '召喚塔盟友前線主動逆推攔截、士兵塔重裝駐守後防要道，形成前後雙層近戰防線',
+    desc: '召喚塔盟友前線主動逆推攔截、英雄塔重裝駐守後防要道，形成前後雙層近戰防線',
   },
   {
     id: 'aura_resonance',

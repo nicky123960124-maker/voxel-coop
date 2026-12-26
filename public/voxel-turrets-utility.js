@@ -216,10 +216,30 @@ function gridToGroup(THREE, g, origin = [0, 0, 0]) {
   return grp;
 }
 
-// ================================================================ 🛡️ 士兵塔 barracks
-// 原概念：體素小堡壘（石座＋土色牆＋大門＋四角城垛＋旗桿紅旗金徽）→ 士兵從營房出擊駐守
-// 分支：A 鐵壁盾衛（反傷主坦）／B 精銳劍陣（四兵橫掃）／C 投矛獵兵（遠程對空）／D 狂戰死士（烈焰自爆）
-
+// ================================================================ 🦸 英雄塔 barracks（全新外觀：英雄殿堂＋金色英雄雕像台座＋雙旗）
+// 分支：A 鐵壁聖騎／B 狂風劍聖／C 貫空龍騎／D 炎魔狂戰
+function heroStatue(g, cx, cz, y0, body, trim, cape) {
+  // 台座
+  g.box(cx - 4, y0, cz - 4, cx + 3, y0 + 1, cz + 3, P.stD);
+  g.box(cx - 3, y0 + 2, cz - 3, cx + 2, y0 + 3, cz + 2, P.stL);
+  const y = y0 + 4;
+  // 腿
+  g.box(cx - 2, y, cz - 1, cx - 1, y + 4, cz, body);
+  g.box(cx + 1, y, cz - 1, cx + 2, y + 4, cz, body);
+  // 軀幹
+  g.box(cx - 3, y + 5, cz - 2, cx + 2, y + 11, cz + 1, body);
+  g.box(cx - 3, y + 5, cz - 2, cx + 2, y + 5, cz + 1, trim);
+  g.box(cx - 1, y + 8, cz + 2, cx, y + 9, cz + 2, [trim, true]);
+  // 肩甲
+  g.box(cx - 5, y + 10, cz - 2, cx - 4, y + 12, cz + 1, trim);
+  g.box(cx + 3, y + 10, cz - 2, cx + 4, y + 12, cz + 1, trim);
+  // 頭
+  g.box(cx - 2, y + 12, cz - 2, cx + 1, y + 15, cz + 1, P.sandL);
+  g.box(cx - 2, y + 15, cz - 2, cx + 1, y + 16, cz + 1, trim);
+  // 披風（往後外飄）
+  g.box(cx - 4, y + 4, cz - 4, cx + 3, y + 11, cz - 3, cape);
+  g.box(cx - 5, y + 1, cz - 6, cx + 4, y + 5, cz - 5, cape);
+}
 function flag(g, x, y0, z, h, fw, fh, col, emblem) {
   g.box(x, y0, z, x, y0 + h, z, P.stL);
   g.set(x, y0 + h + 1, z, P.brL);
@@ -235,146 +255,92 @@ function archDoor(g, cx, z, y0, w, h, frame, door, bars) {
     else if (y <= y0 + h + 1) g.set(x, y, z, frame);
   }
 }
-function slit(g, x, y0, z, h = 3) { g.box(x, y0, z, x, y0 + h - 1, z, P.blk); }
-const SHIELD = ['WWWWWWW', 'WBBBBBW', 'WBBWBBW', 'WBWWWBW', 'WBBWBBW', '.WBBBW.', '..WBW..', '...W...'];
-const CROSSED = ['W.....W', 'SW...WS', '.SW.WS.', '..SWS..', '...S...', '..SWS..', '.WS.SW.', 'GS...SG'];
-const SPEAR_EMBLEM = ['...W...', '..WWW..', '...S...', '.P.S.P.', 'PP.S.PP', '.P.S.P.', '...S...', '...S...'];
-const SKULL = ['.WWWWW.', 'WWWWWWW', 'WKWWWKW', 'WWWKWWW', '.WWWWW.', '.W.W.W.'];
-
-// ---- 初始：方形裝甲營房＋大門＋沙包＋城垛＋紅旗
+function heroHallBase(g, trim, banner, bannerD) {
+  chamBox(g, -16, 0, -16, 15, 2, 15, 4, (x, y) => y === 2 ? P.stL : P.stD);
+  chamBox(g, -13, 3, -13, 12, 4, 12, 3, P.white);
+  // 三階台階（正面）
+  g.box(-6, 3, 13, 5, 3, 15, P.stL);
+  g.box(-5, 3, 16, 4, 3, 17, P.st);
+  // 殿堂主體：白色大理石＋金色飾帶
+  chamBox(g, -9, 5, -10, 8, 22, 8, 2, (x, y, z) => (y === 13 || y === 14) ? trim : ((x === -9 || x === 8 || z === -10 || z === 8) ? P.ivr : P.ivrD));
+  // 正面列柱
+  for (const x of [-9, -5, 4, 8]) {
+    g.box(x, 5, 9, x, 20, 10, P.white);
+    g.box(x, 5, 9, x, 5, 10, trim);
+    g.box(x, 20, 9, x, 20, 10, trim);
+  }
+  archDoor(g, 0, 8, 5, 5, 9, trim, P.blueD, null);
+  // 三角門楣
+  for (let i = 0; i < 5; i++) g.box(-11 + i * 2, 23 + i, 7, 10 - i * 2, 23 + i, 10, i === 4 ? trim : P.white);
+  // 金色屋簷
+  chamBox(g, -12, 22, -12, 11, 22, 11, 3, trim);
+  // 兩側旗幟
+  flag(g, -14, 5, -12, 26, 6, 8, banner, trim);
+  flag(g, 12, 5, -12, 26, 6, 8, bannerD, trim);
+}
 function barracksInit() {
   const g = new G();
-  chamBox(g, -15, 0, -15, 14, 2, 14, 3, (x, y) => y === 2 ? P.dkL : P.dk);
-  chamBox(g, -13, 3, -13, 12, 3, 12, 2, P.concD);
-  chamBox(g, -10, 4, -10, 9, 21, 9, 2, (x, y, z) => {
-    if (y === 12) return P.odD;
-    if (x === -10 || x === 9 || z === -10 || z === 9) return (y % 6 === 0) ? P.odD : P.od;
-    return P.odD;
-  });
-  for (const [cx, cz] of [[-11, -11], [8, -11], [-11, 8], [8, 8]]) {
-    g.box(cx, 4, cz, cx + 2, 22, cz + 2, cx < 0 ? P.stD : P.st);
-    g.box(cx, 12, cz, cx + 2, 12, cz + 2, P.dk);
-  }
-  archDoor(g, 0, 9, 4, 6, 10, P.stL, P.woodD, P.wood);
-  g.box(-4, 4, 10, 3, 4, 11, P.conc);
-  g.box(-1, 17, 10, 0, 19, 10, P.white); g.box(-2, 18, 10, 1, 18, 10, P.white);
-  for (const z of [-5, 3]) { slit(g, 9, 15, z); slit(g, -10, 15, z); }
-  slit(g, -5, 15, -10); slit(g, 4, 15, -10);
-  chamBox(g, -12, 22, -12, 11, 23, 11, 3, (x, y) => y === 23 ? P.st : P.stD);
-  crenel(g, -12, -12, 11, 11, 24, 26, P.stL, 4);
-  flag(g, 0, 24, -1, 15, 9, 6, P.red, P.gold);
-  sandbags(g, -12, -6, 12, 14, 4, 2);
-  sandbags(g, 5, 12, 12, 14, 4, 2);
-  return { base: g, top: 41 };
+  heroHallBase(g, P.gold, P.blue, P.red);
+  heroStatue(g, 0, 13, 4, P.stL, P.gold, P.red);
+  // 金色冠冕徽記
+  g.box(-2, 25, 10, 1, 25, 10, P.goldL);
+  g.box(-3, 24, 10, 2, 24, 10, P.gold);
+  return { base: g, top: 36 };
 }
-
-// ---- A 鐵壁盾衛：寬厚要塞＋四座圓形角堡＋正面大盾徽
 function barracksA() {
   const g = new G();
-  octY(g, 0, 0, 0, 2, 18.5, (x, y, z, r, R) => r > R - 1.6 ? P.dkD : (y === 2 ? P.dkL : P.dk));
-  chamBox(g, -11, 3, -11, 10, 20, 10, 3, (x, y) => (y === 11 || y === 12) ? P.blueD : (y % 4 === 0 ? P.stD : P.st));
-  for (const [cx, cz] of [[-11.5, -11.5], [11.5, -11.5], [-11.5, 11.5], [11.5, 11.5]]) {
-    cylY(g, cx, cz, 3, 26, 5.2, (x, y, z, r, R) => r > R - 1.2 ? (y % 5 === 0 ? P.dk : P.stD) : P.st);
-    cylY(g, cx, cz, 27, 28, 6.0, (x, y, z, r, R) => r > R - 1.2 ? P.dkL : P.stL);
-    for (let a = 0; a < 8; a++) { const an = a / 8 * Math.PI * 2; const x = Math.round(cx + Math.cos(an) * 5 - 0.5), z = Math.round(cz + Math.sin(an) * 5 - 0.5); if (a % 2 === 0) g.box(x, 29, z, x, 30, z, P.stL); }
-    const sx = Math.round(cx + (cx < 0 ? -4.5 : 4)), sz = Math.round(cz + (cz < 0 ? -4.5 : 4));
-    g.box(sx, 18, sz, sx, 20, sz, P.blk);
+  heroHallBase(g, P.goldL, P.white, P.blue);
+  heroStatue(g, 0, 13, 4, P.white, P.goldL, P.white);
+  // 聖騎：兩側金色巨盾
+  for (const x of [-14, 11]) {
+    g.box(x, 6, 10, x + 3, 15, 10, P.gold);
+    g.box(x + 1, 7, 11, x + 2, 14, 11, P.white);
+    g.box(x + 1, 10, 11, x + 2, 10, 11, [P.cy, true]);
   }
-  pixelFront(g, -4, 18, 10, SHIELD, { W: P.white, B: P.blue });
-  g.box(-5, 11, 10, -5, 19, 10, P.stL); g.box(4, 11, 10, 4, 19, 10, P.stL);
-  archDoor(g, 0, 10, 3, 6, 8, P.dkL, P.dkD, P.stD);
-  chamBox(g, -12, 21, -12, 11, 22, 11, 3, P.stD);
-  crenel(g, -12, -12, 11, 11, 23, 24, P.st, 4);
-  flag(g, 0, 22, -1, 14, 9, 6, P.blue, P.white);
-  for (const x of [-10, 6]) {
-    g.box(x, 3, 14, x + 4, 3, 15, P.woodD);
-    for (let i = 0; i < 5; i++) { g.set(x + i, 4 + i, 14, P.wood); g.set(x + 4 - i, 4 + i, 15, P.woodL); if (i === 4) { g.set(x + i, 9, 14, P.stL); g.set(x + 4 - i, 9, 15, P.stL); } }
-  }
-  return { base: g, top: 38 };
+  // 聖光光環
+  cylY(g, 0, 13, 22, 22, 4.5, [P.holy, true]);
+  return { base: g, top: 36 };
 }
-
-// ---- B 精銳劍陣：長條營舍＋雙坡屋頂＋三扇門＋武器架＋交叉雙劍徽＋深紅旗
 function barracksB() {
   const g = new G();
-  chamBox(g, -17, 0, -12, 16, 2, 11, 3, (x, y) => y === 2 ? P.dkL : P.dk);
-  g.box(-15, 3, -9, 14, 15, 8, (x, y, z) => {
-    if (y === 3) return P.dkD;
-    if (z === 8 || z === -9 || x === -15 || x === 14) return (y % 4 === 0) ? P.odD : P.od;
-    return P.odD;
-  });
-  for (let i = 0; i < 6; i++) {
-    const za = -10 + i, zb = 9 - i;
-    g.box(-16, 16 + i, za, 15, 16 + i, za + 1, i === 5 ? P.dkL : P.dk);
-    g.box(-16, 16 + i, zb - 1, 15, 16 + i, zb, i === 5 ? P.dkL : P.dkD);
+  heroHallBase(g, P.cy, P.cy, P.wind);
+  heroStatue(g, 0, 13, 4, P.tileL, P.cy, P.cy);
+  // 劍聖：交叉雙刃立於殿頂
+  for (let i = 0; i < 10; i++) {
+    g.set(-5 + i, 28 + i, 0, P.white);
+    g.set(4 - i, 28 + i, 0, P.white);
+    g.set(-5 + i, 28 + i, 1, [P.cy, true]);
   }
-  for (let i = 0; i < 5; i++) { g.box(-15, 16 + i, -8 + i, -15, 16 + i, 7 - i, P.odD); g.box(14, 16 + i, -8 + i, 14, 16 + i, 7 - i, P.odD); }
-  for (const cx of [-10, 0, 10]) archDoor(g, cx, 8, 3, 4, 7, P.stD, P.woodD, null);
-  pixelFront(g, -4, 15, 8, CROSSED, { W: P.white, S: P.stL, G: P.br });
-  for (const x of [-17, 16]) {
-    g.box(x, 3, -6, x, 3, 5, P.woodD);
-    for (const z of [-5, -2, 1, 4]) { g.box(x, 4, z, x, 10, z, P.stL); g.box(x, 6, z - 1, x, 6, z + 1, P.br); g.set(x, 11, z, P.white); }
-    g.box(x, 7, -6, x, 7, 5, P.wood);
-  }
-  flag(g, -1, 22, -1, 12, 10, 5, P.crm, P.brL);
-  return { base: g, top: 35 };
+  return { base: g, top: 40 };
 }
-
-// ---- C 投矛獵兵：高聳木造瞭望塔＋外挑投矛平台＋長矛束＋紫旗
 function barracksC() {
   const g = new G();
-  chamBox(g, -12, 0, -12, 11, 2, 11, 3, (x, y) => y === 2 ? P.dkL : P.dk);
-  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let i = 0; i < 6; i++) {
-    const x = sx < 0 ? -(11 - i) : (9 - i), z = sz < 0 ? -(11 - i) : (9 - i);
-    g.box(x, 3 + i, z, x + 1, 3 + i, z + 1, P.dkD);
-  }
-  chamBox(g, -7, 3, -7, 6, 27, 6, 2, (x, y, z) => {
-    if (y === 12 || y === 21) return P.woodD;
-    if (x === -7 || x === 6 || z === -7 || z === 6) return ((Math.floor(y / 3) + Math.floor((x + z + 20) / 3)) & 1) ? P.wood : P.woodL;
-    return P.woodD;
-  });
-  for (const [cx, cz] of [[-8, -8], [6, -8], [-8, 6], [6, 6]]) g.box(cx, 3, cz, cx + 1, 28, cz + 1, P.stD);
-  archDoor(g, 0, 6, 3, 4, 8, P.stD, P.woodD, null);
-  g.box(-1, 15, 6, 0, 17, 6, P.blk); g.box(-1, 15, -7, 0, 17, -7, P.blk);
-  // 梯子（背面）
-  for (let y = 3; y <= 27; y++) { if (y % 3 === 0) g.box(-2, y, -8, 1, y, -8, P.woodL); }
-  g.box(-2, 3, -8, -2, 27, -8, P.wood); g.box(1, 3, -8, 1, 27, -8, P.wood);
-  pixelFront(g, -4, 26, 6, SPEAR_EMBLEM, { W: P.white, S: P.woodL, P: P.purL });
-  chamBox(g, -11, 28, -11, 10, 29, 10, 3, (x, y) => y === 29 ? P.st : P.dk);
-  for (let x = -11; x <= 10; x += 3) { g.box(x, 30, 10, x, 32, 10, P.wood); g.box(x, 30, -11, x, 32, -11, P.wood); }
-  for (let z = -8; z <= 7; z += 3) { g.box(10, 30, z, 10, 32, z, P.wood); g.box(-11, 30, z, -11, 32, z, P.wood); }
-  g.box(-11, 33, -11, 10, 33, -11, P.woodL); g.box(-11, 33, 10, 10, 33, 10, P.woodL); g.box(10, 33, -11, 10, 33, 10, P.woodL); g.box(-11, 33, -11, -11, 33, 10, P.woodL);
-  // 長矛架：木桶＋一束斜插長矛
-  cylY(g, -6.5, -6.5, 30, 33, 2.6, (x, y, z, r, R) => r > R - 1 ? P.woodD : P.wood);
-  for (const [ox, oz] of [[-8, -7], [-7, -6], [-6, -7], [-7, -8]]) for (let i = 0; i < 11; i++) g.set(ox, 32 + i, oz - Math.floor(i / 4), P.woodL);
-  for (const [ox, oz] of [[-8, -7], [-7, -6], [-6, -7], [-7, -8]]) { g.set(ox, 43, oz - 2, P.stL); g.set(ox, 44, oz - 2, P.white); }
-  // 哨兵小棚
-  for (const [cx, cz] of [[4, -8], [8, -8], [4, -4], [8, -4]]) g.box(cx, 30, cz, cx, 35, cz, P.wood);
-  for (let i = 0; i < 3; i++) g.box(3 + i, 36 + i, -9 + i, 9 - i, 36 + i, -3 - i, i === 2 ? P.dkL : P.dk);
-  flag(g, 6, 36, -6, 9, 7, 4, P.pur, P.white);
-  return { base: g, top: 46 };
+  heroHallBase(g, P.arc, P.pur, P.arc);
+  heroStatue(g, 0, 13, 4, P.sprD, P.arcL, P.pur);
+  // 龍騎：殿頂龍頭與雙角
+  g.box(-3, 28, -2, 2, 32, 3, P.pur);
+  g.box(-2, 29, 4, 1, 30, 6, P.purD);
+  g.box(-2, 30, 3, -2, 30, 3, [P.flame, true]); g.box(1, 30, 3, 1, 30, 3, [P.flame, true]);
+  for (let i = 0; i < 5; i++) { g.set(-4 - Math.floor(i / 2), 32 + i, -2, P.ivr); g.set(3 + Math.floor(i / 2), 32 + i, -2, P.ivr); }
+  // 長槍斜插
+  for (let i = 0; i < 14; i++) g.set(12, 6 + i, 12 - Math.floor(i / 3), P.woodL);
+  g.box(12, 20, 8, 12, 22, 8, P.white);
+  return { base: g, top: 40 };
 }
-
-// ---- D 狂戰死士：低矮暗紅八角碉堡＋骷髏徽＋四角火焰盆＋油桶＋黑旗
 function barracksD() {
   const g = new G();
-  octY(g, 0, 0, 0, 2, 18, (x, y, z, r, R) => r > R - 2 ? hzc(x + z) : (y === 2 ? P.dkL : P.dk));
-  octY(g, 0, 0, 3, 6, 16.2, (x, y, z, r, R) => r > 14.0 ? (y === 6 ? P.dkL : P.dk) : null);
-  octY(g, 0, 0, 3, 14, 14.5, (x, y, z, r, R) => {
-    if (r > R - 1.3) return (y === 8) ? P.dkD : (((x * 7 + z * 3 + y) % 11 === 0) ? P.redD : P.red);
-    return P.redD;
-  });
-  // 正面削平以便貼門與徽記：在 +z 面
-  archDoor(g, 0, 14, 3, 6, 8, P.dkL, P.dkD, P.stD);
-  pixelFront(g, -4, 13, 14, SKULL, { W: P.white, K: P.blk });
-  octY(g, 0, 0, 15, 16, 15.2, (x, y, z, r, R) => r > R - 1.4 ? P.dkD : P.dk);
+  heroHallBase(g, P.org, P.redD, P.blk);
+  heroStatue(g, 0, 13, 4, P.dkD, P.org, P.red);
+  // 狂戰：兩側火盆與巨斧
   const fires = [];
-  for (const [cx, cz] of [[-10.5, -10.5], [10.5, -10.5], [-10.5, 10.5], [10.5, 10.5]]) {
-    cylY(g, cx, cz, 17, 19, 3.0, (x, y, z, r, R) => r > R - 1.1 ? P.dkD : P.blk);
-    fires.push([cx, cz]);
+  for (const x of [-14, 12]) {
+    g.box(x, 5, 11, x + 2, 8, 13, P.dkD);
+    fires.push([x + 1, 12]);
   }
-  for (const cx of [-5, 0, 5]) cylY(g, cx, -12.5, 17, 22, 2.3, (x, y, z, r) => (y === 19 || y === 20) ? P.hzK : P.redD);
-  flag(g, 0, 17, -1, 13, 9, 6, P.blk, P.red);
-  return { base: g, top: 31, fires };
+  for (let i = 0; i < 12; i++) g.set(-13, 6 + i, 12, P.woodD);
+  g.box(-15, 16, 12, -11, 20, 12, P.redD);
+  g.box(-16, 17, 12, -16, 19, 12, [P.org, true]);
+  return { base: g, top: 34, fires };
 }
 function addFlames(g, fires, y0) {
   for (const [cx, cz] of fires) {

@@ -3943,3 +3943,379 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .pc-cos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 7px; margin-top: 6px; }
 .pc-cos-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: rgba(30,41,59,0.7); border: 1px solid rgba(148,163,184,0.22); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
 .tower-cat-badge { display: inline-block; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 5px; border: 1px solid; margin-left: 4px; vertical-align: middle; }
+
+
+/* ============================================================================
+   BATCH 5: 新版玩家三分支發光圖示樹 ＋ 防禦塔有機分枝星盤樹（方案 A 有限天賦點）
+   ============================================================================ */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) {
+  width: min(1240px, 97vw); height: min(97vh, 900px); max-height: 97vh; padding-top: 10px; padding-bottom: 8px;
+}
+.lobbyBody:has(> .lobbyPane[data-pane="tower_tech"]:not(.hidden)) {
+  flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+}
+.lobbyPane[data-pane="tower_tech"]:not(.hidden) {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+}
+.tacTowerTechRoot, .ocWorkspace {
+  flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px;
+}
+
+/* ---------- 頂部天賦點數與重置列（玩家／防禦塔共用） ---------- */
+.globalTechBar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 10px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, .92), rgba(10, 18, 36, .95));
+  border: 1px solid rgba(148, 163, 184, .2);
+}
+.ptBarLeft { display: flex; flex-direction: column; gap: 2px; }
+.ptBarTitle { font-size: 16px; font-weight: 800; color: #f8fafc; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ptBarTitle span { font-size: 12px; font-weight: 500; color: #94a3b8; }
+.ptBarSub { font-size: 11.5px; color: #94a3b8; }
+.ptOverWarn { color: #fbbf24; font-weight: 700; }
+.ptBarRight, .ttHeadRight { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ptPtsPill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 13px; border-radius: 999px; font-size: 12.5px; color: #cbd5e1;
+  background: rgba(15, 23, 42, .85); border: 1px solid rgba(148, 163, 184, .28);
+}
+.ptPtsPill b { font-size: 15px; color: #fde047; }
+.ptPtsPill span { color: #94a3b8; font-size: 12px; }
+.ptPtsPill small { color: #64748b; font-size: 11px; }
+.ptPtsPill.has {
+  border-color: rgba(250, 204, 21, .5);
+  background: linear-gradient(135deg, rgba(250, 204, 21, .14), rgba(15, 23, 42, .9));
+  box-shadow: 0 0 14px rgba(250, 204, 21, .15);
+}
+.techResetBtn.gtbReset {
+  padding: 7px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  color: #e2e8f0; background: rgba(30, 41, 59, .85); border: 1px solid rgba(148, 163, 184, .32);
+  transition: transform .12s, border-color .15s, background .15s;
+}
+.techResetBtn.gtbReset:hover:not(:disabled) { border-color: #f87171; background: rgba(127, 29, 29, .45); color: #fecaca; }
+.techResetBtn.gtbReset.armed {
+  border-color: #fbbf24; background: rgba(180, 83, 9, .55); color: #fef3c7;
+  box-shadow: 0 0 14px rgba(251, 191, 36, .35);
+}
+.techResetBtn.gtbReset:disabled { opacity: .42; cursor: not-allowed; }
+
+/* ---------- 玩家由上往下三分支發光圖示樹 ---------- */
+.ptSvg, .ocSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ptLinkDim { fill: none; stroke: rgba(148, 163, 184, .28); stroke-width: 1.7; stroke-dasharray: 5 6; vector-effect: non-scaling-stroke; }
+.ptLinkHalo { fill: none; stroke-width: 6.5; opacity: .28; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ptLinkLit { fill: none; stroke-width: 2.8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+.ptRoot {
+  position: absolute; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  pointer-events: none; z-index: 3;
+}
+.ptRootBox {
+  position: relative; width: 58px; height: 58px; border-radius: 16px;
+  display: flex; align-items: center; justify-content: center; font-size: 28px;
+  background: linear-gradient(145deg, #fde68a, #d97706 70%, #92400e);
+  border: 2px solid #fef3c7;
+  box-shadow: 0 0 22px rgba(251, 191, 36, .42), inset 0 0 12px rgba(255, 255, 255, .32);
+}
+.ptRootLv {
+  position: absolute; right: -8px; bottom: -6px; font-style: normal;
+  font-size: 10.5px; font-weight: 800; color: #fef3c7;
+  padding: 1px 6px; border-radius: 999px; background: #0f172a; border: 1px solid #fbbf24;
+}
+.ptRootName {
+  font-size: 11.5px; font-weight: 800; color: #fde68a; white-space: nowrap;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .85);
+}
+
+.ptBranchPill {
+  position: absolute; transform: translate(-50%, -50%); z-index: 2; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  color: #e2e8f0; background: rgba(15, 23, 42, .88);
+  border: 1px solid color-mix(in srgb, var(--bc) 52%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--bc) 20%, transparent);
+  white-space: nowrap;
+}
+.ptBranchPill b { color: var(--bc); font-size: 12px; }
+.ptBranchPill small { color: #94a3b8; font-weight: 600; }
+
+.ptNode, .ocNode {
+  position: absolute; transform: translate(-50%, -50%); z-index: 3;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: none; border: none; padding: 2px; cursor: pointer; color: #e2e8f0;
+  transition: transform .14s ease;
+}
+.ptNode:hover, .ocNode:hover { transform: translate(-50%, -50%) scale(1.07); z-index: 5; }
+
+.ptBadge, .ocBadge {
+  position: relative; width: 52px; height: 52px;
+  display: flex; align-items: center; justify-content: center;
+}
+.ptBadgeIn, .ocBadgeIn {
+  width: 100%; height: 100%; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 35% 30%, rgba(30, 41, 59, .95), rgba(8, 13, 28, .98));
+  border: 2px solid rgba(148, 163, 184, .32);
+  transition: border-color .16s, box-shadow .16s, background .16s;
+}
+.ptIco, .ocIco { font-size: 22px; line-height: 1; }
+
+/* 終極節點菱形（Diamond Capstone） */
+.ptBadge.ptDiamond, .ocBadge.ocDiamond { width: 56px; height: 56px; }
+.ptBadge.ptDiamond .ptBadgeIn, .ocBadge.ocDiamond .ocBadgeIn {
+  width: 46px; height: 46px; border-radius: 12px; transform: rotate(45deg);
+}
+.ptBadge.ptDiamond .ptIco, .ocBadge.ocDiamond .ocIco { transform: rotate(-45deg); font-size: 22px; }
+
+.ptNode.lit .ptBadgeIn, .ocNode.lit .ocBadgeIn {
+  border-color: var(--bc, var(--nc));
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--bc, var(--nc)) 34%, #0f172a), rgba(8, 13, 28, .96));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--bc, var(--nc)) 42%, transparent);
+}
+.ptNode.maxed .ptBadgeIn, .ocNode.maxed .ocBadgeIn {
+  border-color: #fde047;
+  box-shadow: 0 0 18px rgba(250, 204, 21, .45), inset 0 0 10px color-mix(in srgb, var(--bc, var(--nc)) 35%, transparent);
+}
+.ptNode.avail:not(.lit) .ptBadgeIn, .ocNode.avail:not(.lit) .ocBadgeIn {
+  border-color: color-mix(in srgb, var(--bc, var(--nc)) 62%, #cbd5e1);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--bc, var(--nc)) 25%, transparent);
+}
+.ptNode.locked, .ocNode.locked { opacity: .48; filter: saturate(.45); }
+.ptNode.sel .ptBadgeIn, .ocNode.sel .ocBadgeIn {
+  border-color: #f8fafc !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bc, var(--nc)) 65%, #38bdf8), 0 0 22px rgba(248, 250, 252, .45) !important;
+}
+
+.ptRankPill, .ocRankPill {
+  position: absolute; right: -6px; bottom: -4px; z-index: 2;
+  font-size: 10px; font-weight: 800; line-height: 1;
+  padding: 2px 5px; border-radius: 999px;
+  background: #0b1222; color: #94a3b8; border: 1px solid rgba(148, 163, 184, .38);
+}
+.ptRankPill.on, .ocRankPill.on {
+  color: #f8fafc; border-color: var(--bc, var(--nc));
+  background: color-mix(in srgb, var(--bc, var(--nc)) 32%, #0b1222);
+}
+.ptName, .ocName {
+  font-size: 11px; font-weight: 700; color: #e2e8f0; white-space: nowrap;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .92);
+}
+.ptNode.locked .ptName, .ocNode.locked .ocName { color: #94a3b8; }
+
+/* ---------- 防禦塔 4 分類篩選＋13 塔橫向圖示列 ---------- */
+.ttTopBar {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 9px 12px; border-radius: 14px;
+  background: rgba(11, 18, 34, .92); border: 1px solid rgba(148, 163, 184, .2);
+}
+.ttCatRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ttCatPill {
+  padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  color: #cbd5e1; background: rgba(30, 41, 59, .65); border: 1px solid rgba(148, 163, 184, .24);
+  transition: all .14s;
+}
+.ttCatPill small { opacity: .72; font-weight: 600; }
+.ttCatPill:hover { border-color: var(--cc); color: #f8fafc; }
+.ttCatPill.active {
+  color: #f8fafc; border-color: var(--cc);
+  background: color-mix(in srgb, var(--cc) 24%, rgba(15, 23, 42, .95));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cc) 28%, transparent);
+}
+.ttStripRow {
+  display: flex; align-items: center; gap: 7px; overflow-x: auto; padding-bottom: 2px;
+}
+.ttStripBtn {
+  position: relative; flex: 0 0 auto; width: 56px; padding: 5px 4px 4px; border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
+  background: rgba(15, 23, 42, .82); border: 1.5px solid rgba(148, 163, 184, .22);
+  color: #cbd5e1; transition: transform .12s, border-color .15s, box-shadow .15s;
+}
+.ttStripBtn:hover { transform: translateY(-1px); border-color: var(--tc); }
+.ttStripBtn.active {
+  border-color: var(--tc);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tc) 26%, rgba(15, 23, 42, .96)), rgba(8, 13, 28, .96));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tc) 38%, transparent);
+}
+.ttStripIco { width: 32px; height: 32px; display: inline-flex; }
+.ttStripLv { font-size: 10px; font-weight: 700; color: #cbd5e1; line-height: 1; }
+.ttStripCatDot {
+  position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%;
+}
+.ttStripDot {
+  position: absolute; right: -4px; top: -4px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 999px; font-size: 10px; font-weight: 800; line-height: 17px; text-align: center;
+  background: #facc15; color: #0f172a; box-shadow: 0 0 8px rgba(250, 204, 21, .55);
+}
+
+.ttHeadBar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 14px; border-radius: 12px;
+  background: rgba(15, 23, 42, .86); border: 1px solid rgba(148, 163, 184, .18);
+}
+.ttHeadLeft { display: flex; align-items: center; gap: 10px; }
+.ttHeadIco { width: 34px; height: 34px; display: inline-flex; }
+.ttHeadTitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ttHeadTitle b { font-size: 15.5px; color: #f8fafc; }
+.ttCatBadge {
+  padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  color: #f8fafc; border: 1px solid color-mix(in srgb, var(--catc) 60%, transparent);
+  background: color-mix(in srgb, var(--catc) 22%, rgba(15, 23, 42, .9));
+}
+.ttLvPill {
+  padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  color: #bae6fd; background: rgba(14, 116, 144, .28); border: 1px solid rgba(56, 189, 248, .35);
+}
+
+/* ---------- 防禦塔有機分枝星盤畫布 ---------- */
+.ocLayout {
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 67fr) minmax(0, 33fr); gap: 14px;
+}
+.ocLayout.ocNoDetail { grid-template-columns: 1fr; }
+.ocStage {
+  position: relative; min-height: 360px; border-radius: 18px; overflow: hidden;
+  background:
+    radial-gradient(rgba(148, 163, 184, .11) 1px, transparent 1.4px),
+    radial-gradient(circle at 47% 50%, rgba(20, 56, 98, .44), rgba(6, 11, 24, .96) 72%),
+    #060b18;
+  background-size: 28px 28px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(125, 211, 252, .22);
+  box-shadow: inset 0 0 60px rgba(2, 6, 23, .75);
+}
+.ocOrbit { fill: none; stroke: rgba(148, 163, 184, .11); stroke-width: 1.2; stroke-dasharray: 4 8; vector-effect: non-scaling-stroke; }
+.ocOrbitFar { stroke: rgba(148, 163, 184, .06); }
+.ocStar { fill: rgba(226, 232, 240, .38); }
+.ocTendril { fill: none; stroke: rgba(148, 163, 184, .14); stroke-width: 1.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ocBranchDim { fill: none; stroke: rgba(148, 163, 184, .28); stroke-width: 1.8; stroke-dasharray: 5 6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ocBranchDim.sub { stroke: rgba(148, 163, 184, .14); stroke-width: 1.2; }
+.ocBranchHalo { fill: none; opacity: .28; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ocBranchLit { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+.ocStagePill {
+  position: absolute; left: 14px; top: 12px; z-index: 3; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 5px 12px; border-radius: 10px; font-size: 12px; color: #e2e8f0;
+  background: rgba(8, 15, 32, .84); border: 1px solid rgba(148, 163, 184, .24);
+}
+.ocCatDot { width: 8px; height: 8px; border-radius: 50%; }
+.ocStageSub { color: #94a3b8; font-size: 11px; }
+
+.ocCore {
+  position: absolute; transform: translate(-50%, -50%); z-index: 3; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+}
+.ocCoreOrb {
+  position: relative; width: 78px; height: 78px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #fef08a, #f59e0b 62%, #92400e);
+  border: 2.5px solid #fef9c3;
+  box-shadow: 0 0 26px rgba(251, 191, 36, .45), inset 0 0 14px rgba(255, 255, 255, .38);
+}
+.ocCoreSvg { width: 46px; height: 46px; display: inline-flex; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .45)); }
+.ocCoreLv {
+  position: absolute; right: -6px; bottom: -2px;
+  font-size: 10.5px; font-weight: 800; color: #fef3c7;
+  padding: 1px 6px; border-radius: 999px; background: #0f172a; border: 1px solid #fbbf24;
+}
+.ocCoreName {
+  font-size: 11.5px; font-weight: 800; color: #fde68a; white-space: nowrap;
+  padding: 2px 9px; border-radius: 999px; background: rgba(15, 23, 42, .85);
+  border: 1px solid rgba(251, 191, 36, .35);
+}
+.ocBranchPill {
+  font-size: 10px; font-weight: 700; color: #94a3b8; white-space: nowrap;
+  padding: 1px 8px; border-radius: 999px; margin-bottom: 1px;
+  background: rgba(15, 23, 42, .85); border: 1px solid rgba(148, 163, 184, .25);
+}
+.ocBranchPill.on { color: #bae6fd; border-color: rgba(56, 189, 248, .55); background: rgba(14, 116, 144, .32); }
+
+/* ---------- 右側統一檢視器面板（Inspector Card） ---------- */
+.radialDetail { display: flex; flex-direction: column; min-height: 0; padding: 0 !important; background: none !important; border: none !important; }
+.ttInspector {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 11px;
+  padding: 16px; border-radius: 18px;
+  background: linear-gradient(180deg, rgba(13, 21, 42, .95), rgba(8, 14, 30, .97));
+  border: 1px solid rgba(148, 163, 184, .22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.ttInspHead { display: flex; align-items: center; gap: 12px; }
+.ttInspIco {
+  width: 48px; height: 48px; flex: 0 0 48px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center; font-size: 24px;
+  background: linear-gradient(145deg, rgba(56, 189, 248, .25), rgba(15, 23, 42, .95));
+  border: 1.5px solid rgba(56, 189, 248, .5);
+}
+.ttInspIco.t1 { border-color: rgba(52, 211, 153, .55); background: linear-gradient(145deg, rgba(52, 211, 153, .22), rgba(15, 23, 42, .95)); }
+.ttInspIco.t3 { border-color: rgba(192, 132, 252, .65); background: linear-gradient(145deg, rgba(192, 132, 252, .25), rgba(15, 23, 42, .95)); }
+.ttInspIco.ptIcoBox {
+  border-color: color-mix(in srgb, var(--bc) 65%, transparent);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--bc) 26%, transparent), rgba(15, 23, 42, .95));
+}
+.ttInspMeta { font-size: 11.5px; color: #94a3b8; font-weight: 600; }
+.ttInspTitle h3 { margin: 2px 0 0; font-size: 17px; color: #f8fafc; }
+
+.ttInspEffectBox {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 12px; border-radius: 12px;
+  background: rgba(15, 23, 42, .72); border: 1px solid rgba(148, 163, 184, .16);
+}
+.ttInspEffRow small { display: block; font-size: 10.5px; color: #94a3b8; margin-bottom: 2px; }
+.ttInspEffRow div { font-size: 13px; color: #e2e8f0; line-height: 1.45; }
+.ttInspEffRow.next div { color: #7dd3fc; font-weight: 600; }
+.ttInspArrow { text-align: center; font-size: 14px; color: #38bdf8; line-height: 1; }
+
+.ttInspCostRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ttInspCostPill {
+  flex: 1 1 auto; text-align: center; padding: 7px 10px; border-radius: 10px;
+  font-size: 12.5px; font-weight: 700; color: #fde047;
+  background: rgba(15, 23, 42, .82); border: 1px solid rgba(250, 204, 21, .28);
+}
+.ttInspCostPill.sub { color: #cbd5e1; border-color: rgba(148, 163, 184, .22); font-weight: 600; }
+
+.ttInspWarn {
+  padding: 7px 10px; border-radius: 10px; font-size: 12px; color: #fca5a5;
+  background: rgba(127, 29, 29, .28); border: 1px solid rgba(248, 113, 113, .32);
+}
+
+.ttInspAct { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.ttInspUpBtn {
+  width: 100%; padding: 12px 14px; border-radius: 12px; border: none; cursor: pointer;
+  font-size: 15px; font-weight: 800; color: #061325;
+  background: linear-gradient(135deg, #60a5fa, #38bdf8 55%, #7dd3fc);
+  box-shadow: 0 4px 16px rgba(56, 189, 248, .32);
+  transition: transform .12s, filter .14s;
+}
+.ttInspUpBtn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.07); }
+.ttInspUpBtn:disabled { cursor: not-allowed; opacity: .58; background: #1e293b; color: #94a3b8; box-shadow: none; border: 1px solid rgba(148, 163, 184, .25); }
+.ttInspUpBtn.maxed:disabled { color: #fde047; border-color: rgba(250, 204, 21, .4); background: rgba(250, 204, 21, .1); opacity: .88; }
+.ttInspHint { text-align: center; font-size: 11px; color: #94a3b8; }
+.ttInspReadonly { text-align: center; padding: 9px; border-radius: 10px; font-size: 12px; color: #94a3b8; background: rgba(30, 41, 59, .55); }
+
+.ttInspSum {
+  margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, .14);
+}
+.ttInspSumHead { font-size: 11.5px; font-weight: 700; color: #94a3b8; margin-bottom: 6px; }
+.ttInspChips { display: flex; flex-wrap: wrap; gap: 5px; }
+.ttInspChips span {
+  font-size: 11px; padding: 3px 8px; border-radius: 999px; color: #e2e8f0;
+  background: rgba(30, 41, 59, .78); border: 1px solid rgba(148, 163, 184, .22);
+}
+.ttInspChips span.empty { color: #64748b; }
+
+@media (max-width: 900px) {
+  .ocLayout { grid-template-columns: 1fr; }
+  .ocStage { min-height: 440px; aspect-ratio: 1000 / 620; }
+}
+
+/* Ensure hidden lobby panes never leak layout height */
+.lobbyPane.hidden { display: none !important; }
+
+/* Prevent lobbyHead currency/emblem SVGs from stretching vertically inside wide tech tree cards */
+.lobbyHead { flex: 0 0 auto; }
+.lobbyHead .curIco { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: 0 0 18px; }
+.lobbyHead .curIco svg { width: 18px; height: 18px; display: block; }
+.lobbyHead .loginEmblem.small { width: 38px; height: 38px; flex: 0 0 38px; }
+.lobbyHead .loginEmblem.small svg { width: 24px; height: 24px; display: block; }
+.lobbyHeadRight { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+.lobbyGold, .lobbyDia, .lobbyRedDia { display: inline-flex; align-items: center; gap: 5px; }

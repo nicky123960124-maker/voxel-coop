@@ -300,6 +300,7 @@ export function normalizeClaimedMilestones(raw) {
 }
 
 export const TOWER_META_MAX_LEVEL = 20;
+export const TOWER_TECH_POINT_CAP = 8; // 方案 A：每座防禦塔天賦點上限 8 點（11 點總槽位，促使流派取捨）
 export const TOWER_META_BONUS_PER_LEVEL = 0.015;
 export const TOWER_META_EXP_GAIN = { build: 15, kill: 10, bossKill: 60, wave: 20, clear: 80 };
 // 累計 EXP：到達 Lv.L 所需 = 120(L-1) + 25(L-1)(L-2) → Lv2=120, Lv3=290, Lv5=780, Lv10=2880, Lv20=10830
@@ -329,12 +330,13 @@ export function towerMetaInfo(exp, spentPoints = 0) {
   const curExp = maxLevel ? 0 : Math.max(0, e - curBase);
   const nextExp = maxLevel ? 0 : Math.max(1, nextBase - curBase);
   const pct = maxLevel ? 1 : Math.max(0, Math.min(1, curExp / nextExp));
-  const totalTechPoints = level - 1;
+  const totalTechPoints = Math.min(TOWER_TECH_POINT_CAP, Math.max(0, level - 1));
   const spent = Math.max(0, Math.floor(Number(spentPoints) || 0));
   const bonus = +((level - 1) * TOWER_META_BONUS_PER_LEVEL).toFixed(4);
   return {
     level, exp: e, curExp, nextExp, pct, maxLevel,
-    totalTechPoints, availableTechPoints: Math.max(0, totalTechPoints - spent),
+    totalTechPoints, spentTechPoints: spent, capTechPoints: TOWER_TECH_POINT_CAP,
+    availableTechPoints: Math.max(0, totalTechPoints - spent),
     dmgMult: bonus, economyMult: bonus,
   };
 }

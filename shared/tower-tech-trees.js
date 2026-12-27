@@ -4,6 +4,8 @@
 // 第 2 層：流派二選一（branchA / branchB 互斥），各 0～3 級，每級 1 點；需第 1 層累計投入 ≥ 2 點
 // 第 3 層：1 個終極專精，0～1 級，耗 2 點；需該塔場外等級 ≥ Lv.10 且第 2 層已投入 ≥ 2 點
 import { LOADOUT_TOWERS } from './world.js';
+import { TOWER_TECH_POINT_CAP } from './progression.js';
+export { TOWER_TECH_POINT_CAP };
 
 export const TOWER_TECH_TIER2_REQ = 2;   // 第 1 層累計投入點數
 export const TOWER_TECH_TIER3_REQ = 2;   // 第 2 層累計投入點數
@@ -219,7 +221,9 @@ export function checkTowerTechUpgrade(towerType, techNodes, nodeId, metaLevel, a
     if ((Number(metaLevel) || 1) < TOWER_TECH_TIER3_META_LV) return { ok: false, reason: '終極專精需場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' 解鎖' };
     if (towerTechTierInvested(towerType, techNodes, 2) < TOWER_TECH_TIER3_REQ) return { ok: false, reason: '需先在第 2 層流派投入 ' + TOWER_TECH_TIER3_REQ + ' 點' };
   }
-  if ((Number(availablePoints) || 0) < node.cost) return { ok: false, reason: '科技點不足（需要 ' + node.cost + ' 點）' };
+  const spent = towerTechSpentCost(towerType, techNodes);
+  if (spent + node.cost > TOWER_TECH_POINT_CAP) return { ok: false, reason: '已達該塔天賦點上限（' + spent + '/' + TOWER_TECH_POINT_CAP + '），可點「↺ 重置天賦」重新配點' };
+  if ((Number(availablePoints) || 0) < node.cost) return { ok: false, reason: '天賦點不足（需要 ' + node.cost + ' 點）' };
   return { ok: true, node, nextRank: cur + 1 };
 }
 

@@ -1383,11 +1383,12 @@ export function techRequirementError(tree, id) {
 // ---------- 全域科技樹綁定玩家等級（20261223d）：不再消耗鑽石，每升 1 級 +2 點，每升 1 級節點消耗 1 點 ----------
 export const GLOBAL_TECH_POINTS_PER_LEVEL = 2;
 export const GLOBAL_TECH_MAX_LEVEL = 50;
+export const GLOBAL_TECH_POINT_CAP = 50; // 方案 A：有限天賦點上限（總節點 98 級，上限 50 點促使流派取捨）
 export function globalTechTotalPointsForLevel(level) {
   const lv = Math.max(1, Math.min(GLOBAL_TECH_MAX_LEVEL, Math.floor(Number(level) || 1)));
-  return Math.max(0, (lv - 1) * GLOBAL_TECH_POINTS_PER_LEVEL);
+  return Math.min(GLOBAL_TECH_POINT_CAP, Math.max(0, (lv - 1) * GLOBAL_TECH_POINTS_PER_LEVEL));
 }
-export const GLOBAL_TECH_MAX_POINTS = globalTechTotalPointsForLevel(GLOBAL_TECH_MAX_LEVEL); // 98
+export const GLOBAL_TECH_MAX_POINTS = GLOBAL_TECH_POINT_CAP; // 50
 export function globalTechSpentPoints(tree) {
   let sum = 0;
   for (const id of Object.keys(TECH_NODES)) sum += techLevel(tree, id);
@@ -1419,7 +1420,7 @@ export function checkGlobalTechUpgrade(tree, nodeId, playerLevel) {
   const spent = globalTechSpentPoints(tree);
   const avail = Math.max(0, total - spent);
   const b = TECH_BRANCHES[n.branch];
-  const info = { nodeId: id, level: lv, tier, reqLv, playerLevel: plv, total, spent, avail };
+  const info = { nodeId: id, level: lv, tier, reqLv, playerLevel: plv, total, spent, avail, cap: GLOBAL_TECH_POINT_CAP };
   if (lv >= n.max) return { ...info, ok: false, lock: 'maxed', error: n.name + (n.keystone ? ' 已經啟用了' : ' 已經滿級了') };
   if (plv < reqLv) return { ...info, ok: false, lock: 'level', error: '需角色 Lv.' + reqLv + ' 才能解鎖' + GLOBAL_TECH_TIER_NAMES[tier] + '節點（目前 Lv.' + plv + '）' };
   if (tier === 2) {
@@ -1430,7 +1431,8 @@ export function checkGlobalTechUpgrade(tree, nodeId, playerLevel) {
     const pts = getBranchPoints(tree, n.branch);
     if (pts < n.reqBranchPts) return { ...info, ok: false, lock: 'branch', error: '需要「' + b.name + '」分支點滿 ' + n.reqBranchPts + ' 級才能解鎖（目前 ' + pts + '/' + n.reqBranchPts + '）' };
   }
-  if (avail < 1) return { ...info, ok: false, lock: 'points', error: '全域科技點不足（角色每升 1 級可獲得 ' + GLOBAL_TECH_POINTS_PER_LEVEL + ' 點）' };
+  if (spent >= GLOBAL_TECH_POINT_CAP) return { ...info, ok: false, lock: 'cap', error: '已達玩家天賦點上限（' + spent + '/' + GLOBAL_TECH_POINT_CAP + '），可點「↺ 重置天賦」重新配點' };
+  if (avail < 1) return { ...info, ok: false, lock: 'points', error: '天賦點不足（角色每升 1 級可獲得 ' + GLOBAL_TECH_POINTS_PER_LEVEL + ' 點，上限 ' + GLOBAL_TECH_POINT_CAP + ' 點）' };
   return { ...info, ok: true, lock: null, error: null };
 }
 // 舊版鑽石花費總額（遷移退鑽用）：含殘留的舊玩家塔節點

@@ -1042,35 +1042,83 @@ function towerMetaPayload(p) {
   return out;
 }
 // 🌳 專屬科技樹：伺服器權威點樹
-function handleUpgradeTowerTechNode(p, msg) {
+async function handleUpgradeTowerTechNode(p, msg) {
   if (!p) return;
-  ensurePlayerProgression(p);
-  const tk = String(msg.towerType || '');
-  const nodeId = String(msg.nodeId || '');
-  const reject = (reason) => send(p.ws, { type: 'tower_tech_rejected', towerType: tk, nodeId, reason, towerMeta: towerMetaPayload(p) });
-  if (!LOADOUT_TOWERS.includes(tk)) return reject('未知的防禦塔');
-  const e = p.towerMeta[tk];
-  e.techNodes = sanitizeTowerTechNodes(tk, e.techNodes);
-  const lv = towerMetaLevelFromExp(e.exp);
-  const avail = towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)).availableTechPoints;
-  const chk = checkTowerTechUpgrade(tk, e.techNodes, nodeId, lv, avail);
-  if (!chk.ok) return reject(chk.reason);
-  e.techNodes[nodeId] = chk.nextRank;
-  refreshPersonalTechOnTowers(p, tk);
-  if (p.accountKey) savePlayer(p);
-  send(p.ws, { type: 'tower_tech_updated', action: 'upgrade', towerType: tk, nodeId, rank: chk.nextRank, nodeName: chk.node.name, towerMeta: towerMetaPayload(p) });
+  const run = async () => {
+    ensurePlayerProgression(p);
+    const tk = String(msg.towerType || '');
+    const nodeId = String(msg.nodeId || '');
+    const reject = (reason) => send(p.ws, { type: 'tower_tech_rejected', towerType: tk, nodeId, reason, towerMeta: towerMetaPayload(p) });
+    if (!LOADOUT_TOWERS.includes(tk)) return reject('未知的防禦塔');
+    const e = p.towerMeta[tk];
+    e.techNodes = sanitizeTowerTechNodes(tk, e.techNodes);
+    const lv = towerMetaLevelFromExp(e.exp);
+    const avail = towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)).availableTechPoints;
+    const chk = checkTowerTechUpgrade(tk, e.techNodes, nodeId, lv, avail);
+    if (!chk.ok) return reject(chk.reason);
+    e.techNodes[nodeId] = chk.nextRank;
+    withRoom(p.room, () => refreshPersonalTechOnTowers(p, tk));
+    if (p.accountKey) {
+      await savePlayer(p);
+      auditLog('tower_tech_upgrade', { account: p.accountKey, towerType: tk, nodeId, rank: chk.nextRank });
+    }
+    send(p.ws, { type: 'tower_tech_updated', action: 'upgrade', towerType: tk, nodeId, rank: chk.nextRank, nodeName: chk.node.name, towerMeta: towerMetaPayload(p) });
+  };
+  try {
+    if (p.accountKey) await withAccountLock(p.accountKey, run);
+    else await run();
+  } catch (err) {
+    console.error('[tower_tech_upgrade] error:', err && err.message || err);
+  }
 }
-function handleResetTowerTechTree(p, msg) {
+async function handleResetTowerTechTree(p, msg) {
   if (!p) return;
-  ensurePlayerProgression(p);
-  const tk = String(msg.towerType || '');
-  if (!LOADOUT_TOWERS.includes(tk)) return send(p.ws, { type: 'tower_tech_rejected', towerType: tk, reason: '未知的防禦塔', towerMeta: towerMetaPayload(p) });
-  const e = p.towerMeta[tk];
-  const refunded = towerTechSpentCost(tk, e.techNodes);
-  e.techNodes = {};
-  refreshPersonalTechOnTowers(p, tk);
-  if (p.accountKey) savePlayer(p);
-  send(p.ws, { type: 'tower_tech_updated', action: 'reset', towerType: tk, refunded, towerMeta: towerMetaPayload(p) });
+  const run = async () => {
+    ensurePlayerProgression(p);
+    const tk = String(msg.towerType || '');
+    if (!LOADOUT_TOWERS.includes(tk)) return send(p.ws, { type: 'tower_tech_rejected', towerType: tk, reason: '未知的防禦塔', towerMeta: towerMetaPayload(p) });
+    const e = p.towerMeta[tk];
+    const refunded = towerTechSpentCost(tk, e.techNodes);
+    e.techNodes = {};
+    withRoom(p.room, () => refreshPersonalTechOnTowers(p, tk));
+    if (p.accountKey) {
+      await savePlayer(p);
+      auditLog('tower_tech_reset', { account: p.accountKey, towerType: tk, refunded });
+    }
+    send(p.ws, { type: 'tower_tech_updated', action: 'reset', towerType: tk, refunded, towerMeta: towerMetaPayload(p) });
+  };
+  try {
+    if (p.accountKey) await withAccountLock(p.accountKey, run);
+    else await run();
+  } catch (err) {
+    console.error('[tower_tech_reset] error:', err && err.message || err);
+  }
+}
+async function handleResetPlayerTechWs(p) {
+  if (!p) return;
+  const run = async () => {
+    p.techTree = cleanTech(p.techTree);
+    const refund = globalTechSpentPoints(p.techTree);
+    if (!Object.keys(p.techTree).length) return send(p.ws, { type: 'meta_rejected', reason: '目前尚未點任何天賦' });
+    p.techTree = {};
+    withRoom(p.room, () => {
+      applyTech(p, p.techTree);
+      if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
+      syncPlayerTowerTech(p);
+    });
+    if (p.accountKey) {
+      await db.updateMeta(p.accountKey, (meta) => { meta.techTree = {}; return { ok: true }; });
+      await savePlayer(p);
+      auditLog('player_tech_reset', { account: p.accountKey, refund });
+    }
+    send(p.ws, { type: 'tech_reset', refund, techTree: {} });
+  };
+  try {
+    if (p.accountKey) await withAccountLock(p.accountKey, run);
+    else await run();
+  } catch (err) {
+    console.error('[player_tech_reset] error:', err && err.message || err);
+  }
 }
 function personalTechSnapshotOf(p, tk) {
   if (!p) return null;
@@ -9490,7 +9538,8 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'reset_crystal') { resetCrystal(me); return; }
     if (msg.type === 'place_tower') { placeTower(me, msg); return; }
     if (msg.type === 'upgrade_tower_tech_node') { handleUpgradeTowerTechNode(me, msg); return; }
-    if (msg.type === 'reset_tower_tech_tree') { handleResetTowerTechTree(me, msg); return; }
+    if (msg.type === 'reset_tower_tech_tree' || msg.type === 'reset_tower_tech') { handleResetTowerTechTree(me, msg); return; }
+    if (msg.type === 'reset_player_tech') { handleResetPlayerTechWs(me); return; }
     if (msg.type === 'equip_weapon') { equipWeapon(me, msg); return; }
     if (msg.type === 'upgrade_tower') { upgradeTower(me, msg); return; }
     if (msg.type === 'upgrade_tower_multi') { upgradeTowerMulti(me, msg); return; }

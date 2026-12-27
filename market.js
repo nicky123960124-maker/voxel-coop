@@ -8,6 +8,14 @@ import {
   normalizeTowerGearBag, normalizeTowerGearEquipped, normalizeClearedStages,
 } from './shared/world.js';
 import { playerLevelFromExp } from './shared/progression.js';
+import {
+  MAGIC_CORES, MAGIC_CORE_KEYS, normalizeMagicCores,
+  CORE_MATERIALS, CORE_MATERIAL_KEYS, normalizeMaterials,
+  BOSS_COSMETICS, BOSS_COSMETIC_KEYS, normalizeBossCosmetics,
+  PLANT_CORE_DEFS, PLANT_CORE_MAX_BAG, normalizePlantCores, normalizeEquippedPlantCoreId,
+} from './shared/plant-cores.js';
+
+export const MARKET_ALLOWED_KINDS = ['tower_gear', 'magic_core', 'core_material', 'plant_core', 'boss_cosmetic'];
 
 export const MARKET_TAX_RATE = 0.08;
 export const MARKET_LISTING_TTL_MS = 48 * 3600 * 1000;
@@ -137,14 +145,15 @@ export function computeListingDelayMs() {
   return 15000 + Math.floor(Math.random() * 30001); // 15s ~ 45s 隨機延遲，防私下指定秒拉
 }
 
-export function getPriceBand(itemKind, itemData) {
+export function getPriceBand(itemKind, itemData, quantity = 1) {
   const kindTable = MARKET_PRICE_BANDS[itemKind] || MARKET_PRICE_BANDS.tower_gear;
   const rarity = (itemData && itemData.rarity) || 'uncommon';
-  const base = kindTable[rarity] || kindTable.uncommon || { min: 10, max: 500, lvMaxBonus: 0 };
+  const base = kindTable[rarity] || kindTable.uncommon || kindTable.rare || kindTable.epic || { min: 10, max: 500, lvMaxBonus: 0 };
   const lv = Math.max(0, Math.min(20, Math.round(Number(itemData && itemData.level) || 0)));
+  const qty = Math.max(1, Math.min(50, Math.round(Number(quantity) || 1)));
   return {
-    min: base.min,
-    max: base.max + lv * (base.lvMaxBonus || 0),
+    min: base.min * qty,
+    max: (base.max + lv * (base.lvMaxBonus || 0)) * qty,
   };
 }
 
@@ -153,6 +162,11 @@ export function itemKeyOf(itemKind, itemData) {
     const tpl = (itemData && itemData.templateId) || 'unknown';
     const rar = (itemData && itemData.rarity) || 'uncommon';
     return `${tpl}:${rar}`;
+  }
+  if (itemKind === 'plant_core') {
+    const tt = (itemData && itemData.towerType) || 'mg';
+    const rar = (itemData && itemData.rarity) || 'rare';
+    return `${tt}:${rar}`;
   }
   const key = (itemData && (itemData.key || itemData.templateId || itemData.id)) || 'item';
   const rar = (itemData && itemData.rarity) || 'uncommon';
@@ -256,7 +270,7 @@ export function browseListings(viewerAccount, opts = {}) {
       createdAt: l.createdAt,
       expiresAt: l.expiresAt,
       recentAvgPrice: getRecentAvgPrice(l.itemKind, l.itemKey),
-      priceBand: getPriceBand(l.itemKind, l.itemData),
+      priceBand: getPriceBand(l.itemKind, l.itemData, l.quantity || 1),
     });
   }
 
@@ -265,6 +279,138 @@ export function browseListings(viewerAccount, opts = {}) {
   else items.sort((a, b) => a.price - b.price || b.createdAt - a.createdAt);
 
   return items.slice(0, 120);
+}
+
+
+function takeListingItemFromMeta(meta, itemKind, cleanId, rawQty = 1) {
+  if (itemKind === 'tower_gear') {
+    const bag = normalizeTowerGearBag(meta.towerGearBag);
+    const eq = normalizeTowerGearEquipped(meta.towerGearEquipped, bag);
+    const eqIds = equippedIdSet(eq);
+    const idx = bag.findIndex((g) => g.id === cleanId);
+    if (idx < 0) return { ok: false, error: '背包中找不到該件裝備' };
+    const g = bag[idx];
+    if (eqIds.has(g.id)) return { ok: false, error: '已裝備在防禦塔上的裝備不能上架，請先卸下' };
+    if (g.locked) return { ok: false, error: '已鎖定的裝備不能上架，請先解鎖' };
+    return {
+      ok: true,
+      itemData: { ...g },
+      quantity: 1,
+      commit: () => { bag.splice(idx, 1); meta.towerGearBag = bag; meta.towerGearEquipped = eq; },
+    };
+  }
+  if (itemKind === 'magic_core') {
+    const def = MAGIC_CORES[cleanId];
+    if (!def) return { ok: false, error: '無效的魔核類型' };
+    const qty = Math.max(1, Math.min(10, Math.round(Number(rawQty) || 1)));
+    const mc = normalizeMagicCores(meta.magicCores);
+    if ((mc[cleanId] || 0) < qty) return { ok: false, error: `${def.name}數量不足（持有 ${mc[cleanId] || 0}）` };
+    const itemData = { key: def.key, name: def.name, icon: def.icon, race: def.race, rarity: def.rarity, desc: def.desc };
+    return {
+      ok: true,
+      itemData,
+      quantity: qty,
+      commit: () => { mc[cleanId] -= qty; meta.magicCores = mc; },
+    };
+  }
+  if (itemKind === 'core_material') {
+    const def = CORE_MATERIALS[cleanId];
+    if (!def) return { ok: false, error: '無效的核心材料類型' };
+    const qty = Math.max(1, Math.min(20, Math.round(Number(rawQty) || 1)));
+    const mats = normalizeMaterials(meta.materials);
+    if ((mats[cleanId] || 0) < qty) return { ok: false, error: `${def.name}數量不足（持有 ${mats[cleanId] || 0}）` };
+    const itemData = { key: def.key, name: def.name, icon: def.icon, rarity: def.rarity, desc: def.desc };
+    return {
+      ok: true,
+      itemData,
+      quantity: qty,
+      commit: () => { mats[cleanId] -= qty; meta.materials = mats; },
+    };
+  }
+  if (itemKind === 'plant_core') {
+    const cores = normalizePlantCores(meta.plantCores);
+    const eqId = normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, cores);
+    const idx = cores.findIndex((c) => c.id === cleanId);
+    if (idx < 0) return { ok: false, error: '找不到該顆植核' };
+    if (cores[idx].id === eqId) return { ok: false, error: '目前裝備中的王牌植核不能上架，請先卸下' };
+    const c = cores[idx];
+    return {
+      ok: true,
+      itemData: { ...c, traits: (c.traits || []).map((t) => ({ ...t })), records: { ...(c.records || {}) } },
+      quantity: 1,
+      commit: () => { cores.splice(idx, 1); meta.plantCores = cores; meta.equippedPlantCoreId = normalizeEquippedPlantCoreId(eqId, cores); },
+    };
+  }
+  if (itemKind === 'boss_cosmetic') {
+    const def = BOSS_COSMETICS[cleanId];
+    if (!def) return { ok: false, error: '無效的 Boss 3D 塔飾品' };
+    const bc = normalizeBossCosmetics(meta.bossCosmetics);
+    if ((bc.owned[cleanId] || 0) < 1) return { ok: false, error: `尚未擁有 ${def.name}` };
+    const itemData = { key: def.key, name: def.name, icon: def.icon, race: def.race, rarity: def.rarity, desc: def.desc };
+    return {
+      ok: true,
+      itemData,
+      quantity: 1,
+      commit: () => {
+        bc.owned[cleanId] = Math.max(0, (bc.owned[cleanId] || 0) - 1);
+        if (bc.owned[cleanId] <= 0) {
+          delete bc.owned[cleanId];
+          for (const [tt, ck] of Object.entries(bc.equipped)) {
+            if (ck === cleanId) delete bc.equipped[tt];
+          }
+        }
+        meta.bossCosmetics = bc;
+      },
+    };
+  }
+  return { ok: false, error: '不支援的商品類別' };
+}
+
+function grantListingItemToMeta(meta, itemKind, itemData, quantity = 1, ignoreCap = false) {
+  const qty = Math.max(1, Math.round(Number(quantity) || 1));
+  if (itemKind === 'tower_gear') {
+    const bag = normalizeTowerGearBag(meta.towerGearBag);
+    if (!ignoreCap && bag.length >= TOWER_GEAR_MAX_BAG) {
+      return { ok: false, error: `裝備背包已滿（${TOWER_GEAR_MAX_BAG} 件），請先清出空間` };
+    }
+    bag.push({ ...itemData });
+    meta.towerGearBag = bag;
+    return { ok: true };
+  }
+  if (itemKind === 'magic_core') {
+    const k = itemData && itemData.key;
+    if (!MAGIC_CORES[k]) return { ok: false, error: '魔核資料異常' };
+    const mc = normalizeMagicCores(meta.magicCores);
+    mc[k] = Math.min(9999, (mc[k] || 0) + qty);
+    meta.magicCores = mc;
+    return { ok: true };
+  }
+  if (itemKind === 'core_material') {
+    const k = itemData && itemData.key;
+    if (!CORE_MATERIALS[k]) return { ok: false, error: '材料資料異常' };
+    const mats = normalizeMaterials(meta.materials);
+    mats[k] = Math.min(99999, (mats[k] || 0) + qty);
+    meta.materials = mats;
+    return { ok: true };
+  }
+  if (itemKind === 'plant_core') {
+    const cores = normalizePlantCores(meta.plantCores);
+    if (!ignoreCap && cores.length >= PLANT_CORE_MAX_BAG) {
+      return { ok: false, error: `植核背包已滿（${PLANT_CORE_MAX_BAG} 顆），請先清出空間` };
+    }
+    cores.push({ ...itemData });
+    meta.plantCores = cores;
+    return { ok: true };
+  }
+  if (itemKind === 'boss_cosmetic') {
+    const k = itemData && itemData.key;
+    if (!BOSS_COSMETICS[k]) return { ok: false, error: '飾品資料異常' };
+    const bc = normalizeBossCosmetics(meta.bossCosmetics);
+    bc.owned[k] = Math.min(999, (bc.owned[k] || 0) + qty);
+    meta.bossCosmetics = bc;
+    return { ok: true };
+  }
+  return { ok: false, error: '未知商品類別' };
 }
 
 export function getMyMarketState(accountKey, profile) {
@@ -306,8 +452,84 @@ export function getMyMarketState(accountKey, profile) {
         itemId: g.id,
         itemKey: ik,
         itemData: g,
-        priceBand: getPriceBand('tower_gear', g),
+        quantity: 1,
+        maxQty: 1,
+        priceBand: getPriceBand('tower_gear', g, 1),
         recentAvgPrice: getRecentAvgPrice('tower_gear', ik),
+      });
+    }
+    // 五大種族未鑑定魔核
+    const mc = normalizeMagicCores(profile.magicCores);
+    for (const k of MAGIC_CORE_KEYS) {
+      if ((mc[k] || 0) <= 0) continue;
+      const def = MAGIC_CORES[k];
+      const itemData = { key: def.key, name: def.name, icon: def.icon, race: def.race, rarity: def.rarity, desc: def.desc };
+      const ik = itemKeyOf('magic_core', itemData);
+      tradableItems.push({
+        itemKind: 'magic_core',
+        itemId: k,
+        itemKey: ik,
+        itemData,
+        quantity: 1,
+        maxQty: Math.min(10, mc[k]),
+        ownedQty: mc[k],
+        priceBand: getPriceBand('magic_core', itemData, 1),
+        recentAvgPrice: getRecentAvgPrice('magic_core', ik),
+      });
+    }
+    // 四大核心材料
+    const mats = normalizeMaterials(profile.materials);
+    for (const k of CORE_MATERIAL_KEYS) {
+      if ((mats[k] || 0) <= 0) continue;
+      const def = CORE_MATERIALS[k];
+      const itemData = { key: def.key, name: def.name, icon: def.icon, rarity: def.rarity, desc: def.desc };
+      const ik = itemKeyOf('core_material', itemData);
+      tradableItems.push({
+        itemKind: 'core_material',
+        itemId: k,
+        itemKey: ik,
+        itemData,
+        quantity: 1,
+        maxQty: Math.min(20, mats[k]),
+        ownedQty: mats[k],
+        priceBand: getPriceBand('core_material', itemData, 1),
+        recentAvgPrice: getRecentAvgPrice('core_material', ik),
+      });
+    }
+    // 未裝備的植核
+    const cores = normalizePlantCores(profile.plantCores);
+    const eqCoreId = normalizeEquippedPlantCoreId(profile.equippedPlantCoreId, cores);
+    for (const c of cores) {
+      if (c.id === eqCoreId) continue;
+      const ik = itemKeyOf('plant_core', c);
+      tradableItems.push({
+        itemKind: 'plant_core',
+        itemId: c.id,
+        itemKey: ik,
+        itemData: c,
+        quantity: 1,
+        maxQty: 1,
+        priceBand: getPriceBand('plant_core', c, 1),
+        recentAvgPrice: getRecentAvgPrice('plant_core', ik),
+      });
+    }
+    // Boss 專屬 3D 塔飾品
+    const bc = normalizeBossCosmetics(profile.bossCosmetics);
+    for (const k of BOSS_COSMETIC_KEYS) {
+      if ((bc.owned[k] || 0) <= 0) continue;
+      const def = BOSS_COSMETICS[k];
+      const itemData = { key: def.key, name: def.name, icon: def.icon, race: def.race, rarity: def.rarity, desc: def.desc };
+      const ik = itemKeyOf('boss_cosmetic', itemData);
+      tradableItems.push({
+        itemKind: 'boss_cosmetic',
+        itemId: k,
+        itemKey: ik,
+        itemData,
+        quantity: 1,
+        maxQty: 1,
+        ownedQty: bc.owned[k],
+        priceBand: getPriceBand('boss_cosmetic', itemData, 1),
+        recentAvgPrice: getRecentAvgPrice('boss_cosmetic', ik),
       });
     }
   }
@@ -325,10 +547,10 @@ export function getMyMarketState(accountKey, profile) {
   };
 }
 
-export async function createListing({ accountKey, itemKind = 'tower_gear', itemId, price, auditLog }) {
+export async function createListing({ accountKey, itemKind = 'tower_gear', itemId, quantity = 1, price, auditLog }) {
   const key = String(accountKey || '').trim().toLowerCase();
   if (!key) return { ok: false, error: '請先登入正式帳號才能上架商品' };
-  if (itemKind !== 'tower_gear') return { ok: false, error: '目前尚未開放此類別物品上架' };
+  if (!MARKET_ALLOWED_KINDS.includes(itemKind)) return { ok: false, error: '目前尚未開放此類別物品上架' };
   const cleanId = String(itemId || '').trim();
   const cleanPrice = Math.round(Number(price));
   if (!cleanId) return { ok: false, error: '請選擇要上架的物品' };
@@ -348,25 +570,19 @@ export async function createListing({ accountKey, itemKind = 'tower_gear', itemI
     if (!gate.ok) return { ok: false, error: gate.reason };
 
     let pickedItem = null;
+    let pickedQty = 1;
     let bandErr = null;
     const mutRes = await db.updateMeta(key, (meta) => {
-      const bag = normalizeTowerGearBag(meta.towerGearBag);
-      const eq = normalizeTowerGearEquipped(meta.towerGearEquipped, bag);
-      const eqIds = equippedIdSet(eq);
-      const idx = bag.findIndex((g) => g.id === cleanId);
-      if (idx < 0) return { ok: false, error: '背包中找不到該件裝備' };
-      const g = bag[idx];
-      if (eqIds.has(g.id)) return { ok: false, error: '已裝備在防禦塔上的裝備不能上架，請先卸下' };
-      if (g.locked) return { ok: false, error: '已鎖定的裝備不能上架，請先解鎖' };
-      const band = getPriceBand('tower_gear', g);
+      const taken = takeListingItemFromMeta(meta, itemKind, cleanId, quantity);
+      if (!taken.ok) return taken;
+      const band = getPriceBand(itemKind, taken.itemData, taken.quantity);
       if (cleanPrice < band.min || cleanPrice > band.max) {
         bandErr = `此物品系統允許定價區間為 ${band.min} ～ ${band.max} 市場幣（防異常轉移）`;
         return { ok: false, error: bandErr };
       }
-      pickedItem = { ...g };
-      bag.splice(idx, 1);
-      meta.towerGearBag = bag;
-      meta.towerGearEquipped = eq;
+      taken.commit();
+      pickedItem = taken.itemData;
+      pickedQty = taken.quantity;
       return { ok: true };
     });
 
@@ -378,10 +594,10 @@ export async function createListing({ accountKey, itemKind = 'tower_gear', itemI
     const listing = {
       id: 'mkt_' + (st.nextListingId++),
       sellerAccount: key,
-      itemKind: 'tower_gear',
-      itemKey: itemKeyOf('tower_gear', pickedItem),
+      itemKind,
+      itemKey: itemKeyOf(itemKind, pickedItem),
       itemData: pickedItem,
-      quantity: 1,
+      quantity: pickedQty,
       price: cleanPrice,
       createdAt: now,
       visibleAt: now + delayMs,
@@ -415,13 +631,7 @@ export async function cancelListing({ accountKey, listingId, auditLog }) {
     if (listing.status !== 'active') return { ok: false, error: '此商品已售出或已下架' };
 
     const mutRes = await db.updateMeta(key, (meta) => {
-      const bag = normalizeTowerGearBag(meta.towerGearBag);
-      if (bag.length >= TOWER_GEAR_MAX_BAG) {
-        return { ok: false, error: `裝備背包已滿（${TOWER_GEAR_MAX_BAG} 件），請先清出空間再下架取回` };
-      }
-      bag.push({ ...listing.itemData });
-      meta.towerGearBag = bag;
-      return { ok: true };
+      return grantListingItemToMeta(meta, listing.itemKind, listing.itemData, listing.quantity || 1, false);
     });
 
     if (!mutRes || !mutRes.ok) return { ok: false, error: (mutRes && mutRes.error) || '下架失敗' };
@@ -461,13 +671,9 @@ export async function buyListing({ buyerAccount, listingId, auditLog }) {
       const buyRes = await db.updateMeta(buyer, (meta) => {
         const bal = Math.max(0, Math.round(Number(meta.marketCoins) || 0));
         if (bal < price) return { ok: false, error: `市場幣不足（需要 ${price} 🪙，目前持有 ${bal} 🪙）` };
-        const bag = normalizeTowerGearBag(meta.towerGearBag);
-        if (bag.length >= TOWER_GEAR_MAX_BAG) {
-          return { ok: false, error: `裝備背包已滿（${TOWER_GEAR_MAX_BAG} 件），請先清出空間再購買` };
-        }
+        const gr = grantListingItemToMeta(meta, listing.itemKind, listing.itemData, listing.quantity || 1, false);
+        if (!gr.ok) return gr;
         meta.marketCoins = bal - price;
-        bag.push({ ...listing.itemData });
-        meta.towerGearBag = bag;
         return { ok: true };
       });
 
@@ -562,10 +768,7 @@ export async function sweepExpiredListings({ auditLog, onExpiredReturn } = {}) {
       const seller = listing.sellerAccount;
       try {
         const res = await db.withAccountLock(seller, () => db.updateMeta(seller, (meta) => {
-          const bag = normalizeTowerGearBag(meta.towerGearBag);
-          bag.push({ ...listing.itemData });
-          meta.towerGearBag = bag;
-          return { ok: true };
+          return grantListingItemToMeta(meta, listing.itemKind, listing.itemData, listing.quantity || 1, true);
         }));
         if (res && res.ok) {
           listing.status = 'expired';

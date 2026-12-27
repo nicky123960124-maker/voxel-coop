@@ -1,4 +1,6 @@
 // 共用決定性體素世界：可擴建 3×3 地塊 + 邊緣怪物水晶（Node 伺服器與瀏覽器共用）
+import { TOWER_CATEGORIES, TOWER_CATEGORY_ORDER, TOWER_CATEGORY_MAP, getTowerCategory } from './plant-cores.js';
+export { TOWER_CATEGORIES, TOWER_CATEGORY_ORDER, TOWER_CATEGORY_MAP, getTowerCategory };
 export const WORLD_SEED = 20261218;
 export const TILE_SIZE = 2;       // 每塊地塊 = 3×3 方塊平台
 export const FLOOR_Y = 2;         // 地塊頂面高度
@@ -71,19 +73,19 @@ export const DIFFICULTIES = {
 };
 
 export const TOWER_DEFS = {
-  mg: { key: 'mg', name: '機槍塔', icon: 'turret', cost: 100, range: 9, cooldown: 0.3, damage: 6, desc: '高速單體連射，穩定壓制小怪' },
-  ice: { key: 'ice', name: '寒冰塔', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 5.5, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間；被寒冰減速或凍結的敵人受到所有傷害 +25%' },
-  cannon: { key: 'cannon', name: '加農砲', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 32, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
-  barracks: { key: 'barracks', name: '英雄塔', icon: 'barracks', cost: 150, range: 8.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 1, desc: '召喚 1 位強力英雄駐守集結點：可自由插旗移動集結點（射程 8.5 格內），英雄會主動迎擊集結點周圍的地面怪並同時攔截最多 3 隻；每 6 秒施放「英勇重斬」（2.6 格 1.8× 範圍傷害＋短暫減速）；陣亡後於集結點重生' },
-  spikes: { key: 'spikes', name: '地刺', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
-  sniper: { key: 'sniper', name: '狙擊雷射塔', icon: 'sniperTower', cost: 240, range: 15, cooldown: 2.2, damage: 70, critChance: 0.3, critDmg: 0.5, bossBonus: 0.25, desc: '超長射程高傷穿透雷射，優先瞄準最高血量的敵人，天生 30% 暴擊，對 Boss 額外 +25% 傷害（通關平原解鎖）' },
-  aura: { key: 'aura', name: '光環輔助塔', icon: 'auraTower', cost: 220, range: 5.5, cooldown: 1.0, damage: 0, support: true, auraRate: 0.22, auraCrit: 0.10, auraCritDmg: 0.25, desc: '不直接攻擊，為半徑內友方防禦塔提升攻速、暴擊率與暴擊傷害（多座疊加遞減；通關冰原解鎖）' },
-  tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 19.5, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
-  sky_cannon: { key: 'sky_cannon', name: '天空砲', icon: 'skyCannonTower', cost: 260, range: 999, globalRange: true, cooldown: 2.4, damage: 42, splash: 3.4, desc: '全地圖高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸（對飛行怪 +35% 傷害；砲彈依距離有 0.35～2 秒飛行時間）' },
-  flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
-  charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人，被魅惑的敵人會轉身沿路徑往前迎向來襲的怪，撞上後停下當肉盾，擋住後面的怪並迫使牠們停下來攻擊它（最多擋 3 隻普通怪，不擋 Boss）；對 Boss 改為 3 倍精神傷害與減速；魅惑結束後 6 秒內免疫魅惑' },
-  miner: { key: 'miner', name: '挖礦塔', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 0, damage: 0, support: true, waveSettle: true, mineGold: 45, oreBoostMult: 2.0, oreRadius: 6.0, oreFloorChance: 0.50, desc: '每波戰鬥結束時固定結算發放局內金幣；射程內鎖定發光金礦石時產金 ×2 並高機率附贈地板建材' },
-  summoner: { key: 'summoner', name: '召喚塔', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；盟友有存在時間限制（約 26 秒，巨像 36 秒），時間到會消失，波次結束也會退場，形成源源不絕的出兵節奏；怪物對盟友的反擊傷害會隨波次增強；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
+  mg: { key: 'mg', name: '機槍塔', category: 'offense', icon: 'turret', cost: 100, range: 9, cooldown: 0.3, damage: 6, desc: '高速單體連射，穩定壓制小怪' },
+  ice: { key: 'ice', name: '寒冰塔', category: 'support', icon: 'frost', cost: 140, range: 8, cooldown: 0.9, damage: 5.5, slow: 0.45, slowTime: 2.5, desc: '冰霜光束減速敵人，爭取輸出時間；被寒冰減速或凍結的敵人受到所有傷害 +25%' },
+  cannon: { key: 'cannon', name: '加農砲', category: 'offense', icon: 'cannon', cost: 190, range: 11, cooldown: 2.0, damage: 32, splash: 2.8, desc: '遠程重砲範圍爆炸，清怪群利器' },
+  barracks: { key: 'barracks', name: '英雄塔', category: 'defense', icon: 'barracks', cost: 150, range: 8.5, cooldown: 8.0, damage: 12, soldierHp: 70, soldierAtkCd: 0.85, soldierCount: 1, desc: '召喚 1 位強力英雄駐守集結點：可自由插旗移動集結點（射程 8.5 格內），英雄會主動迎擊集結點周圍的地面怪並同時攔截最多 3 隻；每 6 秒施放「英勇重斬」（2.6 格 1.8× 範圍傷害＋短暫減速）；陣亡後於集結點重生' },
+  spikes: { key: 'spikes', name: '地刺', category: 'defense', icon: 'spikes', cost: 90, range: 1.65, cooldown: 0.9, damage: 11, walkable: true, desc: '可放於怪物路徑上不擋路，持續刺傷經過敵人' },
+  sniper: { key: 'sniper', name: '狙擊雷射塔', category: 'offense', icon: 'sniperTower', cost: 240, range: 15, cooldown: 2.2, damage: 70, critChance: 0.3, critDmg: 0.5, bossBonus: 0.25, desc: '超長射程高傷穿透雷射，優先瞄準最高血量的敵人，天生 30% 暴擊，對 Boss 額外 +25% 傷害（通關平原解鎖）' },
+  aura: { key: 'aura', name: '光環輔助塔', category: 'support', icon: 'auraTower', cost: 220, range: 5.5, cooldown: 1.0, damage: 0, support: true, auraRate: 0.22, auraCrit: 0.10, auraCritDmg: 0.25, desc: '不直接攻擊，為半徑內友方防禦塔提升攻速、暴擊率與暴擊傷害（多座疊加遞減；通關冰原解鎖）' },
+  tesla: { key: 'tesla', name: '磁暴雷電塔', category: 'offense', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 19.5, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
+  sky_cannon: { key: 'sky_cannon', name: '天空砲', category: 'offense', icon: 'skyCannonTower', cost: 260, range: 999, globalRange: true, cooldown: 2.4, damage: 42, splash: 3.4, desc: '全地圖高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸（對飛行怪 +35% 傷害；砲彈依距離有 0.35～2 秒飛行時間）' },
+  flamethrower: { key: 'flamethrower', name: '噴火槍', category: 'offense', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
+  charm: { key: 'charm', name: '迷惑塔', category: 'support', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人，被魅惑的敵人會轉身沿路徑往前迎向來襲的怪，撞上後停下當肉盾，擋住後面的怪並迫使牠們停下來攻擊它（最多擋 3 隻普通怪，不擋 Boss）；對 Boss 改為 3 倍精神傷害與減速；魅惑結束後 6 秒內免疫魅惑' },
+  miner: { key: 'miner', name: '挖礦塔', category: 'economy', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 0, damage: 0, support: true, waveSettle: true, mineGold: 45, oreBoostMult: 2.0, oreRadius: 6.0, oreFloorChance: 0.50, desc: '每波戰鬥結束時固定結算發放局內金幣；射程內鎖定發光金礦石時產金 ×2 並高機率附贈地板建材' },
+  summoner: { key: 'summoner', name: '召喚塔', category: 'defense', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；盟友有存在時間限制（約 26 秒，巨像 36 秒），時間到會消失，波次結束也會退場，形成源源不絕的出兵節奏；怪物對盟友的反擊傷害會隨波次增強；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
 };
 export const LOADOUT_TOWERS = ['mg', 'ice', 'cannon', 'barracks', 'spikes', 'sniper', 'aura', 'tesla', 'sky_cannon', 'flamethrower', 'charm', 'miner', 'summoner'];
 export const LOADOUT_SIZE = 3; // 11 選 3：一次帶 3 座防禦塔上陣

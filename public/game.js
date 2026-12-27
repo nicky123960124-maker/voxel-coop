@@ -25,7 +25,10 @@ import {
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
+  TOWER_CATEGORIES, getTowerCategory,
 } from '/shared/world.js';
+import { buildAceEmblem3D, buildBossCosmetic3D } from '/tower-cosmetics-3d.js';
+import { createPlantCoreUI } from '/plant-core-ui.js';
 import { CLASS_WEAPON_SKINS, CLASS_WEAPON_SKIN_MAP, defaultWeaponSkinId, weaponSkinDef, milestoneMet, CLASS_META_TECH_TREES, classMetaTechNodes, classMetaTechSpent, checkClassMetaTechUpgrade, computeClassMetaBonus, normalizeClassProgress, classMetaEntryInfo, CLASS_META_MAX_LEVEL } from '/shared/class-meta.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -2821,6 +2824,29 @@ function syncTowers(list) {
       tv.group.add(grp);
     }
     if (tv.ocRing) tv.ocRing.visible = tv.overclock;
+    tv.isAce = !!t.isAce;
+    tv.aceCoreName = t.aceCoreName || '';
+    tv.aceCoreRarity = t.aceCoreRarity || 'epic';
+    if (tv.isAce && !tv.aceEmblem) {
+      tv.aceEmblem = buildAceEmblem3D(tv.aceCoreRarity);
+      tv.group.add(tv.aceEmblem);
+    } else if (!tv.isAce && tv.aceEmblem) {
+      tv.group.remove(tv.aceEmblem);
+      tv.aceEmblem = null;
+    }
+    const nextCos = t.cosmetic || '';
+    if (tv.cosmeticKey !== nextCos) {
+      if (tv.cosmeticMesh) { tv.group.remove(tv.cosmeticMesh); tv.cosmeticMesh = null; }
+      tv.cosmeticKey = nextCos;
+      if (nextCos) {
+        const cm = buildBossCosmetic3D(nextCos);
+        if (cm) {
+          cm.position.y = tv.type === 'spikes' ? 0.55 : 2.75;
+          tv.cosmeticMesh = cm;
+          tv.group.add(cm);
+        }
+      }
+    }
     applyTowerLook(tv, t);
   }
   for (const [id, tv] of towerViews) if (!seen.has(id)) { disposeMinerBeam(tv); scene.remove(tv.group); disposeSprite(tv.badge); disposeSprite(tv.statusBadge); disposeSprite(tv.prioBadge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
@@ -6818,6 +6844,46 @@ function handle(m) {
       handleMarketMyStateResult(m);
       break;
     }
+    case 'magic_core_identify_ok': {
+      audio.playSfx('gachaWin');
+      if (plantCoreUI) plantCoreUI.onIdentifyResult(m);
+      break;
+    }
+    case 'plant_core_equip_ok': {
+      if (plantCoreUI) plantCoreUI.onMutationSuccess(m.equippedPlantCoreId ? '👑 已裝備本場王牌植核！' : '已卸下王牌植核');
+      break;
+    }
+    case 'plant_core_upgrade_ok': {
+      audio.playSfx('levelUp');
+      if (plantCoreUI) plantCoreUI.onMutationSuccess(`💧 植核升級成功！Lv.${m.core?.level || ''}`);
+      break;
+    }
+    case 'plant_core_reroll_ok': {
+      audio.playSfx('draftPick');
+      if (plantCoreUI) plantCoreUI.onMutationSuccess('✨ 植核洗鍊完成（歷史戰績完整保留）');
+      break;
+    }
+    case 'plant_core_inherit_ok': {
+      audio.playSfx('levelUp');
+      if (plantCoreUI) plantCoreUI.onMutationSuccess('👑 植核繼承完成！主植核歷史戰績已保留');
+      break;
+    }
+    case 'boss_cosmetic_equip_ok': {
+      audio.playSfx('skinEquip');
+      if (plantCoreUI) plantCoreUI.onMutationSuccess(m.cosmeticKey ? '👑 已套用 Boss 3D 塔飾品！' : '已卸下該防禦塔飾品');
+      break;
+    }
+    case 'set_ace_tower_ok': {
+      audio.playSfx('levelUp');
+      showToast(`👑 已將此防禦塔指定為王牌塔（${m.aceCoreName || ''}）`, 2.6);
+      if (inspectTowerId) renderTowerInspector();
+      break;
+    }
+    case 'plant_core_error': {
+      audio.playSfx('uiError');
+      showToast('⚠️ ' + (m.reason || '操作失敗'), 3.0);
+      break;
+    }
     case 'market_list_ok': {
       audio.playSfx('uiClick');
       const dTxt = m.delaySec > 0 ? '（約 ' + m.delaySec + ' 秒後公開曝光）' : '（已公開上架）';
@@ -8004,6 +8070,12 @@ function updateMarketCoinUI() {
     mktBtn.classList.toggle('hidden', !inHub);
     mktBtn.disabled = !inHub;
   }
+  const pcBtn = $('hudPlantCoreBtn');
+  if (pcBtn) {
+    const inHub = hub.phase === 'hub';
+    pcBtn.classList.toggle('hidden', !inHub);
+    pcBtn.disabled = !inHub;
+  }
 }
 function normalizeClientTowerMeta(raw) {
   if (!raw || typeof raw !== 'object') return meta.towerMeta || {};
@@ -8059,6 +8131,13 @@ function applyMeta(m) {
   if (m.redDiamonds !== undefined) meta.redDiamonds = Math.max(0, Math.round(Number(m.redDiamonds) || 0));
   if (m.marketCoins !== undefined) meta.marketCoins = Math.max(0, Math.round(Number(m.marketCoins) || 0));
   if (m.pendingMarketEarnings !== undefined) meta.pendingMarketEarnings = Math.max(0, Math.round(Number(m.pendingMarketEarnings) || 0));
+  if (m.materials !== undefined) meta.materials = m.materials || {};
+  if (m.magicCores !== undefined) meta.magicCores = m.magicCores || {};
+  if (m.corePity !== undefined) meta.corePity = Math.max(0, Number(m.corePity) || 0);
+  if (Array.isArray(m.plantCores)) meta.plantCores = m.plantCores;
+  if (m.equippedPlantCoreId !== undefined) meta.equippedPlantCoreId = m.equippedPlantCoreId || '';
+  if (m.bossCosmetics !== undefined) meta.bossCosmetics = m.bossCosmetics || { owned: {}, equipped: {} };
+  if (typeof plantCoreUI !== 'undefined' && plantCoreUI) plantCoreUI.render();
   if (m.techTree) meta.techTree = m.techTree || {};
   if (m.ownedSkins) meta.ownedSkins = m.ownedSkins;
   if (m.skin) meta.skin = validSkin(m.skin);
@@ -10473,6 +10552,13 @@ function renderTowerInspector() {
           + pairGuide;
       }
       const isMine = tv.ownerId === me.id;
+      const eqPc = (meta.plantCores || []).find((c) => c.id === meta.equippedPlantCoreId);
+      let aceBarHtml = '';
+      if (tv.isAce) {
+        aceBarHtml = '<div class="tiSec" style="border:1px solid rgba(52,211,153,0.55);background:rgba(16,185,129,0.12)"><b style="color:#6ee7b7">👑 王牌塔生效中：' + esc(tv.aceCoreName || '植核') + '</b></div>';
+      } else if (isMine && eqPc && eqPc.towerType === tv.type) {
+        aceBarHtml = '<div class="tiSec"><button type="button" class="pc-btn primary" data-ti="set_ace">⭐ 設為本場王牌塔（' + esc(eqPc.name) + '）</button></div>';
+      }
       const brPair = TOWER_BRANCHES[tv.type];
       const chosenDef = getTowerBranchDef(tv.type, tv.branch);
       let brHtml = '';
@@ -10541,7 +10627,7 @@ function renderTowerInspector() {
             }).join('')
           + '</div>' : '') + '</div>'
         : '';
-      return tabBar + metaLines + brHtml + tgtHtml + comboHtml;
+      return tabBar + aceBarHtml + metaLines + brHtml + tgtHtml + comboHtml;
     })()
     + '</div>'
     + '<div class="tiFoot"><div class="tiActions">'
@@ -10566,6 +10652,7 @@ if (inspectorEl) {
     const b = e.target.closest('button[data-ti]');
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
+    else if (b.dataset.ti === 'set_ace') send({ type: 'set_ace_tower', towerId: inspectTowerId });
     else if (b.dataset.ti === 'rally') beginRallyPlacement(inspectTowerId);
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
     else if (b.dataset.ti === 'upgrade_multi') send({ type: 'upgrade_tower_multi', towerId: inspectTowerId });
@@ -12221,6 +12308,7 @@ function setMarketTab(tab) {
 function requestMarketBrowse() {
   send({
     type: 'market_browse',
+    itemKind: $('mktKindFilter')?.value || 'all',
     query: $('mktSearchInput')?.value || '',
     rarity: $('mktRarityFilter')?.value || 'all',
     towerType: $('mktTowerFilter')?.value || 'all',
@@ -12363,8 +12451,10 @@ function renderMarketSell() {
         const rar = GEAR_RARITIES[d.rarity] || { name: '精良', color: '#94a3b8' };
         const tName = d.towerType && TOWER_DEFS[d.towerType] ? TOWER_DEFS[d.towerType].name : '通用';
         const lvTxt = (d.level || 0) > 0 ? ' +' + d.level : '';
-        const selCls = it.itemId === mktSelectedItemId ? ' selected' : '';
-        return '<button type="button" class="mktBagItem' + selCls + '" data-mktsellid="' + esc(it.itemId) + '">'
+        const uid = it.itemKind + '::' + it.itemId;
+        const kindLabel = it.itemKind === 'magic_core' ? '🔮魔核' : it.itemKind === 'core_material' ? '🎒材料' : it.itemKind === 'plant_core' ? '🌱植核' : it.itemKind === 'boss_cosmetic' ? '👑飾品' : '🛡️裝備';
+        const selCls = (uid === mktSelectedItemId || it.itemId === mktSelectedItemId) ? ' selected' : '';
+        return '<button type="button" class="mktBagItem' + selCls + '" data-mktsellid="' + esc(uid) + '">' + '<span style="font-size:10.5px;color:#34d399">' + kindLabel + (it.ownedQty > 1 ? (' ×' + it.ownedQty) : '') + '</span>'
           + '<b style="color:' + rar.color + '">' + esc(d.name || '裝備') + lvTxt + '</b>'
           + '<span style="font-size:11.5px;color:#94a3b8">' + esc(rar.name) + ' · ' + esc(tName) + '</span>'
           + '<span style="font-size:11px;color:#cbd5e1">區間 ' + it.priceBand.min + '～' + it.priceBand.max + ' 🪙</span>'
@@ -12373,7 +12463,7 @@ function renderMarketSell() {
     }
   }
 
-  const sel = items.find((it) => it.itemId === mktSelectedItemId);
+  const sel = items.find((it) => (it.itemKind + '::' + it.itemId) === mktSelectedItemId || it.itemId === mktSelectedItemId);
   const prevBox = $('mktSellPreviewBox');
   const ctrl = $('mktSellControls');
   if (!sel) {
@@ -12464,6 +12554,24 @@ initProfileUI({
   },
 });
 $('hudProfileBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); requestMyProfile('overview'); });
+const plantCoreUI = createPlantCoreUI({
+  getState: () => ({
+    phase: hub.phase,
+    materials: meta.materials || {},
+    magicCores: meta.magicCores || {},
+    corePity: meta.corePity || 0,
+    plantCores: meta.plantCores || [],
+    equippedPlantCoreId: meta.equippedPlantCoreId || '',
+    bossCosmetics: meta.bossCosmetics || { owned: {}, equipped: {} },
+    towerLoadout: meta.towerLoadout || [],
+  }),
+  send: (obj) => send(obj),
+  openMarket: (tab) => openMarketModal(tab),
+  playClick: () => audio.playSfx('uiClick'),
+  showToast: (txt, sec) => showToast(txt, sec),
+});
+$('hudPlantCoreBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); plantCoreUI.open('identify'); });
+$('mktKindFilter')?.addEventListener('change', () => { refreshMarketData(); });
 $('hudMarketBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); openMarketModal('browse'); });
 $('mktCloseBtn')?.addEventListener('click', closeMarketModal);
 $('marketModal')?.addEventListener('click', (e) => { if (e.target === $('marketModal')) closeMarketModal(); });
@@ -12493,7 +12601,8 @@ $('mktPriceInput')?.addEventListener('input', updateSellTaxPreview);
 $('mktConfirmListBtn')?.addEventListener('click', () => {
   if (!mktSelectedItemId) return;
   const price = Math.round(Number($('mktPriceInput')?.value) || 0);
-  send({ type: 'market_list_item', itemKind: 'tower_gear', itemId: mktSelectedItemId, price });
+  const selItem = (mktMyState.tradableItems || []).find((it) => (it.itemKind + '::' + it.itemId) === mktSelectedItemId || it.itemId === mktSelectedItemId);
+  send({ type: 'market_list_item', itemKind: (selItem && selItem.itemKind) || 'tower_gear', itemId: (selItem && selItem.itemId) || mktSelectedItemId, quantity: 1, price });
 });
 $('mktMyListings')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-mktcancel]');
@@ -12509,6 +12618,7 @@ if (params.get('debug') === '1') {
     openSelf: (tab = 'overview') => requestMyProfile(tab),
     openStation: (s) => openStation(s),
     openMarket: (tab = 'browse') => openMarketModal(tab),
+    openPlantCores: (tab = 'identify') => plantCoreUI.open(tab),
     setTab: (tab) => { setProfileTab(tab); if (inspectedProfile) showProfileModal(inspectedProfile, tab); },
     showBanner: (item) => showAchievementBanner(item),
     showMastery: (info) => showMasteryBanner(info),

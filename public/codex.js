@@ -1,7 +1,7 @@
 // 📖 圖鑑：防禦塔與怪物介紹（含各地區專屬怪物，內容取自 shared/world.js 與 server.js）
 import { icon } from '/icons.js';
 import {
-  TOWER_DEFS, LOADOUT_TOWERS, TOWER_BRANCHES, TOWER_BRANCH_LEVEL, TOWER_COMBOS, getCombosForTower,
+  TOWER_DEFS, LOADOUT_TOWERS, TOWER_CATEGORIES, getTowerCategory, TOWER_BRANCHES, TOWER_BRANCH_LEVEL, TOWER_COMBOS, getCombosForTower,
   TOWER_EXCLUSIVE_TEMPLATES, TOWER_EXCLUSIVE_SET_EFFECTS, TOWER_EXCLUSIVE_SET_VARIANTS, EXCLUSIVE_PAIR_SYNERGIES, GEAR_TEMPLATES, GEAR_TRAIT_DESC, TOWER_UNLOCK_STAGE, STAGE_SHORT_NAMES, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES,
   TOWER_NO_ANTI_AIR, BOSS_DEFS, BOSS_AFFIXES, STAGES,
 } from '/shared/world.js';
@@ -216,7 +216,7 @@ function towerListHtml() {
   return LOADOUT_TOWERS.map((k) => {
     const d = TOWER_DEFS[k];
     return '<button type="button" class="cxItem' + (k === selTower ? ' sel' : '') + '" data-cxtower="' + k + '">'
-      + '<span class="cxItemIco">' + icon(d.icon) + '</span><span class="cxItemTxt"><b>' + esc(d.name) + '</b><small>' + d.cost + 'G'
+      + '<span class="cxItemIco">' + icon(d.icon) + '</span><span class="cxItemTxt"><b>' + esc(d.name) + '</b><small>' + (TOWER_CATEGORIES[getTowerCategory(k)]?.icon || '') + (TOWER_CATEGORIES[getTowerCategory(k)]?.name || '') + ' · ' + d.cost + 'G'
       + (TOWER_UNLOCK_STAGE[k] && !TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES ? ' · 🔒' : '') + '</small></span></button>';
   }).join('');
 }
@@ -248,6 +248,8 @@ function towerDetailHtml(k) {
   const pairs = EXCLUSIVE_PAIR_SYNERGIES[k] || [];
   const noAir = TOWER_NO_ANTI_AIR.has(k);
   const stats = [];
+  const tCat = TOWER_CATEGORIES[getTowerCategory(k)] || TOWER_CATEGORIES.offense;
+  stats.push(['定位分類', tCat.icon + ' ' + tCat.name]);
   stats.push(['建造費用', d.cost + 'G']);
   if (d.support) stats.push(['類型', '輔助']);
   else stats.push(['基礎傷害', String(d.damage)]);

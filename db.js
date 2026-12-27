@@ -18,12 +18,31 @@ import { normalizeClassProgress } from './shared/class-meta.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
-const SECRET_FILE = path.join(ROOT, 'data', '.session_secret');
+const BACKUP_FILE = process.env.VOXEL_BACKUP_FILE || (JSON_FILE.endsWith('.json') ? JSON_FILE.slice(0, -5) + '.backup.json' : JSON_FILE + '.backup.json');
+const SECRET_FILE = path.join(path.dirname(JSON_FILE), '.session_secret');
 
 let pool = null;
 let mode = 'json';
 let jsonCache = null;
 let writeChain = Promise.resolve();
+let backupDirty = false;
+let backupTimer = null;
+
+// Layer 3: Reusable per-account async lock (prevents concurrent currency/inventory races)
+const accountLocks = new Map();
+export function withAccountLock(accountId, fn) {
+  const key = String(accountId || '').trim().toLowerCase();
+  if (!key) return Promise.resolve().then(fn);
+  const prev = accountLocks.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  accountLocks.set(key, next);
+  next.finally(() => { if (accountLocks.get(key) === next) accountLocks.delete(key); });
+  return next;
+}
+
+export function getDataDir() { return path.dirname(JSON_FILE); }
+export function getJsonFilePath() { return JSON_FILE; }
+export function getBackupFilePath() { return BACKUP_FILE; }
 
 export function dbMode() { return mode; }
 
@@ -88,22 +107,74 @@ export async function initDb() {
   }
   mode = 'json';
   loadJson();
+  // Layer 5: Create/refresh backup on startup if main store has valid data, plus 5-min rolling backup
+  try {
+    if (fs.existsSync(JSON_FILE)) {
+      const raw = fs.readFileSync(JSON_FILE, 'utf8');
+      JSON.parse(raw); // verify valid JSON before overwriting backup
+      atomicWriteSync(BACKUP_FILE, raw);
+    }
+  } catch (e) { console.error('[db] startup backup skipped:', e.message); }
+  if (!backupTimer) {
+    backupTimer = setInterval(() => {
+      if (backupDirty) writeBackupNow().catch(() => {});
+    }, 5 * 60 * 1000);
+    backupTimer.unref?.();
+  }
   console.log('[db] using local JSON store');
   return mode;
 }
 
+function atomicWriteSync(target, data) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = target + '.tmp';
+  fs.writeFileSync(tmp, data, 'utf8');
+  fs.renameSync(tmp, target);
+}
+
+async function atomicWriteAsync(target, data) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = target + '.tmp';
+  await fs.promises.writeFile(tmp, data, 'utf8');
+  await fs.promises.rename(tmp, target);
+}
+
 function loadJson() {
   if (jsonCache) return jsonCache;
-  try { jsonCache = JSON.parse(fs.readFileSync(JSON_FILE, 'utf8')) || {}; } catch { jsonCache = {}; }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(JSON_FILE, 'utf8'));
+    if (parsed && typeof parsed === 'object') { jsonCache = parsed; return jsonCache; }
+  } catch (e) {
+    if (fs.existsSync(JSON_FILE)) {
+      console.error('[db] primary JSON corrupted or unreadable, trying backup:', e.message);
+      try {
+        const bak = JSON.parse(fs.readFileSync(BACKUP_FILE, 'utf8'));
+        if (bak && typeof bak === 'object') {
+          jsonCache = bak;
+          console.log('[db] recovered player store from backup:', BACKUP_FILE);
+          return jsonCache;
+        }
+      } catch (e2) { console.error('[db] backup recovery failed:', e2.message); }
+    }
+  }
+  jsonCache = {};
   return jsonCache;
 }
+
+export async function writeBackupNow() {
+  if (mode !== 'json') return false;
+  await writeChain;
+  const data = JSON.stringify(loadJson(), null, 1);
+  await atomicWriteAsync(BACKUP_FILE, data);
+  backupDirty = false;
+  return true;
+}
+
 function saveJson() {
   const data = JSON.stringify(jsonCache, null, 1);
+  backupDirty = true;
   writeChain = writeChain.then(async () => {
-    fs.mkdirSync(path.dirname(JSON_FILE), { recursive: true });
-    const tmp = JSON_FILE + '.tmp';
-    await fs.promises.writeFile(tmp, data);
-    await fs.promises.rename(tmp, JSON_FILE);
+    await atomicWriteAsync(JSON_FILE, data);
   }).catch((e) => console.error('[db] json save failed:', e.message));
   return writeChain;
 }

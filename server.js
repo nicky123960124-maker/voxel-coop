@@ -126,7 +126,7 @@ const ROUTES = {
   '/stage-intro.js': ['public/stage-intro.js', 'text/javascript; charset=utf-8'],
 };
 
-const players = new Map();
+let players = new Map();
 let killCounter = 0;
 let mobs = [];
 let electricFields = [];
@@ -139,17 +139,45 @@ let dropPods = [];  // 📦 天空砲 D 迷你空投機槍艙
 let towers = [];
 let auraBuffs = new Map();
 let auraVersion = 0;
-const towerById = new Map();
+let towerById = new Map();
 let soldiers = [];
 let nextId = 1, nextMobId = 1, nextTowerId = 1, nextDropId = 1, nextSoldierId = 1;
 let lootDrops = [];
-const waveDropQuota = new Map();
+let waveDropQuota = new Map();
 let settledThrough = 0;
 const NORMAL_DROP_WEAPON = 0.055, NORMAL_DROP_HAMMER = 0.0275, NORMAL_DROP_GEAR = 0.032;
 const DROP_CHANCE = process.env.LOOT_DROP_CHANCE !== undefined ? Number(process.env.LOOT_DROP_CHANCE) : LOOT_DROP_CHANCE;
-const DEBUG = process.env.VOXEL_DEBUG === '1';
+// Layer 2: Strictly disable debug_* commands in production unless ENABLE_DEBUG_COMMANDS=1
+const DEBUG = process.env.ENABLE_DEBUG_COMMANDS === '1';
 
-const game = {
+function createInitialGame() {
+  return {
+    playerTiles: new Set(), monsterTiles: new Set(), freePathTiles: new Set(), freePathOrder: [], highlandTiles: new Set(), canyonWalls: new Set(),
+    pillars: [], pillarTiles: new Set(), airPolys: {},
+    unlockedIslands: 1, awaitingIslandLink: false,
+    islandPaths: {}, islandPolys: {}, spawnIslandCursor: 0,
+    currentPath: null, poly: null,
+    crystalState: 'dormant', difficulty: null, gameover: false,
+    activeSpawners: [], totalMobs: 0,
+    coreHp: MAX_CORE_HP, coreMaxHp: MAX_CORE_HP,
+    floorQuota: FLOOR_START_QUOTA, floorQuotaMax: FLOOR_MAX_QUOTA,
+    endlessWave: 0, nextWaveIn: 0, endlessBossKillCount: 0,
+    gameSpeed: 1,
+    phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '',
+    landmarkSeed: 0,
+    result: null, resultLeft: 0, retreatVotes: new Set(),
+    seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
+    harvestClaims: new Map(), harvestReturnVotes: new Set(), autoClaimDeadline: 0,
+    ruinsGate: 'none', ruinsGateCdUntil: 0, ruinsLeftGate: [], ruinsRightGate: [],
+    stormRods: [], stormActive: false, lanterns: [],
+    overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
+    airdrops: [], activeWeather: null, teamBuff: null,
+    randomEventCount: 0, goldOresBroken: 0, goldenRunnersKilled: 0,
+    lastRandomEventType: null, randomEventCd: 0, waveEventTriggered: false,
+  };
+}
+let game = createInitialGame();
+const _UNUSED_OLD_GAME_SCHEMA = {
   playerTiles: new Set(), monsterTiles: new Set(), freePathTiles: new Set(), freePathOrder: [], highlandTiles: new Set(), canyonWalls: new Set(),
   pillars: [], pillarTiles: new Set(), airPolys: {},
   unlockedIslands: 1, awaitingIslandLink: false,
@@ -179,7 +207,7 @@ const game = {
 // ---------- 🧑‍🤝‍🧑 多人 60 座防卡死：單人保底名額＋離線可拆＋房主可拆 ----------
 const OFFLINE_DISMANTLE_SEC = Math.max(0, Number(process.env.OFFLINE_DISMANTLE_SEC ?? 30) || 0);
 const TEAMMATE_RESERVE = 15;
-const offlineOwners = new Map(); // ownerId -> { at, name }
+let offlineOwners = new Map(); // ownerId -> { at, name }
 let hostKey = null;
 const hostKeyOf = (p) => runSnapKey(p) || ('id:' + p.id);
 function hostPlayer() {
@@ -236,7 +264,7 @@ function coopInfo() {
 }
 
 // ---------- 🏆 本局每座防禦塔累積傷害（拆掉的塔仍保留紀錄） ----------
-const towerDamageLog = new Map();
+let towerDamageLog = new Map();
 function snapshotTowerDamage(t) {
   if (!t) return;
   const prev = towerDamageLog.get(t.id) || { totalDamage: 0 };
@@ -1229,7 +1257,7 @@ function broadcastExcept(id, obj) { const s = JSON.stringify(obj); for (const p 
 // ---------- 每 tick 戰鬥視覺事件批次合併（根治中後期 AoE WS 封包風暴）----------
 const MAX_TICK_HITS = 24, MAX_TICK_SHOTS = 24, MAX_TICK_GEAR_FX = 16, MAX_TICK_SOLDIER_HITS = 12;
 let inTick = false;
-const tickHits = new Map();
+let tickHits = new Map();
 let tickShots = [], tickDeaths = [], tickGearFx = [], tickSoldierHits = [];
 const tickStats = { count: 0, sumMs: 0, maxMs: 0 };
 
@@ -6434,7 +6462,7 @@ async function handleProfile(req, res) {
   const key = db.verifyToken(auth.replace(/^Bearer\s+/i, ''));
   if (!key) return json(res, 401, { ok: false, error: '登入已失效，請重新登入' });
   try {
-    const online = [...players.values()].find((q) => q.accountKey === key);
+    const online = findOnlinePlayerByAccountKey(key);
     if (online && !online.metaBusy) await savePlayer(online); // 大廳顯示最新鑽石
     let acc = await db.getAccount(key);
     if (!acc) return json(res, 404, { ok: false, error: '找不到帳號' });
@@ -6547,12 +6575,18 @@ async function ensureLoginGiftMail(key) {
   }
 }
 // 大廳：科技樹升級 / 造型購買與裝備（用登入權杖驗證）
-const metaChains = new Map(); // 同一帳號的請求排隊
-function serializeMeta(key, fn) {
-  const prev = metaChains.get(key) || Promise.resolve();
-  const next = prev.then(fn, fn);
-  metaChains.set(key, next.catch(() => {}));
-  return next;
+// Layer 3: Reusable per-account atomic lock & append-only JSONL security/economy audit log
+const withAccountLock = db.withAccountLock;
+function serializeMeta(key, fn) { return withAccountLock(key, fn); }
+
+const AUDIT_LOG_FILE = process.env.VOXEL_AUDIT_LOG || path.join(db.getDataDir(), 'audit.log');
+let auditDirReady = false;
+function auditLog(event, detail = {}) {
+  try {
+    if (!auditDirReady) { fs.mkdirSync(path.dirname(AUDIT_LOG_FILE), { recursive: true }); auditDirReady = true; }
+    const line = JSON.stringify({ ts: new Date().toISOString(), event, ...detail }) + '\n';
+    fs.promises.appendFile(AUDIT_LOG_FILE, line, 'utf8').catch(() => {});
+  } catch {}
 }
 async function handleMeta(req, res, kind) {
   if (req.method !== 'POST') return json(res, 405, { ok: false, error: '只接受 POST' });
@@ -6561,7 +6595,7 @@ async function handleMeta(req, res, kind) {
   const auth = String(req.headers.authorization || '');
   const key = db.verifyToken(body.token || auth.replace(/^Bearer\s+/i, ''));
   if (!key) return json(res, 401, { ok: false, error: '請先登入帳號才能使用大廳（訪客的鑽石不會永久保存）' });
-  const online = [...players.values()].find((q) => q.accountKey === key) || null;
+  const online = findOnlinePlayerByAccountKey(key);
   try {
     await migrateTechToLevel(key); // 必須在 serializeMeta 之外呼叫，避免同一帳號的序列鎖互相等待
     const result = await serializeMeta(key, async () => {
@@ -6687,9 +6721,12 @@ async function handleMeta(req, res, kind) {
     if (r.missing) return json(res, 404, { ok: false, error: '找不到帳號' });
     if (!r.ok) return json(res, 400, { ok: false, error: r.error || '無法完成', profile: r.profile ? profileOut(r.profile) : undefined });
     const profile = profileOut(r.profile);
-    // 同步到線上玩家
-    for (const q of players.values()) {
+    // Layer 3: Audit economy/meta mutations
+    auditLog('meta_action', { account: key, kind, diamonds: profile.diamonds, redDiamonds: profile.redDiamonds || 0, action: outcome && outcome.action ? outcome.action : kind });
+    // 同步到線上玩家（跨所有房間）
+    for (const q of allOnlinePlayers()) {
       if (q.accountKey !== key) continue;
+      withRoom(q.room, () => {
       q.diamonds = profile.diamonds; q.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0));
       applyTech(q, profile.techTree);
       q.ownedSkins = profile.ownedSkins;
@@ -6722,6 +6759,7 @@ async function handleMeta(req, res, kind) {
       syncPlayerTowerTech(q);
       if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
       send(q.ws, metaPayload(q));
+      });
     }
     return json(res, 200, { ok: true, profile, result: outcome, refund: outcome && outcome.refund });
   } catch (e) {
@@ -6741,7 +6779,8 @@ async function savePlayer(p) {
   if (!p || !p.accountKey) return;
   if (p.metaBusy) { scheduleSave(p, 800); return; } // 大廳交易進行中：稍後再存，避免用舊鑽石覆蓋
   if (p.saveTimer) { clearTimeout(p.saveTimer); p.saveTimer = null; }
-  p.bestWave = Math.max(p.bestWave || 0, game.crystalState === 'active' || game.gameover ? game.endlessWave || 0 : 0);
+  const pg = (p.room && p.room.state && p.room.state.game) || game;
+  p.bestWave = Math.max(p.bestWave || 0, pg && (pg.crystalState === 'active' || pg.gameover) ? pg.endlessWave || 0 : 0);
   p.bestKills = Math.max(p.bestKills || 0, p.kills || 0);
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
@@ -6749,15 +6788,15 @@ async function savePlayer(p) {
     await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
-setInterval(() => { for (const p of players.values()) if (p.accountKey) savePlayer(p); }, 30000);
+setInterval(() => { for (const p of allOnlinePlayers()) if (p.accountKey) savePlayer(p); }, 30000).unref();
 
 
 
 // ==================== 主城玩家資料查看 & 玩家交易系統 ====================
 const TRADE_INVITE_TIMEOUT_MS = 30000;
 let nextTradeId = 1;
-const tradeInvites = new Map(); // inviteId -> { id, fromId, toId, fromName, toName, createdAt, timer }
-const activeTrades = new Map(); // tradeId -> { id, aId, bId, a, b, executing }
+let tradeInvites = new Map(); // inviteId -> { id, fromId, toId, fromName, toName, createdAt, timer }
+let activeTrades = new Map(); // tradeId -> { id, aId, bId, a, b, executing }
 
 function equippedGearIdSet(eq) {
   const s = new Set();
@@ -6917,8 +6956,10 @@ function handleTradeRequest(me, msg) {
 
   const inviteId = 'ti_' + (nextTradeId++);
   const inv = { id: inviteId, fromId: me.id, toId: target.id, fromName: me.name, toName: target.name, createdAt: Date.now(), timer: null };
+  const invRoom = activeRoom;
   inv.timer = setTimeout(() => {
-    if (tradeInvites.has(inviteId)) cancelInvite(inv, '交易邀請已逾時自動取消');
+    if (!invRoom || !rooms.has(invRoom.code)) return;
+    withRoom(invRoom, () => { if (tradeInvites.has(inviteId)) cancelInvite(inv, '交易邀請已逾時自動取消'); });
   }, TRADE_INVITE_TIMEOUT_MS);
   tradeInvites.set(inviteId, inv);
 
@@ -7249,7 +7290,7 @@ function grantGear(p, gear) {
 // 關卡進行中（非主城）斷線時，以帳號（登入玩家）或重連 token（訪客）暫存本局快照；
 // 10 分鐘內回到同一場關卡就還原，並把原本的防禦塔重新綁到新的 player.id。回主城／開新局時全部清空。
 const RUN_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
-const runSnapshots = new Map(); // key -> snapshot
+let runSnapshots = new Map(); // key -> snapshot
 let runSerial = 0;
 const runSnapKey = (p) => (p.accountKey ? 'acc:' + p.accountKey : (p.reconnectToken ? 'guest:' + p.reconnectToken : null));
 function clearRunSnapshots() { runSnapshots.clear(); }
@@ -7257,7 +7298,7 @@ function pruneRunSnapshots() {
   const now = Date.now();
   for (const [k, v] of runSnapshots) if (now - v.at > RUN_SNAPSHOT_TTL_MS || v.runSerial !== runSerial) runSnapshots.delete(k);
 }
-setInterval(pruneRunSnapshots, 60000).unref();
+setInterval(() => { for (const r of [...rooms.values()]) withRoom(r, pruneRunSnapshots); }, 60000).unref();
 function saveRunSnapshot(p) {
   if (game.phase === 'hub' || p._replaced) return;
   const key = runSnapKey(p);
@@ -7336,6 +7377,7 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  for (const p of players.values()) p._moveGraceUntil = Date.now() + 2000;
   clearAutoClaimCountdown(); game.autoClaimPending = false;
   clearRunSnapshots(); // 🔁 回主城：清空斷線暫存，避免跨局殘留
   game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false; game.comboStats = {};
@@ -7384,6 +7426,7 @@ function cancelLaunch(p) {
 
 // 倒數結束：進入關卡戰鬥，怪物島升起，套用開局補給
 function beginStageCombat() {
+  for (const p of players.values()) p._moveGraceUntil = Date.now() + 2000;
   runSerial++; clearRunSnapshots(); // 🔁 開新局：清空斷線暫存
   for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = validClass(p.playerClass); resetClassTech(p); }
   broadcastClassState();
@@ -7652,10 +7695,14 @@ function startAutoClaimCountdown() {
   if (game.phase !== 'harvest') return;
   game.autoClaimDeadline = Date.now() + AUTO_CLAIM_MS;
   const token = game.autoClaimDeadline;
+  const claimRoom = activeRoom;
   autoClaimTimer = setTimeout(() => {
-    autoClaimTimer = null;
-    if (game.phase !== 'harvest' || game.autoClaimDeadline !== token) return;
-    finishAutoClaimCountdown();
+    if (!claimRoom || !rooms.has(claimRoom.code)) return;
+    withRoom(claimRoom, () => {
+      autoClaimTimer = null;
+      if (game.phase !== 'harvest' || game.autoClaimDeadline !== token) return;
+      finishAutoClaimCountdown();
+    });
   }, AUTO_CLAIM_MS + 50);
   autoClaimTimer.unref?.();
   broadcast({ type: 'auto_claim_countdown', autoClaimDeadline: game.autoClaimDeadline, serverNow: Date.now(), autoClaimMs: AUTO_CLAIM_MS, ...cropInfo() });
@@ -7850,7 +7897,7 @@ function phaseTick(dt) {
 
 // ---------- 鐵匠重鑄 / 商店盲盒與補給（登入帳號與訪客共用規則）----------
 // 防連點：同一玩家 600ms 內重複送出的開箱請求直接拒絕（不扣鑽）
-const chestReqAt = new Map();
+let chestReqAt = new Map();
 function chestReqLocked(k, body) {
   if (!body || String(body.action || '') !== 'chest') return false;
   const now = Date.now();
@@ -7993,7 +8040,7 @@ async function handleConvertLegacyGear(req, res) {
   const nextTpl = EXCLUSIVE_GEAR_IDS[crypto.randomInt(EXCLUSIVE_GEAR_IDS.length)];
   const targetTowerType = GEAR_TEMPLATES[nextTpl].towerType;
   let err = null, converted = null;
-  const online = [...players.values()].find((q) => q.accountKey === key) || null;
+  const online = findOnlinePlayerByAccountKey(key);
   const updated = await serializeMeta(key, async () => {
     if (online) { await savePlayer(online); online.metaBusy = true; }
     try {
@@ -8022,12 +8069,14 @@ async function handleConvertLegacyGear(req, res) {
   });
   if (err) return json(res, 400, { ok: false, error: err });
   if (!updated) return json(res, 404, { ok: false, error: '找不到帳號' });
-  for (const p of players.values()) {
+  for (const p of allOnlinePlayers()) {
     if (p.accountKey === key) {
-      p.towerGearBag = normalizeTowerGearBag(updated.towerGearBag);
-      p.towerGearEquipped = normalizeTowerGearEquipped(updated.towerGearEquipped, p.towerGearBag);
-      syncPlayerTowersGear(p);
-      send(p.ws, metaPayload(p));
+      withRoom(p.room, () => {
+        p.towerGearBag = normalizeTowerGearBag(updated.towerGearBag);
+        p.towerGearEquipped = normalizeTowerGearEquipped(updated.towerGearEquipped, p.towerGearBag);
+        syncPlayerTowersGear(p);
+        send(p.ws, metaPayload(p));
+      });
     }
   }
   return json(res, 200, { ok: true, converted, profile: updated });
@@ -8039,7 +8088,7 @@ async function handleMailClaim(req, res) {
   const auth = String(req.headers.authorization || '');
   const key = db.verifyToken(body.token || auth.replace(/^Bearer\s+/i, ''));
   if (!key) return json(res, 401, { ok: false, error: '請先登入帳號才能領取郵件獎品' });
-  const online = [...players.values()].find((q) => q.accountKey === key) || null;
+  const online = findOnlinePlayerByAccountKey(key);
   try {
     const result = await serializeMeta(key, async () => {
       if (online) { await savePlayer(online); online.metaBusy = true; }
@@ -8067,7 +8116,8 @@ async function handleMailClaim(req, res) {
     if (online) online.metaBusy = false;
     if (!result.r.ok) return json(res, 400, { ok: false, error: result.r.error || '領取失敗' });
     const profile = profileOut(result.r.profile);
-    for (const q of players.values()) {
+    auditLog('mail_claim', { account: key, claimedCount: result.claimedCount, diamonds: result.totals.diamonds });
+    for (const q of allOnlinePlayers()) {
       if (q.accountKey !== key) continue;
       q.diamonds = profile.diamonds; q.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0));
       q.ownedSkins = profile.ownedSkins;
@@ -8111,7 +8161,7 @@ async function handleAdminSendMail(req, res) {
     title, body: content, from, createdAt: new Date().toISOString(), claimed: false, rewards,
   };
   const delivered = await db.deliverMail(targetKeys, mailItem);
-  for (const q of players.values()) {
+  for (const q of allOnlinePlayers()) {
     if (q.accountKey && delivered.includes(q.accountKey)) {
       const box = Array.isArray(q.mailbox) ? q.mailbox : [];
       box.unshift({ ...mailItem, claimed: false });
@@ -8158,17 +8208,20 @@ function kickMatchingPlayers(target, reason) {
   const key = String(target || '').trim().toLowerCase();
   const kicked = [];
   if (!key) return kicked;
-  for (const q of [...players.values()]) {
+  for (const q of allOnlinePlayers()) {
     const qn = String(q.name || '').trim().toLowerCase();
     const qk = String(q.accountKey || '').trim().toLowerCase();
     if (qn === key || qk === key) {
-      kicked.push({ id: q.id, name: q.name, accountKey: q.accountKey || null });
-      try { cancelPlayerTrades(q.id, '對方已被管理員移出伺服器，交易已取消'); } catch {}
+      kicked.push({ id: q.id, name: q.name, accountKey: q.accountKey || null, roomCode: q.room ? q.room.code : null });
+      const r = q.room;
       try { send(q.ws, { type: 'kicked', reason: reason || '你已被管理員移出伺服器' }); } catch {}
+      if (r) {
+        withRoom(r, () => {
+          broadcast({ type: 'chat', system: true, name: '系統', color: '#f87171', text: '⛔ ' + (q.name || '玩家') + ' 已被移出伺服器', at: Date.now() });
+        });
+        detachPlayerFromCurrentRoom(q, { disconnected: true, saveSnapshot: false });
+      }
       try { q.ws.close(4001, 'kicked'); } catch {}
-      players.delete(q.id);
-      broadcast({ type: 'player_left', id: q.id });
-      broadcast({ type: 'chat', system: true, name: '系統', color: '#f87171', text: '⛔ ' + (q.name || '玩家') + ' 已被移出伺服器', at: Date.now() }); // 左下角聊天公告
     }
   }
   return kicked;
@@ -8178,7 +8231,8 @@ async function handleAdminKickBan(req, res, mode) {
   if (mode === 'players') {
     return json(res, 200, {
       ok: true,
-      players: [...players.values()].map((q) => ({ id: q.id, name: q.name, accountKey: q.accountKey || null })),
+      players: allOnlinePlayers().map((q) => ({ id: q.id, name: q.name, accountKey: q.accountKey || null, roomCode: q.room ? q.room.code : null })),
+      rooms: [...rooms.values()].map((r) => roomSummaryPublic(r)),
       banned: [...bannedSet],
     });
   }
@@ -8252,25 +8306,462 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
+// ==================== 🚪 標準多房間大廳（GameRoom 狀態隔離）＋ 五層防外掛安全底層 ====================
+const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_MAX_PLAYERS_LIMIT = 4;
+const WORLD_BOUND = 95;
+const MAX_CONN_PER_IP = Math.max(1, Number(process.env.MAX_CONN_PER_IP) || 12);
+const WS_RATE_WARN = Math.max(20, Number(process.env.WS_RATE_WARN) || 120);
+const WS_RATE_BURST = Math.max(40, Number(process.env.WS_RATE_BURST) || 250);
+
+const rooms = new Map(); // code -> GameRoom
+let activeRoom = null;
+const ipConnections = new Map(); // ip -> Set<ws>
+const ipMsgRates = new Map();    // ip -> { winStart, count }
+
+function allOnlinePlayers() {
+  const out = [];
+  for (const r of rooms.values()) {
+    for (const p of r.state.players.values()) out.push(p);
+  }
+  return out;
+}
+function findOnlinePlayerByAccountKey(key) {
+  if (!key) return null;
+  for (const r of rooms.values()) {
+    for (const p of r.state.players.values()) {
+      if (p.accountKey === key) return p;
+    }
+  }
+  return null;
+}
+
+function makeRoomCode() {
+  for (let tries = 0; tries < 64; tries++) {
+    let code = '';
+    const bytes = crypto.randomBytes(6);
+    for (let i = 0; i < 6; i++) code += ROOM_CODE_CHARS[bytes[i] % ROOM_CODE_CHARS.length];
+    if (!rooms.has(code)) return code;
+  }
+  return crypto.randomBytes(4).toString('hex').toUpperCase().slice(0, 6);
+}
+
+function sanitizeRoomName(name, fallback = '方塊小島房間') {
+  const s = String(name || '').replace(/[<>&"'\r\n\t]/g, '').trim().slice(0, 24);
+  return s || fallback;
+}
+
+function hashRoomPassword(pw) {
+  const clean = String(pw || '').trim().slice(0, 32);
+  if (!clean) return { salt: null, hash: null };
+  const salt = crypto.randomBytes(12).toString('hex');
+  const hash = crypto.scryptSync(clean, salt, 24).toString('hex');
+  return { salt, hash };
+}
+
+function verifyRoomPassword(pw, salt, hash) {
+  if (!hash || !salt) return true;
+  const clean = String(pw || '').trim().slice(0, 32);
+  if (!clean) return false;
+  try {
+    const derived = crypto.scryptSync(clean, salt, 24);
+    const expected = Buffer.from(hash, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch { return false; }
+}
+
+function createRoomState() {
+  return {
+    players: new Map(),
+    killCounter: 0,
+    mobs: [],
+    electricFields: [],
+    skyShells: [],
+    pendingProjectiles: [],
+    burnZones: [],
+    acidZones: [],
+    dropPods: [],
+    towers: [],
+    auraBuffs: new Map(),
+    auraVersion: 0,
+    towerById: new Map(),
+    soldiers: [],
+    lootDrops: [],
+    waveDropQuota: new Map(),
+    settledThrough: 0,
+    game: createInitialGame(),
+    offlineOwners: new Map(),
+    hostKey: null,
+    towerDamageLog: new Map(),
+    _lastDmgSig: '', _lastComboSig: '', _hadTowerFx: false, _hadSoldiers: false, _hadTowerAim: false,
+    inTick: false,
+    tickHits: new Map(),
+    tickShots: [], tickDeaths: [], tickGearFx: [], tickSoldierHits: [],
+    forcedSpawnerKinds: null,
+    lastNextWaveAt: 0, tailRushSince: 0, tailRushAnnounced: false,
+    lastRestartAt: 0, lastSpeedToggleAt: 0,
+    lastPrimaryCrystalKey: '',
+    tradeInvites: new Map(),
+    activeTrades: new Map(),
+    runSnapshots: new Map(),
+    chestReqAt: new Map(),
+    autoClaimTimer: null,
+    lastTick: Date.now(),
+    monsterIslandsPos: MONSTER_ISLANDS.map((isl) => ({ id: isl.id, gx: isl.tile.gx, gz: isl.tile.gz })),
+  };
+}
+
+function loadRoomState(r) {
+  const s = r.state;
+  players = s.players; killCounter = s.killCounter; mobs = s.mobs;
+  electricFields = s.electricFields; skyShells = s.skyShells;
+  pendingProjectiles = s.pendingProjectiles; burnZones = s.burnZones;
+  acidZones = s.acidZones; dropPods = s.dropPods; towers = s.towers;
+  auraBuffs = s.auraBuffs; auraVersion = s.auraVersion; towerById = s.towerById;
+  soldiers = s.soldiers; lootDrops = s.lootDrops; waveDropQuota = s.waveDropQuota;
+  settledThrough = s.settledThrough; game = s.game; offlineOwners = s.offlineOwners;
+  hostKey = s.hostKey; towerDamageLog = s.towerDamageLog;
+  _lastDmgSig = s._lastDmgSig; _lastComboSig = s._lastComboSig;
+  _hadTowerFx = s._hadTowerFx; _hadSoldiers = s._hadSoldiers; _hadTowerAim = s._hadTowerAim;
+  inTick = s.inTick; tickHits = s.tickHits; tickShots = s.tickShots;
+  tickDeaths = s.tickDeaths; tickGearFx = s.tickGearFx; tickSoldierHits = s.tickSoldierHits;
+  forcedSpawnerKinds = s.forcedSpawnerKinds; lastNextWaveAt = s.lastNextWaveAt;
+  tailRushSince = s.tailRushSince; tailRushAnnounced = s.tailRushAnnounced;
+  lastRestartAt = s.lastRestartAt; lastSpeedToggleAt = s.lastSpeedToggleAt;
+  lastPrimaryCrystalKey = s.lastPrimaryCrystalKey;
+  tradeInvites = s.tradeInvites; activeTrades = s.activeTrades;
+  runSnapshots = s.runSnapshots; chestReqAt = s.chestReqAt;
+  autoClaimTimer = s.autoClaimTimer; lastTick = s.lastTick;
+  if (s.monsterIslandsPos) setMonsterIslandPositions(s.monsterIslandsPos);
+  activeRoom = r;
+}
+
+function saveRoomState(r) {
+  const s = r.state;
+  s.players = players; s.killCounter = killCounter; s.mobs = mobs;
+  s.electricFields = electricFields; s.skyShells = skyShells;
+  s.pendingProjectiles = pendingProjectiles; s.burnZones = burnZones;
+  s.acidZones = acidZones; s.dropPods = dropPods; s.towers = towers;
+  s.auraBuffs = auraBuffs; s.auraVersion = auraVersion; s.towerById = towerById;
+  s.soldiers = soldiers; s.lootDrops = lootDrops; s.waveDropQuota = waveDropQuota;
+  s.settledThrough = settledThrough; s.game = game; s.offlineOwners = offlineOwners;
+  s.hostKey = hostKey; s.towerDamageLog = towerDamageLog;
+  s._lastDmgSig = _lastDmgSig; s._lastComboSig = _lastComboSig;
+  s._hadTowerFx = _hadTowerFx; s._hadSoldiers = _hadSoldiers; s._hadTowerAim = _hadTowerAim;
+  s.inTick = inTick; s.tickHits = tickHits; s.tickShots = tickShots;
+  s.tickDeaths = tickDeaths; s.tickGearFx = tickGearFx; s.tickSoldierHits = tickSoldierHits;
+  s.forcedSpawnerKinds = forcedSpawnerKinds; s.lastNextWaveAt = lastNextWaveAt;
+  s.tailRushSince = tailRushSince; s.tailRushAnnounced = tailRushAnnounced;
+  s.lastRestartAt = lastRestartAt; s.lastSpeedToggleAt = lastSpeedToggleAt;
+  s.lastPrimaryCrystalKey = lastPrimaryCrystalKey;
+  s.tradeInvites = tradeInvites; s.activeTrades = activeTrades;
+  s.runSnapshots = runSnapshots; s.chestReqAt = chestReqAt;
+  s.autoClaimTimer = autoClaimTimer; s.lastTick = lastTick;
+  s.monsterIslandsPos = MONSTER_ISLANDS.map((isl) => ({ id: isl.id, gx: isl.tile.gx, gz: isl.tile.gz }));
+}
+
+function withRoom(room, fn) {
+  if (!room) return undefined;
+  const prev = activeRoom;
+  if (prev && prev !== room) saveRoomState(prev);
+  if (prev !== room) loadRoomState(room);
+  try {
+    return fn();
+  } finally {
+    saveRoomState(room);
+    if (prev && prev !== room && rooms.has(prev.code)) loadRoomState(prev);
+    else if (!prev) activeRoom = null;
+  }
+}
+
+function createGameRoom({ name, maxPlayers = 4, isPublic = true, password = '' } = {}) {
+  const code = makeRoomCode();
+  const maxP = Math.max(1, Math.min(ROOM_MAX_PLAYERS_LIMIT, Math.round(Number(maxPlayers) || 4)));
+  const pw = hashRoomPassword(password);
+  const room = {
+    id: 'room_' + code,
+    code,
+    name: sanitizeRoomName(name, '方塊小島 #' + code.slice(0, 3)),
+    hostId: null,
+    maxPlayers: maxP,
+    isPublic: isPublic !== false,
+    passwordSalt: pw.salt,
+    passwordHash: pw.hash,
+    hasPassword: !!pw.hash,
+    createdAt: Date.now(),
+    state: createRoomState(),
+  };
+  rooms.set(code, room);
+  withRoom(room, () => { initWorld(); });
+  return room;
+}
+
+function roomStageLabel(r) {
+  const g = r.state.game;
+  if (!g || g.phase === 'hub') return '主城等待中';
+  if (g.phase === 'launching') return '準備出征中';
+  const st = g.stage && STAGES[g.stage];
+  if (st) return st.name || g.stage;
+  return g.difficulty === 'endless' ? '無盡模式' : '戰鬥中';
+}
+
+function roomHostPlayer(r) {
+  const ps = [...r.state.players.values()];
+  if (!ps.length) return null;
+  let h = r.hostId ? r.state.players.get(r.hostId) : null;
+  if (!h) {
+    ps.sort((a, b) => (a.joinedRoomAt || 0) - (b.joinedRoomAt || 0));
+    h = ps[0];
+    r.hostId = h.id;
+    r.state.hostKey = hostKeyOf(h);
+  }
+  return h;
+}
+
+function roomSummaryPublic(r) {
+  const host = roomHostPlayer(r);
+  const g = r.state.game;
+  return {
+    code: r.code,
+    name: r.name,
+    hostId: host ? host.id : null,
+    hostName: host ? host.name : '—',
+    playerCount: r.state.players.size,
+    maxPlayers: r.maxPlayers,
+    isPublic: r.isPublic,
+    hasPassword: r.hasPassword,
+    status: g && g.phase === 'hub' ? 'hub' : 'playing',
+    phase: g ? g.phase : 'hub',
+    stage: g ? g.stage : null,
+    stageName: roomStageLabel(r),
+    wave: g ? (g.endlessWave || 0) : 0,
+    createdAt: r.createdAt,
+  };
+}
+
+function roomDetailForMember(r) {
+  const base = roomSummaryPublic(r);
+  const members = [...r.state.players.values()]
+    .sort((a, b) => (a.joinedRoomAt || 0) - (b.joinedRoomAt || 0))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      isHost: p.id === base.hostId,
+      playerClass: validClass(p.playerClass),
+      color: playerColorOf(p),
+    }));
+  return { ...base, members };
+}
+
+function listPublicRooms() {
+  const out = [];
+  for (const r of rooms.values()) {
+    if (!r.isPublic) continue;
+    if (r.state.players.size <= 0) continue;
+    out.push(roomSummaryPublic(r));
+  }
+  out.sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'hub' ? -1 : 1;
+    if (b.playerCount !== a.playerCount) return b.playerCount - a.playerCount;
+    return b.createdAt - a.createdAt;
+  });
+  return out;
+}
+
+function cleanupEmptyRoom(r) {
+  if (!r || !rooms.has(r.code)) return;
+  if (r.state.players.size > 0) return;
+  if (r.state.autoClaimTimer) { clearTimeout(r.state.autoClaimTimer); r.state.autoClaimTimer = null; }
+  for (const inv of r.state.tradeInvites.values()) { if (inv.timer) clearTimeout(inv.timer); }
+  r.state.tradeInvites.clear();
+  r.state.activeTrades.clear();
+  rooms.delete(r.code);
+}
+
+function broadcastRoomInfo(r) {
+  if (!r || !rooms.has(r.code)) return;
+  const info = roomDetailForMember(r);
+  withRoom(r, () => {
+    broadcast({ type: 'room_info', room: info, hostId: info.hostId });
+  });
+}
+
+function detachPlayerFromCurrentRoom(p, { disconnected = false, saveSnapshot = true } = {}) {
+  const oldRoom = p && p.room;
+  if (!oldRoom || !rooms.has(oldRoom.code)) { if (p) p.room = null; return; }
+  let newHost = null;
+  withRoom(oldRoom, () => {
+    const wasHost = oldRoom.hostId === p.id;
+    cancelPlayerTrades(p.id, disconnected ? '對方已離線，交易已自動取消' : '對方已離開房間，交易已取消');
+    if (saveSnapshot && !p.joining) saveRunSnapshot(p);
+    if (disconnected && !p.joining && game.phase !== 'hub') offlineOwners.set(p.id, { at: Date.now(), name: p.name });
+    players.delete(p.id);
+    game.retreatVotes.delete(p.id);
+    game.harvestReturnVotes.delete(p.id);
+    if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
+    broadcast({ type: 'player_leave', id: p.id });
+    if (players.size > 0) {
+      if (wasHost) {
+        const remaining = [...players.values()].sort((a, b) => (a.joinedRoomAt || 0) - (b.joinedRoomAt || 0));
+        newHost = remaining[0] || null;
+        if (newHost) {
+          oldRoom.hostId = newHost.id;
+          hostKey = hostKeyOf(newHost);
+          broadcast({ type: 'chat', system: true, name: '系統', color: '#fbbf24', text: '👑 房主已自動移交給 ' + newHost.name, at: Date.now() });
+        }
+      }
+      if (game.phase === 'combat' && game.retreatVotes.size) {
+        const online = onlinePlayers();
+        if (online.length && online.every((q) => game.retreatVotes.has(q.id))) returnToHub('retreat');
+      }
+      if (game.phase === 'harvest') {
+        if (!checkHarvestReturnAll() && onlinePlayers().length) broadcastHarvestVotes(p.name, false);
+      }
+    }
+  });
+  p.room = null;
+  if (oldRoom.state.players.size === 0) {
+    cleanupEmptyRoom(oldRoom);
+  } else {
+    broadcastRoomInfo(oldRoom);
+  }
+}
+
+function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' } = {}) {
+  if (!p || !targetRoom || !rooms.has(targetRoom.code)) return false;
+  if (p.room && p.room !== targetRoom) {
+    detachPlayerFromCurrentRoom(p, { disconnected: false, saveSnapshot: false });
+  }
+  const s = SPAWNS[(p.id - 1) % SPAWNS.length];
+  if (isRoomSwitch) {
+    p.x = s[0]; p.z = s[1]; p.y = FLOOR_Y; p.yaw = -Math.PI / 2;
+    p.mounted = false; p.hp = p.maxHp || 100;
+    p.gold = p.startGold || START_GOLD;
+    p.kills = 0; p.damageDealt = 0; p.towerStats = {};
+    p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 };
+    p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); resetPlayerRunBuffs(p);
+  }
+  p._moveGraceUntil = Date.now() + 2000;
+  p._lastMoveAt = Date.now();
+  p._lastMoveX = p.x; p._lastMoveZ = p.z;
+  p.room = targetRoom;
+  p.joinedRoomAt = Date.now();
+
+  withRoom(targetRoom, () => {
+    if (!targetRoom.hostId || !players.has(targetRoom.hostId)) {
+      targetRoom.hostId = p.id;
+      hostKey = hostKeyOf(p);
+    }
+    players.set(p.id, p);
+    const restored = isRoomSwitch ? false : restoreRunSnapshot(p);
+    if (game.phase === 'harvest' && game.autoClaimPending && !game.autoClaimDeadline) {
+      game.autoClaimPending = false;
+      const rRef = targetRoom;
+      setTimeout(() => {
+        if (!rooms.has(rRef.code)) return;
+        withRoom(rRef, () => { if (game.phase === 'harvest' && !game.autoClaimDeadline && onlinePlayers().length) startAutoClaimCountdown(); });
+      }, 1500);
+    }
+    if (game.phase === 'combat') {
+      if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
+      if (grantArtisanHammer(p)) send(p.ws, invPayload(p));
+    }
+    const rDetail = roomDetailForMember(targetRoom);
+    send(p.ws, {
+      type: 'welcome', id: p.id, seed: SEED, roomSwitch: !!isRoomSwitch, room: rDetail,
+      players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(),
+      inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade,
+      account: p.accountKey ? { username: p.name, bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage } : null,
+      diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, techTree: p.techTree || {}, skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'],
+      clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
+      towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
+      towerGearBag: normalizeTowerGearBag(p.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(p.towerGearEquipped, p.towerGearBag),
+      maxHp: p.maxHp || 100, moveSpeedMult: r2(p.speedMult || 1), startGold: p.startGold || START_GOLD,
+      reconnectToken: p.reconnectToken, runRestored: restored || undefined,
+      careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, playerLevel: playerLevelPayload(p), towerMeta: towerMetaPayload(p), unlockedMedals: playerUnlockedMedals(p), pinnedMedals: playerPinnedMedals(p),
+      playerColor: playerColorOf(p), ownedMounts: normalizeOwnedMounts(p.ownedMounts), equippedMount: p.equippedMount || '', appearance: normalizeAppearance(p.appearance),
+    });
+    sendClassProgress(p);
+    if (p.accountKey || restored) send(p.ws, metaPayload(p));
+    if (restored) {
+      send(p.ws, invPayload(p));
+      send(p.ws, { type: 'run_restored', oldId: p._runRestored.oldId, gold: Math.floor(p.gold || 0), towers: p._runRestored.rebound });
+      if (p._runRestored.rebound) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+    }
+    if (p.loginGiftDelivered) { p.loginGiftDelivered = false; send(p.ws, { type: 'mail_received', title: '🎁 登入福利：50,000 鑽石' }); }
+    if (classLocked() && !p.lockedClass) p.lockedClass = validClass(p.playerClass);
+    send(p.ws, classStatePayload(p));
+    send(p.ws, { type: 'room_joined', room: rDetail, notice: notice || undefined });
+    broadcastExcept(p.id, { type: 'player_join', player: publicPlayer(p) });
+    broadcast({ type: 'room_info', room: rDetail, hostId: rDetail.hostId });
+  });
+  return true;
+}
+
+function getClientIp(req) {
+  const xff = req && req.headers && req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
+  const cf = req && req.headers && req.headers['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf.trim()) return cf.trim();
+  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function checkWsRateLimit(ws, me) {
+  const now = Date.now();
+  if (!ws._rate) ws._rate = { winStart: now, count: 0, warnStreak: 0 };
+  const r = ws._rate;
+  if (now - r.winStart >= 1000) {
+    r.warnStreak = r.count > WS_RATE_WARN ? r.warnStreak + 1 : 0;
+    r.winStart = now;
+    r.count = 0;
+  }
+  r.count++;
+  const ip = ws._clientIp || 'unknown';
+  let ipr = ipMsgRates.get(ip);
+  if (!ipr || now - ipr.winStart >= 1000) { ipr = { winStart: now, count: 0 }; ipMsgRates.set(ip, ipr); }
+  ipr.count++;
+
+  if (r.count > WS_RATE_BURST || r.warnStreak >= 2 || ipr.count > WS_RATE_BURST * 3) {
+    auditLog('rate_limit_kick', { ip, account: me?.accountKey || null, name: me?.name || null, sockRate: r.count, warnStreak: r.warnStreak, ipRate: ipr.count });
+    send(ws, { type: 'kicked', reason: '連線封包頻率過高，已自動中斷連線' });
+    try { ws.close(4029, 'rate_limited'); } catch {}
+    return false;
+  }
+  if (r.count === WS_RATE_WARN + 1) {
+    auditLog('rate_limit_warn', { ip, account: me?.accountKey || null, name: me?.name || null, sockRate: r.count });
+  }
+  return true;
+}
+
 const SPAWNS = [[-2, 4], [-2, -4], [-4, 2], [-4, -2], [0, 4]];
-const wss = new WebSocketServer({ server });
-wss.on('connection', (ws) => {
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+wss.on('connection', (ws, req) => {
   ws.isAlive = true;
+  ws._clientIp = getClientIp(req);
+  let ipSet = ipConnections.get(ws._clientIp);
+  if (!ipSet) { ipSet = new Set(); ipConnections.set(ws._clientIp, ipSet); }
+  if (ipSet.size >= MAX_CONN_PER_IP) {
+    auditLog('ip_conn_limit', { ip: ws._clientIp, current: ipSet.size, limit: MAX_CONN_PER_IP });
+    send(ws, { type: 'kicked', reason: '此 IP 同時連線數已達上限，請關閉多餘分頁後再試' });
+    try { ws.close(4029, 'ip_limit'); } catch {}
+    return;
+  }
+  ipSet.add(ws);
   ws.on('pong', () => { ws.isAlive = true; });
   let me = null;
   ws.on('message', (raw) => {
+    if (!checkWsRateLimit(ws, me)) return;
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     try {
     if (msg.type === 'ping') { send(ws, { type: 'pong', t: msg.t }); return; }
-    if (msg.type === 'chat' && me) {
-      const nowC = Date.now();
-      if (nowC - (me._lastChat || 0) < 400) return;
-      const text = String(msg.text || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
-      if (!text) return;
-      me._lastChat = nowC;
-      broadcast({ type: 'chat', id: me.id, name: me.name, color: playerColorOf(me), text, at: nowC });
+    if (msg.type === 'list_rooms') { send(ws, { type: 'rooms_list', rooms: listPublicRooms() }); return; }
+
+    // Layer 2: Block all debug_* messages when ENABLE_DEBUG_COMMANDS !== '1'
+    if (typeof msg.type === 'string' && msg.type.startsWith('debug_') && !DEBUG) {
+      auditLog('debug_rejected', { ip: ws._clientIp, account: me?.accountKey || null, name: me?.name || null, cmd: msg.type });
+      send(ws, { type: 'error_notice', code: 'debug_disabled', message: '除錯指令已在正式環境停用' });
       return;
     }
 
@@ -8342,70 +8833,204 @@ wss.on('connection', (ws) => {
         }
         pending.joining = false;
         if (ws.readyState !== 1) return;
-        // 同一帳號重複登入：讓舊連線先存檔並離開，避免同一人出現兩次
+        // Layer 4: 單帳號單房／重複登入接管（跨所有房間檢查）
         if (pending.accountKey) {
-          for (const q of [...players.values()]) {
+          for (const q of allOnlinePlayers()) {
             if (q.accountKey === pending.accountKey) {
-              cancelPlayerTrades(q.id, '對方帳號在其他地方登入，交易已取消');
+              auditLog('account_superseded', { account: pending.accountKey, oldId: q.id, newId: pending.id, oldRoom: q.room ? q.room.code : null });
               await savePlayer(q);
               q._replaced = true;
-              players.delete(q.id);
-              broadcast({ type: 'player_leave', id: q.id });
+              detachPlayerFromCurrentRoom(q, { disconnected: true, saveSnapshot: false });
               send(q.ws, { type: 'kicked', reason: '這個帳號在其他地方登入了' });
-              try { q.ws.close(); } catch {}
+              try { q.ws.close(4002, 'superseded'); } catch {}
             }
           }
         }
-        players.set(id, pending);
-        const restored = restoreRunSnapshot(pending);
-        if (game.phase === 'harvest' && game.autoClaimPending && !game.autoClaimDeadline) { game.autoClaimPending = false; setTimeout(() => { if (game.phase === 'harvest' && !game.autoClaimDeadline && onlinePlayers().length) startAutoClaimCountdown(); }, 1500); }
-        // 戰鬥中途加入：核心加固取房內最高；工匠大師補發 1 把強化鎚
-        if (game.phase === 'combat') {
-          if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
-          if (grantArtisanHammer(pending)) send(pending.ws, invPayload(pending));
+
+        // 決定進哪個房間：若帶有 ?room=CODE 則嘗試加入該房；否則建立一個屬於自己的公開房間
+        let targetRoom = null;
+        let pwRequiredInfo = null;
+        let joinNotice = '';
+        const reqCode = typeof msg.roomCode === 'string' ? msg.roomCode.trim().toUpperCase().slice(0, 8) : '';
+        if (reqCode) {
+          const found = rooms.get(reqCode);
+          if (!found) {
+            joinNotice = '找不到房號 ' + reqCode + '，已為你建立新房間';
+          } else if (found.state.players.size >= found.maxPlayers) {
+            joinNotice = '房間 ' + reqCode + ' 人數已滿，已為你建立新房間';
+          } else if (found.hasPassword && !verifyRoomPassword(msg.roomPassword || '', found.passwordSalt, found.passwordHash)) {
+            pwRequiredInfo = { code: found.code, name: found.name, error: msg.roomPassword ? '房間密碼錯誤' : '' };
+          } else {
+            targetRoom = found;
+          }
         }
-        send(ws, { type: 'welcome', id, seed: SEED, players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(), inventory: pending.inventory, equippedGun: pending.equippedGun, equippedBlade: pending.equippedBlade,
-          account: pending.accountKey ? { username: pending.name, bestWave: pending.bestWave, bestKills: pending.bestKills, bestDamage: pending.bestDamage } : null,
-          diamonds: pending.diamonds || 0, redDiamonds: pending.redDiamonds || 0, techTree: pending.techTree || {}, skin: pending.skin || 'default', ownedSkins: pending.ownedSkins || ['default'],
-          clearedStages: normalizeClearedStages(pending.clearedStages), supplyBuffs: normalizeSupplyBuffs(pending.supplyBuffs),
-          towerLoadout: normalizeLoadout(pending.towerLoadout, pending.clearedStages), activeLoadout: normalizeLoadout(pending.activeLoadout, pending.clearedStages),
-          towerGearBag: normalizeTowerGearBag(pending.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(pending.towerGearEquipped, pending.towerGearBag),
-          maxHp: pending.maxHp || 100, moveSpeedMult: r2(pending.speedMult || 1), startGold: pending.startGold || START_GOLD,
-          reconnectToken: pending.reconnectToken, runRestored: restored || undefined,
-          careerStats: pending.careerStats, achievements: pending.achievements, mastery: pending.mastery, playerLevel: playerLevelPayload(pending), towerMeta: towerMetaPayload(pending), unlockedMedals: playerUnlockedMedals(pending), pinnedMedals: playerPinnedMedals(pending),
-          playerColor: playerColorOf(pending), ownedMounts: normalizeOwnedMounts(pending.ownedMounts), equippedMount: pending.equippedMount || '', appearance: normalizeAppearance(pending.appearance) });
-        sendClassProgress(pending);
-        if (pending.accountKey || restored) send(ws, metaPayload(pending)); // 同步信箱（含登入福利郵件）與紅點；訪客重連也同步還原的大廳資料
-        if (restored) {
-          send(ws, invPayload(pending));
-          send(ws, { type: 'run_restored', oldId: pending._runRestored.oldId, gold: Math.floor(pending.gold || 0), towers: pending._runRestored.rebound });
-          if (pending._runRestored.rebound) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+        if (!targetRoom) {
+          targetRoom = createGameRoom({ name: pending.name + ' 的小島', maxPlayers: 4, isPublic: true });
         }
-        if (pending.loginGiftDelivered) send(ws, { type: 'mail_received', title: '🎁 登入福利：50,000 鑽石' });
-        if (classLocked() && !pending.lockedClass) pending.lockedClass = validClass(pending.playerClass);
-        send(ws, classStatePayload(pending));
-        broadcastExcept(id, { type: 'player_join', player: publicPlayer(pending) });
+        attachPlayerToRoom(pending, targetRoom, { isRoomSwitch: false, notice: joinNotice });
+        if (pwRequiredInfo) send(ws, { type: 'room_password_required', ...pwRequiredInfo });
       })();
       return;
     }
     if (!me || me.joining) return;
 
+    // ---------- 🚪 多房間大廳指令（在房間上下文之外處理切換） ----------
+    if (msg.type === 'create_room') {
+      const name = sanitizeRoomName(msg.name, me.name + ' 的房間');
+      const maxPlayers = Math.max(1, Math.min(ROOM_MAX_PLAYERS_LIMIT, Math.round(Number(msg.maxPlayers) || 4)));
+      const isPublic = msg.isPublic !== false;
+      const password = typeof msg.password === 'string' ? msg.password.trim().slice(0, 32) : '';
+      const newRoom = createGameRoom({ name, maxPlayers, isPublic, password });
+      attachPlayerToRoom(me, newRoom, { isRoomSwitch: true, notice: '已建立房間 ' + newRoom.code });
+      send(ws, { type: 'rooms_list', rooms: listPublicRooms() });
+      return;
+    }
+    if (msg.type === 'join_room') {
+      const code = String(msg.code || '').trim().toUpperCase().slice(0, 8);
+      const target = rooms.get(code);
+      if (!target) { send(ws, { type: 'room_error', error: '找不到房號「' + code + '」' }); return; }
+      if (me.room && me.room.code === target.code) { send(ws, { type: 'room_info', room: roomDetailForMember(target), hostId: target.hostId }); return; }
+      if (target.state.players.size >= target.maxPlayers) { send(ws, { type: 'room_error', error: '該房間人數已滿（' + target.state.players.size + '/' + target.maxPlayers + '）' }); return; }
+      if (target.hasPassword && !verifyRoomPassword(msg.password || '', target.passwordSalt, target.passwordHash)) {
+        send(ws, { type: 'room_password_required', code: target.code, name: target.name, error: msg.password ? '房間密碼錯誤，請重試' : '此房間需要密碼' });
+        return;
+      }
+      attachPlayerToRoom(me, target, { isRoomSwitch: true, notice: '已加入房間 ' + target.name + '（' + target.code + '）' });
+      return;
+    }
+    if (msg.type === 'quick_match') {
+      const candidates = [...rooms.values()].filter((r) =>
+        r.isPublic && !r.hasPassword && r.state.game.phase === 'hub' &&
+        r.state.players.size > 0 && r.state.players.size < r.maxPlayers &&
+        (!me.room || r.code !== me.room.code)
+      ).sort((a, b) => b.state.players.size - a.state.players.size || a.createdAt - b.createdAt);
+      if (candidates.length) {
+        const picked = candidates[0];
+        attachPlayerToRoom(me, picked, { isRoomSwitch: true, notice: '⚡ 快速配對成功！已加入 ' + picked.name });
+      } else if (me.room && me.room.isPublic && !me.room.hasPassword && me.room.state.game.phase === 'hub') {
+        send(ws, { type: 'room_joined', room: roomDetailForMember(me.room), notice: '目前沒有其他可加入的公開房，你已在公開房間等待隊友加入！' });
+      } else {
+        const newRoom = createGameRoom({ name: me.name + ' 的公開房', maxPlayers: 4, isPublic: true });
+        attachPlayerToRoom(me, newRoom, { isRoomSwitch: true, notice: '⚡ 已建立公開房間 ' + newRoom.code + '，等待其他玩家加入！' });
+      }
+      return;
+    }
+    if (msg.type === 'leave_room') {
+      if (me.room && me.room.state.players.size <= 1 && me.room.state.game.phase === 'hub') {
+        send(ws, { type: 'room_info', room: roomDetailForMember(me.room), hostId: me.room.hostId });
+        return;
+      }
+      const soloRoom = createGameRoom({ name: me.name + ' 的小島', maxPlayers: 4, isPublic: true });
+      attachPlayerToRoom(me, soloRoom, { isRoomSwitch: true, notice: '已離開原房間，回到新的主城房間 ' + soloRoom.code });
+      return;
+    }
+    if (msg.type === 'room_kick') {
+      const r = me.room;
+      if (!r || r.hostId !== me.id) { send(ws, { type: 'room_error', error: '只有房主可以踢出玩家' }); return; }
+      const targetId = Number(msg.targetId);
+      if (targetId === me.id) return;
+      const target = r.state.players.get(targetId);
+      if (!target) { send(ws, { type: 'room_error', error: '房間內找不到該玩家' }); return; }
+      auditLog('room_kick', { roomCode: r.code, hostId: me.id, hostName: me.name, targetId: target.id, targetName: target.name });
+      withRoom(r, () => {
+        broadcast({ type: 'chat', system: true, name: '系統', color: '#fbbf24', text: '🚪 ' + target.name + ' 已被房主移出房間', at: Date.now() });
+      });
+      const fallbackRoom = createGameRoom({ name: target.name + ' 的小島', maxPlayers: 4, isPublic: true });
+      attachPlayerToRoom(target, fallbackRoom, { isRoomSwitch: true, notice: '你已被房主移出原房間' });
+      send(target.ws, { type: 'room_kicked', reason: '你已被房主移出原房間' });
+      broadcastRoomInfo(r);
+      return;
+    }
+    if (msg.type === 'room_transfer_host') {
+      const r = me.room;
+      if (!r || r.hostId !== me.id) { send(ws, { type: 'room_error', error: '只有房主可以移交房主權限' }); return; }
+      const targetId = Number(msg.targetId);
+      if (targetId === me.id) return;
+      const target = r.state.players.get(targetId);
+      if (!target) { send(ws, { type: 'room_error', error: '房間內找不到該玩家' }); return; }
+      r.hostId = target.id;
+      withRoom(r, () => {
+        hostKey = hostKeyOf(target);
+        broadcast({ type: 'chat', system: true, name: '系統', color: '#fbbf24', text: '👑 房主已移交給 ' + target.name, at: Date.now() });
+      });
+      broadcastRoomInfo(r);
+      return;
+    }
+    if (msg.type === 'room_update') {
+      const r = me.room;
+      if (!r || r.hostId !== me.id) { send(ws, { type: 'room_error', error: '只有房主可以修改房間設定' }); return; }
+      if (msg.name !== undefined) r.name = sanitizeRoomName(msg.name, r.name);
+      if (msg.isPublic !== undefined) r.isPublic = !!msg.isPublic;
+      if (msg.maxPlayers !== undefined) {
+        const mp = Math.max(r.state.players.size, Math.min(ROOM_MAX_PLAYERS_LIMIT, Math.round(Number(msg.maxPlayers) || r.maxPlayers)));
+        r.maxPlayers = mp;
+      }
+      if (msg.password !== undefined) {
+        const pw = hashRoomPassword(msg.password);
+        r.passwordSalt = pw.salt; r.passwordHash = pw.hash; r.hasPassword = !!pw.hash;
+      }
+      broadcastRoomInfo(r);
+      return;
+    }
+
+    if (!me.room || !rooms.has(me.room.code)) return;
+
+    // 所有遊戲內封包都在所屬房間的隔離上下文中執行
+    withRoom(me.room, () => {
+    if (msg.type === 'chat') {
+      const nowC = Date.now();
+      if (nowC - (me._lastChat || 0) < 400) return;
+      const text = String(msg.text || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+      if (!text) return;
+      me._lastChat = nowC;
+      broadcast({ type: 'chat', id: me.id, name: me.name, color: playerColorOf(me), text, at: nowC });
+      return;
+    }
+
     if (msg.type === 'move') {
-      me.x = num(msg.x, me.x); me.y = num(msg.y, me.y); me.z = num(msg.z, me.z);
-      if (game.pillars.length) { const pc = resolvePillarCollision(me.x, me.z, 0.55, game.pillars, me.y); me.x = pc.x; me.z = pc.z; }
-      me.yaw = num(msg.yaw, me.yaw);
-      // 坐騎飛行：只有擁有坐騎的玩家能進入騎乘；y 放寬到地面上方約 12 格，避免飛行中被視為異常
+      const nowM = Date.now();
+      let nx = num(msg.x, me.x), ny = num(msg.y, me.y), nz = num(msg.z, me.z);
+      // Layer 1: 伺服器權威世界邊界與瞬移／加速外掛檢查
       const ownMount = !!validEquippedMount(me.equippedMount, normalizeOwnedMounts(me.ownedMounts));
       const trialOk = game.stage === 'sky_islands' && game.phase === 'combat' && (me.trialFlightLeft ?? SKY_TRIAL_FLIGHT_SEC) > 0;
-      me.mounted = msg.mounted === true && (ownMount || trialOk);
-      if (me.mounted) me.y = Math.max(FLOOR_Y - 4, Math.min(FLOOR_Y + 16, me.y));
+      const nextMounted = msg.mounted === true && (ownMount || trialOk);
+      nx = Math.max(-WORLD_BOUND, Math.min(WORLD_BOUND, nx));
+      nz = Math.max(-WORLD_BOUND, Math.min(WORLD_BOUND, nz));
+      ny = nextMounted ? Math.max(FLOOR_Y - 4, Math.min(FLOOR_Y + 16, ny)) : Math.max(FLOOR_Y - 4, Math.min(FLOOR_Y + 8, ny));
+
+      const dtSec = Math.max(0.016, Math.min(1.5, (nowM - (me._lastMoveAt || nowM)) / 1000));
+      const dx = nx - me.x, dz = nz - me.z;
+      const dist = Math.hypot(dx, dz);
+      const maxSpeed = 16 * Math.max(1, Number(me.speedMult) || 1) * (nextMounted ? 2.4 : 1.15);
+      const maxAllowed = maxSpeed * dtSec + 6.5;
+      const inGrace = nowM < (me._moveGraceUntil || 0);
+      if (!inGrace && dist > maxAllowed) {
+        if (dist > 45) {
+          nx = me.x; nz = me.z;
+        } else {
+          const ratio = maxAllowed / dist;
+          nx = me.x + dx * ratio;
+          nz = me.z + dz * ratio;
+        }
+        me._suspiciousMoveCount = (me._suspiciousMoveCount || 0) + 1;
+        if (nowM - (me._lastMoveAuditAt || 0) > 2000) {
+          me._lastMoveAuditAt = nowM;
+          auditLog('move_clamp', { ip: ws._clientIp, account: me.accountKey || null, name: me.name, roomCode: me.room.code, dist: r2(dist), maxAllowed: r2(maxAllowed), count: me._suspiciousMoveCount });
+        }
+        send(ws, { type: 'position_correct', x: r2(nx), y: r2(ny), z: r2(nz) });
+      }
+      me.x = nx; me.y = ny; me.z = nz;
+      me._lastMoveAt = nowM; me._lastMoveX = nx; me._lastMoveZ = nz;
+      if (game.pillars.length) { const pc = resolvePillarCollision(me.x, me.z, 0.55, game.pillars, me.y); me.x = pc.x; me.z = pc.z; }
+      me.yaw = num(msg.yaw, me.yaw);
+      me.mounted = nextMounted;
       me.weapon = msg.weapon === 'hammer' ? 'hammer' : 'class';
       return;
     }
-    if (msg.type === 'respawn') { me.hp = me.maxHp || 100; return; }
+    if (msg.type === 'respawn') { me.hp = me.maxHp || 100; me._moveGraceUntil = Date.now() + 1500; return; }
     if (msg.type === 'unstuck') {
       const s = SPAWNS[(me.id - 1) % SPAWNS.length];
-      me.x = s[0]; me.z = s[1]; me.y = FLOOR_Y; me.mounted = false;
+      me.x = s[0]; me.z = s[1]; me.y = FLOOR_Y; me.mounted = false; me._moveGraceUntil = Date.now() + 1500;
       broadcast({ type: 'player_unstuck', id: me.id, x: r2(me.x), y: r2(me.y), z: r2(me.z) });
       return;
     }
@@ -8662,13 +9287,22 @@ wss.on('connection', (ws) => {
     if (msg.type === 'continue_after_island') { continueAfterIsland(me); return; }
 
     if (msg.type === 'shoot' || msg.type === 'melee' || msg.type === 'class_skill') {
-      // 舊槍械／光劍已移除：任何攻擊鍵都視為「職業技能」（快捷鍵 1）
+      // Layer 1: 伺服器攻擊封包最小節流 + 職業技能冷卻驗證
       if (me.hp <= 0) return;
+      const nowAtk = Date.now();
+      if (nowAtk - (me._lastAtkPktAt || 0) < 100) return;
+      me._lastAtkPktAt = nowAtk;
       const dir0 = vec(msg.dir);
       useClassSkill(me, dir0 ? norm(dir0) : null);
       return;
     }
-    if (msg.type === 'hammer_hit') { hammerHit(me, msg); return; }
+    if (msg.type === 'hammer_hit') {
+      const nowHm = Date.now();
+      if (nowHm - (me._lastHammerPktAt || 0) < 100) return;
+      me._lastHammerPktAt = nowHm;
+      hammerHit(me, msg);
+      return;
+    }
     if (msg.type === 'select_class') { selectClass(me, msg); return; }
     if (msg.type === 'class_meta_get') { sendClassProgress(me); return; }
     if (msg.type === 'class_skin_action') { handleClassSkinAction(me, msg); return; }
@@ -8677,37 +9311,25 @@ wss.on('connection', (ws) => {
     if (DEBUG && msg.type === 'debug_class_meta') { const cp = ensureClassProgress(me); const c = CLASS_IDS.includes(msg.cls) ? msg.cls : activeClassOf(me); if (msg.xp !== undefined) cp[c].xp = Math.max(0, Math.round(Number(msg.xp) || 0)); if (msg.uses !== undefined) cp[c].uses = Math.max(0, Math.round(Number(msg.uses) || 0)); cp[c].level = classMetaLevelFromExp(cp[c].xp); scheduleSave(me, 200); sendClassProgress(me); return; }
     if (msg.type === 'upgrade_class_skill') { upgradeClassSkill(me, msg); return; }
     if (msg.type === 'upgrade_class_tech') { upgradeClassTech(me, msg); return; }
+    }); // end withRoom(me.room)
     } catch (err) {
       console.error('[ws] message handler error:', msg && msg.type, err);
     }
   });
   ws.on('close', () => {
+    const ipSetClose = ipConnections.get(ws._clientIp);
+    if (ipSetClose) { ipSetClose.delete(ws); if (!ipSetClose.size) ipConnections.delete(ws._clientIp); }
     if (!me) return;
-    cancelPlayerTrades(me.id, '對方已離線，交易已自動取消');
-    if (!me.joining) saveRunSnapshot(me); // 🔁 關卡中斷線：暫存本局進度
+    if (me._replaced) return; // 已被同帳號新連線接管並清理
     if (me.accountKey) savePlayer(me);
-    if (!me.joining && game.phase !== 'hub') offlineOwners.set(me.id, { at: Date.now(), name: me.name });
-    players.delete(me.id);
-    game.retreatVotes.delete(me.id);
-    game.harvestReturnVotes.delete(me.id);
-    if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
-    broadcast({ type: 'player_leave', id: me.id });
-    // 多人撤退投票中有人離線：剩下的人都同意就回城
-    if (game.phase === 'combat' && game.retreatVotes.size) {
-      const online = onlinePlayers();
-      if (online.length && online.every((q) => game.retreatVotes.has(q.id))) returnToHub('retreat');
-    }
-    // 豐收返回同意中有人離線：剩下的人都同意就一起回城
-    if (game.phase === 'harvest') {
-      if (!checkHarvestReturnAll() && onlinePlayers().length) broadcastHarvestVotes(me.name, false);
-    }
+    detachPlayerFromCurrentRoom(me, { disconnected: true, saveSnapshot: true });
   });
   ws.on('error', () => {});
 });
 
-// ---------- simulation ----------
+// ---------- simulation (per-room isolated tick loop) ----------
 let lastTick = Date.now();
-setInterval(() => {
+function runRoomTick() {
   const tickT0 = performance.now();
   const now = Date.now();
   const dt = Math.min(0.2, (now - lastTick) / 1000);
@@ -8968,6 +9590,12 @@ setInterval(() => {
     inTick = false;
     const tMs = performance.now() - tickT0;
     tickStats.count++; tickStats.sumMs += tMs; if (tMs > tickStats.maxMs) tickStats.maxMs = tMs;
+  }
+}
+setInterval(() => {
+  for (const room of [...rooms.values()]) {
+    if (!room.state.players.size) { cleanupEmptyRoom(room); continue; }
+    withRoom(room, runRoomTick);
   }
 }, TICK_MS);
 

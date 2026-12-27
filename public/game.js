@@ -6089,7 +6089,8 @@ function connect(name) {
   ws = new WebSocket(proto + location.host);
   const sock = ws;
   joinedName = name;
-  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined, reconnectToken: getReconnectToken(), loadout: normalizeLoadout(meta.towerLoadout, hub.cleared) }); send({ type: 'ping', t: performance.now() }); };
+  const _urlRoomCode = (new URLSearchParams(location.search).get('room') || '').trim().toUpperCase().slice(0, 8);
+  ws.onopen = () => { send({ type: 'join', name, token: authToken || undefined, reconnectToken: getReconnectToken(), loadout: normalizeLoadout(meta.towerLoadout, hub.cleared), roomCode: _urlRoomCode || undefined }); send({ type: 'ping', t: performance.now() }); };
   ws.onerror = () => { $('joinErr').textContent = '連線失敗，請確認伺服器已啟動'; };
   ws.onclose = () => {
     if (sock !== ws) return;
@@ -6325,12 +6326,35 @@ function handle(m) {
   if (handleCropMessages(m)) return;
   switch (m.type) {
     case 'pong': updatePingBadge(Math.max(0, performance.now() - Number(m.t || 0))); break;
+    case 'rooms_list': renderPublicRoomsList(m.rooms || []); break;
+    case 'room_info': if (m.room) updateCurrentRoomUI(m.room); break;
+    case 'room_joined':
+      if (m.room) updateCurrentRoomUI(m.room);
+      if (m.notice) { showMsg(m.notice); showRoomNotice(m.notice, false); }
+      closeRoomPwModal();
+      break;
+    case 'room_error':
+      if (m.error) { showMsg(m.error); showRoomNotice(m.error, true); }
+      break;
+    case 'room_kicked':
+      showMsg(m.reason || '你已被房主移出房間');
+      showRoomNotice(m.reason || '你已被房主移出房間', true);
+      break;
+    case 'room_password_required':
+      openRoomPwModal(m.code, m.name, m.error || '');
+      break;
+    case 'position_correct':
+      if (Number.isFinite(m.x) && Number.isFinite(m.z)) { me.x = m.x; me.z = m.z; if (Number.isFinite(m.y)) me.y = m.y; }
+      break;
+    case 'error_notice':
+      if (m.message) showMsg(m.message);
+      break;
     case 'tower_stats': myTowerStats = m.stats || {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); break;
     case 'welcome': {
       islandSpawnBaselining = true;
       hasJoined = true; updateMailBadges();
-      if (reconnecting) {
-        reconnecting = false; setConnToast(null); showMsg('已重新連線！');
+      if (reconnecting || m.roomSwitch) {
+        if (reconnecting) { reconnecting = false; setConnToast(null); showMsg('已重新連線！'); }
         if (avatar) { scene.remove(avatar.group); disposeObject3D(avatar.group); avatar = null; }
         for (const r of remotes.values()) { scene.remove(r.avatar.group); disposeObject3D(r.avatar.group); }
         remotes.clear();
@@ -6340,6 +6364,7 @@ function handle(m) {
         for (const tv of towerViews.values()) { scene.remove(tv.group); disposeObject3D(tv.group); }
         towerViews.clear(); updateBossHud();
       }
+      if (m.room) updateCurrentRoomUI(m.room);
       me.id = m.id; seed = m.seed;
       if (m.reconnectToken) setReconnectToken(m.reconnectToken);
       pendingTiles.clear(); startPingLoop();
@@ -10879,6 +10904,8 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 function handleEscapeKey() {
+  if (roomPwModalOpen()) { closeRoomPwModal(); escJustClosedInv = performance.now(); return; }
+  if (roomHallOpen()) { closeRoomHall(); escJustClosedInv = performance.now(); return; }
   if (rallyPlaceTowerId) { cancelRallyPlacement(); escJustClosedInv = performance.now(); return; }
   if (seedPanelOpen) { closeSeedPanel(); escJustClosedInv = performance.now(); return; }
   if (!$('harvestModal').classList.contains('hidden')) { hideHarvestModal(); escJustClosedInv = performance.now(); return; }
@@ -14345,4 +14372,227 @@ function openWaveDraftModal(m) {
     if (!btn) return;
     pickWaveDraftCard(btn.dataset.draftCard);
   });
+})();
+
+
+// ==================== 🚪 標準多房間大廳前端控制器（20261228b） ====================
+let currentRoomInfo = null;
+let publicRoomsCache = [];
+let pendingPwRoomCode = '';
+let roomHallPollTimer = null;
+
+function roomHallOpen() {
+  const el = $('roomHallModal');
+  return !!el && !el.classList.contains('hidden');
+}
+function roomPwModalOpen() {
+  const el = $('roomPwModal');
+  return !!el && !el.classList.contains('hidden');
+}
+function showRoomNotice(text, isErr = false) {
+  const el = $('rmNotice');
+  if (!el) return;
+  if (!text) { el.classList.add('hidden'); return; }
+  el.textContent = text;
+  el.classList.toggle('err', !!isErr);
+  el.classList.remove('hidden');
+}
+function openRoomHall() {
+  const el = $('roomHallModal');
+  if (!el) return;
+  clearHeldButtons();
+  keysClear();
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  el.classList.remove('hidden');
+  showRoomNotice('');
+  send({ type: 'list_rooms' });
+  if (currentRoomInfo) renderCurrentRoomPanel();
+  if (roomHallPollTimer) clearInterval(roomHallPollTimer);
+  roomHallPollTimer = setInterval(() => {
+    if (roomHallOpen()) send({ type: 'list_rooms' });
+    else { clearInterval(roomHallPollTimer); roomHallPollTimer = null; }
+  }, 4000);
+}
+function closeRoomHall() {
+  const el = $('roomHallModal');
+  if (el) el.classList.add('hidden');
+  if (roomHallPollTimer) { clearInterval(roomHallPollTimer); roomHallPollTimer = null; }
+}
+function openRoomPwModal(code, name, errMsg = '') {
+  pendingPwRoomCode = String(code || '').toUpperCase();
+  const el = $('roomPwModal');
+  if (!el) return;
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  const lbl = $('rmPwRoomLabel');
+  if (lbl) lbl.textContent = '加入「' + (name || pendingPwRoomCode) + '」（房號 ' + pendingPwRoomCode + '）';
+  const inp = $('rmPwInput');
+  if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 30); }
+  const errEl = $('rmPwErr');
+  if (errEl) {
+    errEl.textContent = errMsg || '';
+    errEl.classList.toggle('hidden', !errMsg);
+  }
+  el.classList.remove('hidden');
+}
+function closeRoomPwModal() {
+  const el = $('roomPwModal');
+  if (el) el.classList.add('hidden');
+  pendingPwRoomCode = '';
+}
+function roomInviteUrl(code) {
+  return location.origin + '/?room=' + encodeURIComponent(String(code || ''));
+}
+async function copyCurrentRoomLink() {
+  const code = currentRoomInfo && currentRoomInfo.code;
+  if (!code) return;
+  const url = roomInviteUrl(code);
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
+    else {
+      const ta = document.createElement('textarea');
+      ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    showMsg('📋 已複製房間邀請連結：' + code);
+    showRoomNotice('📋 已複製邀請連結：' + url, false);
+  } catch {
+    showMsg('邀請連結：' + url);
+  }
+}
+function updateCurrentRoomUI(room) {
+  currentRoomInfo = room;
+  const codeEl = $('hudRoomCode');
+  if (codeEl) codeEl.textContent = room.code || '------';
+  if (room.code && history && history.replaceState) {
+    try {
+      const u = new URL(location.href);
+      u.searchParams.set('room', room.code);
+      history.replaceState(null, '', u.pathname + u.search);
+    } catch {}
+  }
+  renderCurrentRoomPanel();
+  renderPublicRoomsList(publicRoomsCache);
+}
+function renderCurrentRoomPanel() {
+  const r = currentRoomInfo;
+  if (!r) return;
+  const codeBadge = $('rmCurCodeBadge'); if (codeBadge) codeBadge.textContent = r.code;
+  const nameEl = $('rmCurName'); if (nameEl) nameEl.textContent = (r.hasPassword ? '🔒 ' : '') + r.name;
+  const subEl = $('rmCurSub');
+  if (subEl) subEl.textContent = (r.isPublic ? '🌐 公開房' : '🔐 私密房') + ' · ' + (r.stageName || '主城等待中') + (r.wave ? (' · 第 ' + r.wave + ' 波') : '');
+  const mc = $('rmMemberCount'); if (mc) mc.textContent = (r.playerCount || 0) + '/' + (r.maxPlayers || 4);
+  const amHost = r.hostId === me.id;
+  const pubBtn = $('rmTogglePublicBtn');
+  if (pubBtn) {
+    pubBtn.classList.toggle('hidden', !amHost);
+    pubBtn.textContent = r.isPublic ? '🔐 設為私密房' : '🌐 設為公開房';
+  }
+  const listEl = $('rmMemberList');
+  if (!listEl) return;
+  const members = Array.isArray(r.members) ? r.members : [];
+  if (!members.length) { listEl.innerHTML = '<div class="rmEmpty">尚無成員資料</div>'; return; }
+  listEl.innerHTML = members.map((mb) => {
+    const isSelf = mb.id === me.id;
+    const hostControls = (amHost && !isSelf)
+      ? '<div class="rmMemberBtns">'
+        + '<button type="button" class="rmBtn ghost sm" data-rm-transfer="' + mb.id + '">👑 移交</button>'
+        + '<button type="button" class="rmBtn danger sm" data-rm-kick="' + mb.id + '">踢出</button>'
+        + '</div>'
+      : '';
+    return '<div class="rmMemberRow">'
+      + '<div class="rmMemberLeft">'
+      + '<span class="rmMemberDot" style="background:' + esc(mb.color || '#38bdf8') + '"></span>'
+      + '<span class="rmMemberName">' + esc(mb.name) + (isSelf ? '（你）' : '') + '</span>'
+      + (mb.isHost ? '<span class="rmHostTag">👑 房主</span>' : '')
+      + '</div>'
+      + hostControls
+      + '</div>';
+  }).join('');
+}
+function renderPublicRoomsList(list) {
+  publicRoomsCache = Array.isArray(list) ? list : [];
+  const cntEl = $('rmPublicCount'); if (cntEl) cntEl.textContent = publicRoomsCache.length + ' 間';
+  const wrap = $('rmRoomList'); if (!wrap) return;
+  if (!publicRoomsCache.length) {
+    wrap.innerHTML = '<div class="rmEmpty">目前沒有其他公開房間，點下方建立一個或按「⚡ 快速配對」吧！</div>';
+    return;
+  }
+  wrap.innerHTML = publicRoomsCache.map((r) => {
+    const isCur = currentRoomInfo && currentRoomInfo.code === r.code;
+    const full = r.playerCount >= r.maxPlayers;
+    const btnHtml = isCur
+      ? '<span class="rmChip code">目前所在</span>'
+      : '<button type="button" class="rmBtn primary sm" data-rm-join="' + esc(r.code) + '" data-rm-locked="' + (r.hasPassword ? '1' : '0') + '" data-rm-name="' + esc(r.name) + '"' + (full ? ' disabled' : '') + '>' + (full ? '已滿' : (r.hasPassword ? '🔒 加入' : '加入')) + '</button>';
+    return '<div class="rmRoomItem' + (isCur ? ' cur' : '') + '">'
+      + '<div class="rmRoomInfo">'
+      + '<div class="rmRoomName">' + (r.hasPassword ? '🔒 ' : '') + esc(r.name) + ' <span style="opacity:.65;font-weight:500;">#' + esc(r.code) + '</span></div>'
+      + '<div class="rmRoomMeta">房主 ' + esc(r.hostName) + ' · ' + r.playerCount + '/' + r.maxPlayers + ' 人 · ' + esc(r.stageName || '主城等待中') + (r.wave ? (' (W' + r.wave + ')') : '') + '</div>'
+      + '</div>'
+      + btnHtml
+      + '</div>';
+  }).join('');
+}
+
+(() => {
+  const hallBtn = $('roomHallBtn'); if (hallBtn) hallBtn.addEventListener('click', openRoomHall);
+  const copyHudBtn = $('hudCopyRoomLinkBtn'); if (copyHudBtn) copyHudBtn.addEventListener('click', copyCurrentRoomLink);
+  const closeBtn = $('rmCloseBtn'); if (closeBtn) closeBtn.addEventListener('click', closeRoomHall);
+  const refBtn = $('rmRefreshBtn'); if (refBtn) refBtn.addEventListener('click', () => send({ type: 'list_rooms' }));
+  const qmBtn = $('rmQuickMatchBtn'); if (qmBtn) qmBtn.addEventListener('click', () => send({ type: 'quick_match' }));
+  const copyBtn = $('rmCopyInviteBtn'); if (copyBtn) copyBtn.addEventListener('click', copyCurrentRoomLink);
+  const leaveBtn = $('rmLeaveBtn'); if (leaveBtn) leaveBtn.addEventListener('click', () => send({ type: 'leave_room' }));
+  const pubBtn = $('rmTogglePublicBtn');
+  if (pubBtn) pubBtn.addEventListener('click', () => {
+    if (!currentRoomInfo) return;
+    send({ type: 'room_update', isPublic: !currentRoomInfo.isPublic });
+  });
+  const joinCodeBtn = $('rmJoinCodeBtn');
+  const joinCodeInp = $('rmJoinCodeInput');
+  if (joinCodeBtn && joinCodeInp) {
+    const doJoinCode = () => {
+      const code = joinCodeInp.value.trim().toUpperCase();
+      if (!code) { showRoomNotice('請先輸入房號', true); return; }
+      send({ type: 'join_room', code });
+    };
+    joinCodeBtn.addEventListener('click', doJoinCode);
+    joinCodeInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doJoinCode(); } });
+  }
+  const createForm = $('rmCreateForm');
+  if (createForm) createForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = ($('rmCreateName')?.value || '').trim();
+    const maxPlayers = Number($('rmCreateMax')?.value || 4);
+    const password = ($('rmCreatePw')?.value || '').trim();
+    const isPublic = !!$('rmCreatePublic')?.checked;
+    send({ type: 'create_room', name, maxPlayers, isPublic, password });
+    if ($('rmCreatePw')) $('rmCreatePw').value = '';
+  });
+  const roomListEl = $('rmRoomList');
+  if (roomListEl) roomListEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-rm-join]');
+    if (!btn || btn.disabled) return;
+    const code = btn.dataset.rmJoin;
+    if (btn.dataset.rmLocked === '1') openRoomPwModal(code, btn.dataset.rmName || code, '');
+    else send({ type: 'join_room', code });
+  });
+  const memListEl = $('rmMemberList');
+  if (memListEl) memListEl.addEventListener('click', (e) => {
+    const kickBtn = e.target.closest('[data-rm-kick]');
+    if (kickBtn) { send({ type: 'room_kick', targetId: Number(kickBtn.dataset.rmKick) }); return; }
+    const trBtn = e.target.closest('[data-rm-transfer]');
+    if (trBtn) { send({ type: 'room_transfer_host', targetId: Number(trBtn.dataset.rmTransfer) }); return; }
+  });
+  const pwCancel = $('rmPwCancelBtn'); if (pwCancel) pwCancel.addEventListener('click', closeRoomPwModal);
+  const pwConfirm = $('rmPwConfirmBtn');
+  const pwInp = $('rmPwInput');
+  const submitPw = () => {
+    if (!pendingPwRoomCode) return;
+    send({ type: 'join_room', code: pendingPwRoomCode, password: pwInp ? pwInp.value : '' });
+  };
+  if (pwConfirm) pwConfirm.addEventListener('click', submitPw);
+  if (pwInp) pwInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitPw(); } });
+  const hallOverlay = $('roomHallModal');
+  if (hallOverlay) hallOverlay.addEventListener('click', (e) => { if (e.target === hallOverlay) closeRoomHall(); });
+  const pwOverlay = $('roomPwModal');
+  if (pwOverlay) pwOverlay.addEventListener('click', (e) => { if (e.target === pwOverlay) closeRoomPwModal(); });
 })();

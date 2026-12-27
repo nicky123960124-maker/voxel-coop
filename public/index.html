@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228a" />
-<link rel="stylesheet" href="/codex.css?v=20261228a" />
+<link rel="stylesheet" href="/style.css?v=20261228b" />
+<link rel="stylesheet" href="/codex.css?v=20261228b" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228a", "/audio.js": "/audio.js?v=20261228a", "/icons.js": "/icons.js?v=20261228a", "/avatar-models.js": "/avatar-models.js?v=20261228a", "/player-outfits.js": "/player-outfits.js?v=20261228a", "/shop-3d.js": "/shop-3d.js?v=20261228a", "/shared/progression.js": "/shared/progression.js?v=20261228a", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228a", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228a", "/profile-ui.js": "/profile-ui.js?v=20261228a", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228a", "/stage-intro.js": "/stage-intro.js?v=20261228a", "/soldier-models.js": "/soldier-models.js?v=20261228a", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228a", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228a" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228b", "/audio.js": "/audio.js?v=20261228b", "/icons.js": "/icons.js?v=20261228b", "/avatar-models.js": "/avatar-models.js?v=20261228b", "/player-outfits.js": "/player-outfits.js?v=20261228b", "/shop-3d.js": "/shop-3d.js?v=20261228b", "/shared/progression.js": "/shared/progression.js?v=20261228b", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228b", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228b", "/profile-ui.js": "/profile-ui.js?v=20261228b", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228b", "/stage-intro.js": "/stage-intro.js?v=20261228b", "/soldier-models.js": "/soldier-models.js?v=20261228b", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228b", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228b" } }
 </script>
 </head>
 <body>
@@ -67,6 +67,11 @@
       <button id="settingsBtn" class="settingsBtn" type="button" title="設定 (Esc)"><span class="hudIco" data-ico="gear"></span><kbd>Esc</kbd></button>
       <button id="hudProfileBtn" type="button" class="hudProfileBtn" title="個人資料／成就／熟練度 (P)">👤 資料</button>
       <button id="hudMailBtn" type="button" class="hudMailBtn hidden" title="開啟郵件箱">📬 郵件<span id="hudMailBadge" class="mailBadge hidden">0</span></button>
+    </div>
+    <div class="statPills sub roomBarRow" id="roomHudBar">
+      <button id="roomHallBtn" type="button" class="hudRoomBtn" title="開啟多房間大廳（建房／配對／加入）">🚪 房間大廳</button>
+      <span class="pill roomCodePill" id="hudRoomCodePill" title="目前房號">房號: <b id="hudRoomCode">------</b></span>
+      <button id="hudCopyRoomLinkBtn" type="button" class="hudCopyRoomBtn" title="複製房間邀請連結">📋 複製連結</button>
     </div>
     <!-- 📬 郵件：放在右上狀態面板第二列（Ping／設定右側），不遮擋 Ping、狀態與玩家紀錄 -->
     <div id="recordHud" class="recordHud hidden"></div>
@@ -615,11 +620,108 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228a"></script>
-<script type="module" src="/mount-models.js?v=20261228a"></script>
-<script type="module" src="/crop-models.js?v=20261228a"></script>
-<script src="/sfx-synth.js?v=20261228a"></script>
-<script type="module" src="/game.js?v=20261228a"></script>
-<script type="module" src="/codex.js?v=20261228a"></script>
+<!-- 🚪 多房間大廳視窗 -->
+<div id="roomHallModal" class="roomModalOverlay hidden" role="dialog" aria-modal="true" aria-label="多房間大廳">
+  <div class="roomModalCard">
+    <div class="roomModalHead">
+      <div class="roomModalTitle">
+        <span class="rmIco">🚪</span>
+        <div>
+          <h2>房間大廳</h2>
+          <small id="rmHeaderSub">與朋友同房遊玩，或透過公開房快速配對</small>
+        </div>
+      </div>
+      <div class="roomModalHeadBtns">
+        <button type="button" id="rmRefreshBtn" class="rmBtn ghost" title="重新整理公開房間列表">🔄 重新整理</button>
+        <button type="button" id="rmCloseBtn" class="rmCloseBtn" title="關閉 (Esc)" aria-label="關閉">✕</button>
+      </div>
+    </div>
+
+    <div class="rmQuickBar">
+      <div class="rmJoinCodeWrap">
+        <input id="rmJoinCodeInput" type="text" maxlength="8" placeholder="輸入 6 碼房號（例如 ABC234）" autocomplete="off" />
+        <button type="button" id="rmJoinCodeBtn" class="rmBtn primary">進入房號</button>
+      </div>
+      <button type="button" id="rmQuickMatchBtn" class="rmBtn accent">⚡ 快速配對</button>
+    </div>
+    <div id="rmNotice" class="rmNotice hidden"></div>
+
+    <div class="rmGrid">
+      <div class="rmCol">
+        <div class="rmSectionHead">
+          <h3>🌐 公開房間列表</h3>
+          <span id="rmPublicCount" class="rmChip">0 間</span>
+        </div>
+        <div id="rmRoomList" class="rmRoomList">
+          <div class="rmEmpty">載入房間列表中…</div>
+        </div>
+
+        <div class="rmSectionHead" style="margin-top:12px;">
+          <h3>➕ 建立新房間</h3>
+        </div>
+        <form id="rmCreateForm" class="rmCreateForm">
+          <div class="rmFormRow">
+            <input id="rmCreateName" type="text" maxlength="24" placeholder="房間名稱（選填）" autocomplete="off" />
+            <select id="rmCreateMax" title="人數上限">
+              <option value="1">1 人（單人）</option>
+              <option value="2">2 人</option>
+              <option value="3">3 人</option>
+              <option value="4" selected>4 人</option>
+            </select>
+          </div>
+          <div class="rmFormRow">
+            <input id="rmCreatePw" type="password" maxlength="32" placeholder="房間密碼（選填，留空不設密碼）" autocomplete="new-password" />
+            <label class="rmCheck"><input id="rmCreatePublic" type="checkbox" checked /><span>公開顯示</span></label>
+          </div>
+          <button type="submit" id="rmCreateSubmit" class="rmBtn primary full">➕ 建立並進入房間</button>
+        </form>
+      </div>
+
+      <div class="rmCol">
+        <div class="rmSectionHead">
+          <h3>🏠 目前房間管理</h3>
+          <span id="rmCurCodeBadge" class="rmChip code">------</span>
+        </div>
+        <div class="rmCurBox">
+          <div class="rmCurMeta">
+            <div class="rmCurName" id="rmCurName">—</div>
+            <div class="rmCurSub" id="rmCurSub">狀態：—</div>
+          </div>
+          <div class="rmCurActions">
+            <button type="button" id="rmCopyInviteBtn" class="rmBtn primary">📋 複製邀請連結</button>
+            <button type="button" id="rmTogglePublicBtn" class="rmBtn ghost hidden">🌐 切換公開/私密</button>
+            <button type="button" id="rmLeaveBtn" class="rmBtn danger">🚪 離開房間</button>
+          </div>
+        </div>
+        <div class="rmSectionHead" style="margin-top:10px;">
+          <h3>👥 房內成員</h3>
+          <span id="rmMemberCount" class="rmChip">0/4</span>
+        </div>
+        <div id="rmMemberList" class="rmMemberList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 🔒 房間密碼輸入視窗 -->
+<div id="roomPwModal" class="roomModalOverlay hidden" role="dialog" aria-modal="true" aria-label="輸入房間密碼">
+  <div class="roomPwCard">
+    <h3>🔒 此房間需要密碼</h3>
+    <p id="rmPwRoomLabel" class="rmPwSub">請輸入房間密碼以加入</p>
+    <input id="rmPwInput" type="password" maxlength="32" placeholder="請輸入房間密碼" autocomplete="off" />
+    <div id="rmPwErr" class="rmPwErr hidden"></div>
+    <div class="rmPwBtns">
+      <button type="button" id="rmPwCancelBtn" class="rmBtn ghost">取消</button>
+      <button type="button" id="rmPwConfirmBtn" class="rmBtn primary">確認加入</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/tower-branch-models.js?v=20261228b"></script>
+<script type="module" src="/mount-models.js?v=20261228b"></script>
+<script type="module" src="/crop-models.js?v=20261228b"></script>
+<script src="/sfx-synth.js?v=20261228b"></script>
+<script type="module" src="/game.js?v=20261228b"></script>
+<script type="module" src="/codex.js?v=20261228b"></script>
 </body>
 </html>

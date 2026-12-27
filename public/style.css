@@ -4395,3 +4395,63 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 }
 .missionLaunchBtn:hover { filter: brightness(1.08); }
 .missionLaunchBtn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ==================== 🏆 第 7 批：榮譽排行榜 ＋ ♾️ 無盡三難度 ==================== */
+.lobbyLeaderboardBtn { display:block; width:100%; margin-top:10px; padding:10px 14px; border-radius:12px; border:1px solid rgba(214,184,120,.45); background:linear-gradient(180deg, rgba(120,96,52,.38), rgba(70,56,32,.38)); color:#f3e6c8; font-weight:800; font-size:15px; cursor:pointer; }
+.lobbyLeaderboardBtn:hover { filter:brightness(1.08); }
+.lbOverlay { position:fixed; inset:0; z-index:1200; display:flex; align-items:center; justify-content:center; background:rgba(8,12,20,.55); backdrop-filter:blur(3px); }
+.lbOverlay.hidden { display:none; }
+.lbModal { width:min(1040px, 94vw); max-height:88vh; display:flex; flex-direction:column; gap:10px; padding:16px 18px; border-radius:16px; background:linear-gradient(180deg, #1d2533, #161c27); border:1px solid rgba(214,184,120,.35); box-shadow:0 18px 50px rgba(0,0,0,.45); color:#e6e9ef; }
+.lbHead { display:flex; justify-content:space-between; align-items:flex-start; }
+.lbTitle { font-size:20px; font-weight:900; color:#f1e3c2; }
+.lbSub { font-size:12px; color:#9aa6b8; margin-top:2px; }
+.lbClose { border:1px solid rgba(255,255,255,.15); background:rgba(255,255,255,.06); color:#d7dde7; border-radius:8px; width:32px; height:32px; cursor:pointer; }
+.lbTabs { display:flex; flex-wrap:wrap; gap:6px; }
+.lbTabs button { padding:6px 12px; border-radius:999px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.04); color:#c9d1dc; font-weight:700; font-size:13px; cursor:pointer; }
+.lbTabs button.active { background:rgba(196,164,104,.22); border-color:rgba(214,184,120,.6); color:#f6ead0; }
+.lbSubTabs .lbStd { font-size:12px; opacity:.9; }
+.lbSubSep { align-self:center; font-size:11px; color:#7f8a9b; margin:0 4px; }
+.lbMine { padding:8px 10px; border-radius:10px; background:rgba(120,150,190,.08); border:1px solid rgba(150,180,215,.18); }
+.lbMineTitle { font-size:12px; font-weight:800; color:#cfdced; margin-bottom:4px; }
+.lbMineNone { font-size:12px; color:#8d99aa; }
+.lbListWrap { overflow:auto; border-radius:10px; border:1px solid rgba(255,255,255,.08); }
+.lbTable { width:100%; border-collapse:collapse; font-size:13px; }
+.lbTable th { position:sticky; top:0; background:#202939; color:#aeb9c9; font-weight:700; text-align:left; padding:7px 8px; font-size:12px; }
+.lbTable td { padding:7px 8px; border-top:1px solid rgba(255,255,255,.06); vertical-align:middle; }
+.lbRowMine td { background:rgba(196,164,104,.12); }
+.lbRank { display:inline-block; min-width:30px; text-align:center; font-weight:800; color:#b9c3d1; }
+.lbRank1, .lbRank2, .lbRank3 { font-size:18px; }
+.lbTdName { font-weight:800; color:#eef1f6; white-space:nowrap; }
+.lbMeTag { font-size:10px; padding:1px 5px; border-radius:6px; background:rgba(196,164,104,.35); color:#fff3d6; }
+.lbTdMain { font-weight:800; color:#e8d7ae; white-space:nowrap; }
+.lbTdTime { color:#93a0b2; font-size:12px; white-space:nowrap; }
+.lbLoadout { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:2px 0; }
+.lbLoadoutWho { font-size:11px; color:#a7b3c4; margin-right:2px; }
+.lbTowerChip, .lbAceChip { font-size:11px; padding:2px 6px; border-radius:6px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); white-space:nowrap; }
+.lbMuted { color:#7f8a9b; }
+.lbAce_rare { border-color:rgba(110,170,215,.45); color:#bcdcf2; }
+.lbAce_epic { border-color:rgba(170,130,215,.45); color:#d8c4f0; }
+.lbAce_legendary { border-color:rgba(214,184,120,.55); color:#f0dfb6; }
+.lbAce_mythic { border-color:rgba(215,130,140,.5); color:#f2c6cb; }
+.lbAceNone { color:#7f8a9b; }
+.lbEmpty { padding:26px; text-align:center; color:#8d99aa; }
+.lbEmpty.hidden { display:none; }
+.lbFoot { font-size:11.5px; color:#8793a5; }
+.endlessDiffSelector { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:8px 0 10px; padding:8px 10px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.08); }
+.edsLabel { font-weight:800; color:#e3d6b8; font-size:13px; }
+.edsBtns { display:flex; gap:8px; flex-wrap:wrap; }
+.edsBtn { display:flex; flex-direction:column; align-items:flex-start; gap:1px; padding:6px 12px; border-radius:10px; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.04); color:#d3dae4; cursor:pointer; min-width:150px; }
+.edsBtn:disabled { cursor:not-allowed; opacity:.75; }
+.edsBtn .edsName { font-weight:900; font-size:14px; }
+.edsBtn .edsMeta { font-size:11px; color:#9aa6b8; }
+.edsBtn.active.eds_normal { border-color:rgba(130,190,150,.6); background:rgba(110,170,130,.16); }
+.edsBtn.active.eds_nightmare { border-color:rgba(180,140,210,.6); background:rgba(150,110,190,.16); }
+.edsBtn.active.eds_abyss { border-color:rgba(200,120,130,.6); background:rgba(170,90,100,.16); }
+.edsHint { flex-basis:100%; font-size:11.5px; color:#9aa6b8; }
+.endlessAffixHud { display:flex; flex-wrap:wrap; justify-content:center; gap:5px; margin-top:5px; }
+.endlessAffixHud.hidden { display:none; }
+.eahDiff, .eahPill { font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(20,26,36,.62); border:1px solid rgba(255,255,255,.12); color:#dde3ec; }
+.eah_nightmare { border-color:rgba(180,140,210,.5); color:#dccbf0; }
+.eah_abyss { border-color:rgba(200,120,130,.5); color:#f0c9cd; }
+.eahPill { border-color:rgba(214,184,120,.35); color:#ecdfc2; }
+.eahNone { color:#9aa6b8; border-style:dashed; }

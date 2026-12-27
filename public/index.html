@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228f" />
-<link rel="stylesheet" href="/codex.css?v=20261228f" />
+<link rel="stylesheet" href="/style.css?v=20261228g" />
+<link rel="stylesheet" href="/codex.css?v=20261228g" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228f", "/audio.js": "/audio.js?v=20261228f", "/icons.js": "/icons.js?v=20261228f", "/avatar-models.js": "/avatar-models.js?v=20261228f", "/player-outfits.js": "/player-outfits.js?v=20261228f", "/shop-3d.js": "/shop-3d.js?v=20261228f", "/shared/progression.js": "/shared/progression.js?v=20261228f", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228f", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228f", "/profile-ui.js": "/profile-ui.js?v=20261228f", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228f", "/stage-intro.js": "/stage-intro.js?v=20261228f", "/soldier-models.js": "/soldier-models.js?v=20261228f", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228f", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228f", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228f", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228f", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228f", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228f", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228f" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228g", "/audio.js": "/audio.js?v=20261228g", "/icons.js": "/icons.js?v=20261228g", "/avatar-models.js": "/avatar-models.js?v=20261228g", "/player-outfits.js": "/player-outfits.js?v=20261228g", "/shop-3d.js": "/shop-3d.js?v=20261228g", "/shared/progression.js": "/shared/progression.js?v=20261228g", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228g", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228g", "/profile-ui.js": "/profile-ui.js?v=20261228g", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228g", "/stage-intro.js": "/stage-intro.js?v=20261228g", "/soldier-models.js": "/soldier-models.js?v=20261228g", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228g", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228g", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228g", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228g", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228g", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228g", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228g", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228g" } }
 </script>
 </head>
 <body>
@@ -32,6 +32,7 @@
       <button id="startEndlessBtn" type="button" class="hidden" data-diff="endless" hidden aria-hidden="true" tabindex="-1"></button>
     </div>
     <div class="waveInfo" id="crystalInfo">準備中…</div>
+    <div id="endlessAffixHud" class="endlessAffixHud hidden" aria-live="polite"></div>
   <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd><span class="nwTxt">下一波</span></button>
   </div>
   <!-- 開戰提示已整併進上方中央膠囊（#startEndlessBtn）；此元素僅保留作為戰前狀態旗標 -->
@@ -258,6 +259,7 @@
         <div id="lobbyLoadoutBar" class="lobbyLoadoutBar"></div>
         <div class="lobbySummary" id="lobbySummary"></div>
         <button id="lobbyEnterBtn" type="button" class="lobbyEnter">▶ 回到主城</button>
+        <button id="lobbyLeaderboardBtn" type="button" class="lobbyLeaderboardBtn">🏆 榮譽排行榜</button>
         <button id="lobbySwitchBtn" type="button" class="guestBtn">切換帳號 / 登出</button>
         <p class="small" id="lobbyGuestNote"></p>
       </div>
@@ -385,9 +387,10 @@
           <div class="missionBoardTitle">🗺️ 限時關卡任務板 <span class="missionBoardSub">每 25 分鐘全服同步輪換・5 大種族生態圖 ＋ 1 金色雙倍懸賞</span></div>
           <div class="missionBoardMeta">
             <span class="missionTimerPill">⏱️ 距離刷新 <b id="missionCountdown">--:--</b></span>
-            <button type="button" id="missionEndlessBtn" class="missionEndlessBtn">🌌 進入無盡模式</button>
+            <button type="button" id="missionEndlessBtn" class="missionEndlessBtn">🌌 進入無盡模式（普通）</button>
           </div>
         </div>
+        <div id="endlessDiffSelector" class="endlessDiffSelector"></div>
         <div id="missionBoardWrap" class="missionBoardWrap">
           <div id="missionList" class="missionList"></div>
           <div id="missionDetailPanel" class="missionDetailPanel">
@@ -800,11 +803,12 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228f"></script>
-<script type="module" src="/mount-models.js?v=20261228f"></script>
-<script type="module" src="/crop-models.js?v=20261228f"></script>
-<script src="/sfx-synth.js?v=20261228f"></script>
-<script type="module" src="/game.js?v=20261228f"></script>
-<script type="module" src="/codex.js?v=20261228f"></script>
+<script type="module" src="/tower-branch-models.js?v=20261228g"></script>
+<script type="module" src="/mount-models.js?v=20261228g"></script>
+<script type="module" src="/crop-models.js?v=20261228g"></script>
+<script src="/sfx-synth.js?v=20261228g"></script>
+<script type="module" src="/game.js?v=20261228g"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261228g"></script>
+<script type="module" src="/codex.js?v=20261228g"></script>
 </body>
 </html>

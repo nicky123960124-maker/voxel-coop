@@ -1,6 +1,7 @@
 let tileTipReady = false; // 🔎 特殊格子小卡：模組初始化完成後才啟用（避免 tick 先跑到尚未初始化的變數）
 import * as THREE from 'three';
 import { buildRacialMobModel } from '/racial-mobs-3d.js';
+import { createLeaderboardUI, createEndlessDifficultySelector, renderEndlessAffixHud } from '/leaderboard-ui.js';
 // 📍 Ping 狀態提前宣告：模組載入期間若已開始遊戲迴圈也不會踩到 TDZ
 const pingMarkers = new Map();
 let pingLocalCdUntil = 0;
@@ -6240,6 +6241,7 @@ function syncTiles(m, animate) {
 }
 
 function applyGame(m) {
+  b7TrackEndless(m);
   const _prevUnlockedIslands = Math.max(1, gs.unlockedIslands || 1);
   if (m.unlockedIslands !== undefined && m.unlockedIslands !== gs.unlockedIslands) { gs.unlockedIslands = m.unlockedIslands; _pathDirty = true; }
   if (m.awaitingIslandLink !== undefined) gs.awaitingIslandLink = !!m.awaitingIslandLink;
@@ -7008,7 +7010,25 @@ function handle(m) {
       missionBoardState.board = m.board || generateMissionBoard(Date.now());
       if (m.selectedMissionId) missionBoardState.selectedMissionId = m.selectedMissionId;
       missionBoardState.isHost = m.isHost !== false;
+      if (m.endlessDifficultyPick) endlessDiffSel.setPick(m.endlessDifficultyPick);
+      endlessDiffSel.setHost(missionBoardState.isHost);
       renderMissionBoard();
+      break;
+    case 'leaderboard': {
+      const cb = lbPending.get(m.reqId);
+      if (cb) { lbPending.delete(m.reqId); cb(m); }
+      break;
+    }
+    case 'endless_difficulty_changed':
+      endlessDiffSel.setPick(m.endlessDifficultyPick || m.endlessDifficulty || 'normal');
+      if (m.byName && m.by !== me.id) showMsg('♾️ ' + m.byName + ' 將無盡難度設為「' + (m.endlessDifficultyLabel || '') + '」');
+      break;
+    case 'endless_affixes':
+      applyGame(m);
+      if (Array.isArray(m.affixes) && m.affixes.length) showMsg((m.difficultyLabel || '') + '無盡 第 ' + m.wave + ' 波詞綴：' + m.affixes.map((a) => a.icon + ' ' + a.name).join('、'));
+      break;
+    case 'leaderboard_recorded':
+      if (m.rank) showMsg('🏆 新的榮譽排行榜紀錄！目前第 ' + m.rank + ' 名');
       break;
     case 'mission_selected':
       if (m.missionId) missionBoardState.selectedMissionId = m.missionId;
@@ -15159,3 +15179,36 @@ function renderPublicRoomsList(list) {
   const pwOverlay = $('roomPwModal');
   if (pwOverlay) pwOverlay.addEventListener('click', (e) => { if (e.target === pwOverlay) closeRoomPwModal(); });
 })();
+
+
+// ==================== 🏆 第 7 批：榮譽排行榜 ＋ ♾️ 無盡三難度 ====================
+const lbPending = new Map();
+let lbReqSeq = 0;
+function lbRequestWs(q) {
+  return new Promise((resolve) => {
+    if (!ws || ws.readyState !== 1) return resolve(null);
+    const reqId = ++lbReqSeq;
+    lbPending.set(reqId, resolve);
+    send({ type: 'get_leaderboard', reqId, ...q });
+    setTimeout(() => { if (lbPending.has(reqId)) { lbPending.delete(reqId); resolve(null); } }, 2500);
+  });
+}
+const leaderboardUI = createLeaderboardUI({ getName: () => me.name, requestWs: lbRequestWs });
+const endlessDiffSel = createEndlessDifficultySelector({
+  onPick: (id) => { if (ws && ws.readyState === 1) send({ type: 'set_endless_difficulty', difficulty: id }); },
+});
+const b7EndlessState = { stage: null, phase: 'hub', endlessDifficulty: 'normal', endlessAffixes: [] };
+function b7TrackEndless(m) {
+  if (!m || typeof m !== 'object') return;
+  let changed = false;
+  if (m.stage !== undefined && m.stage !== b7EndlessState.stage) { b7EndlessState.stage = m.stage; changed = true; }
+  if (m.phase !== undefined && m.phase !== b7EndlessState.phase) { b7EndlessState.phase = m.phase; changed = true; }
+  if (m.endlessDifficulty !== undefined && m.endlessDifficulty !== b7EndlessState.endlessDifficulty) { b7EndlessState.endlessDifficulty = m.endlessDifficulty; changed = true; }
+  if (Array.isArray(m.endlessAffixes)) {
+    const sig = m.endlessAffixes.map((a) => a && a.id).join(',');
+    if (sig !== b7EndlessState.endlessAffixes.map((a) => a && a.id).join(',')) { b7EndlessState.endlessAffixes = m.endlessAffixes; changed = true; }
+  }
+  if (m.endlessDifficultyPick !== undefined) endlessDiffSel.setPick(m.endlessDifficultyPick);
+  if (changed) renderEndlessAffixHud(b7EndlessState);
+}
+window.__lb7 = { leaderboardUI, endlessDiffSel, b7EndlessState };

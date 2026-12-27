@@ -65,6 +65,10 @@ import {
   CLASS_WEAPON_SKINS, CLASS_WEAPON_SKIN_MAP, defaultWeaponSkinId, milestoneMet,
   checkClassMetaTechUpgrade, computeClassMetaBonus, classMetaTechSpent,
 } from './shared/class-meta.js';
+import {
+  ENDLESS_DIFFICULTIES, ENDLESS_AFFIXES, normalizeEndlessDifficulty, endlessDifficultyDef, combineEndlessAffixes, rollEndlessAffixes, isEndlessAffixWave, publicEndlessAffix,
+} from './shared/endless-config.js';
+import * as leaderboard from './leaderboard.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -82,6 +86,8 @@ const ROUTES = {
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
   '/shared/racial-mobs.js': ['shared/racial-mobs.js', 'text/javascript; charset=utf-8'],
+  '/shared/endless-config.js': ['shared/endless-config.js', 'text/javascript; charset=utf-8'],
+  '/leaderboard-ui.js': ['public/leaderboard-ui.js', 'text/javascript; charset=utf-8'],
   '/racial-mobs-3d.js': ['public/racial-mobs-3d.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
   '/voxel-turrets.js': ['public/voxel-turrets.js', 'text/javascript; charset=utf-8'],
@@ -191,6 +197,8 @@ function createInitialGame() {
     overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
     airdrops: [], activeWeather: null, teamBuff: null,
     randomEventCount: 0, goldOresBroken: 0, goldenRunnersKilled: 0,
+    endlessDifficulty: 'normal', endlessDifficultyPick: 'normal', endlessAffixes: [], endlessAffixWave: 0,
+    runStartTime: 0, runParticipants: new Map(), runTowerPlacements: new Map(), runRecorded: false, runDebugUsed: false,
     lastRandomEventType: null, randomEventCd: 0, waveEventTriggered: false,
   };
 }
@@ -326,6 +334,8 @@ function initWorld() {
   killCounter = 0; // reset
   // 開機 / 重開一律回到主城安全島：怪物島尚未升起
   game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.activeMission = null;
+  game.endlessDifficulty = 'normal'; game.endlessAffixes = []; game.endlessAffixWave = 0;
+  game.endlessDifficultyPick = normalizeEndlessDifficulty(game.endlessDifficultyPick);
   game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
   game.seedStartAt = 0; game.seedStartPending = false; // 20261223x 種下種子 3 秒自動開戰
@@ -656,6 +666,151 @@ const lightIslands = () => activeIslands().map((isl) => ({
   connected: !!game.islandPaths[isl.id],
 }));
 const isEndless = () => game.difficulty === 'endless';
+
+// ==================== ♾️ 第 7 批：無盡模式三難度 ＋ 戰鬥詞綴（伺服器強制執行） ====================
+const endlessRunActive = () => game.stage === 'endless' && game.phase !== 'hub' && game.phase !== 'launching';
+function endlessRunDiff() { return endlessDifficultyDef(endlessRunActive() ? (game.endlessDifficulty || 'normal') : 'normal'); }
+function endlessActiveAffixIds() { return endlessRunActive() && Array.isArray(game.endlessAffixes) ? game.endlessAffixes : []; }
+function endlessAffixMods() { return combineEndlessAffixes(endlessActiveAffixIds()); }
+function endlessDropMultNow() { return endlessRunActive() ? (endlessRunDiff().dropMult || 1) : 1; }
+// 期望值倍率：整數部分固定給，小數部分以機率多給 1（例如 ×1.5 → 1 個，另有 50% 機率 +1）
+function scaleDropAmount(n, mult) {
+  const raw = Math.max(0, Number(n) || 0) * (Number(mult) || 1);
+  const base = Math.floor(raw + 1e-9);
+  return base + (Math.random() < raw - base ? 1 : 0);
+}
+function endlessInfo() {
+  const pick = normalizeEndlessDifficulty(game.endlessDifficultyPick);
+  const runId = endlessRunActive() ? normalizeEndlessDifficulty(game.endlessDifficulty) : pick;
+  const d = endlessDifficultyDef(runId);
+  return {
+    endlessDifficultyPick: pick,
+    endlessDifficulty: runId,
+    endlessDifficultyLabel: d.label,
+    endlessDifficultyIcon: d.icon,
+    endlessAffixes: endlessActiveAffixIds().map(publicEndlessAffix).filter(Boolean),
+    endlessAffixWave: game.endlessAffixWave || 0,
+    endlessDropMult: d.dropMult,
+  };
+}
+// 每進入一波時呼叫：第 5、10、15… 波重新抽出該難度數量的詞綴（普通不抽）
+function updateEndlessAffixesForWave(w) {
+  if (game.stage !== 'endless') return;
+  const d = endlessRunDiff();
+  if (!d.affixCount) { game.endlessAffixes = []; game.endlessAffixWave = 0; return; }
+  if (isEndlessAffixWave(w)) {
+    game.endlessAffixes = rollEndlessAffixes(d.affixCount);
+    game.endlessAffixWave = w;
+    const names = game.endlessAffixes.map((id) => { const a = ENDLESS_AFFIXES[id]; return a ? a.icon + ' ' + a.name : id; }).join('、');
+    broadcast({ type: 'endless_affixes', wave: w, difficulty: d.id, difficultyLabel: d.label, affixes: game.endlessAffixes.map(publicEndlessAffix).filter(Boolean), ...endlessInfo() });
+  }
+}
+function applyEndlessAffixesToMob(m) {
+  if (!m || !endlessRunActive()) return;
+  const mods = endlessAffixMods();
+  if (mods.shieldPct > 0) {
+    // 🔮 一次性星界護罩：進場附帶一次性護盾；打破後永不恢復（全遊戲護盾皆不自動回復）
+    const add = Math.max(1, Math.round((m.maxHp || m.hp || 1) * mods.shieldPct));
+    if ((m.shieldMax || 0) < add) { m.shieldMax = add; m.shield = add; }
+    m.astralWard = true;
+  }
+  if (mods.cdMult !== 1) m.affixCdMult = mods.cdMult;
+}
+function endlessCdStep(m, sdt) { return sdt * ((m && m.affixCdMult && m.affixCdMult < 1) ? 1 / m.affixCdMult : 1); }
+
+// ==================== 🏆 第 7 批：伺服器驗證榮譽排行榜 ====================
+function lbPlayerKey(p) {
+  if (!p) return '';
+  if (p.accountKey) return 'a:' + p.accountKey;
+  return 'g:' + String(p.name || '玩家').trim().toLowerCase();
+}
+function lbNoteParticipant(p) {
+  if (!p || !game.runStartTime || game.runRecorded) return;
+  if (!(game.phase === 'combat' || game.crystalState === 'active')) return;
+  if (!(game.runParticipants instanceof Map)) game.runParticipants = new Map();
+  const k = lbPlayerKey(p);
+  if (k && !game.runParticipants.has(k)) game.runParticipants.set(k, { key: k, name: p.name || '玩家', id: p.id });
+}
+function lbBeginRun() {
+  game.runStartTime = Date.now();
+  game.runParticipants = new Map();
+  game.runTowerPlacements = new Map();
+  game.runRecorded = false;
+  game.runDebugUsed = false;
+  for (const p of players.values()) {
+    const k = lbPlayerKey(p);
+    if (k) game.runParticipants.set(k, { key: k, name: p.name || '玩家', id: p.id });
+  }
+}
+function lbNoteTowerPlaced(p, type) {
+  if (!p || !type || !game.runStartTime) return;
+  if (!(game.runTowerPlacements instanceof Map)) game.runTowerPlacements = new Map();
+  const k = lbPlayerKey(p);
+  const rec = game.runTowerPlacements.get(k) || {};
+  rec[type] = (rec[type] || 0) + 1;
+  game.runTowerPlacements.set(k, rec);
+}
+function lbOfflinePlayer(rec) { return rec && (rec.player || rec.p || rec); }
+function lbLoadoutSnapshot(part) {
+  const counts = { ...(((game.runTowerPlacements instanceof Map) && game.runTowerPlacements.get(part.key)) || {}) };
+  let live = null;
+  for (const q of players.values()) if (lbPlayerKey(q) === part.key) { live = q; break; }
+  if (!live) for (const rec of offlineOwners.values()) { const q = lbOfflinePlayer(rec); if (q && lbPlayerKey(q) === part.key) { live = q; break; } }
+  const standing = {};
+  for (const t of towers) {
+    const owner = players.get(t.ownerId);
+    const ok = owner ? lbPlayerKey(owner) === part.key : (t.ownerName && String(t.ownerName) === String(part.name));
+    if (ok) standing[t.type] = (standing[t.type] || 0) + 1;
+  }
+  for (const [ty, c] of Object.entries(standing)) counts[ty] = Math.max(counts[ty] || 0, c);
+  const topTowers = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
+    .map(([id, count]) => ({ id, name: (TOWER_DEFS[id] && TOWER_DEFS[id].name) || id, count }));
+  let aceCore = null;
+  const eq = live ? getEquippedPlantCoreOf(live) : (part.ace || null);
+  if (eq) aceCore = { towerId: eq.towerType, coreId: eq.id, coreName: eq.name || ((PLANT_CORE_DEFS[eq.towerType] && PLANT_CORE_DEFS[eq.towerType].name) || '王牌植核'), rarity: eq.rarity || 'rare', level: eq.level || 1 };
+  return { key: part.key, name: (live && live.name) || part.name || '玩家', topTowers, aceCore };
+}
+function lbRecordRun(kind) {
+  try {
+    if (game.runRecorded) return;
+    game.runRecorded = true;
+    if (!game.runStartTime) return;
+    if (game.runDebugUsed || (activeRoom && activeRoom.debugUsed)) return; // 🧪 使用過除錯指令的對局不列入排行
+    for (const p of players.values()) lbNoteParticipant(p);
+    const parts = [...(game.runParticipants instanceof Map ? game.runParticipants.values() : [])];
+    if (!parts.length) return;
+    const clearTimeMs = Date.now() - game.runStartTime;
+    if (!(clearTimeMs >= 3000)) return;
+    const mode = parts.length >= 2 ? 'coop' : 'solo';
+    const teamKey = parts.map((x) => x.key).sort().join('|');
+    let totalDamage = 0;
+    for (const part of parts) {
+      let d = part.damage || 0;
+      for (const q of players.values()) if (lbPlayerKey(q) === part.key) d = Math.max(d, q.damageDealt || 0);
+      totalDamage += d;
+    }
+    totalDamage = Math.round(totalDamage);
+    const snapPlayers = parts.map(lbLoadoutSnapshot);
+    let entry = null;
+    if (kind === 'endless_end') {
+      if (game.stage !== 'endless') return;
+      const highestWave = Math.max(0, Math.floor(game.endlessWave || 0));
+      if (highestWave < 1) return;
+      entry = { category: 'endless', mode, difficulty: normalizeEndlessDifficulty(game.endlessDifficulty), highestWave, clearTimeMs, totalDamage, teamKey, players: snapPlayers };
+    } else if (kind === 'stage_clear') {
+      if (!game.stage || game.stage === 'endless') return;
+      const baseHpPct = game.coreMaxHp > 0 ? Math.round((Math.max(0, game.coreHp) / game.coreMaxHp) * 100) : 0;
+      entry = { category: 'speedrun', mode, stageKey: game.stage, clearTimeMs, totalDamage, baseHpPct, highestWave: game.endlessWave || 0, teamKey, players: snapPlayers };
+    }
+    if (!entry) return;
+    const room = activeRoom;
+    leaderboard.recordLeaderboardEntry(entry).then((res) => {
+      if (res && res.ok && res.improved && room && rooms.has(room.code)) {
+        withRoom(room, () => broadcast({ type: 'leaderboard_recorded', category: entry.category, mode, rank: res.rank, sub: entry.difficulty || entry.stageKey }));
+      }
+    }).catch((e) => console.warn('[leaderboard] 寫入失敗', e && e.message));
+  } catch (e) { console.warn('[leaderboard] 紀錄失敗', e && e.message); }
+}
 const queuedCount = () => game.activeSpawners.reduce((a, sp) => a + sp.queue.length, 0);
 const spawningWaves = () => game.activeSpawners.filter((sp) => sp.queue.length).map((sp) => sp.wave);
 
@@ -1292,12 +1447,14 @@ function applyTech(p, tree) {
 function grantBossCoreDrops() {
   const coreKey = pickStageMagicCore(game.stage || 'plains');
   const coreDef = MAGIC_CORES[coreKey];
+  const eDm = endlessDropMultNow();
+  const eCb = endlessRunActive() ? (endlessRunDiff().marketCoinBonus || 0) : 0;
   for (const op of onlinePlayers()) {
-    op.marketCoins = Math.max(0, Math.round(op.marketCoins || 0)) + 5;
+    op.marketCoins = Math.max(0, Math.round(op.marketCoins || 0)) + Math.round(5 * eDm) + eCb;
     op.materials = normalizeMaterials(op.materials);
     op.magicCores = normalizeMagicCores(op.magicCores);
-    op.materials.lord_essence = (op.materials.lord_essence || 0) + 1;
-    const gotCore = Math.random() < 0.70;
+    op.materials.lord_essence = (op.materials.lord_essence || 0) + scaleDropAmount(1, eDm);
+    const gotCore = Math.random() < Math.min(0.98, 0.70 * eDm);
     if (gotCore) op.magicCores[coreKey] = (op.magicCores[coreKey] || 0) + 1;
     const gotLock = Math.random() < 0.22;
     if (gotLock) op.materials.lock_seal = (op.materials.lock_seal || 0) + 1;
@@ -1365,6 +1522,7 @@ function gameInfo() {
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
     path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
+    ...endlessInfo(),
     comboStats: game.comboStats || {},
     ...seedStartInfo(), nextWavePaused: nextWavePaused(),
     ...earlyWaveInfo(), ...coopInfo(),
@@ -1382,7 +1540,7 @@ function lightGameInfo() {
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, gameSpeed: game.gameSpeed,
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP,
     floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(),
-    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...earlyWaveInfo(), ...coopInfo(),
+    endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...endlessInfo(), ...earlyWaveInfo(), ...coopInfo(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
     ...seedStartInfo(), nextWavePaused: nextWavePaused(),
   };
@@ -1671,13 +1829,13 @@ function tickNewMobs(sdt) {
   for (const m of list) {
     if (m.hasteLeft > 0) m.hasteLeft = Math.max(0, m.hasteLeft - sdt);
     if (m.dashLeft > 0) m.dashLeft = Math.max(0, m.dashLeft - sdt);
-    if (m.dodgeCd > 0) m.dodgeCd = Math.max(0, m.dodgeCd - sdt);
-    m.skillCd = (m.skillCd || 0) - sdt;
+    if (m.dodgeCd > 0) m.dodgeCd = Math.max(0, m.dodgeCd - endlessCdStep(m, sdt));
+    m.skillCd = (m.skillCd || 0) - endlessCdStep(m, sdt);
     // 🛡️ 20261228a 所有護盾一律不自動恢復：風盾天衛的風盾打破後不再重新凝聚
     const silenced = (m.silenceLeft || 0) > 0; // 🔇 沉默：怪物技能失效（衝刺、加速、治療、召喚、閃避、分裂）
     if (m.kind === 'magma_juggernaut') m.rageActive = !silenced && m.hp < m.maxHp * 0.5;
     if (m.kind === 'magma_hound' && !silenced) {
-      m.dashCd -= sdt;
+      m.dashCd -= endlessCdStep(m, sdt);
       if (m.dashCd <= 0) { m.dashCd = 4; m.dashLeft = 1.2; broadcast({ type: 'spawner_fx', fx: 'hound_dash', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.5), z: r2(m.z) }); }
     }
     if (!silenced && (m.kind === 'sky_zephyr' || m.kind === 'magma_pyro') && m.skillCd <= 0) {
@@ -1757,7 +1915,7 @@ function tickRacialMobs(sdt) {
   for (const m of list) {
     if (m.hasteLeft > 0) m.hasteLeft = Math.max(0, m.hasteLeft - sdt);
     if ((m.burrowedLeft || 0) > 0) m.burrowedLeft = Math.max(0, m.burrowedLeft - sdt);
-    m.racialCd = (m.racialCd || 0) - sdt;
+    m.racialCd = (m.racialCd || 0) - endlessCdStep(m, sdt);
     const silenced = (m.silenceLeft || 0) > 0;
 
     // ☁️ 天空族高低俯衝飛行循環（即使沉默仍維持自然飛行高度循環）
@@ -1875,14 +2033,16 @@ function spawnMob(kind, wave, opts = null) {
   const w = wave || game.endlessWave || 1;
   const hpScale = isEndless() ? endlessHpScale(w) : diff.hpScale;
   const prof = currentDifficultyProfile();
-  const isElite = kind !== 'golden_slime' && !(opts && opts.noElite) && Math.random() < (prof.eliteChance || 0);
+  const eAff = endlessRunActive() ? endlessAffixMods() : null;
+  const eDiff = endlessRunActive() ? endlessRunDiff() : null;
+  const isElite = kind !== 'golden_slime' && !(opts && opts.noElite) && Math.random() < Math.min(0.75, (prof.eliteChance || 0) + (eAff ? eAff.eliteBonus : 0));
   const eliteHpMult = isElite ? 1.55 : 1;
   const eliteSpdMult = isElite ? 1.06 : 1;
   const mAffix = game.activeMission && game.activeMission.affix ? game.activeMission.affix : null;
-  const hp = Math.max(1, Math.round(t.hp * hpScale * prof.hpMult * eliteHpMult * (mAffix ? (mAffix.hpMult || 1) : 1)));
+  const hp = Math.max(1, Math.round(t.hp * hpScale * prof.hpMult * eliteHpMult * (mAffix ? (mAffix.hpMult || 1) : 1) * (eDiff ? eDiff.hpMult : 1) * (eAff ? eAff.hpMult : 1)));
   const frostMult = 1 - Math.min(0.28, game.frostDomainSlow || 0);
-  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * prof.speedMult * eliteSpdMult * frostMult * (mAffix ? (mAffix.speedMult || 1) : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
-  const mobArmor = Math.min(0.50, +(((t.armor || 0) + (prof.armorBonus || 0) + (mAffix ? (mAffix.armorBonus || 0) : 0) + (isElite ? 0.04 : 0)).toFixed(3)));
+  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * prof.speedMult * eliteSpdMult * frostMult * (mAffix ? (mAffix.speedMult || 1) : 1) * (eAff ? eAff.speedMult : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
+  const mobArmor = Math.min(eAff && eAff.armorBonus ? 0.62 : 0.50, +(((t.armor || 0) + (prof.armorBonus || 0) + (mAffix ? (mAffix.armorBonus || 0) : 0) + (isElite ? 0.04 : 0) + (eAff ? eAff.armorBonus : 0)).toFixed(3)));
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const islandId = pickSpawnIslandId(opts);
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
@@ -1890,7 +2050,7 @@ function spawnMob(kind, wave, opts = null) {
   const airPoly = flying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
   const airDist = flying ? Math.max(1, airPoly ? airPoly.total : Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z)) : 0;
   const shMax = t.shieldPct ? Math.round(hp * t.shieldPct) : 0;
-  const m = { raider: !!(opts && opts.raider) || undefined, elite: isElite || undefined, id: nextMobId++, kind, faction: t.faction || undefined, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: mobArmor, dmgMult: prof.dmgMult || 1, slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: t.coreDmg + (isElite ? 1 : 0), speed: spd, hitCd: 0 };
+  const m = { raider: !!(opts && opts.raider) || undefined, elite: isElite || undefined, id: nextMobId++, kind, faction: t.faction || undefined, islandId, flying, airPoly, airDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress: 0, lane, x: isl.pos.x, y: flying ? FLYING_MOB_Y : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, shield: shMax, shieldMax: shMax, armor: mobArmor, dmgMult: (prof.dmgMult || 1) * (eDiff ? eDiff.dmgMult : 1) * (eAff ? eAff.dmgMult : 1), slowResist: t.slowResist || 0, burnImmune: !!t.burnImmune, slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: t.coreDmg + (isElite ? 1 : 0), speed: spd, hitCd: 0 };
   if (!flying) placeMob(m);
   else {
     const dx = CORE_POS.x - isl.pos.x, dz = CORE_POS.z - isl.pos.z;
@@ -1916,6 +2076,7 @@ function spawnMob(kind, wave, opts = null) {
       m.y = m.highY;
     }
   }
+  applyEndlessAffixesToMob(m);
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
 }
@@ -1934,6 +2095,8 @@ function bossHpFor(w, tier) {
   return Math.round(3600 * Math.pow(1.078, n) * Math.pow(1.2, Math.max(0, (tier || 1) - 1)));
 }
 function spawnBoss(w, kindOverride, opts = null) {
+  const eAffB = endlessRunActive() ? endlessAffixMods() : null;
+  const eDiffB = endlessRunActive() ? endlessRunDiff() : null;
   const info = bossForWave(w) || { kind: 'boss_lava', tier: Math.floor((w - 1) / 30) + 1 };
   let kind = kindOverride && (BOSS_DEFS[kindOverride] || isNewBossKind(kindOverride)) ? kindOverride : info.kind;
   let def = BOSS_DEFS[kind] || BOSS_DEFS.boss_lava;
@@ -1954,9 +2117,9 @@ function spawnBoss(w, kindOverride, opts = null) {
   if (isRacialBossKind(kindOverride)) kind = kindOverride;
   else if (sdB && sdB.bossKind && isRacialBossKind(sdB.bossKind)) kind = sdB.bossKind;
   const rBossDef = isRacialBossKind(kind) ? RACIAL_MOBS[kind] : null;
-  const speed = (rBossDef ? rBossDef.speed : isNewBossKind(kind) ? NEW_MOB_TYPES[kind].speed : kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult * (mAffixB ? (mAffixB.speedMult || 1) : 1);
-  const bossArmor = Math.min(0.45, +(((rBossDef ? (rBossDef.armor || 0) : 0) + (profB.armorBonus || 0) + (mAffixB ? (mAffixB.armorBonus || 0) : 0)).toFixed(3)));
-  const finalHp = Math.max(100, Math.round(hp * (mAffixB ? (mAffixB.hpMult || 1) : 1)));
+  const speed = (rBossDef ? rBossDef.speed : isNewBossKind(kind) ? NEW_MOB_TYPES[kind].speed : kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult * (mAffixB ? (mAffixB.speedMult || 1) : 1) * (eAffB ? eAffB.speedMult : 1);
+  const bossArmor = Math.min(eAffB && eAffB.armorBonus ? 0.60 : 0.45, +(((rBossDef ? (rBossDef.armor || 0) : 0) + (profB.armorBonus || 0) + (mAffixB ? (mAffixB.armorBonus || 0) : 0) + (eAffB ? eAffB.armorBonus : 0)).toFixed(3)));
+  const finalHp = Math.max(100, Math.round(hp * (mAffixB ? (mAffixB.hpMult || 1) : 1) * (eDiffB ? eDiffB.hpMult : 1) * (eAffB ? eAffB.hpMult : 1)));
   game.waveHadBoss = true;
   const ids = connectedIslandIds();
   const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
@@ -1980,7 +2143,7 @@ function spawnBoss(w, kindOverride, opts = null) {
   const bAirPoly = bFlying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
   const bAirDist = bFlying ? Math.max(1, bAirPoly ? bAirPoly.total : Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z)) : 0;
   const bShieldMax = (rBossDef && rBossDef.shieldPct) ? Math.round(finalHp * rBossDef.shieldPct) : 0;
-  const m = { id: nextMobId++, kind, race: rBossDef ? rBossDef.race : undefined, faction: (!rBossDef && isNewBossKind(kind)) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, flying: bFlying, airPoly: bAirPoly, airDist: bAirDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress, lane, x: isl.pos.x, y: bFlying ? (rBossDef.highY || 5.4) : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp: finalHp, maxHp: finalHp, armor: bossArmor, dmgMult: profB.dmgMult || 1, slowResist: (rBossDef && rBossDef.slowResist) || 0, burnImmune: !!(rBossDef && rBossDef.burnImmune), slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
+  const m = { id: nextMobId++, kind, race: rBossDef ? rBossDef.race : undefined, faction: (!rBossDef && isNewBossKind(kind)) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, flying: bFlying, airPoly: bAirPoly, airDist: bAirDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress, lane, x: isl.pos.x, y: bFlying ? (rBossDef.highY || 5.4) : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp: finalHp, maxHp: finalHp, armor: bossArmor, dmgMult: (profB.dmgMult || 1) * (eDiffB ? eDiffB.dmgMult : 1) * (eAffB ? eAffB.dmgMult : 1), slowResist: (rBossDef && rBossDef.slowResist) || 0, burnImmune: !!(rBossDef && rBossDef.burnImmune), slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
     shield: bShieldMax, shieldMax: bShieldMax, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0, racialCd: 3.5 };
   if (!bFlying) placeMob(m);
   if (rBossDef && rBossDef.swoopCycle) {
@@ -1994,6 +2157,7 @@ function spawnBoss(w, kindOverride, opts = null) {
     m.lowVulnerableMult = rBossDef.lowVulnerableMult || 1.25;
   }
   if (m.faction) initNewMobState(m);
+  applyEndlessAffixesToMob(m);
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
   broadcast({ type: 'boss_spawn', boss: publicMob(m), wave: w, kind, name: bossName, tier, finalBoss });
@@ -2023,7 +2187,7 @@ function bossTick(sdt) {
       b.frenzyActive = false;
     }
     if (b.kind === 'boss_lava' && !bSilenced) {
-      b.skillCd -= sdt;
+      b.skillCd -= endlessCdStep(b, sdt);
       if (b.skillCd <= 0) {
         b.skillCd = LAVA_SLAM_CD;
         const hitPlayers = [], stunned = [];
@@ -2047,7 +2211,7 @@ function bossTick(sdt) {
         bossSkillEvent(b, 'frost_shield', { shield: b.shield, shieldMax: b.shieldMax });
       }
     } else if (b.kind === 'boss_void' && !bSilenced) {
-      b.skillCd -= sdt;
+      b.skillCd -= endlessCdStep(b, sdt);
       if (b.skillCd <= 0) {
         b.skillCd = VOID_SUMMON_CD;
         const ids = [];
@@ -2090,24 +2254,26 @@ function bossDeathRewards(m, by = null) {
   } else if (stBD && stBD.bossRush && stBD.bossRushDiamonds) {
     bossDiamonds = stBD.bossRushDiamonds;
   }
-  const dropMult = (game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1;
+  const dropMult = ((game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1) * endlessDropMultNow();
+  const eCoinBonus = endlessRunActive() ? (endlessRunDiff().marketCoinBonus || 0) : 0;
   const raceDef = m.race ? MONSTER_RACES[m.race] : null;
   const racialCoreDrops = {};
   const cosmeticDrops = [];
   for (const p of players.values()) {
     if (bossDiamonds > 0) p.diamonds = (p.diamonds || 0) + bossDiamonds;
-    p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + 5 * dropMult;
+    p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + Math.round(5 * dropMult) + eCoinBonus;
     if (raceDef) {
       p.magicCores = normalizeMagicCores(p.magicCores);
       p.materials = normalizeMaterials(p.materials);
-      p.ownedTowerCosmetics = normalizeOwnedCosmetics(p.ownedTowerCosmetics);
-      const coreGain = 1 * dropMult;
+      p.bossCosmetics = normalizeBossCosmetics(p.bossCosmetics);
+      const coreGain = scaleDropAmount(1, dropMult);
       p.magicCores[raceDef.coreKey] = (p.magicCores[raceDef.coreKey] || 0) + coreGain;
       racialCoreDrops[raceDef.coreKey] = coreGain;
-      p.materials.lord_essence = (p.materials.lord_essence || 0) + 1 * dropMult;
+      const lordGain = scaleDropAmount(1, dropMult);
+      p.materials.lord_essence = (p.materials.lord_essence || 0) + lordGain;
       const cosChance = Math.min(0.60, 0.15 * dropMult);
       if (raceDef.bossCosmetic && Math.random() < cosChance) {
-        p.ownedTowerCosmetics[raceDef.bossCosmetic] = (p.ownedTowerCosmetics[raceDef.bossCosmetic] || 0) + 1;
+        p.bossCosmetics.owned[raceDef.bossCosmetic] = (p.bossCosmetics.owned[raceDef.bossCosmetic] || 0) + 1;
         cosmeticDrops.push({ playerId: p.id, cosmetic: raceDef.bossCosmetic });
       }
     }
@@ -2238,6 +2404,7 @@ function spawnWaveBoss(w) {
 }
 function startEndlessWave(w) {
   game.endlessWave = w;
+  updateEndlessAffixesForWave(w);
   game.waveHadBoss = false;
   updateStormForWave(w);
   refreshCropStage('wave');
@@ -2298,6 +2465,7 @@ function callNextWave(p) {
   const earlyMode = ew.earlyWaveMode;
   const w = game.endlessWave + 1;
   game.endlessWave = w;
+  updateEndlessAffixesForWave(w);
   updateStormForWave(w);
   game.nextWaveIn = 0;
   refreshCropStage('wave');
@@ -4244,6 +4412,7 @@ function placeTower(p, msg) {
   const assignAce = !!(eqPlantCore && eqPlantCore.towerType === type && !alreadyHasAce);
   const cosmeticKey = getTowerCosmeticOf(p, type);
   const t = { id: nextTowerId++, type, x, y: onHighland ? FLOOR_Y + HIGHLAND_BONUS_Y : FLOOR_Y, z, onHighland, ownerId: p.id, ownerName: p.name, ownerColor: playerColorOf(p), ownerRef: p, yaw: 0, cd: 0.25, spawnCd: 0, level: 1, branch: null, branchChoices: brChoices, targetPriority: 'first', gears, hammersUsed: 0, paidCost: cost, techBonus: towerTechBonusOf(p.techTree), masteryLv: playerTowerMasteryLevel(p, type), metaLv: playerTowerMetaLevel(p, type), personalTech: personalTechSnapshotOf(p, type), aceCore: assignAce ? eqPlantCore : null, cosmetic: cosmeticKey };
+  lbNoteTowerPlaced(p, type);
   if (assignAce && !p._aceMatchCounted && Array.isArray(p.plantCores)) {
     const pcRef = p.plantCores.find((c) => c.id === eqPlantCore.id);
     if (pcRef && pcRef.records) pcRef.records.matchesUsed = (pcRef.records.matchesUsed || 0) + 1;
@@ -7975,6 +8144,7 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  if (activeRoom) activeRoom.debugUsed = false; // 回到主城後重新計算下一局是否使用除錯指令
   for (const p of players.values()) p._moveGraceUntil = Date.now() + 2000;
   clearAutoClaimCountdown(); game.autoClaimPending = false;
   clearRunSnapshots(); // 🔁 回主城：清空斷線暫存，避免跨局殘留
@@ -8000,8 +8170,8 @@ function currentMissionBoard() {
 }
 function sendMissionBoard(p) {
   const board = currentMissionBoard();
-  const isHost = !activeRoom || !activeRoom.hostAccountKey || p.accountKey === activeRoom.hostAccountKey || players.size <= 1;
-  send(p.ws, { type: 'mission_board', board, selectedMissionId: game.selectedMissionId || (board.missions[0] && board.missions[0].id) || null, isHost });
+  const isHost = players.size <= 1 || isHostPlayer(p);
+  send(p.ws, { type: 'mission_board', board, selectedMissionId: game.selectedMissionId || (board.missions[0] && board.missions[0].id) || null, isHost, endlessDifficultyPick: normalizeEndlessDifficulty(game.endlessDifficultyPick) });
 }
 function selectMission(p, msg) {
   const board = currentMissionBoard();
@@ -8083,6 +8253,9 @@ function beginStageCombat() {
   rollSpawnerKinds(st); // ☁️🔥 每局隨機抽出各怪物島的怪物塔類型
   game.monsterTiles = monsterTilesForCount(1);
   game.difficulty = 'endless'; // 關卡沿用無盡模式的波次系統（自動倒數進下一波）
+  game.endlessDifficulty = st.id === 'endless' ? normalizeEndlessDifficulty(game.endlessDifficultyPick) : 'normal';
+  game.endlessAffixes = []; game.endlessAffixWave = 0;
+  lbBeginRun();
   game.crystalState = 'dormant';
   if (st.id === 'boss_rush' || st.id === 'sky_islands') {
     // 開局直接鋪好玩家島 (gx 3) 到東方怪物島 (gx 14) 的直線通道
@@ -8317,19 +8490,24 @@ function harvestCrop(p, auto = false, remote = false) {
     const matDrops = {};
     p.magicCores = normalizeMagicCores(p.magicCores);
     p.materials = normalizeMaterials(p.materials);
+    const eDmB = endlessDropMultNow();
     for (const ms of pending) {
       diamonds += beanMilestoneDiamonds(ms);
-      marketCoinsEarned += 20;
+      marketCoinsEarned += 20 + (endlessRunActive() ? (endlessRunDiff().marketCoinBonus || 0) : 0);
       const ck = pickStageMagicCore('endless');
-      p.magicCores[ck] = (p.magicCores[ck] || 0) + 1;
-      coreDrops[ck] = (coreDrops[ck] || 0) + 1;
-      p.materials.tree_dew = (p.materials.tree_dew || 0) + 2;
-      p.materials.refine_dust = (p.materials.refine_dust || 0) + 1;
-      matDrops.tree_dew = (matDrops.tree_dew || 0) + 2;
-      matDrops.refine_dust = (matDrops.refine_dust || 0) + 1;
+      const ckGain = scaleDropAmount(1, eDmB);
+      p.magicCores[ck] = (p.magicCores[ck] || 0) + ckGain;
+      coreDrops[ck] = (coreDrops[ck] || 0) + ckGain;
+      const dewGainB = scaleDropAmount(2, eDmB);
+      const dustGainB = scaleDropAmount(1, eDmB);
+      p.materials.tree_dew = (p.materials.tree_dew || 0) + dewGainB;
+      p.materials.refine_dust = (p.materials.refine_dust || 0) + dustGainB;
+      matDrops.tree_dew = (matDrops.tree_dew || 0) + dewGainB;
+      matDrops.refine_dust = (matDrops.refine_dust || 0) + dustGainB;
       if (ms % 10 === 0) {
-        p.materials.lord_essence = (p.materials.lord_essence || 0) + 1;
-        matDrops.lord_essence = (matDrops.lord_essence || 0) + 1;
+        const lordB = scaleDropAmount(1, eDmB);
+        p.materials.lord_essence = (p.materials.lord_essence || 0) + lordB;
+        matDrops.lord_essence = (matDrops.lord_essence || 0) + lordB;
       }
       const n = ms >= 20 ? 2 : (Math.random() < 0.5 ? 1 : 2);
       const r = grantHarvestGears(p, n, ms, hunterLeft); hunterLeft = false;
@@ -8483,6 +8661,7 @@ function harvestReopen(p) {
 function stageVictory() {
   const st = stageDef();
   if (!st || game.phase !== 'combat') return;
+  lbRecordRun('stage_clear');
   game.phase = 'harvest'; // 🌱 過關後留在關卡，等玩家到中央作物按 E 親手收成
   game.crystalState = 'shattered';
   mobs = []; clearPendingProjectiles(); game.activeSpawners = []; game.nextWaveIn = 0;
@@ -8520,6 +8699,7 @@ function stageVictory() {
 
 function stageGameOver() {
   const st = stageDef();
+  if (game.stage === 'endless') lbRecordRun('endless_end');
   if (isBeanRun() && game.seedId) {
     // 🌱 無盡模式結束：留在關卡讓玩家去魔豆樹收成
     game.phase = 'harvest'; game.endlessEnded = true;
@@ -8959,6 +9139,14 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/admin/kick') return handleAdminKickBan(req, res, 'kick');
   if (url === '/api/admin/ban') return handleAdminKickBan(req, res, 'ban');
   if (url === '/api/admin/unban') return handleAdminKickBan(req, res, 'unban');
+  if (url === '/api/leaderboard') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8', Allow: 'GET, HEAD' }); res.end(JSON.stringify({ ok: false, error: '排行榜為唯讀' })); return; }
+    const u = new URL(req.url, 'http://localhost');
+    const q = leaderboard.queryLeaderboard({ category: u.searchParams.get('category'), mode: u.searchParams.get('mode'), difficulty: u.searchParams.get('difficulty'), stageKey: u.searchParams.get('stageKey') });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(q));
+    return;
+  }
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
@@ -9268,6 +9456,7 @@ function detachPlayerFromCurrentRoom(p, { disconnected = false, saveSnapshot = t
     const wasHost = oldRoom.hostId === p.id;
     // 直接玩家交易已移除
     if (saveSnapshot && !p.joining) saveRunSnapshot(p);
+    try { lbNoteParticipant(p); const _lp = game.runParticipants instanceof Map ? game.runParticipants.get(lbPlayerKey(p)) : null; if (_lp) { _lp.damage = Math.max(_lp.damage || 0, p.damageDealt || 0); const _eq = getEquippedPlantCoreOf(p); if (_eq) _lp.ace = { towerType: _eq.towerType, id: _eq.id, name: _eq.name, rarity: _eq.rarity, level: _eq.level }; } } catch {}
     if (disconnected && !p.joining && game.phase !== 'hub') offlineOwners.set(p.id, { at: Date.now(), name: p.name });
     players.delete(p.id);
     game.retreatVotes.delete(p.id);
@@ -9327,6 +9516,7 @@ function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' }
       hostKey = hostKeyOf(p);
     }
     players.set(p.id, p);
+    lbNoteParticipant(p);
     const restored = isRoomSwitch ? false : restoreRunSnapshot(p);
     if (game.phase === 'harvest' && game.autoClaimPending && !game.autoClaimDeadline) {
       game.autoClaimPending = false;
@@ -9436,6 +9626,7 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'list_rooms') { send(ws, { type: 'rooms_list', rooms: listPublicRooms() }); return; }
 
     // Layer 2: Block all debug_* messages when ENABLE_DEBUG_COMMANDS !== '1'
+    if (typeof msg.type === 'string' && msg.type.startsWith('debug_') && me && me.room) { me.room.debugUsed = true; if (me.room.state && me.room.state.game) me.room.state.game.runDebugUsed = true; }
     if (typeof msg.type === 'string' && msg.type.startsWith('debug_') && !DEBUG) {
       auditLog('debug_rejected', { ip: ws._clientIp, account: me?.accountKey || null, name: me?.name || null, cmd: msg.type });
       send(ws, { type: 'error_notice', code: 'debug_disabled', message: '除錯指令已在正式環境停用' });
@@ -9731,6 +9922,20 @@ wss.on('connection', (ws, req) => {
     }
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; returnToHub('restart'); } return; }
   if (msg.type === 'select_stage') { game.activeMission = null; selectStage(me, msg); return; }
+  if (msg.type === 'set_endless_difficulty') {
+    if (game.phase !== 'hub') return send(me.ws, { type: 'stage_rejected', reason: '只能在主城安全島選擇無盡難度' });
+    if (players.size > 1 && !isHostPlayer(me)) return send(me.ws, { type: 'stage_rejected', reason: '多人房僅限房主選擇無盡難度' });
+    const dId = String(msg.difficulty || '');
+    if (!ENDLESS_DIFFICULTIES[dId]) return send(me.ws, { type: 'stage_rejected', reason: '未知的無盡難度' });
+    game.endlessDifficultyPick = dId;
+    broadcast({ type: 'endless_difficulty_changed', by: me.id, byName: me.name, ...endlessInfo() });
+    return;
+  }
+  if (msg.type === 'get_leaderboard') {
+    const q = leaderboard.queryLeaderboard({ category: msg.category, mode: msg.mode, difficulty: msg.difficulty, stageKey: msg.stageKey, playerKey: lbPlayerKey(me) });
+    send(me.ws, { type: 'leaderboard', reqId: msg.reqId, ...q });
+    return;
+  }
   if (msg.type === 'get_mission_board') { sendMissionBoard(me); return; }
   if (msg.type === 'select_mission') { selectMission(me, msg); return; }
   if (msg.type === 'launch_mission') { launchMission(me, msg); return; }

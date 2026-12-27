@@ -588,14 +588,9 @@ function renderActiveProfile() {
   }
 
   // Footer trade button
-  const tradeBtn = $('ppTradeBtn');
   const hintEl = $('ppTradeHint');
-  if (tradeBtn) {
-    tradeBtn.classList.toggle('hidden', !!p.isSelf);
-    tradeBtn.disabled = !p.canTrade;
-  }
   if (hintEl) {
-    hintEl.textContent = p.isSelf ? '💡 熟練度與成就進度會自動同步保存' : (p.canTrade ? '' : ('🔒 ' + (p.tradeDisabledReason || '目前無法發起交易')));
+    hintEl.textContent = p.isSelf ? '💡 熟練度與成就進度會自動同步保存' : '🏪 如需交易物品，請前往主城「玩家市場」以市場幣安全交易';
   }
 }
 

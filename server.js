@@ -37,6 +37,7 @@ import {
   coopHpScale, effectiveDifficultyProfile, WAVE_DRAFT_DURATION_SEC, WAVE_DRAFT_CARDS, WAVE_DRAFT_CARD_MAP, computeDraftGoldAmount, materializeDraftCard, rollWaveDraftChoices,
 } from './shared/world.js';
 import * as db from './db.js';
+import * as market from './market.js';
 import {
   MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MEDALS, ACHIEVEMENTS,
   masteryLevelFromExp, masteryDamageBonus, masteryFrameTier,
@@ -1173,7 +1174,7 @@ function metaPayload(p) {
   const eq = normalizeTowerGearEquipped(p.towerGearEquipped, bag);
   const unlockedMedals = playerUnlockedMedals(p);
   return {
-    type: 'meta_update', diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, techTree: p.techTree || {},
+    type: 'meta_update', diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, marketCoins: Math.max(0, Math.round(p.marketCoins || 0)), pendingMarketEarnings: p.accountKey ? market.getPendingEarningsSummary(p.accountKey).amount : 0, techTree: p.techTree || {},
     skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'], appearance: normalizeAppearance(p.appearance),
     towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
     towerGearBag: bag, towerGearEquipped: eq,
@@ -3071,7 +3072,14 @@ function killMob(m, by) {
     killer.kills++;
     ensurePlayerProgression(killer);
     killer.careerStats.totalKills += 1;
-    if (m.boss) killer.careerStats.bossKills += 1;
+    if (m.boss) {
+      killer.careerStats.bossKills += 1;
+      for (const op of onlinePlayers()) {
+        op.marketCoins = Math.max(0, Math.round(op.marketCoins || 0)) + 5;
+        scheduleSave(op, 400);
+        send(op.ws, metaPayload(op));
+      }
+    }
     grantMasteryExp(killer, 'class', validClass(killer.playerClass), m.boss ? 35 : 6);
     grantPlayerExp(killer, m.boss ? PLAYER_EXP_GAIN.bossKill : PLAYER_EXP_GAIN.kill, 'kill');
     grantClassMetaExp(killer, activeClassOf(killer), m.boss ? CLASS_META_EXP_GAIN.bossKill : CLASS_META_EXP_GAIN.kill, 'kill');
@@ -3080,7 +3088,14 @@ function killMob(m, by) {
     towerOwner.kills++;
     ensurePlayerProgression(towerOwner);
     towerOwner.careerStats.totalKills += 1;
-    if (m.boss) towerOwner.careerStats.bossKills += 1;
+    if (m.boss) {
+      towerOwner.careerStats.bossKills += 1;
+      for (const op of onlinePlayers()) {
+        op.marketCoins = Math.max(0, Math.round(op.marketCoins || 0)) + 5;
+        scheduleSave(op, 400);
+        send(op.ws, metaPayload(op));
+      }
+    }
     const killTower = towerById.get(Number(by.slice(6)));
     if (killTower && killTower.type) grantMasteryExp(towerOwner, 'tower', killTower.type, m.boss ? 40 : 8);
     if (killTower && killTower.type) grantTowerMetaExp(towerOwner, killTower.type, m.boss ? TOWER_META_EXP_GAIN.bossKill : TOWER_META_EXP_GAIN.kill, 'kill');
@@ -6369,6 +6384,7 @@ function profileOut(a) {
     inventory: (a.inventory || []).map(cleanSavedItem).filter(Boolean).slice(0, 200),
     diamonds: Math.max(0, Number(a.diamonds) || 0),
     redDiamonds: Math.max(0, Math.round(Number(a.redDiamonds) || 0)),
+    marketCoins: Math.max(0, Math.round(Number(a.marketCoins) || 0)),
     techTree: cleanTech(a.techTree),
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
     equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
@@ -6785,90 +6801,59 @@ async function savePlayer(p) {
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
     ensurePlayerProgression(p);
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), marketCoins: Math.max(0, Math.round(p.marketCoins || 0)), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of allOnlinePlayers()) if (p.accountKey) savePlayer(p); }, 30000).unref();
 
 
 
-// ==================== 主城玩家資料查看 & 玩家交易系統 ====================
-const TRADE_INVITE_TIMEOUT_MS = 30000;
-let nextTradeId = 1;
-let tradeInvites = new Map(); // inviteId -> { id, fromId, toId, fromName, toName, createdAt, timer }
-let activeTrades = new Map(); // tradeId -> { id, aId, bId, a, b, executing }
-
-function equippedGearIdSet(eq) {
-  const s = new Set();
-  if (!eq || typeof eq !== 'object') return s;
-  for (const ids of Object.values(eq)) {
-    if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') s.add(id);
+// ==================== 主城玩家資料查看 & 玩家市場系統（已移除直接玩家交易）====================
+function syncOnlineAccountFromProfile(accountKey, profile) {
+  if (!accountKey || !profile) return;
+  const key = String(accountKey).trim().toLowerCase();
+  const bag = normalizeTowerGearBag(profile.towerGearBag);
+  const eq = normalizeTowerGearEquipped(profile.towerGearEquipped, bag);
+  for (const q of allOnlinePlayers()) {
+    if (q.accountKey !== key) continue;
+    q.diamonds = Math.max(0, Math.round(profile.diamonds || 0));
+    q.marketCoins = Math.max(0, Math.round(profile.marketCoins || 0));
+    q.towerGearBag = bag;
+    q.towerGearEquipped = eq;
+    send(q.ws, metaPayload(q));
   }
-  return s;
 }
 
-function findPlayerActiveTrade(playerId) {
-  for (const tr of activeTrades.values()) {
-    if (tr.aId === playerId || tr.bId === playerId) return tr;
+function notifySellerSaleOnline(sellerAccount, saleInfo) {
+  const key = String(sellerAccount || '').trim().toLowerCase();
+  if (!key) return;
+  const pending = market.getPendingEarningsSummary(key);
+  for (const q of allOnlinePlayers()) {
+    if (q.accountKey !== key) continue;
+    send(q.ws, metaPayload(q));
+    send(q.ws, {
+      type: 'market_sale_notify',
+      itemName: saleInfo.itemName,
+      grossPrice: saleInfo.grossPrice,
+      tax: saleInfo.tax,
+      netPayout: saleInfo.netPayout,
+      pendingEarnings: pending.amount,
+    });
   }
-  return null;
 }
 
-function tradeSidePayload(side, owner) {
-  const bag = normalizeTowerGearBag(owner ? owner.towerGearBag : []);
-  const byId = new Map(bag.map((g) => [g.id, g]));
-  const gears = side.gearIds.map((id) => byId.get(id)).filter(Boolean);
-  return {
-    playerId: side.playerId,
-    name: side.name,
-    gearIds: gears.map((g) => g.id),
-    gears,
-    diamonds: side.diamonds,
-    confirmed: !!side.confirmed,
-  };
-}
-
-function sendTradeState(tr, type, extra = {}) {
-  const pA = players.get(tr.aId);
-  const pB = players.get(tr.bId);
-  const sideA = tradeSidePayload(tr.a, pA);
-  const sideB = tradeSidePayload(tr.b, pB);
-  if (pA) send(pA.ws, { type, tradeId: tr.id, mine: sideA, peer: sideB, myDiamonds: pA.diamonds || 0, ...extra });
-  if (pB) send(pB.ws, { type, tradeId: tr.id, mine: sideB, peer: sideA, myDiamonds: pB.diamonds || 0, ...extra });
-}
-
-function cancelInvite(inv, reason, notifyFrom = true, notifyTo = true) {
-  if (!inv) return;
-  if (inv.timer) { clearTimeout(inv.timer); inv.timer = null; }
-  tradeInvites.delete(inv.id);
-  const pFrom = players.get(inv.fromId);
-  const pTo = players.get(inv.toId);
-  if (notifyFrom && pFrom) send(pFrom.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason });
-  if (notifyTo && pTo) send(pTo.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason });
-}
-
-function cancelTrade(tr, reason) {
-  if (!tr) return;
-  if (tr.executing) return; // 原子交換進行中，交由該流程結束
-  activeTrades.delete(tr.id);
-  const pA = players.get(tr.aId);
-  const pB = players.get(tr.bId);
-  if (pA) send(pA.ws, { type: 'trade_cancelled', tradeId: tr.id, reason });
-  if (pB) send(pB.ws, { type: 'trade_cancelled', tradeId: tr.id, reason });
-}
-
-function cancelPlayerTrades(playerId, reason) {
-  for (const inv of [...tradeInvites.values()]) {
-    if (inv.fromId === playerId || inv.toId === playerId) cancelInvite(inv, reason);
-  }
-  const tr = findPlayerActiveTrade(playerId);
-  if (tr) cancelTrade(tr, reason);
-}
-
-function cancelAllTrades(reason) {
-  for (const inv of [...tradeInvites.values()]) cancelInvite(inv, reason);
-  for (const tr of [...activeTrades.values()]) cancelTrade(tr, reason);
-}
+setInterval(() => {
+  market.sweepExpiredListings({
+    auditLog,
+    onExpiredReturn: (sellerKey, profile, listing) => {
+      syncOnlineAccountFromProfile(sellerKey, profile);
+      for (const q of allOnlinePlayers()) {
+        if (q.accountKey !== sellerKey) continue;
+        send(q.ws, { type: 'market_notice', message: '⏰ 上架滿 48 小時的「' + ((listing.itemData && listing.itemData.name) || '物品') + '」已自動下架並安全退回背包' });
+      }
+    },
+  }).catch((e) => console.error('[market] sweep error:', e.message));
+}, 60000).unref();
 
 function handleInspectPlayer(me, msg) {
   const isSelf = !!msg.self || Number(msg.targetId) === me.id || !msg.targetId;
@@ -6895,13 +6880,6 @@ function handleInspectPlayer(me, msg) {
     gears: (eq[tk] || []).map((id) => byId.get(id)).filter(Boolean),
   }));
 
-  let tradeDisabledReason = '';
-  if (isSelf) tradeDisabledReason = '';
-  else if (!me.accountKey) tradeDisabledReason = '需登入正式帳號才能交易';
-  else if (!target.accountKey) tradeDisabledReason = '對方為訪客身分，需登入正式帳號才能交易';
-  else if (findPlayerActiveTrade(me.id)) tradeDisabledReason = '你目前正在另一筆交易中';
-  else if (findPlayerActiveTrade(target.id)) tradeDisabledReason = '對方目前正在交易中';
-
   send(me.ws, {
     type: 'player_profile',
     profile: {
@@ -6909,7 +6887,10 @@ function handleInspectPlayer(me, msg) {
       name: target.name,
       account: !!target.accountKey,
       isSelf,
-      gold: Math.floor(target.gold || 0), diamonds: target.diamonds || 0, redDiamonds: target.redDiamonds || 0,
+      gold: Math.floor(target.gold || 0),
+      diamonds: target.diamonds || 0,
+      redDiamonds: target.redDiamonds || 0,
+      marketCoins: Math.max(0, Math.round(target.marketCoins || 0)),
       color: playerColorOf(target),
       skin: target.skin || 'default',
       appearance: normalizeAppearance(target.appearance),
@@ -6929,319 +6910,190 @@ function handleInspectPlayer(me, msg) {
       pinnedMedals,
       ownedSkinsCount: Array.isArray(target.ownedSkins) ? target.ownedSkins.length : 1,
       gearBagCount: bag.length,
-      canTrade: !isSelf && !tradeDisabledReason,
-      tradeDisabledReason,
+      canTrade: false,
+      tradeDisabledReason: '',
     },
   });
 }
 
-function handleTradeRequest(me, msg) {
-  if (game.phase !== 'hub') return send(me.ws, { type: 'trade_error', reason: '僅限主城安全島可以進行交易' });
-  if (!me.accountKey) return send(me.ws, { type: 'trade_error', reason: '需登入正式帳號才能交易' });
-  const target = players.get(Number(msg.targetId));
-  if (!target || target.id === me.id) return send(me.ws, { type: 'trade_error', reason: '找不到交易對象' });
-  if (!target.accountKey) return send(me.ws, { type: 'trade_error', reason: '對方為訪客身分，需登入正式帳號才能交易' });
-  if (target.accountKey === me.accountKey) return send(me.ws, { type: 'trade_error', reason: '無法與自己交易' });
-  if (findPlayerActiveTrade(me.id)) return send(me.ws, { type: 'trade_error', reason: '你目前正在交易中' });
-  if (findPlayerActiveTrade(target.id)) return send(me.ws, { type: 'trade_error', reason: '對方目前正在交易中' });
-
-  for (const inv of tradeInvites.values()) {
-    if (inv.fromId === me.id && inv.toId === target.id) {
-      return send(me.ws, { type: 'trade_error', reason: '已經向對方發送交易邀請，請等待回應' });
-    }
-    if (inv.fromId === me.id) {
-      return send(me.ws, { type: 'trade_error', reason: '你已有一筆待回應的交易邀請，請稍候' });
-    }
-  }
-
-  const inviteId = 'ti_' + (nextTradeId++);
-  const inv = { id: inviteId, fromId: me.id, toId: target.id, fromName: me.name, toName: target.name, createdAt: Date.now(), timer: null };
-  const invRoom = activeRoom;
-  inv.timer = setTimeout(() => {
-    if (!invRoom || !rooms.has(invRoom.code)) return;
-    withRoom(invRoom, () => { if (tradeInvites.has(inviteId)) cancelInvite(inv, '交易邀請已逾時自動取消'); });
-  }, TRADE_INVITE_TIMEOUT_MS);
-  tradeInvites.set(inviteId, inv);
-
-  const timeoutSec = Math.round(TRADE_INVITE_TIMEOUT_MS / 1000);
-  send(me.ws, { type: 'trade_invite_sent', inviteId, toId: target.id, toName: target.name, timeoutSec });
-  send(target.ws, { type: 'trade_invite_received', inviteId, fromId: me.id, fromName: me.name, timeoutSec });
+function handleLegacyDirectTradeReject(me) {
+  send(me.ws, {
+    type: 'trade_error',
+    reason: '直接玩家交易已取消，請改用大廳的「🏪 玩家市場」以市場幣安全交易！',
+  });
 }
 
-function handleTradeInviteReply(me, msg) {
-  const inv = tradeInvites.get(String(msg.inviteId || ''));
-  if (!inv || inv.toId !== me.id) return send(me.ws, { type: 'trade_error', reason: '交易邀請已失效或逾時' });
-  if (inv.timer) { clearTimeout(inv.timer); inv.timer = null; }
-  tradeInvites.delete(inv.id);
-
-  const from = players.get(inv.fromId);
-  if (!msg.accept) {
-    if (from) send(from.ws, { type: 'trade_invite_declined', inviteId: inv.id, byName: me.name });
-    send(me.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason: '已拒絕交易邀請' });
-    return;
-  }
-
-  if (game.phase !== 'hub') {
-    if (from) send(from.ws, { type: 'trade_invite_cancelled', inviteId: inv.id, reason: '已離開主城安全島，無法交易' });
-    return send(me.ws, { type: 'trade_error', reason: '僅限主城安全島可以進行交易' });
-  }
-  if (!from || !from.accountKey || !me.accountKey) {
-    return send(me.ws, { type: 'trade_error', reason: '對方已離線或帳號狀態變更，無法交易' });
-  }
-  if (findPlayerActiveTrade(from.id) || findPlayerActiveTrade(me.id)) {
-    return send(me.ws, { type: 'trade_error', reason: '其中一方已在進行其他交易' });
-  }
-
-  // 清除兩人其他未決邀請
-  for (const other of [...tradeInvites.values()]) {
-    if (other.fromId === from.id || other.toId === from.id || other.fromId === me.id || other.toId === me.id) {
-      cancelInvite(other, '對方已進入其他交易');
-    }
-  }
-
-  const tradeId = 'tr_' + (nextTradeId++);
-  const tr = {
-    id: tradeId,
-    aId: from.id,
-    bId: me.id,
-    a: { playerId: from.id, accountKey: from.accountKey, name: from.name, gearIds: [], diamonds: 0, confirmed: false },
-    b: { playerId: me.id, accountKey: me.accountKey, name: me.name, gearIds: [], diamonds: 0, confirmed: false },
-    executing: false,
-  };
-  activeTrades.set(tradeId, tr);
-  sendTradeState(tr, 'trade_started');
+async function handleMarketBrowse(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'market_error', reason: '僅限主城安全島使用玩家市場' });
+  await market.sweepExpiredListings({ auditLog, onExpiredReturn: (k, prof) => syncOnlineAccountFromProfile(k, prof) });
+  const listings = market.browseListings(me.accountKey || '', {
+    query: msg.query,
+    itemKind: msg.itemKind,
+    rarity: msg.rarity,
+    towerType: msg.towerType,
+    sort: msg.sort,
+  });
+  const pending = me.accountKey ? market.getPendingEarningsSummary(me.accountKey) : { amount: 0, count: 0, logs: [] };
+  const gate = me.accountKey ? market.canAccountListOnMarket(me) : { ok: false, reason: '請先登入正式帳號才能在玩家市場交易' };
+  send(me.ws, {
+    type: 'market_browse_result',
+    listings,
+    marketCoins: Math.max(0, Math.round(me.marketCoins || 0)),
+    pendingEarnings: pending.amount,
+    canList: gate.ok,
+    listGateReason: gate.reason,
+    taxRate: market.MARKET_TAX_RATE,
+    serverNow: Date.now(),
+  });
 }
 
-function handleTradeUpdateOffer(me, msg) {
-  const tr = findPlayerActiveTrade(me.id);
-  if (!tr || tr.id !== String(msg.tradeId || '')) return send(me.ws, { type: 'trade_error', reason: '目前沒有進行中的交易' });
-  if (tr.executing) return send(me.ws, { type: 'trade_error', reason: '交易正在結算中，請稍候' });
-  if (game.phase !== 'hub') { cancelTrade(tr, '已離開主城安全島，交易已自動取消'); return; }
-
-  const mySide = tr.aId === me.id ? tr.a : tr.b;
-  let nextGearIds = mySide.gearIds;
-  let nextDiamonds = mySide.diamonds;
-
-  if (msg.gearIds !== undefined) {
-    if (!Array.isArray(msg.gearIds)) return send(me.ws, { type: 'trade_error', reason: '裝備清單格式錯誤' });
-    const bag = normalizeTowerGearBag(me.towerGearBag);
-    const byId = new Map(bag.map((g) => [g.id, g]));
-    const eqSet = equippedGearIdSet(me.towerGearEquipped);
-    const seen = new Set();
-    const cleaned = [];
-    for (const rawId of msg.gearIds) {
-      const gid = String(rawId || '');
-      if (!gid || seen.has(gid)) return send(me.ws, { type: 'trade_error', reason: '禁止重複放入同一件裝備' });
-      const g = byId.get(gid);
-      if (!g) return send(me.ws, { type: 'trade_error', reason: '背包中找不到該裝備' });
-      if (g.locked) return send(me.ws, { type: 'trade_error', reason: '🔒 已上鎖的裝備無法放上交易欄' });
-      if (eqSet.has(gid)) return send(me.ws, { type: 'trade_error', reason: '已裝備在防禦塔上的裝備無法交易，請先卸下' });
-      seen.add(gid);
-      cleaned.push(gid);
-    }
-    if (cleaned.length > TOWER_GEAR_MAX_BAG) return send(me.ws, { type: 'trade_error', reason: '放入裝備數量超過上限' });
-    nextGearIds = cleaned;
+async function handleMarketMyState(me) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'market_error', reason: '僅限主城安全島使用玩家市場' });
+  await market.sweepExpiredListings({ auditLog, onExpiredReturn: (k, prof) => syncOnlineAccountFromProfile(k, prof) });
+  if (!me.accountKey) {
+    return send(me.ws, {
+      type: 'market_my_state_result',
+      loggedIn: false,
+      myListings: [],
+      pendingEarnings: 0,
+      saleLogs: [],
+      tradableItems: [],
+      canList: false,
+      listGateReason: '請先登入正式帳號才能在玩家市場上架或領取收益',
+      marketCoins: 0,
+      taxRate: market.MARKET_TAX_RATE,
+      maxActiveListings: market.MARKET_MAX_ACTIVE_PER_SELLER,
+      serverNow: Date.now(),
+    });
   }
-
-  if (msg.diamonds !== undefined) {
-    const raw = Number(msg.diamonds);
-    if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
-      return send(me.ws, { type: 'trade_error', reason: '鑽石數量必須為 0 以上的整數' });
-    }
-    const maxDia = Math.max(0, Math.floor(me.diamonds || 0));
-    if (raw > maxDia) {
-      return send(me.ws, { type: 'trade_error', reason: '鑽石不足（目前持有 ' + maxDia + '💎）' });
-    }
-    nextDiamonds = raw;
-  }
-
-  const gearsChanged = nextGearIds.length !== mySide.gearIds.length || nextGearIds.some((id, i) => id !== mySide.gearIds[i]);
-  const diaChanged = nextDiamonds !== mySide.diamonds;
-  if (!gearsChanged && !diaChanged) return;
-
-  const hadConfirm = tr.a.confirmed || tr.b.confirmed;
-  mySide.gearIds = nextGearIds;
-  mySide.diamonds = nextDiamonds;
-  // 防改單詐騙：任何一方更動物品或鑽石，雙方的「已確定」一律重置
-  tr.a.confirmed = false;
-  tr.b.confirmed = false;
-  sendTradeState(tr, 'trade_updated', hadConfirm ? { resetBy: me.name } : {});
+  const st = market.getMyMarketState(me.accountKey, me);
+  send(me.ws, {
+    type: 'market_my_state_result',
+    loggedIn: true,
+    marketCoins: Math.max(0, Math.round(me.marketCoins || 0)),
+    ...st,
+  });
 }
 
-async function handleTradeConfirm(me, msg) {
-  const tr = findPlayerActiveTrade(me.id);
-  if (!tr || tr.id !== String(msg.tradeId || '')) return send(me.ws, { type: 'trade_error', reason: '目前沒有進行中的交易' });
-  if (tr.executing) return send(me.ws, { type: 'trade_error', reason: '交易正在結算中，請稍候' });
-  if (game.phase !== 'hub') { cancelTrade(tr, '已離開主城安全島，交易已自動取消'); return; }
-
-  const mySide = tr.aId === me.id ? tr.a : tr.b;
-  const want = msg.confirmed !== false;
-  mySide.confirmed = want;
-
-  if (!tr.a.confirmed || !tr.b.confirmed) {
-    sendTradeState(tr, 'trade_updated');
-    return;
-  }
-
-  if (tr.a.gearIds.length === 0 && tr.a.diamonds === 0 && tr.b.gearIds.length === 0 && tr.b.diamonds === 0) {
-    tr.a.confirmed = false;
-    tr.b.confirmed = false;
-    send(me.ws, { type: 'trade_error', reason: '雙方都尚未放入任何裝備或鑽石' });
-    sendTradeState(tr, 'trade_updated');
-    return;
-  }
-
-  const pA = players.get(tr.aId);
-  const pB = players.get(tr.bId);
-  if (!pA || !pB || pA.accountKey !== tr.a.accountKey || pB.accountKey !== tr.b.accountKey) {
-    cancelTrade(tr, '交易對象已離線或帳號狀態變更，交易已取消');
-    return;
-  }
-
-  tr.executing = true;
-  const [firstKey, secondKey] = pA.accountKey < pB.accountKey
-    ? [pA.accountKey, pB.accountKey]
-    : [pB.accountKey, pA.accountKey];
-
+async function handleMarketListItem(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'market_error', reason: '僅限主城安全島上架商品' });
+  if (!me.accountKey) return send(me.ws, { type: 'market_error', reason: '請先登入正式帳號才能上架商品' });
+  if (me.metaBusy) return send(me.ws, { type: 'market_error', reason: '帳號資料處理中，請稍候再試' });
+  await savePlayer(me);
+  me.metaBusy = true;
   try {
-    const result = await serializeMeta(firstKey, () => serializeMeta(secondKey, async () => {
-      if (game.phase !== 'hub') return { ok: false, cancel: true, error: '已離開主城安全島，交易已自動取消' };
-      const curA = players.get(tr.aId);
-      const curB = players.get(tr.bId);
-      if (!curA || !curB || curA.accountKey !== tr.a.accountKey || curB.accountKey !== tr.b.accountKey) {
-        return { ok: false, cancel: true, error: '對方已離線，交易已自動取消' };
-      }
-
-      await savePlayer(curA);
-      await savePlayer(curB);
-      curA.metaBusy = true;
-      curB.metaBusy = true;
-      try {
-        const swapRes = await db.tradeSwap(curA.accountKey, curB.accountKey, (metaA, metaB) => {
-          const bagA = normalizeTowerGearBag(metaA.towerGearBag);
-          const bagB = normalizeTowerGearBag(metaB.towerGearBag);
-          const eqA = equippedGearIdSet(normalizeTowerGearEquipped(metaA.towerGearEquipped, bagA));
-          const eqB = equippedGearIdSet(normalizeTowerGearEquipped(metaB.towerGearEquipped, bagB));
-          const mapA = new Map(bagA.map((g) => [g.id, g]));
-          const mapB = new Map(bagB.map((g) => [g.id, g]));
-
-          if ((metaA.diamonds || 0) < tr.a.diamonds) return { ok: false, error: curA.name + ' 的鑽石不足，無法完成交易' };
-          if ((metaB.diamonds || 0) < tr.b.diamonds) return { ok: false, error: curB.name + ' 的鑽石不足，無法完成交易' };
-
-          const offerGearsA = [];
-          const setA = new Set();
-          for (const gid of tr.a.gearIds) {
-            if (setA.has(gid)) return { ok: false, error: curA.name + ' 的交易欄有重複裝備' };
-            const g = mapA.get(gid);
-            if (!g) return { ok: false, error: curA.name + ' 背包中已找不到欲交易的裝備' };
-            if (g.locked) return { ok: false, error: curA.name + ' 的裝備已上鎖，無法交易' };
-            if (eqA.has(gid)) return { ok: false, error: curA.name + ' 的裝備目前正裝備在塔上，無法交易' };
-            setA.add(gid);
-            offerGearsA.push(g);
-          }
-
-          const offerGearsB = [];
-          const setB = new Set();
-          for (const gid of tr.b.gearIds) {
-            if (setB.has(gid)) return { ok: false, error: curB.name + ' 的交易欄有重複裝備' };
-            const g = mapB.get(gid);
-            if (!g) return { ok: false, error: curB.name + ' 背包中已找不到欲交易的裝備' };
-            if (g.locked) return { ok: false, error: curB.name + ' 的裝備已上鎖，無法交易' };
-            if (eqB.has(gid)) return { ok: false, error: curB.name + ' 的裝備目前正裝備在塔上，無法交易' };
-            setB.add(gid);
-            offerGearsB.push(g);
-          }
-
-          const finalCountA = bagA.length - offerGearsA.length + offerGearsB.length;
-          const finalCountB = bagB.length - offerGearsB.length + offerGearsA.length;
-          if (finalCountA > TOWER_GEAR_MAX_BAG) {
-            return { ok: false, error: curA.name + ' 的塔裝備背包空間不足（上限 ' + TOWER_GEAR_MAX_BAG + ' 件）' };
-          }
-          if (finalCountB > TOWER_GEAR_MAX_BAG) {
-            return { ok: false, error: curB.name + ' 的塔裝備背包空間不足（上限 ' + TOWER_GEAR_MAX_BAG + ' 件）' };
-          }
-
-          metaA.diamonds = Math.max(0, Math.round((metaA.diamonds || 0) - tr.a.diamonds + tr.b.diamonds));
-          metaB.diamonds = Math.max(0, Math.round((metaB.diamonds || 0) - tr.b.diamonds + tr.a.diamonds));
-          metaA.towerGearBag = bagA.filter((g) => !setA.has(g.id)).concat(offerGearsB.map((g) => ({ ...g })));
-          metaB.towerGearBag = bagB.filter((g) => !setB.has(g.id)).concat(offerGearsA.map((g) => ({ ...g })));
-          return { ok: true };
-        });
-
-        if (!swapRes.ok) return swapRes;
-
-        curA.diamonds = swapRes.profileA.diamonds || 0;
-        curA.towerGearBag = normalizeTowerGearBag(swapRes.profileA.towerGearBag);
-        curA.towerGearEquipped = normalizeTowerGearEquipped(swapRes.profileA.towerGearEquipped, curA.towerGearBag);
-
-        curB.diamonds = swapRes.profileB.diamonds || 0;
-        curB.towerGearBag = normalizeTowerGearBag(swapRes.profileB.towerGearBag);
-        curB.towerGearEquipped = normalizeTowerGearEquipped(swapRes.profileB.towerGearEquipped, curB.towerGearBag);
-
-        return { ok: true };
-      } finally {
-        curA.metaBusy = false;
-        curB.metaBusy = false;
-      }
-    }));
-
-    if (!result.ok) {
-      tr.executing = false;
-      if (result.cancel) {
-        cancelTrade(tr, result.error || '交易已取消');
-      } else {
-        tr.a.confirmed = false;
-        tr.b.confirmed = false;
-        const msgErr = result.error || '交易驗證失敗';
-        if (players.get(tr.aId)) send(players.get(tr.aId).ws, { type: 'trade_error', reason: msgErr });
-        if (players.get(tr.bId)) send(players.get(tr.bId).ws, { type: 'trade_error', reason: msgErr });
-        sendTradeState(tr, 'trade_updated');
-      }
-      return;
-    }
-
-    activeTrades.delete(tr.id);
-    const finA = players.get(tr.aId);
-    const finB = players.get(tr.bId);
-    if (finA) {
-      send(finA.ws, metaPayload(finA));
-      send(finA.ws, invPayload(finA));
-      send(finA.ws, {
-        type: 'trade_completed', tradeId: tr.id, peerName: tr.b.name,
-        gaveGears: tr.a.gearIds.length, gaveDiamonds: tr.a.diamonds,
-        gotGears: tr.b.gearIds.length, gotDiamonds: tr.b.diamonds,
-      });
-    }
-    if (finB) {
-      send(finB.ws, metaPayload(finB));
-      send(finB.ws, invPayload(finB));
-      send(finB.ws, {
-        type: 'trade_completed', tradeId: tr.id, peerName: tr.a.name,
-        gaveGears: tr.b.gearIds.length, gaveDiamonds: tr.b.diamonds,
-        gotGears: tr.a.gearIds.length, gotDiamonds: tr.a.diamonds,
-      });
-    }
+    const res = await market.createListing({
+      accountKey: me.accountKey,
+      itemKind: msg.itemKind || 'tower_gear',
+      itemId: msg.itemId,
+      price: msg.price,
+      auditLog,
+    });
+    if (!res.ok) return send(me.ws, { type: 'market_error', reason: res.error || '上架失敗' });
+    syncOnlineAccountFromProfile(me.accountKey, res.profile);
+    const delaySec = Math.ceil((res.delayMs || 0) / 1000);
+    send(me.ws, {
+      type: 'market_list_ok',
+      listingId: res.listing.id,
+      price: res.listing.price,
+      delaySec,
+      visibleAt: res.listing.visibleAt,
+      itemName: (res.listing.itemData && res.listing.itemData.name) || '物品',
+    });
   } catch (e) {
-    console.error('[trade] atomic swap failed:', e);
-    tr.executing = false;
-    tr.a.confirmed = false;
-    tr.b.confirmed = false;
-    if (players.get(tr.aId)) send(players.get(tr.aId).ws, { type: 'trade_error', reason: '交易結算發生系統錯誤，請重試' });
-    if (players.get(tr.bId)) send(players.get(tr.bId).ws, { type: 'trade_error', reason: '交易結算發生系統錯誤，請重試' });
-    sendTradeState(tr, 'trade_updated');
+    console.error('[market] list error:', e);
+    send(me.ws, { type: 'market_error', reason: '上架失敗，請稍後再試' });
+  } finally {
+    me.metaBusy = false;
   }
 }
 
-function handleTradeCancel(me, msg) {
-  const tr = findPlayerActiveTrade(me.id);
-  if (tr && (!msg.tradeId || tr.id === String(msg.tradeId))) {
-    cancelTrade(tr, me.name + ' 取消了交易');
-    return;
+async function handleMarketCancelListing(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'market_error', reason: '僅限主城安全島操作市場' });
+  if (!me.accountKey) return send(me.ws, { type: 'market_error', reason: '請先登入正式帳號' });
+  if (me.metaBusy) return send(me.ws, { type: 'market_error', reason: '帳號資料處理中，請稍候再試' });
+  await savePlayer(me);
+  me.metaBusy = true;
+  try {
+    const res = await market.cancelListing({
+      accountKey: me.accountKey,
+      listingId: msg.listingId,
+      auditLog,
+    });
+    if (!res.ok) return send(me.ws, { type: 'market_error', reason: res.error || '下架失敗' });
+    syncOnlineAccountFromProfile(me.accountKey, res.profile);
+    send(me.ws, {
+      type: 'market_cancel_ok',
+      listingId: res.listing.id,
+      itemName: (res.listing.itemData && res.listing.itemData.name) || '物品',
+    });
+  } catch (e) {
+    console.error('[market] cancel error:', e);
+    send(me.ws, { type: 'market_error', reason: '下架失敗，請稍後再試' });
+  } finally {
+    me.metaBusy = false;
   }
-  for (const inv of [...tradeInvites.values()]) {
-    if ((inv.fromId === me.id || inv.toId === me.id) && (!msg.inviteId || inv.id === String(msg.inviteId))) {
-      cancelInvite(inv, me.name + ' 取消了交易邀請');
-    }
+}
+
+async function handleMarketBuyListing(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'market_error', reason: '僅限主城安全島購買市場商品' });
+  if (!me.accountKey) return send(me.ws, { type: 'market_error', reason: '請先登入正式帳號才能在玩家市場購買' });
+  if (me.metaBusy) return send(me.ws, { type: 'market_error', reason: '帳號資料處理中，請稍候再試' });
+  await savePlayer(me);
+  me.metaBusy = true;
+  try {
+    const res = await market.buyListing({
+      buyerAccount: me.accountKey,
+      listingId: msg.listingId,
+      auditLog,
+    });
+    if (!res.ok) return send(me.ws, { type: 'market_error', reason: res.error || '購買失敗' });
+    syncOnlineAccountFromProfile(me.accountKey, res.buyerProfile);
+    const itemName = (res.listing.itemData && res.listing.itemData.name) || '物品';
+    notifySellerSaleOnline(res.sellerAccount, {
+      itemName,
+      grossPrice: res.grossPrice,
+      tax: res.tax,
+      netPayout: res.netPayout,
+    });
+    send(me.ws, {
+      type: 'market_buy_ok',
+      listingId: res.listing.id,
+      itemName,
+      price: res.grossPrice,
+      marketCoins: Math.max(0, Math.round(res.buyerProfile.marketCoins || 0)),
+    });
+  } catch (e) {
+    console.error('[market] buy error:', e);
+    send(me.ws, { type: 'market_error', reason: '購買失敗，請稍後再試' });
+  } finally {
+    me.metaBusy = false;
+  }
+}
+
+async function handleMarketClaimEarnings(me) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'market_error', reason: '僅限主城安全島領取市場收益' });
+  if (!me.accountKey) return send(me.ws, { type: 'market_error', reason: '請先登入正式帳號' });
+  if (me.metaBusy) return send(me.ws, { type: 'market_error', reason: '帳號資料處理中，請稍候再試' });
+  await savePlayer(me);
+  me.metaBusy = true;
+  try {
+    const res = await market.claimPendingEarnings({
+      accountKey: me.accountKey,
+      auditLog,
+    });
+    if (!res.ok) return send(me.ws, { type: 'market_error', reason: res.error || '領取失敗' });
+    syncOnlineAccountFromProfile(me.accountKey, res.profile);
+    send(me.ws, {
+      type: 'market_claim_ok',
+      claimedAmount: res.claimedAmount,
+      marketCoins: Math.max(0, Math.round(res.profile.marketCoins || 0)),
+    });
+  } catch (e) {
+    console.error('[market] claim error:', e);
+    send(me.ws, { type: 'market_error', reason: '領取失敗，請稍後再試' });
+  } finally {
+    me.metaBusy = false;
   }
 }
 
@@ -7407,7 +7259,7 @@ function selectStage(p, msg) {
     const req = STAGES[st.requires];
     return reject('尚未解鎖：請先通關「' + (req ? req.icon + ' ' + req.name : st.requires) + '」');
   }
-  cancelAllTrades('關卡即將出征，已自動取消交易');
+  // 直接玩家交易已移除，無需取消 P2P 交易
   game.phase = 'launching';
   game.launchStage = id;
   game.launchLeft = LAUNCH_COUNTDOWN;
@@ -7435,7 +7287,7 @@ function beginStageCombat() {
   const st = STAGES[id] || STAGES.endless;
   const carryLandmarkSeed = game.landmarkSeed;
   initWorld();
-  cancelAllTrades('已開始關卡出征，交易已自動取消');
+  // 直接玩家交易已移除
   game.phase = 'combat';
   game.stage = st.id;
   game.biome = st.biome;
@@ -7621,15 +7473,18 @@ function harvestCrop(p, auto = false, remote = false) {
     const c = game.harvestClaims.get(key);
     if (c && c.done) { if (auto) return null; if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
     const diamonds = harvestDiamondsFor(game.stage, game.seedId);
+    const stageIdx = Math.max(1, (Array.isArray(STAGE_ORDER) ? STAGE_ORDER.indexOf(game.stage) + 1 : 1) || 1);
+    const marketCoinsEarned = game.defeatHarvest ? 0 : Math.min(60, 15 + stageIdx * 5);
     const { gears, autoTotal, hunterBonus } = grantHarvestGears(p, seedGearCount(game.seedId), 0, rollHunterBonus(p));
     p.diamonds = (p.diamonds || 0) + diamonds;
+    if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
     const claimRec = { done: true };
     game.harvestClaims.set(key, claimRec);
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
     const online = onlinePlayers();
     const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
-    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo(), ...towerMvpInfo() };
+    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, marketCoins: marketCoinsEarned, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo(), ...towerMvpInfo() };
     claimRec.result = { ...payload };
     if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, auto: true, ...cropInfo() }); for (const q of players.values()) savePlayer(q); return payload; }
     send(p.ws, { type: 'harvest_result', ...payload });
@@ -7652,10 +7507,11 @@ function harvestCrop(p, auto = false, remote = false) {
       if (game.phase === 'harvest' && prevRec && prevRec.result) return send(p.ws, { type: 'harvest_result', ...prevRec.result, reopen: true, ...cropInfo() });
       return reject('你已經領取過目前所有的魔豆樹階段豐收獎勵了！');
     }
-    let diamonds = 0; const gears = []; let autoTotal = 0;
+    let diamonds = 0; let marketCoinsEarned = 0; const gears = []; let autoTotal = 0;
     let hunterLeft = rollHunterBonus(p); // 🏆 寶藏獵人：每次收成結算最多額外 +1 件
     for (const ms of pending) {
       diamonds += beanMilestoneDiamonds(ms);
+      marketCoinsEarned += 20;
       const n = ms >= 20 ? 2 : (Math.random() < 0.5 ? 1 : 2);
       const r = grantHarvestGears(p, n, ms, hunterLeft); hunterLeft = false;
       gears.push(...r.gears); autoTotal += r.autoTotal;
@@ -7670,9 +7526,10 @@ function harvestCrop(p, auto = false, remote = false) {
     const beanRec = { done: claimed };
     game.harvestClaims.set(key, beanRec);
     p.diamonds = (p.diamonds || 0) + diamonds;
+    if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
-    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
+    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, marketCoins: marketCoinsEarned, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
     beanRec.result = beanPayload;
     if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', auto: true, ...cropInfo() }); savePlayer(p); return beanPayload; }
     send(p.ws, { type: 'harvest_result', ...beanPayload, ...cropInfo() });
@@ -8401,8 +8258,6 @@ function createRoomState() {
     lastNextWaveAt: 0, tailRushSince: 0, tailRushAnnounced: false,
     lastRestartAt: 0, lastSpeedToggleAt: 0,
     lastPrimaryCrystalKey: '',
-    tradeInvites: new Map(),
-    activeTrades: new Map(),
     runSnapshots: new Map(),
     chestReqAt: new Map(),
     autoClaimTimer: null,
@@ -8429,7 +8284,6 @@ function loadRoomState(r) {
   tailRushSince = s.tailRushSince; tailRushAnnounced = s.tailRushAnnounced;
   lastRestartAt = s.lastRestartAt; lastSpeedToggleAt = s.lastSpeedToggleAt;
   lastPrimaryCrystalKey = s.lastPrimaryCrystalKey;
-  tradeInvites = s.tradeInvites; activeTrades = s.activeTrades;
   runSnapshots = s.runSnapshots; chestReqAt = s.chestReqAt;
   autoClaimTimer = s.autoClaimTimer; lastTick = s.lastTick;
   if (s.monsterIslandsPos) setMonsterIslandPositions(s.monsterIslandsPos);
@@ -8454,7 +8308,6 @@ function saveRoomState(r) {
   s.tailRushSince = tailRushSince; s.tailRushAnnounced = tailRushAnnounced;
   s.lastRestartAt = lastRestartAt; s.lastSpeedToggleAt = lastSpeedToggleAt;
   s.lastPrimaryCrystalKey = lastPrimaryCrystalKey;
-  s.tradeInvites = tradeInvites; s.activeTrades = activeTrades;
   s.runSnapshots = runSnapshots; s.chestReqAt = chestReqAt;
   s.autoClaimTimer = autoClaimTimer; s.lastTick = lastTick;
   s.monsterIslandsPos = MONSTER_ISLANDS.map((isl) => ({ id: isl.id, gx: isl.tile.gx, gz: isl.tile.gz }));
@@ -8572,9 +8425,6 @@ function cleanupEmptyRoom(r) {
   if (!r || !rooms.has(r.code)) return;
   if (r.state.players.size > 0) return;
   if (r.state.autoClaimTimer) { clearTimeout(r.state.autoClaimTimer); r.state.autoClaimTimer = null; }
-  for (const inv of r.state.tradeInvites.values()) { if (inv.timer) clearTimeout(inv.timer); }
-  r.state.tradeInvites.clear();
-  r.state.activeTrades.clear();
   rooms.delete(r.code);
 }
 
@@ -8592,7 +8442,7 @@ function detachPlayerFromCurrentRoom(p, { disconnected = false, saveSnapshot = t
   let newHost = null;
   withRoom(oldRoom, () => {
     const wasHost = oldRoom.hostId === p.id;
-    cancelPlayerTrades(p.id, disconnected ? '對方已離線，交易已自動取消' : '對方已離開房間，交易已取消');
+    // 直接玩家交易已移除
     if (saveSnapshot && !p.joining) saveRunSnapshot(p);
     if (disconnected && !p.joining && game.phase !== 'hub') offlineOwners.set(p.id, { at: Date.now(), name: p.name });
     players.delete(p.id);
@@ -8672,7 +8522,7 @@ function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' }
       players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...gameInfo(),
       inventory: p.inventory, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade,
       account: p.accountKey ? { username: p.name, bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage } : null,
-      diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, techTree: p.techTree || {}, skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'],
+      diamonds: p.diamonds || 0, redDiamonds: p.redDiamonds || 0, marketCoins: Math.max(0, Math.round(p.marketCoins || 0)), pendingMarketEarnings: p.accountKey ? market.getPendingEarningsSummary(p.accountKey).amount : 0, techTree: p.techTree || {}, skin: p.skin || 'default', ownedSkins: p.ownedSkins || ['default'],
       clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs),
       towerLoadout: normalizeLoadout(p.towerLoadout, p.clearedStages), activeLoadout: normalizeLoadout(p.activeLoadout, p.clearedStages),
       towerGearBag: normalizeTowerGearBag(p.towerGearBag), towerGearEquipped: normalizeTowerGearEquipped(p.towerGearEquipped, p.towerGearBag),
@@ -8804,7 +8654,7 @@ wss.on('connection', (ws, req) => {
               if (profile.equippedGun && profile.equippedGun.slot === 'gun') pending.equippedGun = profile.equippedGun;
               if (profile.equippedBlade && profile.equippedBlade.slot === 'melee') pending.equippedBlade = profile.equippedBlade;
               pending.inventory = profile.inventory;
-              pending.diamonds = profile.diamonds || 0; pending.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0));
+              pending.diamonds = profile.diamonds || 0; pending.redDiamonds = Math.max(0, Math.round(profile.redDiamonds || 0)); pending.marketCoins = Math.max(0, Math.round(profile.marketCoins || 0));
               pending.ownedSkins = profile.ownedSkins;
               pending.skin = profile.equippedSkin;
               pending.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
@@ -9095,11 +8945,13 @@ wss.on('connection', (ws, req) => {
       send(me.ws, { type: 'debug_progression_res', dmgMult: me.dmgMult, towerMasteryLv: msg.towerKey ? playerTowerMasteryLevel(me, msg.towerKey) : 1, ev, pinnedMedals: playerPinnedMedals(me), unlockedMedals: playerUnlockedMedals(me), diamonds: me.diamonds || 0, careerStats: me.careerStats, mastery: me.mastery, achievements: me.achievements });
       return;
     }
-    if (msg.type === 'trade_request') { handleTradeRequest(me, msg); return; }
-    if (msg.type === 'trade_invite_reply') { handleTradeInviteReply(me, msg); return; }
-    if (msg.type === 'trade_update_offer') { handleTradeUpdateOffer(me, msg); return; }
-    if (msg.type === 'trade_confirm') { handleTradeConfirm(me, msg); return; }
-    if (msg.type === 'trade_cancel') { handleTradeCancel(me, msg); return; }
+    if (msg.type === 'trade_request' || msg.type === 'trade_invite_reply' || msg.type === 'trade_update_offer' || msg.type === 'trade_confirm' || msg.type === 'trade_cancel' || msg.type === 'trade_req' || msg.type === 'trade_accept' || msg.type === 'trade_offer') { handleLegacyDirectTradeReject(me); return; }
+          if (msg.type === 'market_browse') { handleMarketBrowse(me, msg); return; }
+          if (msg.type === 'market_my_state') { handleMarketMyState(me); return; }
+          if (msg.type === 'market_list_item') { handleMarketListItem(me, msg); return; }
+          if (msg.type === 'market_cancel_listing') { handleMarketCancelListing(me, msg); return; }
+          if (msg.type === 'market_buy_listing') { handleMarketBuyListing(me, msg); return; }
+          if (msg.type === 'market_claim_earnings') { handleMarketClaimEarnings(me); return; }
     if (msg.type === 'fuse_tower_gear') {
       const fu = fuseTowerGear(me, msg);
       if (!fu.ok) return send(me.ws, { type: 'meta_rejected', reason: fu.error });
@@ -9608,6 +9460,7 @@ setInterval(() => {
   }
 }, 15000);
 await db.initDb();
+market.initMarket();
 server.listen(PORT, () => console.log('voxel-coop crystal TD server listening on http://localhost:' + PORT));
 
 // ==================== 🎲 每局開局怪物水晶安全距離外隨機生成 ＋ 最短路徑預覽 ====================

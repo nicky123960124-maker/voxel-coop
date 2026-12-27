@@ -93,6 +93,7 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS tower_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS class_progress JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS red_diamonds INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS market_coins INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS tower_branch_stats JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS tower_branch_unlocked JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS tower_branch_loadout JSONB NOT NULL DEFAULT '{}'::jsonb`);
@@ -209,6 +210,7 @@ function rowToProfile(r) {
     inventory: Array.isArray(r.inventory) ? r.inventory : [],
     diamonds: Math.max(0, Number(r.diamonds) || 0),
     redDiamonds: Math.max(0, Number(r.red_diamonds) || 0),
+    marketCoins: Math.max(0, Math.round(Number(r.market_coins) || 0)),
     techTree: parseJsonField(r.tech_tree, {}),
     ownedSkins: parseJsonField(r.owned_skins, ['default']),
     equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
@@ -273,7 +275,7 @@ export async function createAccount(key, displayName, passwordHash) {
   db[key] = {
     username: key, display_name: displayName, password_hash: passwordHash,
     best_wave: 0, best_kills: 0, best_damage: 0, equipped_gun: null, equipped_blade: null, inventory: [],
-    diamonds: 0, red_diamonds: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default',
+    diamonds: 0, red_diamonds: 0, market_coins: 0, tech_tree: {}, owned_skins: ['default'], equipped_skin: 'default',
     tower_loadout: ['mg', 'ice', 'cannon'],
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
     cleared_stages: [], supply_buffs: {},
@@ -285,8 +287,9 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined, marketCoins = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined }) {
   const hasRed = redDiamonds !== undefined && redDiamonds !== null;
+  const hasMc = marketCoins !== undefined && marketCoins !== null;
   const hasTbs = towerBranchStats !== undefined && towerBranchStats !== null && typeof towerBranchStats === 'object';
   const hasTbu = towerBranchUnlocked !== undefined && towerBranchUnlocked !== null && typeof towerBranchUnlocked === 'object';
   const hasTbl = towerBranchLoadout !== undefined && towerBranchLoadout !== null && typeof towerBranchLoadout === 'object';
@@ -330,6 +333,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         tower_branch_stats = CASE WHEN $37::boolean THEN $38::jsonb ELSE tower_branch_stats END,
         tower_branch_unlocked = CASE WHEN $39::boolean THEN $40::jsonb ELSE tower_branch_unlocked END,
         tower_branch_loadout = CASE WHEN $41::boolean THEN $42::jsonb ELSE tower_branch_loadout END,
+        market_coins = CASE WHEN $43::boolean THEN $44::integer ELSE market_coins END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -353,6 +357,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasTbs, JSON.stringify(normTbs || {}),
         hasTbu, JSON.stringify(normTbu || {}),
         hasTbl, JSON.stringify(normTbl || {}),
+        hasMc, hasMc ? Math.max(0, Math.round(marketCoins)) : 0,
       ]);
     return;
   }
@@ -377,6 +382,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasTm) r.tower_meta = normalizeTowerMeta(towerMeta);
   if (hasCp) r.class_progress = normalizeClassProgress(classProgress);
   if (hasRed) r.red_diamonds = Math.max(0, Math.round(redDiamonds));
+  if (hasMc) r.market_coins = Math.max(0, Math.round(marketCoins));
   if (hasTbs) r.tower_branch_stats = normTbs;
   if (hasTbu) r.tower_branch_unlocked = normalizeTowerBranchUnlocked(towerBranchUnlocked, r.tower_branch_stats);
   if (hasTbl) r.tower_branch_loadout = normalizeTowerBranchLoadout(towerBranchLoadout, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES ? effectiveTowerBranchUnlocked(r.tower_branch_unlocked) : r.tower_branch_unlocked); // 解鎖表本身仍存真實值
@@ -394,6 +400,7 @@ export async function updateMeta(key, mutator) {
       const prof = rowToProfile(rows[0]);
       const meta = {
         diamonds: prof.diamonds,
+        marketCoins: Math.max(0, Math.round(prof.marketCoins || 0)),
         techTree: { ...(prof.techTree || {}) },
         ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'],
         equippedSkin: prof.equippedSkin,
@@ -431,7 +438,7 @@ export async function updateMeta(key, mutator) {
       const normMas = normalizeMastery(meta.mastery);
       const normPinned = normalizePinnedMedals(meta.pinnedMedals, computeUnlockedMedals(normAch, normMas));
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, career_stats = $17, achievements = $18, mastery = $19, pinned_medals = $20, updated_at = NOW() WHERE username = $1 RETURNING *',
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, career_stats = $17, achievements = $18, mastery = $19, pinned_medals = $20, market_coins = $21, updated_at = NOW() WHERE username = $1 RETURNING *',
         [
           key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
           JSON.stringify(meta.ownedSkins), meta.equippedSkin,
@@ -446,6 +453,7 @@ export async function updateMeta(key, mutator) {
           JSON.stringify(normAch),
           JSON.stringify(normMas),
           JSON.stringify(normPinned),
+          Math.max(0, Math.round(meta.marketCoins || 0)),
         ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
@@ -460,6 +468,7 @@ export async function updateMeta(key, mutator) {
   const prof = rowToProfile(row);
   const meta = {
     diamonds: prof.diamonds,
+    marketCoins: Math.max(0, Math.round(prof.marketCoins || 0)),
     techTree: { ...(prof.techTree || {}) },
     ownedSkins: Array.isArray(prof.ownedSkins) ? [...prof.ownedSkins] : ['default'],
     equippedSkin: prof.equippedSkin,
@@ -492,6 +501,7 @@ export async function updateMeta(key, mutator) {
   meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
   meta.towerGearEquipped = normalizeTowerGearEquipped(meta.towerGearEquipped, meta.towerGearBag);
   row.diamonds = Math.max(0, Math.round(meta.diamonds));
+  row.market_coins = Math.max(0, Math.round(meta.marketCoins || 0));
   row.tech_tree = meta.techTree; row.owned_skins = meta.ownedSkins; row.equipped_skin = meta.equippedSkin;
   row.tower_loadout = meta.towerLoadout || ['mg', 'ice', 'cannon'];
   row.tower_gear_bag = meta.towerGearBag;

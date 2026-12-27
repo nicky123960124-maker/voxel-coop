@@ -329,9 +329,7 @@ function buildPhoenix(g, a) {
   bx(g, 0.76, 0.05, 0.8, DEEP, 0, 0.25, -0.05);
   saddle(g, { leather: 0x92400e, trim: GOLD, pad: RED });
   gb(g, 0.12, 0.12, 0.04, YELLOW, 0, 0.37, 0.26);
-  // 身下火焰光環
-  const halo = ring(g, ORANGE, 0, -0.42, 0, 0.85, 0.05, 0.7);
-  a.spins.push({ obj: halo, speed: 0.8, axis: 'z' });
+  // 20261228a 移除身下火焰光環（外圈特效）
 }
 
 // ======================================================================
@@ -889,10 +887,7 @@ function buildVoidDragon(mountRoot, a) {
     }
     return spin;
   };
-  const astro1 = mkAstrolabe(1.55, [Math.PI / 2 - 0.18, 0.0], 48, 6, -0.02, 0.05);
-  a.spins.push({ obj: astro1, speed: 0.55 });
-  const astro2 = mkAstrolabe(1.85, [Math.PI / 2 - 0.42, 0.55], 54, 9, -0.05, 0.045);
-  a.spins.push({ obj: astro2, speed: -0.4 });
+  // 20261228a 移除環繞龍身的雙星盤外圈
   // 環繞星屑
   const orbit = grp(g, 0, 0.25, -0.05);
   for (let i = 0; i < 10; i++) {
@@ -1055,11 +1050,7 @@ function buildStarBike(g, a) {
   // 尾翼
   bx(g, 0.05, 0.4, 0.36, HULL, 0, 0.4, -0.86);
   gb(g, 0.06, 0.2, 0.06, PINK, 0, 0.5, -0.98);
-  // 反重力光環（車底）
-  const h1 = ring(g, LIGHT, 0, -0.34, 0.1, 0.62, 0.05, 0.8);
-  const h2 = ring(g, PINK, 0, -0.46, 0.1, 0.42, 0.05, 0.7);
-  a.spins.push({ obj: h1, speed: 1.4, axis: 'z' });
-  a.spins.push({ obj: h2, speed: -1.8, axis: 'z' });
+  // 20261228a 移除車底反重力光環（外圈特效）
   a.bob = true;
 }
 

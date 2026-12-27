@@ -1439,15 +1439,15 @@ function makeClassWeapon(kind, skin = null) {
     // 🔧 超頻脈衝扳手：金屬長柄＋能量線圈＋開口鉗頭＋青色脈衝核心
     g.add(voxel(0.12, 0.12, 0.14, 0x0e7490, 0, 0, -0.3));
     g.add(voxel(0.1, 0.1, 0.8, 0x64748b, 0, 0, 0.12));
-    for (let i = 0; i < 3; i++) glowBox(g, 0.15, 0.15, 0.06, 0, 0, -0.12 + i * 0.2, 0x22d3ee, 1.0);
+    for (let i = 0; i < 3; i++) glowBox(g, 0.15, 0.15, 0.06, 0, 0, -0.12 + i * 0.2, 0x22d3ee, 0.28);
     g.add(voxel(0.13, 0.13, 0.16, 0x334155, 0, 0, 0.56));
     g.add(voxel(0.42, 0.14, 0.16, 0x94a3b8, 0, 0, 0.7));
     // 兩側鉗口與鉗頭橫桿上下兩面原本共面：鉗口上下各加厚 0.008
     g.add(voxel(0.1, 0.156, 0.3, 0xcbd5e1, -0.17, 0, 0.9));
     g.add(voxel(0.1, 0.156, 0.3, 0xcbd5e1, 0.17, 0, 0.9));
     g.add(voxel(0.12, 0.15, 0.1, 0x94a3b8, -0.1, 0, 1.02));
-    glowBox(g, 0.16, 0.16, 0.16, 0, 0, 0.72, 0x67e8f9, 1.3);
-    glowBox(g, 0.05, 0.05, 0.7, 0, 0.075, 0.12, 0xa5f3fc, 1.0);
+    glowBox(g, 0.16, 0.16, 0.16, 0, 0, 0.72, 0x67e8f9, 0.35);
+    glowBox(g, 0.05, 0.05, 0.7, 0, 0.075, 0.12, 0xa5f3fc, 0.25);
   } else {
     // 🔨 敲擊升級錘：粗木柄＋纏皮握把＋巨大金鋼錘頭＋升級符文
     g.add(voxel(0.13, 0.13, 0.12, 0xfbbf24, 0, 0, -0.36));
@@ -1527,11 +1527,11 @@ function decorateWeaponSkin(kind, g, skin) {
       gear.position.set(0, 0, 0.72); gear.rotation.x = Math.PI / 2; g.add(gear);
       for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.add(voxel(0.06, 0.06, 0.08, 0xfcd34d, Math.cos(a) * 0.22, Math.sin(a) * 0.22, 0.72)); }
     } else if (skin === 'en_plasma') { // 電漿：雙螺旋能量環＋等離子球
-      for (const z of [0.2, 0.45]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 16), new THREE.MeshBasicMaterial({ color: 0xf0abfc, transparent: true, opacity: 0.9 })); ring.position.set(0, 0, z); g.add(ring); }
+      for (const z of [0.2, 0.45]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 16), new THREE.MeshBasicMaterial({ color: 0xf0abfc, transparent: true, opacity: 0.4 })); ring.position.set(0, 0, z); g.add(ring); }
       const orb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0xf5d0fe }));
       orb.position.set(0, 0, 1.12); g.add(orb);
     } else if (skin === 'en_star') { // 星核：橙色星形核心＋側翼散熱片
-      glowBox(g, 0.22, 0.06, 0.22, 0, 0, 0.72, 0xffedd5, 1.5); glowBox(g, 0.06, 0.22, 0.22, 0, 0, 0.72, 0xffedd5, 1.5);
+      glowBox(g, 0.22, 0.06, 0.22, 0, 0, 0.72, 0xffedd5, 0.4); glowBox(g, 0.06, 0.22, 0.22, 0, 0, 0.72, 0xffedd5, 0.4);
       for (const x of [-0.12, 0.12]) g.add(voxel(0.04, 0.16, 0.4, 0xfdba74, x, 0, 0.3));
     }
   }
@@ -5073,6 +5073,83 @@ function selectClassRequest(cls) {
   updateHud();
 }
 
+// 🪙 20261228a 掉落金幣：小拋物線彈起再平滑吸向玩家（預先配置的物件池，不逐幀配置）
+const JUICE_COIN_MAX = 48;
+const juiceCoins = [];
+let juiceCoinGeo = null, juiceCoinMat = null, juiceCoinCursor = 0;
+function spawnJuiceCoin(x, y, z) {
+  if (vfxOff()) return;
+  if (!juiceCoinGeo) {
+    juiceCoinGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 10);
+    juiceCoinMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.18 });
+  }
+  let c = juiceCoins.find((q) => !q.active);
+  if (!c && juiceCoins.length < JUICE_COIN_MAX) {
+    const m = new THREE.Mesh(juiceCoinGeo, juiceCoinMat);
+    m.visible = false; scene.add(m);
+    c = { m, active: false }; juiceCoins.push(c);
+  }
+  if (!c) c = juiceCoins[juiceCoinCursor = (juiceCoinCursor + 1) % juiceCoins.length];
+  const a = Math.random() * Math.PI * 2, sp = 0.8 + Math.random() * 1.2;
+  c.active = true; c.m.visible = true; c.t = 0;
+  c.x0 = x; c.y0 = y; c.z0 = z;
+  c.vx = Math.cos(a) * sp; c.vz = Math.sin(a) * sp;
+  c.m.position.set(x, y, z);
+  c.m.rotation.set(Math.PI / 2, 0, 0);
+}
+function updateJuiceCoins(dt) {
+  for (const c of juiceCoins) {
+    if (!c.active) continue;
+    c.t += dt;
+    if (c.t < 0.45) {
+      const k = c.t / 0.45;
+      c.m.position.set(c.x0 + c.vx * c.t, c.y0 + Math.sin(k * Math.PI) * 1.1, c.z0 + c.vz * c.t);
+    } else {
+      const tx = me.pos.x, ty = me.pos.y + 1.0, tz = me.pos.z;
+      const kk = 1 - Math.exp(-dt * (6 + (c.t - 0.45) * 10));
+      c.m.position.x += (tx - c.m.position.x) * kk;
+      c.m.position.y += (ty - c.m.position.y) * kk;
+      c.m.position.z += (tz - c.m.position.z) * kk;
+      if (Math.hypot(tx - c.m.position.x, tz - c.m.position.z) < 0.5 || c.t > 1.8) { c.active = false; c.m.visible = false; continue; }
+    }
+    c.m.rotation.z += dt * 9;
+  }
+}
+
+// 🔧 20261228a 工程師超頻地板加成圈：外圈半徑精準等於伺服器加成半徑（RingGeometry 外緣 = 1 × scale）
+const engineerCircles = new Map();
+const ENGINEER_CIRCLE_GEO = new THREE.RingGeometry(0.965, 1.0, 64);
+const ENGINEER_FILL_GEO = new THREE.CircleGeometry(0.965, 64);
+function showEngineerBuffCircle(pid, x, z, radius, duration) {
+  let c = engineerCircles.get(pid);
+  if (!c) {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(ENGINEER_CIRCLE_GEO, new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+    const fill = new THREE.Mesh(ENGINEER_FILL_GEO, new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; fill.rotation.x = -Math.PI / 2; fill.position.y = -0.005;
+    g.add(fill, ring);
+    scene.add(g);
+    c = { g, ring, fill };
+    engineerCircles.set(pid, c);
+  }
+  const gy = (typeof heightAt === 'function' ? heightAt(x, z) : FLOOR_Y);
+  c.g.position.set(x, gy + 0.06, z);
+  c.g.scale.setScalar(radius);
+  c.g.visible = true;
+  c.left = duration; c.dur = duration;
+  c.radius = radius;
+}
+function updateEngineerBuffCircles(dt) {
+  for (const c of engineerCircles.values()) {
+    if (!c.g.visible) continue;
+    c.left -= dt;
+    if (c.left <= 0) { c.g.visible = false; continue; }
+    const fade = Math.min(1, c.left / 0.6);
+    c.ring.material.opacity = 0.55 * fade;
+    c.fill.material.opacity = 0.07 * fade;
+  }
+}
+
 // 地面擴散光環（共用幾何體 + 上限保護）
 const FX_RING_MAX = 32;
 const fxRings = [];
@@ -5423,8 +5500,8 @@ function handleClassFx(m) {
     const arcK = arcDeg / 150;
     audio.playSfx('classSword', { level: lv, hits: (m.hits || []).length });
     // 雙層交錯發光能量劍氣弧（寬幅熾紅主弧＋內層熾白刃光，以正前方為中心由右往左揮掃）
-    spawnSlashArc(m.x, m.y, m.z, dir, rng, FXC.main, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.92, arcDeg });
-    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, FXC.inner, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.98, arcDeg });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng, FXC.main, { tilt: 0.14, sweep: 0.72, dur: 0.34, opacity: 0.55, arcDeg });
+    spawnSlashArc(m.x, m.y, m.z, dir, rng * 0.94, FXC.inner, { inner: true, yOff: 0.14, tilt: -0.1, sweep: 0.86, dur: 0.28, opacity: 0.5, arcDeg });
     if (lv >= 3) {
       spawnSlashArc(m.x, m.y, m.z, dir, rng * 1.12, FXC.accent, { yOff: 0.28, tilt: 0.22, yawOffset: -0.08, sweep: 0.96, dur: 0.38, opacity: 0.78, arcDeg });
     }
@@ -5472,19 +5549,16 @@ function handleClassFx(m) {
   } else if (m.cls === 'engineer') {
     const rad = m.radius || 6.5;
     audio.playSfx('classEngineer', { level: lv });
-    spawnRing(m.x, m.y, m.z, rad, FXC.main, 0.75);
-    spawnRing(m.x, m.y + 0.08, m.z, rad * 0.62, FXC.inner, 0.58);
-    shockRing(m.x, m.y + 0.04, m.z, FXC.accent, 0.5, rad * 1.04, 0.48);
-    burst(m.x, m.y + 1.0, m.z, FXC.spark, 12, 5.4);
+    // 🔧 20261228a 開技能時在地板顯示柔和加成圈，半徑 = 伺服器實際加成半徑，持續時間 = 加成時間
+    showEngineerBuffCircle(m.id, m.x, m.z, rad, m.duration || 5);
+    if (!vfxOff()) burst(m.x, m.y + 1.0, m.z, FXC.spark, vfxReduced() ? 2 : 4, 3.0);
     if (m.goldGain > 0) floatText('💰 回收 +' + m.goldGain + 'G', m.x, m.y + 2.7, m.z, '#fde047', false);
     const fromP = { x: m.x, y: m.y + 1.35, z: m.z };
     for (const id of m.towers || []) {
       const tv = towerViews.get(id);
       if (tv) {
         const tp = tv.group.position;
-        spawnElectricArc(fromP, { x: tp.x, y: tp.y + 2.0, z: tp.z }, FXC.main);
-        shockRing(tp.x, tp.y + 0.15, tp.z, FXC.main, 0.4, 1.85, 0.42);
-        burst(tp.x, tp.y + 2.1, tp.z, FXC.accent, 7, 3.4);
+        if (!vfxReduced()) spawnElectricArc(fromP, { x: tp.x, y: tp.y + 2.0, z: tp.z }, FXC.main);
         floatText('⚡ +' + Math.round((m.haste || 0.5) * 100) + '% 攻速' + (m.dmgBonus > 0 ? ' · +' + Math.round(m.dmgBonus * 100) + '% 攻擊' : ''), tp.x, tp.y + 3.1, tp.z, '#22d3ee', false);
       }
     }
@@ -6857,7 +6931,11 @@ function handle(m) {
       if (stageIntro && stageIntro.isActive()) stageIntro.abort();
       freePathTiles.clear(); freePathOrder = []; freePathHidden.clear(); pathRevealState = 'idle';
       clearRandomEventUi();
-      closeSeedPanel(); hideHarvestModal(); cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
+      closeSeedPanel();
+      // 🌳 20261228a 10 秒自動回大廳時，還沒領完／關掉的大樹獎勵畫面要留著，直到玩家自己領取或關閉
+      if (treeRewardUiOpen() || treeRewardPendingShow) { treeRewardLobbyHold = true; treeRewardShowPendingIfAny(); }
+      else hideHarvestModal();
+      cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
       myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
       gs.over = false;
       $('gameover').classList.add('hidden');
@@ -6996,7 +7074,7 @@ function handle(m) {
       const r = remotes.get(m.id);
       if (r) { r.avatar.swing = 1; }
       const who = m.id === me.id ? me.pos : r ? r.avatar.group.position : null;
-      if (who) burst(who.x + m.dir.x * 1.5, who.y + 1, who.z + m.dir.z * 1.5, 0xffffff, 3, 2);
+      if (who && m.dir) spawnSlashArc(who.x, who.y, who.z, m.dir, 2.6, 0xfde68a, { tilt: 0.12, sweep: 0.7, dur: 0.22, opacity: 0.38, arcDeg: 120 });
       break;
     }
     case 'hit': handleHit(m); break;
@@ -7079,7 +7157,7 @@ function handle(m) {
       hub.result = m.result || { kind: 'defeat', stage: hub.stage, stageName: hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].name : '', wave: m.endlessWave || 0 };
       if (m.phase === 'harvest') {
         gs.over = false; hub.phase = 'harvest';
-        showMsg('🌿 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！');
+        showMsg('🌿 無盡挑戰結束！大樹獎勵結算畫面已自動跳出');
         updateHarvestBanner();
         break;
       }
@@ -7591,6 +7669,7 @@ function handleGearFx(m) {
     audio.playSfx('coin', { x: m.x, y: m.y, z: m.z, listener: camera.position }); // 20261223y 金幣掉落音
     floatText('+' + (m.amount || m.gold || 5) + 'G', m.x, m.y, m.z, '#fde047');
     burst(m.x, m.y, m.z, 0xfbbf24, 6, 3.2);
+    for (let ci = 0; ci < (vfxReduced() ? 1 : 3); ci++) spawnJuiceCoin(m.x, m.y, m.z);
   } else if (m.kind === 'winter_snow') {
     // 🌨️ 寒冰塔 D 冬天塔全圖飄雪視覺提示
     audio.playSfx('freeze');
@@ -7615,9 +7694,23 @@ function handleGearFx(m) {
   }
 }
 function handleHit(m) {
-  audio.playSfx(m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
   const mv = mobViews.get(m.mobId);
-  if (mv) mv.flash = 0.08;
+  // 🛡️ 20261228a 護盾破裂：護盾歸零時播放清脆碎裂聲
+  let shieldBroke = false;
+  if (mv) {
+    if (m.shield !== undefined) { shieldBroke = (mv.lastShield || 0) > 0 && m.shield <= 0; mv.lastShield = m.shield; }
+    else if (m.fx === 'shield') { /* 仍有護盾 */ }
+    else if ((mv.lastShield || 0) > 0) { shieldBroke = true; mv.lastShield = 0; }
+  }
+  audio.playSfx(shieldBroke ? 'shieldBreak' : m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
+  if (mv) {
+    // 20261228a 受擊改為壓扁回彈，不再整隻閃白
+    mv.squash = 1;
+    mv.recoilTilt = 1;
+  }
+  if (m.by === me.id || (typeof m.by === 'string' && m.by === me.id)) {
+    if (m.crit) { triggerHitstop(0.03); addCameraShake(0.05, m.x, m.z); }
+  }
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit, true);
   burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
@@ -7655,7 +7748,9 @@ function handleMobDied(m) {
   if (m.kind === 'magma_slime') audio.playSfx('magmaSplit');
   const mv = mobViews.get(m.mobId);
   if (mv) { mv.alive = false; mv.group.visible = false; }
-  voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), (BOSS_DEFS[m.kind] || NEW_BOSS_UI[m.kind]) ? 10 : 6);
+  { const isBossDeath = !!(BOSS_DEFS[m.kind] || NEW_BOSS_UI[m.kind]);
+    voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), isBossDeath ? 6 : 4 + (m.mobId % 3 === 0 ? 2 : 1));
+    if (isBossDeath) { triggerHitstop(0.035); addCameraShake(0.09, m.x, m.z); } }
   if (m.gold > 0) floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
   if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
 }
@@ -9482,6 +9577,8 @@ window.addEventListener('wheel', (e) => {
 
 const _camBack = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camDesired = new THREE.Vector3(), _camLookDir = new THREE.Vector3(), _tmpPrevPos = new THREE.Vector3();
 let camShake = 0;
+let hitstopLeft = 0;
+function triggerHitstop(sec) { if (vfxOff()) return; hitstopLeft = Math.max(hitstopLeft, Math.min(0.04, sec || 0.03)); }
 function addCameraShake(amount, wx, wz) {
   if (!me.id) return;
   if (settings.vfxLevel === 'off' || settings.vfxLevel === 'reduced') return;
@@ -9534,9 +9631,12 @@ function tick() {
   requestAnimationFrame(tick);
   if (tileTipReady) updateTileTip();
   floatersThisFrame = 0;
-  const dt = Math.min(0.05, clock.getDelta());
+  let dt = Math.min(0.05, clock.getDelta());
+  if (hitstopLeft > 0) { hitstopLeft = Math.max(0, hitstopLeft - dt); dt *= 0.12; } // 20261228a 極短頓幀
   elapsed += dt;
   updateClassFx(dt);
+  updateEngineerBuffCircles(dt);
+  updateJuiceCoins(dt);
   hotSigTick();
   for (const tv of towerViews.values()) if (tv.ocRing && tv.ocRing.visible) {
     const ud = tv.ocRing.userData;
@@ -9623,7 +9723,8 @@ function tick() {
       if (tv.glbModel && tv.glbModel.kick > 0) {
         tv.glbModel.kick = Math.max(0, tv.glbModel.kick - dt * 7);
         const k = tv.glbModel.kick;
-        const rz = -tv.glbModel.recoil * k * k; // 只有砲管往後縮
+        let rz = -tv.glbModel.recoil * k * k; // 只有砲管往後縮
+        if (tv.type === 'mg') { tv.glbModel.vibT = (tv.glbModel.vibT || 0) + dt; rz -= Math.abs(Math.sin(tv.glbModel.vibT * 70)) * 0.035 * k; } // 機槍連射微震
         for (const rp of (tv.glbModel.recoilParts || [tv.glbModel.barrels])) if (rp) rp.position.z = rz;
       }
       if (tv.glbModel && tv.glbModel.floatParts) for (const fp of tv.glbModel.floatParts) fp.mesh.position.y = fp.baseY + Math.sin(elapsed * fp.speed + (fp.phase || 0)) * fp.amp;
@@ -9718,6 +9819,26 @@ function tick() {
       g.rotation.y += dy * Math.min(1, dt * 8);
       mv.bob += dt * 5;
       if (mv.kind === 'slime' || mv.kind === 'golden_slime') g.scale.set(1 + Math.sin(mv.bob) * 0.06, 1 - Math.sin(mv.bob) * 0.07, 1 + Math.sin(mv.bob) * 0.06);
+      else if (!mv.flying && !vfxOff()) {
+        // 20261228a 地面怪走路小跳步＋左右輕擺
+        const movingM = mv._lx !== undefined && Math.hypot(g.position.x - mv._lx, g.position.z - mv._lz) > 0.002;
+        mv._lx = g.position.x; mv._lz = g.position.z;
+        mv.walkK = (mv.walkK || 0) + ((movingM ? 1 : 0) - (mv.walkK || 0)) * Math.min(1, dt * 8);
+        const hop = Math.abs(Math.sin(mv.bob * 1.6));
+        g.position.y = mv.target.y + hop * 0.09 * mv.walkK;
+        g.rotation.z = Math.sin(mv.bob * 1.6) * 0.05 * mv.walkK;
+      }
+      if (mv.squash > 0) {
+        mv.squash = Math.max(0, mv.squash - dt * 6);
+        const sq = Math.sin(mv.squash * Math.PI) * (vfxOff() ? 0.5 : 1);
+        g.scale.y *= 1 - 0.16 * sq;
+        g.scale.x *= 1 + 0.10 * sq;
+        g.scale.z *= 1 + 0.10 * sq;
+      }
+      if (mv.recoilTilt > 0) {
+        mv.recoilTilt = Math.max(0, mv.recoilTilt - dt * 7);
+        g.rotation.x += Math.sin(mv.recoilTilt * Math.PI) * 0.08;
+      }
       if (mv.wingL && mv.wingR) { const wa = Math.sin(mv.bob * 2.4) * 0.55; mv.wingL.rotation.z = -wa; mv.wingR.rotation.z = wa; }
       if (mv.newMob) {
         animateNewMob(mv, dt);
@@ -9741,7 +9862,7 @@ function tick() {
         g.rotation.x = 0;
       }
       mv.flash = Math.max(0, mv.flash - dt);
-      const tint = mv.flash > 0 ? 0xffffff : mv.frozen ? 0x0284c7 : mv.charmed ? 0xc026d3 : mv.burn ? 0x9a3412 : mv.shocked ? 0x0891b2 : mv.corroded ? 0x3f6212 : mv.weakpoint ? 0x991b1b : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
+      const tint = mv.frozen ? 0x0284c7 : mv.charmed ? 0xc026d3 : mv.burn ? 0x9a3412 : mv.shocked ? 0x0891b2 : mv.corroded ? 0x3f6212 : mv.weakpoint ? 0x991b1b : mv.poison ? 0x2e7d32 : (mv.slowed ? 0x0d47a1 : 0x000000);
       const has3dStatus = mv.frozen || mv.burn || mv.shocked || mv.weakpoint || mv.corroded || mv.charmed || mv.feared || mv.psychic;
       if (has3dStatus || mv.statusFx) {
         const sfx = ensureMobStatusFx(mv);
@@ -9824,7 +9945,12 @@ function tick() {
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
     f.life -= dt;
-    if (f.crit) { const k = 1 - f.life / f.maxLife; f.sp.position.y += dt * (3.2 - k * 3.6); f.sp.position.x += (f.vx || 0) * dt; }
+    if (f.crit) {
+      const k = 1 - f.life / f.maxLife; f.sp.position.y += dt * (3.2 - k * 3.6); f.sp.position.x += (f.vx || 0) * dt;
+      // 20261228a 暴擊數字彈跳放大
+      const pop = k < 0.25 ? 1 + Math.sin((k / 0.25) * Math.PI) * 0.45 : 1;
+      f.sp.scale.set(2.5 * pop, 0.62 * pop, 1);
+    }
     else f.sp.position.y += dt * 1.5;
     f.sp.material.opacity = Math.max(0, Math.min(1, f.life / (f.maxLife * 0.6)));
     if (f.life <= 0) { scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1); }
@@ -10614,7 +10740,6 @@ function syncSettingsUI() {
   if ($('setQualityDesc')) $('setQualityDesc').textContent = low ? '降低解析度、關閉陰影並減少戰鬥粒子，畫面更流暢' : '完整解析度、柔和陰影與完整戰鬥特效';
   $('setDmgNum').checked = settings.showDamage !== false;
   $('setDmgNumVal').textContent = settings.showDamage !== false ? '開' : '關';
-  syncAutoTreeSettingsUI();
   syncVfxSettingsUI();
   applyVfxLevel();
   applyGraphicsQuality();
@@ -10629,32 +10754,6 @@ function onSettingInput() {
   syncSettingsUI(); saveSettings();
   if (!settings.showDamage) clearDamageFloaters();
 }
-const TREE_POPUP_DESC = {
-  all: '🎁 領到的裝備都會依序進入大獎展示視窗（可用 E 連看下一件）。',
-  legend: '🌟 推薦：只有傳說／神話以上才跳大獎展示視窗；史詩以下直接靜默入袋並用小提示通知。',
-  silent: '🔕 所有獎品直接入袋並用小提示通知，完全不打斷操作。',
-};
-function syncAutoTreeSettingsUI() {
-  const on = !!settings.autoTreeClaim;
-  if ($('setAutoTree')) { $('setAutoTree').checked = on; $('setAutoTreeVal').textContent = on ? '開' : '關'; }
-  const mode = TREE_POPUP_MODES.includes(settings.treePopupMode) ? settings.treePopupMode : 'legend';
-  for (const b of document.querySelectorAll('#setTreePopup .setSegBtn')) {
-    const sel = b.dataset.treepopup === mode;
-    b.classList.toggle('on', sel); b.setAttribute('aria-checked', sel ? 'true' : 'false');
-  }
-  if ($('setTreePopupDesc')) $('setTreePopupDesc').textContent = TREE_POPUP_DESC[mode];
-  if ($('setTreeBox')) $('setTreeBox').classList.toggle('treePopupOff', !on);
-}
-if ($('setAutoTree')) $('setAutoTree').addEventListener('change', () => {
-  settings.autoTreeClaim = $('setAutoTree').checked;
-  syncSettingsUI(); saveSettings();
-  showMsg(settings.autoTreeClaim ? '🌳 已開啟自動領大樹獎' : '🌳 已關閉自動領大樹獎');
-  autoTreeCheck();
-});
-for (const b of document.querySelectorAll('#setTreePopup .setSegBtn')) b.addEventListener('click', () => {
-  settings.treePopupMode = TREE_POPUP_MODES.includes(b.dataset.treepopup) ? b.dataset.treepopup : 'legend';
-  syncSettingsUI(); saveSettings();
-});
 for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute', 'setDmgNum']) $(id).addEventListener('input', onSettingInput);
 $('setDmgNum').addEventListener('change', onSettingInput);
 for (const b of document.querySelectorAll('#setQuality .setSegBtn')) b.addEventListener('click', () => {
@@ -10677,10 +10776,6 @@ function syncVfxSettingsUI() {
     b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
   }
   if ($('setVfxLevelDesc')) $('setVfxLevelDesc').textContent = VFX_LEVEL_DESC[lv];
-  const off = lv === 'off';
-  if ($('setVfxOff')) $('setVfxOff').checked = off;
-  if ($('setVfxOffVal')) $('setVfxOffVal').textContent = off ? '開' : '關';
-  if ($('vfxHero')) $('vfxHero').classList.toggle('on', off);
 }
 function clearDecorativeVfx() {
   for (const p of particles) if (p.active) { p.active = false; p.m.visible = false; }
@@ -10721,13 +10816,9 @@ function setVfxLevelSetting(lv, announce = false) {
   if (announce) showMsg(lv === 'off' ? '🚫 已關閉戰鬥特效（保留 Boss 預警圈與血條）' : lv === 'reduced' ? '⚡ 戰鬥特效：精簡模式' : '✨ 戰鬥特效：完整特效');
 }
 for (const b of document.querySelectorAll('#setVfxLevel .setSegBtn')) b.addEventListener('click', () => setVfxLevelSetting(b.dataset.vfx));
-if ($('setVfxOff')) $('setVfxOff').addEventListener('change', () => {
-  if ($('setVfxOff').checked) setVfxLevelSetting('off', true);
-  else setVfxLevelSetting(settings.vfxLastOn === 'reduced' ? 'reduced' : 'full', true);
-});
 let settingsTab = 'gfx';
 function setSettingsTab(tab) {
-  settingsTab = ['gfx', 'audio', 'conv', 'sys'].includes(tab) ? tab : 'gfx';
+  settingsTab = ['gfx', 'audio', 'sys'].includes(tab) ? tab : 'gfx';
   for (const b of document.querySelectorAll('#setTabs .setTab')) {
     const on = b.dataset.settab === settingsTab;
     b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -10761,7 +10852,14 @@ function clearDamageFloaters() {
     scene.remove(f.sp); f.sp.material.dispose(); floaters.splice(i, 1);
   }
 }
-$('setTest').addEventListener('click', () => { audio.unlock(); if (window.VoxelSFX && VoxelSFX.openTester) VoxelSFX.openTester(); else audio.playSfx('preview'); });
+// 🔊 20261228a 移除「測試音效」按鈕：調整「遊戲音效」滑桿時自動播放一聲輕柔試聽（節流）
+let sfxPreviewAt = 0;
+if ($('setSfx')) $('setSfx').addEventListener('input', () => {
+  const now = performance.now();
+  if (now - sfxPreviewAt < 180) return;
+  sfxPreviewAt = now;
+  try { audio.unlock(); audio.playSfx('sfxPreview'); } catch (e) { /* ignore */ }
+});
 if ($('restartGameBtn')) $('restartGameBtn').addEventListener('click', () => { if (hub.phase === 'combat') send({ type: 'return_hub' }); closeSettings(); });
 $('setReset').addEventListener('click', () => { settings = { ...SETTINGS_DEF }; syncSettingsUI(); saveSettings(); });
 $('setClose').addEventListener('click', () => { closeSettings(); if (me.id && !invOpen && !inspectTowerId) canvas.requestPointerLock()?.catch?.(() => {}); });
@@ -12255,11 +12353,6 @@ initProfileUI({
   },
 });
 $('hudProfileBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); requestMyProfile('overview'); });
-$('openMyProfileBtn')?.addEventListener('click', () => {
-  audio.playSfx('uiClick');
-  if (settingsOpen) toggleSettings(false);
-  requestMyProfile('overview');
-});
 if (params.get('debug') === '1') {
   window.__voxelProfile = {
     openSelf: (tab = 'overview') => requestMyProfile(tab),
@@ -12697,7 +12790,7 @@ function updateCropPrompt() {
     if (!cropState.seedId && hub.phase === 'combat') txt = '🌱 按 [E] 種下難度種子';
     else if (cropState.seedId && hub.phase === 'harvest' && !cropClaimedByMe()) txt = cropState.endlessEnded ? '🌿 按 [E] 收成無盡魔豆樹獎勵' : '🎉 按 [E] 收成你的豐收獎勵！';
     else if (cropState.seedId && hub.phase === 'harvest' && cropClaimedByMe()) txt = '🏠 按 [E] 重新打開豐收結算視窗，按同意返回主城';
-    else if (cropState.seedId && hub.stage === 'endless' && hub.phase === 'combat' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) txt = '🌿 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收獎勵';
+    // 🌳 20261228a 戰鬥進行中不顯示大樹／魔豆樹領獎提示
   }
   if (!txt && hub.phase === 'combat' && me.id && !(stageIntro && stageIntro.isActive())) {
     const nearBox = nearAirdropClient();
@@ -12817,7 +12910,7 @@ function ensureHarvestPool() {
   if (harvestPoolReady) return;
   harvestPoolReady = true;
   const cols = { dia: 0x7dd3fc, coin: 0xfbbf24, c1: 0xf472b6, c2: 0x4ade80, c3: 0xa78bfa, c4: 0xfb923c, c5: 0xfef08a };
-  for (const [k, c] of Object.entries(cols)) { const m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.45 }); m.userData.shared = true; harvestMats[k] = m; }
+  for (const [k, c] of Object.entries(cols)) { const m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.12 }); m.userData.shared = true; harvestMats[k] = m; }
   for (let i = 0; i < HARVEST_POOL; i++) {
     const m = new THREE.Mesh(boxGeo, harvestMats.dia);
     m.visible = false; m.castShadow = false;
@@ -12834,7 +12927,7 @@ let harvestCursor = 0;
 function harvestBurstFx() {
   ensureHarvestPool();
   const kinds = ['dia', 'dia', 'coin', 'coin', 'c1', 'c2', 'c3', 'c4', 'c5'];
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < (vfxReduced() ? 24 : 56); i++) { // 🌳 20261228a 開獎粒子減量、調柔
     let p = harvestPool.find((q) => !q.active);
     if (!p) { p = harvestPool[harvestCursor = (harvestCursor + 1) % harvestPool.length]; }
     const k = kinds[i % kinds.length];
@@ -12852,9 +12945,9 @@ function harvestBurstFx() {
   harvestFxT = 2.2;
   harvestBeam.position.set(CORE_POS.x, FLOOR_Y + 16, CORE_POS.z);
   harvestBeam.scale.set(2.4, 32, 2.4);
-  harvestBeam.visible = true;
+  harvestBeam.visible = false; // 🌳 20261228a 開獎光柱太亮，改為不顯示，只留柔和粒子
   harvestRing.position.set(CORE_POS.x, FLOOR_Y + 0.15, CORE_POS.z);
-  harvestRing.visible = true;
+  harvestRing.visible = false;
   if (cropModel) cropModel.userData.bounce = 1.2;
 }
 function updateHarvestFx(dt) {
@@ -12927,6 +13020,7 @@ function updateHarvestVoteUi() {
   if (!btn || !wait) return;
   const endlessMid = hub.phase !== 'harvest';
   btn.classList.remove('hidden');
+  if (hub.phase === 'hub' || treeRewardLobbyHold) { btn.textContent = '✅ 收下獎勵並關閉'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
   if (endlessMid) { btn.textContent = '🏠 返回主城安全島'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
   const v = harvestVoteSummary();
   const total = Math.max(1, v.total || 1);
@@ -12943,8 +13037,35 @@ function updateHarvestVoteUi() {
   else t += (t ? '\n' : '') + '所有人都按「同意返回主城」後，才會一起返回主城初始點';
   wait.textContent = t;
 }
-function hideHarvestModal() { $('harvestModal').classList.add('hidden'); }
-$('hvReturnBtn').addEventListener('click', () => send({ type: 'return_hub' }));
+function hideHarvestModal() { $('harvestModal').classList.add('hidden'); treeRewardLobbyHold = false; treeRewardPendingShow = null; }
+let treeRewardLobbyHold = false;     // 回到大廳後仍保留大樹獎勵畫面
+let treeRewardPendingShow = null;    // 自動領取但玩家還沒看到的獎勵內容
+let treeRewardAutoReqPhase = '';     // 本次結算是否已自動請求彈出
+let treeRewardDismissed = false;     // 玩家已自己關掉獎勵畫面
+function treeRewardUiOpen() {
+  const hm = $('harvestModal');
+  return (!!hm && !hm.classList.contains('hidden')) || (typeof isLootSpotlightOpen === 'function' && isLootSpotlightOpen());
+}
+function treeRewardShowPendingIfAny() {
+  if (!treeRewardPendingShow) return;
+  const m = treeRewardPendingShow; treeRewardPendingShow = null;
+  if (treeRewardDismissed) return;
+  showHarvestModal(m);
+}
+function treeRewardAutoPopupCheck() {
+  if (hub.phase !== 'harvest') { if (hub.phase === 'combat' || hub.phase === 'launching') { treeRewardAutoReqPhase = ''; treeRewardDismissed = false; } return; }
+  if (!me.id || !cropState.seedId || treeRewardAutoReqPhase === 'harvest') return;
+  treeRewardAutoReqPhase = 'harvest';
+  treeRewardDismissed = false;
+  if (cropClaimedByMe()) send({ type: 'harvest_reopen' });
+  else send({ type: 'crop_interact', remote: true, autoPopup: true });
+}
+setInterval(treeRewardAutoPopupCheck, 300);
+$('hvReturnBtn').addEventListener('click', () => {
+  // 已回到大廳：按鈕只負責關閉獎勵畫面
+  if (hub.phase === 'hub' || treeRewardLobbyHold) { treeRewardDismissed = true; hideHarvestModal(); return; }
+  send({ type: 'return_hub' });
+});
 if ($('harvestBanner')) $('harvestBanner').addEventListener('click', () => {
   if (hub.phase !== 'harvest' || !cropClaimedByMe()) return;
   send({ type: 'harvest_reopen' });
@@ -12971,7 +13092,7 @@ function handleCropMessages(m) {
       return true;
     case 'bean_milestone':
       applyCropInfo(m);
-      showMsg('🌿 撐過第 ' + m.milestone + ' 波！無盡魔豆樹開花了，去中央土坑按 [E] 領階段豐收獎勵');
+      showMsg('🌿 撐過第 ' + m.milestone + ' 波！魔豆樹階段豐收會在挑戰結束結算時一起發放');
       return true;
     case 'harvest_burst':
       applyCropInfo(m);
@@ -12981,6 +13102,8 @@ function handleCropMessages(m) {
     case 'harvest_result': {
       applyCropInfo(m);
       autoTreePendingAt = 0;
+      if (hub.phase === 'combat') return true; // 🌳 戰鬥中不跳出大樹獎勵
+      treeRewardPendingShow = null;
       const gearList = (m.gears || []).map((x) => x && (x.gear || x)).filter(Boolean);
       const filtered = treePopupFilter(gearList);
       if (filtered && !filtered.length) showTreeSilentToast(m, gearList);
@@ -12996,6 +13119,12 @@ function handleCropMessages(m) {
       applyCropInfo(m);
       return true;
     case 'auto_tree_claimed': {
+      // 🌳 20261228a 自動領取時改送完整 harvest_result；此處保留相容：若獎勵畫面沒開且玩家沒關過，就補開
+      if (!treeRewardUiOpen() && !treeRewardDismissed && m.result) {
+        if (hub.phase === 'hub') treeRewardLobbyHold = true;
+        showHarvestModal(m.result);
+        return true;
+      }
       const gearList = (m.gears || []).map((x) => x && (x.gear || x)).filter(Boolean);
       const filtered = treePopupFilter(gearList);
       if (filtered && filtered.length) {
@@ -13064,7 +13193,7 @@ function treeRewardAvailable() {
   return false;
 }
 function autoTreeCheck() {
-  if (!settings.autoTreeClaim || !treeRewardAvailable()) return;
+  return; // 🌳 20261228a 設定中的「自動領大樹獎」已刪除：不再戰鬥中自動領取
   const now = performance.now();
   if (autoTreePendingAt && now - autoTreePendingAt < 3000) return; // 已送出請求，等伺服器回應
   if (now - autoTreeLastSent < 1500) return; // 節流，避免重複送包
@@ -13074,7 +13203,7 @@ function autoTreeCheck() {
 setInterval(autoTreeCheck, 500);
 // 回傳 null = 沿用原本規則（史詩以上展示）；否則回傳要展示的裝備清單
 function treePopupFilter(gearList) {
-  if (!settings.autoTreeClaim) return null;
+  return null; // 🌳 20261228a 大獎彈窗設定已刪除，沿用原本規則（史詩以上展示）
   const mode = TREE_POPUP_MODES.includes(settings.treePopupMode) ? settings.treePopupMode : 'legend';
   if (mode === 'silent') return [];
   if (mode === 'all') return gearList.slice();

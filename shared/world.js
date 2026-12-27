@@ -81,7 +81,7 @@ export const TOWER_DEFS = {
   tesla: { key: 'tesla', name: '磁暴雷電塔', icon: 'teslaTower', cost: 260, range: 7.5, cooldown: 1.1, damage: 19.5, chainJumps: 3, chainRatio: 0.72, paralyze: 0.6, desc: '高壓電弧天生彈跳連鎖 3 名敵人並麻痺減速 0.6 秒（通關地獄解鎖）' },
   sky_cannon: { key: 'sky_cannon', name: '天空砲', icon: 'skyCannonTower', cost: 260, range: 999, globalRange: true, cooldown: 2.4, damage: 42, splash: 3.4, desc: '全地圖高空軌道砲擊，砲彈自天際垂直轟落造成大範圍高傷爆炸（對飛行怪 +35% 傷害；砲彈依距離有 0.35～2 秒飛行時間）' },
   flamethrower: { key: 'flamethrower', name: '噴火槍', icon: 'flameTower', cost: 170, range: 6.8, cooldown: 0.28, damage: 7, burnDmg: 3, burnDur: 3.0, coneAngle: 0.52, desc: '近距扇形連續噴射烈焰，灼燒範圍內所有敵人並附加持續燃燒傷害' },
-  charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人變成隊友回頭攻擊其他敵人（對 Boss 改為 3 倍精神傷害與減速）；被魅惑的敵人每秒流失 6% 最大生命，魅惑結束後 6 秒內免疫魅惑' },
+  charm: { key: 'charm', name: '迷惑塔', icon: 'charmTower', cost: 190, range: 9.5, cooldown: 2.8, damage: 8, charmDur: 4.5, desc: '發射心靈光束魅惑普通敵人，被魅惑的敵人會轉身沿路徑往前迎向來襲的怪，撞上後停下當肉盾，擋住後面的怪並迫使牠們停下來攻擊它（最多擋 3 隻普通怪，不擋 Boss）；對 Boss 改為 3 倍精神傷害與減速；魅惑結束後 6 秒內免疫魅惑' },
   miner: { key: 'miner', name: '挖礦塔', icon: 'minerTower', cost: 160, range: 6.0, cooldown: 0, damage: 0, support: true, waveSettle: true, mineGold: 45, oreBoostMult: 2.0, oreRadius: 6.0, oreFloorChance: 0.50, desc: '每波戰鬥結束時固定結算發放局內金幣；射程內鎖定發光金礦石時產金 ×2 並高機率附贈地板建材' },
   summoner: { key: 'summoner', name: '召喚塔', icon: 'summonerTower', cost: 180, range: 8.0, cooldown: 6.0, damage: 14, soldierHp: 90, soldierAtkCd: 0.85, soldierCount: 3, desc: '戰鬥波次中定時召喚盟友沿最短路徑逆向往怪物塔推進迎敵（每塔上限 3 隻）；盟友有存在時間限制（約 26 秒，巨像 36 秒），時間到會消失，波次結束也會退場，形成源源不絕的出兵節奏；怪物對盟友的反擊傷害會隨波次增強；隨等級進階：Lv1 盾衛 → Lv2 雙持劍士 → Lv3+ 重裝聖騎士' },
 };
@@ -477,7 +477,7 @@ export const GEAR_TEMPLATES = {
   flame_napalm: { id: 'flame_napalm', trait: 'flame_spread', towerType: 'flamethrower', name: '凝固汽油罐', icon: '🛢️', desc: '【噴火槍專屬】黏性烈焰，對殘血／Boss 處決 +20%、15% 機率黏滯凍結 0.9 秒；玩法：燃燒中的敵人死亡時，火焰蔓延到 2.5 格內最近的敵人', execBonus: 0.20, freezeChance: 0.15, freezeDur: 0.9 },
   flame_turbo: { id: 'flame_turbo', trait: 'flame_ignite', towerType: 'flamethrower', name: '渦輪增壓泵', icon: '💨', desc: '【噴火槍專屬】噴火頻率 +18%、18% 機率噴出額外火星分裂彈；玩法：對燃燒中的敵人傷害 +20%', ratePct: 0.18, splitChance: 0.18, splitDmgRatio: 0.60 },
   // 11. 迷惑塔（三件套 B：被迷惑的敵人會擋住其他怪物，讓其他怪物停下來攻擊它）
-  charm_crown: { id: 'charm_crown', trait: 'charm_long', towerType: 'charm', name: '支配王冠', icon: '👑', desc: '【迷惑塔專屬】延長魅惑時間並擴大射程 +12%、對 Boss 處決 +18%（湊齊三件套：被迷惑敵人化為路障吸引圍攻）；玩法：魅惑時間 +1.2 秒', rangePct: 0.12, execBonus: 0.18 },
+  charm_crown: { id: 'charm_crown', trait: 'charm_long', towerType: 'charm', name: '支配王冠', icon: '👑', desc: '【迷惑塔專屬】延長魅惑時間並擴大射程 +12%、對 Boss 處決 +18%（魅惑路障已改為基礎內建）；玩法：魅惑時間 +1.2 秒', rangePct: 0.12, execBonus: 0.18 },
   charm_hypno: { id: 'charm_hypno', trait: 'charm_rage', towerType: 'charm', name: '催眠水晶', icon: '🌀', desc: '【迷惑塔專屬】施法頻率 +18%、16% 機率精神凍結目標 1.3 秒；玩法：被魅惑的隊友攻擊速度 +35%', ratePct: 0.18, freezeChance: 0.16, freezeDur: 1.3 },
   charm_siphon: { id: 'charm_siphon', trait: 'charm_drain', towerType: 'charm', name: '心靈虹吸鏡', icon: '💜', desc: '【迷惑塔專屬】擊殺額外 +5G、20% 機率觸發心靈連鎖跳彈（2 目標）；玩法：被魅惑的隊友每次攻擊回復自身 2% 最大生命', killGold: 5, chainChance: 0.20, chainTargets: 2, chainDmgRatio: 0.55 },
   // === 每塔第 4、5 件專屬裝備（每塔共 5 件，5 選 3 配裝＋兩件配合共鳴）===
@@ -1165,7 +1165,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     baseEffects.push('🛰️ 全地圖射程・可攻擊飛行怪（對飛行怪 ' + skyAntiAirText + ' 傷害・濺射 ' + splash.toFixed(1) + '）');
   }
   if (towerType === 'flamethrower') baseEffects.push('🔥 扇形烈焰＋持續灼燒 ' + burnDmg + '/秒（' + burnDur.toFixed(1) + '秒）');
-  if (towerType === 'charm') baseEffects.push('💜 魅惑普通敵人變成隊友 ' + charmDur.toFixed(1) + ' 秒（對 Boss 3 倍傷害＋減速）；被魅惑時每秒流失 6% 最大生命，結束後 6 秒免疫魅惑');
+  if (towerType === 'charm') baseEffects.push('💜 魅惑普通敵人 ' + charmDur.toFixed(1) + ' 秒，使其轉身沿路徑往前迎敵並化為路障肉盾，擋住後面最多 3 隻普通怪（不擋 Boss）；對 Boss 3 倍傷害＋減速；結束後 6 秒免疫魅惑');
   if (onHighland) baseEffects.push('🏔️ 高地加成：射程 +20%');
   if (branchDef) baseEffects.push(branchDef.icon + ' 升級分支【' + branchDef.name + '】：' + branchDef.desc);
   if (exclusiveSet && exclusiveSetVariant) gearEffects.push('👑 三件套【' + exclusiveSetVariant.title + '】：' + exclusiveSetVariant.desc);

@@ -767,6 +767,17 @@
     pluck({ f: penta(7) * p, f2: penta(8) * p, t, dur: 0.06, vol: 0.3, index: 1.0, out: v });
     osc({ f: penta(10) * p, t: t + 0.008, dur: 0.04, vol: 0.08, out: v });
   } });
+  // 20261228a 設定滑桿試聽：一聲輕柔短「叮」
+  def('sfxPreview', { bus: 'ui', gap: 120, max: 1, dur: 0.22, label: '遊戲音效試聽', cat: 'UI 介面', fn(v, t) {
+    osc({ f: 1318, t, dur: 0.16, vol: 0.10, a: 0.004, type: 'sine', out: v });
+    osc({ f: 1976, t: t + 0.01, dur: 0.10, vol: 0.035, a: 0.004, type: 'sine', out: v });
+  } });
+  // 20261228a 護盾破裂：清脆碎裂聲（短促高頻噪音＋玻璃般的下行音）
+  def('shieldBreak', { gap: 90, max: 2, dur: 0.26, label: '護盾破裂', cat: '戰鬥回饋', fn(v, t, o, k) {
+    nz({ t, dur: 0.09, vol: 0.26, freq: 6200, freq2: 2600, q: 1.6, out: v });
+    osc({ f: 2800, f2: 1500, t, dur: 0.12, vol: 0.10, a: 0.002, type: 'triangle', out: v });
+    osc({ f: 3700, f2: 2100, t: t + 0.03, dur: 0.10, vol: 0.06, a: 0.002, type: 'sine', out: v });
+  } });
   def('preview', { bus: 'ui', gap: 100, max: 1, dur: 0.8, label: '音量預覽', cat: 'UI 介面', fn(v, t) {
     [5, 7, 8, 10].forEach((s, i) => chime({ f: penta(s), t: t + i * 0.085, dur: 0.34, vol: 0.16, out: v }));
   } });

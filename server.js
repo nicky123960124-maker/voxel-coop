@@ -1479,12 +1479,8 @@ function tickNewMobs(sdt) {
     if (m.dashLeft > 0) m.dashLeft = Math.max(0, m.dashLeft - sdt);
     if (m.dodgeCd > 0) m.dodgeCd = Math.max(0, m.dodgeCd - sdt);
     m.skillCd = (m.skillCd || 0) - sdt;
-    // 🛡️ 風盾天衛：脫離攻擊 4.5 秒後風盾重新凝聚
-    const silenced = (m.silenceLeft || 0) > 0; // 🔇 沉默：怪物技能失效（護盾回復、衝刺、加速、治療、召喚、閃避、分裂）
-    if (!silenced && m.kind === 'sky_aegis' && m.shieldMax > 0 && m.shield < m.shieldMax) {
-      m.shieldRegenCd = (m.shieldRegenCd || 0) - sdt;
-      if (m.shieldRegenCd <= 0) m.shield = Math.min(m.shieldMax, m.shield + m.shieldMax * 0.5 * sdt);
-    }
+    // 🛡️ 20261228a 所有護盾一律不自動恢復：風盾天衛的風盾打破後不再重新凝聚
+    const silenced = (m.silenceLeft || 0) > 0; // 🔇 沉默：怪物技能失效（衝刺、加速、治療、召喚、閃避、分裂）
     if (m.kind === 'magma_juggernaut') m.rageActive = !silenced && m.hp < m.maxHp * 0.5;
     if (m.kind === 'magma_hound' && !silenced) {
       m.dashCd -= sdt;
@@ -1503,16 +1499,20 @@ function tickNewMobs(sdt) {
       for (const o of list) {
         if (o.faction !== 'sky' || o.boss || Math.hypot(o.x - m.x, o.z - m.z) > 5) continue;
         if (o.hp < o.maxHp) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.06); n++; }
-        if (o.shieldMax > 0 && o.shield < o.shieldMax) { o.shield = Math.min(o.shieldMax, o.shield + o.shieldMax * 0.2); n++; }
+        // 🛡️ 20261228a 聖光治癒只回血，不再補充友軍護盾（護盾一律不恢復）
       }
       if (n) broadcast({ type: 'spawner_fx', fx: 'seraph', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) });
     }
     if (!silenced && m.kind === 'sky_boss_sovereign' && m.skillCd <= 0) {
       m.skillCd = 9;
-      m.shieldMax = Math.max(m.shieldMax || 0, Math.round(m.maxHp * 0.12));
-      m.shield = m.shieldMax;
+      // 🛡️ 20261228a 翼皇護盾只在第一次施放時展開；之後護盾被打破就不再重新獲得
+      if (!m.shieldEverGranted) {
+        m.shieldEverGranted = true;
+        m.shieldMax = Math.max(m.shieldMax || 0, Math.round(m.maxHp * 0.12));
+        m.shield = m.shieldMax;
+        bossSkillEvent(m, 'sovereign_shield', {});
+      }
       for (let i = 0; i < 3; i++) spawnChildMob('sky_wisp', m, (i - 1) * 0.6);
-      bossSkillEvent(m, 'sovereign_shield', {});
       broadcast({ type: 'spawner_fx', fx: 'sovereign', mobId: m.id, x: r2(m.x), y: r2(m.y + 2.0), z: r2(m.z) });
     }
     if (m.kind === 'magma_boss_overlord' && !silenced) {
@@ -2290,6 +2290,19 @@ function fullReset() {
 }
 
 // ---------- combat ----------
+// 💜 20261228a 魅惑怪的互毆傷害大幅降低（原本基礎 8～18），改為以防禦卡位為主
+const CHARM_HIT_MULT = 0.3;
+function charmBarricadePoke(m, opp, sdt) {
+  if (!opp || opp._dead) return;
+  m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
+  if (m.charmAtkCd > 0) return;
+  m.charmAtkCd = m.charmRage ? 0.75 / 1.35 : 0.75;
+  const base = m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8;
+  const cDmg = Math.max(1, Math.round(base * CHARM_HIT_MULT * (m.charmedDmgMult || 1)));
+  damageMob(m.charmedBy || 'tower', opp, cDmg, false, 0, 'charm');
+  if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.02)));
+  emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
+}
 const CHARM_BARRICADE_MAX_BLOCK = 3; // 魅惑路障同時最多擋住的普通怪數
 const CHARM_IMMUNE_SEC = 6.0; // 魅惑結束後的免疫時間（秒）
 const isHeavyMob = (k) => k === 'golem' || k === 'ice_titan' || k === 'obsidian_knight';
@@ -5063,7 +5076,7 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
           target.ptCharmDrainMult = 1 + ((st.personalTech && st.personalTech.charmDrain) || 0);
           target.ptCharmVuln = (st.personalTech && st.personalTech.charmVuln) || 0;
           target.charmedDmgMult = (1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.30 : 0)) * (st.branch === 'a' ? 1.40 : 1);
-          const charmTauntOn = st.exclusiveSetKey === 'classic' || st.exclusiveSetKey === 'hybrid';
+          const charmTauntOn = true; // 💜 20261228a 魅惑路障改為基礎內建，不再需要三件套
           if (hasTr(st, 'charm_detonate')) { target.charmDetonateDmg = Math.max(1, Math.round(st.damage * (st.exclusiveSetKey === 'varB' ? 1.2 : 1.1))); target.charmDetonateR = st.exclusiveSetKey === 'varB' ? 3.2 : 2.5; target.charmDetonateBy = by; target.charmVamp = hasSyn(st, 'pair_charm_vamp'); }
           if (st.exclusiveSetKey === 'varB') { target.charmVulnLeft = Math.max(target.charmVulnLeft || 0, cDur); target.charmVulnMult = 1.18; }
           if (st.exclusiveSetKey === 'varA') {
@@ -6277,15 +6290,7 @@ function statusTick(sdt) {
     if (m.charmedLeft > 0) {
       if (!hasHostile && queuedCount() === 0) m.charmedLeft = 0;
       else m.charmedLeft = Math.max(0, m.charmedLeft - sdt);
-      // ⚖️ 魅惑期間每秒流失 6% 最大生命（每 0.5 秒扣 3%），避免被魅惑的怪永遠不死；扣死時照常觸發陣亡效果
-      if (m.charmedLeft > 0 && !m._dead) {
-        m._charmDrainAcc = (m._charmDrainAcc || 0) + sdt;
-        while (m._charmDrainAcc >= 0.5 - 1e-9 && !m._dead && m.charmedLeft > 0) {
-          m._charmDrainAcc -= 0.5;
-          damageMob(m.charmedBy || 'tower', m, Math.max(1, Math.round((m.maxHp || 1) * 0.03 * (m.ptCharmDrainMult || 1))), false, 0, 'charm_drain');
-        }
-        if (m._dead) continue;
-      }
+      // 💜 20261228a 魅惑塔改為卡位防禦塔：移除「魅惑期間每秒流失 6% 最大生命」
       if (m.charmedLeft <= 0) {
         m._charmDrainAcc = 0;
         m.charmImmuneLeft = CHARM_IMMUNE_SEC; // ⚖️ 魅惑結束後 6 秒內不能再被魅惑
@@ -7589,7 +7594,9 @@ function harvestCrop(p, auto = false, remote = false) {
     for (const q of players.values()) savePlayer(q);
     return;
   }
-  if (isBeanRun() && (game.phase === 'combat' || (game.phase === 'harvest' && game.endlessEnded))) {
+  // 🌳 20261228a 戰鬥進行中不再能領取魔豆樹階段豐收（避免誤觸）；未領的里程碑會在無盡結束結算時一起發放
+  if (isBeanRun() && game.phase === 'combat' && !auto) return reject('🌿 魔豆樹階段豐收會在挑戰結束結算時自動跳出，戰鬥中不能領取');
+  if (isBeanRun() && game.phase === 'harvest' && game.endlessEnded) {
     const reached = beanMilestonesReached();
     const prevRec = game.harvestClaims.get(key);
     const claimed = (prevRec && prevRec.done) || new Set();
@@ -7671,12 +7678,13 @@ function finishAutoClaimCountdown() {
     if (harvestClaimedBy(q)) continue; // 已手動領過：絕不重複發獎
     let payload = null;
     try { payload = harvestCrop(q, true); } catch (e) { console.error('auto harvest failed', e); }
-    if (payload) autoResults.push({ p: q, summary: autoClaimSummary(payload) });
+    if (payload) autoResults.push({ p: q, summary: autoClaimSummary(payload), payload });
   }
   for (const q of online) savePlayer(q);
   clearAutoClaimCountdown();
   returnToHub('auto_claim');
-  for (const r of autoResults) send(r.p.ws, { type: 'auto_tree_claimed', ...r.summary });
+  // 🌳 20261228a 自動領取後把完整結算內容一起送出，客戶端若還沒看到獎勵畫面就直接打開（回大廳後也保留）
+  for (const r of autoResults) send(r.p.ws, { type: 'auto_tree_claimed', ...r.summary, result: { ...r.payload, auto: true } });
 }
 function cropInteract(p, msg) {
   if (game.phase === 'hub' || game.phase === 'launching') return;
@@ -7795,6 +7803,17 @@ function stageGameOver() {
     game.harvestReturnVotes = new Set();
     game.cropStage = computeCropStage();
     game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true, ...towerMvpInfo() };
+    game.resultLeft = 0;
+    startAutoClaimCountdown();
+    return;
+  }
+  if (game.seedId) {
+    // 🌳 20261228a 一般關卡戰敗也進入結算豐收：留在關卡，客戶端自動彈出大樹獎勵領取畫面，10 秒後自動領取並返回主城
+    game.phase = 'harvest'; game.defeatHarvest = true;
+    game.crystalState = 'shattered';
+    game.harvestReturnVotes = new Set();
+    game.cropStage = 4;
+    game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, defeatHarvest: true, ...towerMvpInfo() };
     game.resultLeft = 0;
     startAutoClaimCountdown();
     return;
@@ -8741,7 +8760,7 @@ setInterval(() => {
             m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
             if (m.charmAtkCd <= 0) {
               m.charmAtkCd = m.charmRage ? 0.75 / 1.35 : 0.75;
-              const cDmg = Math.max(4, Math.round((m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8) * (m.charmedDmgMult || 1)));
+              const cDmg = Math.max(1, Math.round((m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8) * CHARM_HIT_MULT * (m.charmedDmgMult || 1)));
               damageMob(m.charmedBy || 'tower', opp, cDmg, false, 0, 'charm');
               if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.02)));
               emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
@@ -8752,51 +8771,42 @@ setInterval(() => {
       }
       const mIsland = m.islandId || 0;
       const mPoly = game.islandPolys[mIsland] || game.poly;
-      let opp = null, oppSamePath = false, bestRoadDist = Infinity, bestEucDist = Infinity;
+      // 💜 20261228a 魅惑路障（基礎內建）：被魅惑的怪轉身沿路徑「往前」（朝出生點方向）迎向來襲的怪，
+      // 撞上後停下當肉盾；後面的普通怪會被它擋住並停下來攻擊它（每個路障最多擋 3 隻，不擋 Boss）。
+      let opp = null, bestRoad = Infinity;
       for (const other of mobs) {
         if (other === m || other._dead || other.charmedLeft > 0 || other.flying) continue;
-        const samePath = (other.islandId || 0) === mIsland;
-        const euc = Math.hypot(other.x - m.x, other.z - m.z);
-        if (samePath) {
-          const rd = Math.abs((other.progress || 0) - (m.progress || 0));
-          if (!oppSamePath || rd < bestRoadDist - 0.01 || (Math.abs(rd - bestRoadDist) <= 0.01 && euc < bestEucDist)) {
-            opp = other; oppSamePath = true; bestRoadDist = rd; bestEucDist = euc;
-          }
-        } else if (!oppSamePath) {
-          const reachOther = other.boss ? 2.3 : 1.35;
-          if (euc <= reachOther && euc < bestEucDist) {
-            opp = other; bestEucDist = euc;
-          }
-        }
+        if ((other.islandId || 0) !== mIsland) continue;
+        const rd = (m.progress || 0) - (other.progress || 0); // > 0：對方在出生點那一側（迎面而來）
+        if (rd < -0.6) continue; // 已經越過路障、往核心去的怪不追
+        const key = Math.abs(rd);
+        if (key < bestRoad) { bestRoad = key; opp = other; }
       }
-      if (opp) {
+      const holding = mobs.some((o) => o !== m && !o._dead && o.blockedByCharmed === m.id);
+      const faceDir = -1;
+      if (holding) {
+        // 已經擋住怪：原地站穩當牆
+        if (mPoly) placeMob(m, faceDir);
+        if (opp) m.yaw = Math.atan2(opp.x - m.x, opp.z - m.z);
+        charmBarricadePoke(m, opp, sdt);
+      } else if (opp) {
         const dx = opp.x - m.x, dz = opp.z - m.z, dist = Math.hypot(dx, dz) || 0.001;
-        const reach = opp.boss ? 2.3 : 1.35;
-        const deltaP = oppSamePath ? ((opp.progress || 0) - (m.progress || 0)) : 0;
-        const inReach = dist <= reach || (oppSamePath && Math.abs(deltaP) <= 0.15 && dist <= reach + 0.6);
-        if (!inReach && oppSamePath && mPoly) {
-          const dir = deltaP > 0 ? 1 : -1;
+        const reach = opp.boss ? 2.3 : 1.6;
+        const deltaP = (opp.progress || 0) - (m.progress || 0);
+        const inReach = dist <= reach || (Math.abs(deltaP) <= 0.3 && dist <= reach + 0.6);
+        if (!inReach && mPoly) {
+          const dir = deltaP >= 0 ? 1 : -1;
           const step = Math.min(Math.abs(deltaP), m.speed * 1.15 * ccSlowMult(m) * sdt);
           m.progress = Math.max(0, Math.min(mPoly.total, (m.progress || 0) + dir * step));
           placeMob(m, dir);
-        } else if (inReach) {
-          if (mPoly) placeMob(m, deltaP > 0 ? 1 : -1);
-          m.yaw = Math.atan2(dx, dz);
-          m.charmAtkCd = (m.charmAtkCd || 0) - sdt;
-          if (m.charmAtkCd <= 0) {
-            m.charmAtkCd = m.charmRage ? 0.75 / 1.35 : 0.75;
-            const cDmg = Math.max(4, Math.round((m.kind === 'golem' ? 18 : m.kind === 'goblin' ? 11 : 8) * (m.charmedDmgMult || 1)));
-            damageMob(m.charmedBy || 'tower', opp, cDmg, false, 0, 'charm');
-            if (m.charmDrain && m.hp > 0 && !m._dead) m.hp = Math.min(m.maxHp || m.hp, m.hp + Math.max(1, Math.round((m.maxHp || 1) * 0.02)));
-            emitGearFx({ kind: 'charm_hit', from: { x: r2(m.x), y: r2(m.y + 0.9), z: r2(m.z) }, to: { x: r2(opp.x), y: r2(opp.y + 0.9), z: r2(opp.z) } });
-          }
         } else if (mPoly) {
-          placeMob(m, deltaP > 0 ? 1 : -1);
+          placeMob(m, deltaP >= 0 ? 1 : -1);
         }
+        m.yaw = Math.atan2(dx, dz);
+        if (inReach) charmBarricadePoke(m, opp, sdt);
       } else if (mPoly) {
-        if ((m.progress || 0) > 0) {
-          m.progress = Math.max(0, (m.progress || 0) - m.speed * 1.15 * ccSlowMult(m) * sdt);
-        }
+        // 前方沒有來襲的怪：繼續沿路徑往出生點方向前進迎敵
+        if ((m.progress || 0) > 0) m.progress = Math.max(0, (m.progress || 0) - m.speed * 1.15 * ccSlowMult(m) * sdt);
         placeMob(m, -1);
       }
       continue;
@@ -8825,7 +8835,7 @@ setInterval(() => {
     if (!m.flying && !m.boss && !(m.charmedLeft > 0)) {
       let cBlocker = null, cbd = Infinity;
       for (const cm of mobs) {
-        if (cm === m || cm._dead || !(cm.charmedLeft > 0) || !cm.charmedTaunt || cm.flying) continue;
+        if (cm === m || cm._dead || !(cm.charmedLeft > 0) || cm.flying) continue;
         const cd = Math.hypot(cm.x - m.x, cm.z - m.z);
         if (cd < 2.1 && cd < cbd) { cbd = cd; cBlocker = cm; }
       }

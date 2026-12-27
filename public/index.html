@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228e" />
-<link rel="stylesheet" href="/codex.css?v=20261228e" />
+<link rel="stylesheet" href="/style.css?v=20261228f" />
+<link rel="stylesheet" href="/codex.css?v=20261228f" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228e", "/audio.js": "/audio.js?v=20261228e", "/icons.js": "/icons.js?v=20261228e", "/avatar-models.js": "/avatar-models.js?v=20261228e", "/player-outfits.js": "/player-outfits.js?v=20261228e", "/shop-3d.js": "/shop-3d.js?v=20261228e", "/shared/progression.js": "/shared/progression.js?v=20261228e", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228e", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228e", "/profile-ui.js": "/profile-ui.js?v=20261228e", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228e", "/stage-intro.js": "/stage-intro.js?v=20261228e", "/soldier-models.js": "/soldier-models.js?v=20261228e", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228e", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228e", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228e", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228e", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228e" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228f", "/audio.js": "/audio.js?v=20261228f", "/icons.js": "/icons.js?v=20261228f", "/avatar-models.js": "/avatar-models.js?v=20261228f", "/player-outfits.js": "/player-outfits.js?v=20261228f", "/shop-3d.js": "/shop-3d.js?v=20261228f", "/shared/progression.js": "/shared/progression.js?v=20261228f", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228f", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228f", "/profile-ui.js": "/profile-ui.js?v=20261228f", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228f", "/stage-intro.js": "/stage-intro.js?v=20261228f", "/soldier-models.js": "/soldier-models.js?v=20261228f", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228f", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228f", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228f", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228f", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228f", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228f", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228f" } }
 </script>
 </head>
 <body>
@@ -249,7 +249,7 @@
       <button type="button" class="lobbyTab" data-tab="tower_tech">🌲 防禦塔科技樹<span id="towerTechTabBadge" class="ttTabBadge hidden">0</span></button>
       <button type="button" class="lobbyTab" data-tab="skins">🎨 3D 櫥窗商店</button>
       <button type="button" class="lobbyTab" data-tab="shop">🎰 轉蛋與補給</button>
-      <button type="button" class="lobbyTab" data-tab="stages">🗺️ 關卡出征</button>
+      <button type="button" class="lobbyTab" data-tab="stages">🗺️ 限時任務板</button>
       <button type="button" class="lobbyTab" data-tab="mail">📬 郵件<span id="mailTabBadge" class="mailBadge hidden">0</span></button>
     </div>
     <div class="lobbyBody">
@@ -381,8 +381,31 @@
         <p class="small" id="mailHint">管理員發放的獎品會寄到這裡，登入帳號後可永久領取保存。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="stages">
-        <div class="stageMapHint"><span>🗺️ 點選地圖上的浮島，查看玩法介紹與出征</span><span class="stageMapLegend"><i>🟢 可出征</i><i>✓ 已通關</i><i>🔒 未解鎖</i><i>┄ 主線航路（通關後點亮）</i></span><span class="small">任一玩家選擇後，全房會進入 5 秒出征倒數。</span></div>
-        <div id="stageGrid" class="stageMap"></div>
+        <div class="missionBoardBar">
+          <div class="missionBoardTitle">🗺️ 限時關卡任務板 <span class="missionBoardSub">每 25 分鐘全服同步輪換・5 大種族生態圖 ＋ 1 金色雙倍懸賞</span></div>
+          <div class="missionBoardMeta">
+            <span class="missionTimerPill">⏱️ 距離刷新 <b id="missionCountdown">--:--</b></span>
+            <button type="button" id="missionEndlessBtn" class="missionEndlessBtn">🌌 進入無盡模式</button>
+          </div>
+        </div>
+        <div id="missionBoardWrap" class="missionBoardWrap">
+          <div id="missionList" class="missionList"></div>
+          <div id="missionDetailPanel" class="missionDetailPanel">
+            <div class="missionPreviewBox">
+              <div class="missionPreviewHead">
+                <span id="missionPreviewLabel">🗺️ 俯視小地圖預覽</span>
+                <span id="missionRoomSyncHint" class="missionSyncHint"></span>
+              </div>
+              <canvas id="missionPreviewCanvas" width="320" height="220"></canvas>
+              <div class="missionPreviewLegend">
+                <span>🌳 世界樹</span><span>💎 怪物塔</span><span>🟫 最短路徑</span>
+              </div>
+            </div>
+            <div id="missionDetailInfo" class="missionDetailInfo"></div>
+            <button type="button" id="missionLaunchBtn" class="missionLaunchBtn">🚀 帶此陣容出征</button>
+          </div>
+        </div>
+        <div id="stageGrid" class="stageMap hidden"></div>
       </div>
     </div>
     <div id="lobbyPostBar" class="lobbyPostBar hidden">
@@ -777,11 +800,11 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228e"></script>
-<script type="module" src="/mount-models.js?v=20261228e"></script>
-<script type="module" src="/crop-models.js?v=20261228e"></script>
-<script src="/sfx-synth.js?v=20261228e"></script>
-<script type="module" src="/game.js?v=20261228e"></script>
-<script type="module" src="/codex.js?v=20261228e"></script>
+<script type="module" src="/tower-branch-models.js?v=20261228f"></script>
+<script type="module" src="/mount-models.js?v=20261228f"></script>
+<script type="module" src="/crop-models.js?v=20261228f"></script>
+<script src="/sfx-synth.js?v=20261228f"></script>
+<script type="module" src="/game.js?v=20261228f"></script>
+<script type="module" src="/codex.js?v=20261228f"></script>
 </body>
 </html>

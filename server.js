@@ -21,7 +21,10 @@ import {
   TOWER_GEAR_MAX_BAG, TOWER_GEAR_SLOTS, TOWER_GEAR_MAX_LEVEL, GEAR_RARITIES, GEAR_TEMPLATES, TOWER_EXCLUSIVE_TEMPLATES,
   gearUpgradeCost, gearDismantleValue, makeTowerGear, makeStarterTowerGear, rollTowerGear,
   normalizeTowerGearBag, normalizeTowerGearEquipped, findGearEquippedTower, getEquippedGearsForTower, computeTowerCombatStats,
-  STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN, normalizeClearedStages, stageUnlocked, nextStageOf,
+  STAGES, STAGE_IDS, LAUNCH_COUNTDOWN, RESULT_AUTO_RETURN,
+  RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
+  isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
+  pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, generateMissionBoard, normalizeClearedStages, stageUnlocked, nextStageOf,
   normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, chestTenCost, rollChestTen, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
   GEAR_TEMPLATE_IDS, EXCLUSIVE_GEAR_IDS, TOWER_EXCLUSIVE_GEARS, isGearAllowedOnTower, GEAR_RARITY_IDS,
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
@@ -78,6 +81,8 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
+  '/shared/racial-mobs.js': ['shared/racial-mobs.js', 'text/javascript; charset=utf-8'],
+  '/racial-mobs-3d.js': ['public/racial-mobs-3d.js', 'text/javascript; charset=utf-8'],
   '/tower-branch-models.js': ['public/tower-branch-models.js', 'text/javascript; charset=utf-8'],
   '/voxel-turrets.js': ['public/voxel-turrets.js', 'text/javascript; charset=utf-8'],
   '/voxel-vfx.js': ['public/voxel-vfx.js', 'text/javascript; charset=utf-8'],
@@ -176,7 +181,7 @@ function createInitialGame() {
     floorQuota: FLOOR_START_QUOTA, floorQuotaMax: FLOOR_MAX_QUOTA,
     endlessWave: 0, nextWaveIn: 0, endlessBossKillCount: 0,
     gameSpeed: 1,
-    phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '',
+    phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '', selectedMissionId: null, activeMission: null, selectedMissionId: null, activeMission: null,
     landmarkSeed: 0,
     result: null, resultLeft: 0, retreatVotes: new Set(),
     seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
@@ -320,7 +325,7 @@ function initWorld() {
   game.gameSpeed = 1;
   killCounter = 0; // reset
   // 開機 / 重開一律回到主城安全島：怪物島尚未升起
-  game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = '';
+  game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.activeMission = null;
   game.landmarkSeed = 0;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
   game.seedStartAt = 0; game.seedStartPending = false; // 20261223x 種下種子 3 秒自動開戰
@@ -680,6 +685,10 @@ function publicMob(m) {
   if (Array.isArray(m.timeBombs) && m.timeBombs.length) o.bombs = m.timeBombs.length;
   if (m.attackingPlayer) o.attacking = true;
   if (m.flying) o.flying = true;
+  if (m.race) o.race = m.race;
+  if (m.swoopCycle) o.altitudeState = m.altitudeState || 'high';
+  if ((m.burrowedLeft || 0) > 0) o.burrowed = true;
+  if (m.rageActive) o.rage = true;
   if (m.faction) { o.faction = m.faction; if (m.hasteLeft > 0) o.hasted = true; if (m.rageActive) o.rage = true; if (m.dashLeft > 0) o.dash = true; }
   if (Array.isArray(m.affixes) && m.affixes.length) o.affixes = m.affixes;
   return o;
@@ -1560,6 +1569,11 @@ for (const [nk, nt] of Object.entries(NEW_MOB_TYPES)) {
   MOB_TYPES[nk] = { hp: nt.hp, speed: nt.speed, gold: nt.gold, coreDmg: nt.coreDmg, armor: nt.armor || 0, shieldPct: nt.shieldPct || 0, burnImmune: !!nt.burnImmune, faction: nt.faction, curseImmune: !!nt.curseImmune, slowImmune: !!nt.slowImmune };
 }
 
+// 五大種族 25 隻純方塊怪物註冊（正式上場主力）
+for (const [rk, rt] of Object.entries(RACIAL_MOBS)) {
+  MOB_TYPES[rk] = { ...rt };
+}
+
 // ---------- ☁️🔥 怪物塔類型（每局開局隨機抽出） ----------
 game.spawnerKinds = ['void', 'void', 'void', 'void'];
 let forcedSpawnerKinds = null; // 除錯用：強制指定
@@ -1591,6 +1605,7 @@ function spawnerKindsInfo() {
   return { spawnerKinds: [...(game.spawnerKinds || ['void', 'void', 'void', 'void'])], activeSpawnerKinds: list };
 }
 function lineageForIsland(islandId, kind, wave) {
+  if (isRacialMobKind(kind)) return kind;
   const sk = spawnerKindOf(islandId);
   if (sk !== 'sky' && sk !== 'magma') return kind;
   if (NEW_MOB_TYPES[kind]) return kind; // 已是新怪（分裂、召喚）
@@ -1708,6 +1723,147 @@ function tickNewMobs(sdt) {
   }
 }
 
+function racialMobSpeedMult(m) {
+  if (!m || !m.race) return 1;
+  let mult = 1;
+  if (m.hasteLeft > 0) mult *= 1.25;
+  if (m.rageActive) mult *= m.boss ? 1.35 : 1.45;
+  if ((m.burrowedLeft || 0) > 0) mult *= 1.55;
+  if (m.kind === 'sky_glider' && m.altitudeState === 'low') mult *= 1.18;
+  return mult;
+}
+
+function canTowerHitMob(t, st, m) {
+  if (!m || m._dead) return false;
+  if ((m.burrowedLeft || 0) > 0) return false; // 潛地中不可鎖定
+  if (m.swoopCycle && m.altitudeState === 'high') {
+    // ☁️ 天空族高空巡航：僅天空砲、狙擊雷射、磁暴雷電、地刺B彈射毒刺、或機槍對空分支可鎖定
+    if (!t) return false;
+    if (t.type === 'sky_cannon' || t.type === 'sniper' || t.type === 'tesla') return true;
+    const br = (st && st.branch) || t.branch || '';
+    if (t.type === 'spikes' && br === 'b') return true;
+    if (t.type === 'mg' && (br === 'a' || br === 'c')) return true;
+    return false;
+  }
+  return true;
+}
+
+function tickRacialMobs(sdt) {
+  for (const t of towers) {
+    if ((t.jammedLeft || 0) > 0) t.jammedLeft = Math.max(0, t.jammedLeft - sdt);
+  }
+  const list = mobs.filter((m) => m.race && !m._dead);
+  if (!list.length) return;
+  for (const m of list) {
+    if (m.hasteLeft > 0) m.hasteLeft = Math.max(0, m.hasteLeft - sdt);
+    if ((m.burrowedLeft || 0) > 0) m.burrowedLeft = Math.max(0, m.burrowedLeft - sdt);
+    m.racialCd = (m.racialCd || 0) - sdt;
+    const silenced = (m.silenceLeft || 0) > 0;
+
+    // ☁️ 天空族高低俯衝飛行循環（即使沉默仍維持自然飛行高度循環）
+    if (m.swoopCycle) {
+      m.swoopTimer = (m.swoopTimer || 0) - sdt;
+      if (m.swoopTimer <= 0) {
+        m.altitudeState = m.altitudeState === 'high' ? 'low' : 'high';
+        m.swoopTimer = m.altitudeState === 'high' ? (m.highDur || 4.0) : (m.lowDur || 3.2);
+      }
+      const targetY = m.altitudeState === 'high' ? (m.highY || 5.0) : (m.lowY || 2.6);
+      m.y += (targetY - m.y) * Math.min(1, sdt * 6.0);
+    }
+
+    // 🔥 魔族技能
+    if (m.kind === 'demon_rusher') {
+      m.rageActive = !silenced && m.hp < m.maxHp * 0.4;
+    } else if (m.kind === 'demon_boss') {
+      m.rageActive = !silenced && m.hp < m.maxHp * 0.5;
+      if (!silenced && m.racialCd <= 0) {
+        m.racialCd = 6.5;
+        for (const t of towers) {
+          if (Math.hypot(t.x - m.x, t.z - m.z) <= 4.5 * TILE_SIZE) t.jammedLeft = Math.max(t.jammedLeft || 0, 2.5);
+        }
+        bossSkillEvent(m, 'demon_scorch', { radius: 4.5 });
+      }
+    }
+    // 🪲 蟲族技能
+    else if (m.kind === 'insect_burrower' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 6.5;
+      m.burrowedLeft = 1.8;
+      broadcast({ type: 'spawner_fx', fx: 'burrow', mobId: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
+    } else if (m.kind === 'insect_boss' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 7.5;
+      m.burrowedLeft = 1.4;
+      for (const lo of [-0.6, 0, 0.6]) {
+        const c = spawnChildMob('insect_larva', m, lo);
+        if (c) { c.fromSplit = true; c.speed *= 1.18; }
+      }
+      bossSkillEvent(m, 'insect_hatch', { count: 3 });
+    }
+    // 🐉 龍族技能
+    else if (m.kind === 'dragon_shaman' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 5.5;
+      for (const a of list) {
+        if (a.race === 'dragon' && Math.hypot(a.x - m.x, a.z - m.z) <= 5.0 * TILE_SIZE) {
+          a.hasteLeft = Math.max(a.hasteLeft || 0, 3.5);
+        }
+      }
+      broadcast({ type: 'spawner_fx', fx: 'dragon_buff', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) });
+    } else if (m.kind === 'dragon_boss' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 7.5;
+      for (const t of towers) {
+        if (Math.hypot(t.x - m.x, t.z - m.z) <= 5.5 * TILE_SIZE) t.stunLeft = Math.max(t.stunLeft || 0, 1.8);
+      }
+      bossSkillEvent(m, 'dragon_roar', { radius: 5.5, stun: 1.8 });
+    }
+    // 👽 外星族技能（護盾絕不自動恢復！）
+    else if (m.kind === 'alien_blinker' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 5.5;
+      const poly = game.islandPolys[m.islandId || 0] || game.poly;
+      const maxProg = poly ? Math.max(0, poly.total - 1.5) : (m.progress || 0);
+      m.progress = Math.min(maxProg, (m.progress || 0) + 2.6);
+      placeMob(m);
+      broadcast({ type: 'spawner_fx', fx: 'blink', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.8), z: r2(m.z) });
+    } else if (m.kind === 'alien_jammer' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 4.5;
+      let nearest = null, bestD = 3.5 * TILE_SIZE;
+      for (const t of towers) {
+        const d = Math.hypot(t.x - m.x, t.z - m.z);
+        if (d <= bestD) { bestD = d; nearest = t; }
+      }
+      if (nearest) {
+        nearest.jammedLeft = Math.max(nearest.jammedLeft || 0, 2.8);
+        broadcast({ type: 'spawner_fx', fx: 'jam', mobId: m.id, x: r2(nearest.x), y: r2(nearest.y + 1.2), z: r2(nearest.z) });
+      }
+    } else if (m.kind === 'alien_boss' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 7.0;
+      const poly = game.islandPolys[m.islandId || 0] || game.poly;
+      const maxProg = poly ? Math.max(0, poly.total - 1.5) : 0;
+      for (const a of list) {
+        if (a !== m && a.race === 'alien' && Math.hypot(a.x - m.x, a.z - m.z) <= 5.0 * TILE_SIZE) {
+          a.progress = Math.min(maxProg, (a.progress || 0) + 2.0);
+          placeMob(a);
+        }
+      }
+      let nearest = null, bestD = 6.0 * TILE_SIZE;
+      for (const t of towers) {
+        const d = Math.hypot(t.x - m.x, t.z - m.z);
+        if (d <= bestD) { bestD = d; nearest = t; }
+      }
+      if (nearest) nearest.jammedLeft = Math.max(nearest.jammedLeft || 0, 3.0);
+      bossSkillEvent(m, 'alien_warp', { jammedTowerId: nearest ? nearest.id : null });
+    }
+    // ☁️ 天空族技能
+    else if (m.kind === 'sky_tempest' && !silenced && m.racialCd <= 0) {
+      m.racialCd = 5.0;
+      for (const a of list) {
+        if (a.race === 'sky' && Math.hypot(a.x - m.x, a.z - m.z) <= 5.5 * TILE_SIZE) {
+          a.hasteLeft = Math.max(a.hasteLeft || 0, 3.0);
+        }
+      }
+      broadcast({ type: 'spawner_fx', fx: 'sky_tailwind', mobId: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
+    }
+  }
+}
+
 function spawnMob(kind, wave, opts = null) {
   if (!(opts && opts.noLineage) && kind !== 'golden_slime') {
     const iid = pickSpawnIslandId(opts);
@@ -1722,10 +1878,11 @@ function spawnMob(kind, wave, opts = null) {
   const isElite = kind !== 'golden_slime' && !(opts && opts.noElite) && Math.random() < (prof.eliteChance || 0);
   const eliteHpMult = isElite ? 1.55 : 1;
   const eliteSpdMult = isElite ? 1.06 : 1;
-  const hp = Math.max(1, Math.round(t.hp * hpScale * prof.hpMult * eliteHpMult));
+  const mAffix = game.activeMission && game.activeMission.affix ? game.activeMission.affix : null;
+  const hp = Math.max(1, Math.round(t.hp * hpScale * prof.hpMult * eliteHpMult * (mAffix ? (mAffix.hpMult || 1) : 1)));
   const frostMult = 1 - Math.min(0.28, game.frostDomainSlow || 0);
-  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * prof.speedMult * eliteSpdMult * frostMult * (opts && opts.speedMult ? opts.speedMult : 1);
-  const mobArmor = Math.min(0.45, +(((t.armor || 0) + (prof.armorBonus || 0) + (isElite ? 0.04 : 0)).toFixed(3)));
+  const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * prof.speedMult * eliteSpdMult * frostMult * (mAffix ? (mAffix.speedMult || 1) : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
+  const mobArmor = Math.min(0.50, +(((t.armor || 0) + (prof.armorBonus || 0) + (mAffix ? (mAffix.armorBonus || 0) : 0) + (isElite ? 0.04 : 0)).toFixed(3)));
   const lane = ((nextMobId % 3) - 1) * 0.55;
   const islandId = pickSpawnIslandId(opts);
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
@@ -1742,6 +1899,23 @@ function spawnMob(kind, wave, opts = null) {
   if (opts && Number.isFinite(opts.progress)) { m.progress = Math.max(0, opts.progress); if (!flying) placeMob(m); }
   if (opts && Number.isFinite(opts.laneOffset)) { m.lane = opts.laneOffset; if (!flying) placeMob(m); }
   if (t.faction) initNewMobState(m);
+  if (t.race) {
+    m.race = t.race;
+    m.racialCd = 2.0 + Math.random() * 2.0;
+    m.hasteLeft = 0;
+    m.burrowedLeft = 0;
+    m.rageActive = false;
+    if (t.swoopCycle) {
+      m.swoopCycle = true;
+      m.altitudeState = 'high';
+      m.highDur = t.highDur || 4.0;
+      m.lowDur = t.lowDur || 3.2;
+      m.highY = t.highY || 5.0;
+      m.lowY = t.lowY || 2.6;
+      m.swoopTimer = m.highDur * (0.6 + Math.random() * 0.4);
+      m.y = m.highY;
+    }
+  }
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
 }
@@ -1776,15 +1950,21 @@ function spawnBoss(w, kindOverride, opts = null) {
   const effectiveWave = opts && Number.isFinite(opts.hpWave) ? opts.hpWave : w;
   const hpTier = opts && Number.isFinite(opts.hpTier) ? opts.hpTier : tier; // 只影響血量，不改變 Boss 階級與速度
   const hp = Math.max(100, Math.round(bossHpFor(effectiveWave, hpTier) * hpMult));
-  const speed = (isNewBossKind(kind) ? NEW_MOB_TYPES[kind].speed : kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult;
-  const bossArmor = Math.min(0.40, +((profB.armorBonus || 0).toFixed(3)));
+  const mAffixB = game.activeMission && game.activeMission.affix ? game.activeMission.affix : null;
+  if (isRacialBossKind(kindOverride)) kind = kindOverride;
+  else if (sdB && sdB.bossKind && isRacialBossKind(sdB.bossKind)) kind = sdB.bossKind;
+  const rBossDef = isRacialBossKind(kind) ? RACIAL_MOBS[kind] : null;
+  const speed = (rBossDef ? rBossDef.speed : isNewBossKind(kind) ? NEW_MOB_TYPES[kind].speed : kind === 'boss_void' ? 1.15 : kind === 'boss_frost' ? 1.0 : 0.95) * Math.min(1.3, 1 + (tier - 1) * 0.08) * spdMult * (mAffixB ? (mAffixB.speedMult || 1) : 1);
+  const bossArmor = Math.min(0.45, +(((rBossDef ? (rBossDef.armor || 0) : 0) + (profB.armorBonus || 0) + (mAffixB ? (mAffixB.armorBonus || 0) : 0)).toFixed(3)));
+  const finalHp = Math.max(100, Math.round(hp * (mAffixB ? (mAffixB.hpMult || 1) : 1)));
   game.waveHadBoss = true;
   const ids = connectedIslandIds();
   const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
   const islandId = ids.length ? ids[(Math.max(0, Math.floor(w / 10 - 1)) + islandOffset) % ids.length] : 0;
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
-  // ☁️🔥 天空／熔岩怪物塔的 Boss 波改出該塔專屬 Boss（除錯直接指定原版 Boss 時除外）
-  {
+  if (rBossDef) {
+    def = { name: rBossDef.name };
+  } else {
     const skB = spawnerKindOf(islandId);
     if (isNewBossKind(kindOverride)) kind = kindOverride;
     else if (!(opts && opts.noLineage) && skB === 'sky') kind = 'sky_boss_sovereign';
@@ -1793,12 +1973,26 @@ function spawnBoss(w, kindOverride, opts = null) {
   }
   const finalBoss = !!(sdB && isStageRun() && w >= sdB.waves);
   const affixTag = affixes.length ? '【' + affixes.map((a) => BOSS_AFFIXES[a].icon + BOSS_AFFIXES[a].name).join('・') + '】' : '';
-  const bossName = affixTag + (finalBoss ? sdB.bossName : def.name);
+  const bossName = affixTag + (finalBoss && sdB && sdB.bossName ? sdB.bossName : def.name);
   const lane = opts && Number.isFinite(opts.laneOffset) ? opts.laneOffset : 0;
   const progress = opts && Number.isFinite(opts.progressOffset) ? opts.progressOffset : 0;
-  const m = { id: nextMobId++, kind, faction: isNewBossKind(kind) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, progress, lane, x: isl.pos.x, y: FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp, maxHp: hp, armor: bossArmor, dmgMult: profB.dmgMult || 1, slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
-    shield: 0, shieldMax: 0, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0 };
-  placeMob(m);
+  const bFlying = !!(rBossDef && rBossDef.flying);
+  const bAirPoly = bFlying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
+  const bAirDist = bFlying ? Math.max(1, bAirPoly ? bAirPoly.total : Math.hypot(CORE_POS.x - isl.pos.x, CORE_POS.z - isl.pos.z)) : 0;
+  const bShieldMax = (rBossDef && rBossDef.shieldPct) ? Math.round(finalHp * rBossDef.shieldPct) : 0;
+  const m = { id: nextMobId++, kind, race: rBossDef ? rBossDef.race : undefined, faction: (!rBossDef && isNewBossKind(kind)) ? NEW_MOB_TYPES[kind].faction : undefined, islandId, boss: true, bossName, finalBoss, tier, affixes, flying: bFlying, airPoly: bAirPoly, airDist: bAirDist, airStartX: isl.pos.x, airStartZ: isl.pos.z, progress, lane, x: isl.pos.x, y: bFlying ? (rBossDef.highY || 5.4) : FLOOR_Y, z: isl.pos.z, yaw: -Math.PI / 2, hp: finalHp, maxHp: finalHp, armor: bossArmor, dmgMult: profB.dmgMult || 1, slowResist: (rBossDef && rBossDef.slowResist) || 0, burnImmune: !!(rBossDef && rBossDef.burnImmune), slowLeft: 0, freezeLeft: 0, wave: w, gold: 0, coreDmg: BOSS_CORE_DMG, speed, hitCd: 0,
+    shield: bShieldMax, shieldMax: bShieldMax, shieldUsed: false, skillCd: kind === 'boss_lava' ? 4 : kind === 'boss_void' ? 4 : 0, racialCd: 3.5 };
+  if (!bFlying) placeMob(m);
+  if (rBossDef && rBossDef.swoopCycle) {
+    m.swoopCycle = true;
+    m.altitudeState = 'high';
+    m.highDur = rBossDef.highDur || 4.5;
+    m.lowDur = rBossDef.lowDur || 4.5;
+    m.highY = rBossDef.highY || 5.4;
+    m.lowY = rBossDef.lowY || 2.75;
+    m.swoopTimer = m.highDur;
+    m.lowVulnerableMult = rBossDef.lowVulnerableMult || 1.25;
+  }
   if (m.faction) initNewMobState(m);
   mobs.push(m);
   broadcast({ type: 'mob_spawn', mob: publicMob(m) });
@@ -1896,12 +2090,31 @@ function bossDeathRewards(m, by = null) {
   } else if (stBD && stBD.bossRush && stBD.bossRushDiamonds) {
     bossDiamonds = stBD.bossRushDiamonds;
   }
+  const dropMult = (game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1;
+  const raceDef = m.race ? MONSTER_RACES[m.race] : null;
+  const racialCoreDrops = {};
+  const cosmeticDrops = [];
   for (const p of players.values()) {
     if (bossDiamonds > 0) p.diamonds = (p.diamonds || 0) + bossDiamonds;
+    p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + 5 * dropMult;
+    if (raceDef) {
+      p.magicCores = normalizeMagicCores(p.magicCores);
+      p.materials = normalizeMaterials(p.materials);
+      p.ownedTowerCosmetics = normalizeOwnedCosmetics(p.ownedTowerCosmetics);
+      const coreGain = 1 * dropMult;
+      p.magicCores[raceDef.coreKey] = (p.magicCores[raceDef.coreKey] || 0) + coreGain;
+      racialCoreDrops[raceDef.coreKey] = coreGain;
+      p.materials.lord_essence = (p.materials.lord_essence || 0) + 1 * dropMult;
+      const cosChance = Math.min(0.60, 0.15 * dropMult);
+      if (raceDef.bossCosmetic && Math.random() < cosChance) {
+        p.ownedTowerCosmetics[raceDef.bossCosmetic] = (p.ownedTowerCosmetics[raceDef.bossCosmetic] || 0) + 1;
+        cosmeticDrops.push({ playerId: p.id, cosmetic: raceDef.bossCosmetic });
+      }
+    }
     scheduleSave(p);
-    if (bossDiamonds > 0) send(p.ws, metaPayload(p));
+    send(p.ws, metaPayload(p));
   }
-  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, name: m.bossName, wave: m.wave, gold: 0, diamonds: bossDiamonds, bossKillIndex, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
+  broadcast({ type: 'boss_defeated', bossId: m.id, kind: m.kind, race: m.race || null, name: m.bossName, wave: m.wave, gold: 0, diamonds: bossDiamonds, bossKillIndex, dropMult, racialCoreDrops, cosmeticDrops, drops, x: r2(m.x), y: r2(m.y), z: r2(m.z) });
 }
 
 function endlessExtraBossCount(w) {
@@ -1923,10 +2136,16 @@ function endlessQueue(w) {
   // 放緩成長：第 1 波 12 隻、第 5 波 20、第 10 波 30，第 18 波起封頂 45
   const n = Math.min(MAX_WAVE_MOBS, 10 + w * 2);
   const biome = stQ ? stQ.biome : 'endless';
-  // 無盡模式每 5 波輪替地區主題（平原 → 冰原 → 地獄 → 綜合虛空）
-  const region = biome === 'endless'
-    ? (w <= 3 ? 'plains' : ['plains', 'tundra', 'hell', 'mixed'][Math.floor((w - 1) / 5) % 4])
-    : biome;
+  // 五大種族生態主題地圖與無盡模式全面改用 25 隻五大種族純方塊怪（舊怪封存不上場）
+  const affixId = game.activeMission && game.activeMission.affix ? game.activeMission.affix.id : null;
+  if (stQ && stQ.raceId) {
+    return capWaveList(buildRacialWaveQueue(stQ.raceId, w, n, affixId));
+  }
+  if (biome === 'endless') {
+    const endlessRace = RACE_ORDER[Math.floor((Math.max(1, w) - 1) / 5) % RACE_ORDER.length];
+    return capWaveList(buildRacialWaveQueue(endlessRace, w, n, affixId));
+  }
+  const region = biome;
   const list = [];
   for (let i = 0; i < n; i++) {
     if (stQ && stQ.hasFlyingMobs) {
@@ -2563,7 +2782,7 @@ function markDisplaced(m, nowMs = Date.now()) { m.kbImmuneUntil = nowMs + (m.bos
 function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
   // 🪽 雲翼滑翔兵：受到傷害時有機率滑翔閃避
-  if (m.kind === 'sky_glider' && !((m.silenceLeft || 0) > 0) && !trueDmg && (m.dodgeCd || 0) <= 0 && Math.random() < 0.35) {
+  if (m.kind === 'sky_glider' && m.faction === 'sky' && !((m.silenceLeft || 0) > 0) && !trueDmg && (m.dodgeCd || 0) <= 0 && Math.random() < 0.35) {
     m.dodgeCd = 2.2; m.dashLeft = Math.max(m.dashLeft || 0, 1.0);
     emitHit({ mobId: m.id, by, dmg: 0, crit: false, hp: m.hp, fx: 'dodge', x: r2(m.x), y: r2(m.y + 1.6), z: r2(m.z) });
     broadcast({ type: 'spawner_fx', fx: 'dodge', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.0), z: r2(m.z) });
@@ -2585,6 +2804,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if ((m.shieldVulnLeft || 0) > 0 && (m.shieldVulnMult || 0) > 0) dmg = dmg * (1 + m.shieldVulnMult);
   if ((m.aceShockVulnLeft || 0) > 0) dmg = dmg * 1.15;
   if ((m.aceArmorVulnLeft || 0) > 0) dmg = dmg * 1.15;
+  if (m.kind === 'sky_boss' && m.altitudeState === 'low') dmg = dmg * (m.lowVulnerableMult || 1.25);
   if ((m.charmedLeft || 0) > 0 && m.aceCharmShield) dmg = dmg * 0.60;
   // 🌙 暗影墓園：走進提燈照明光圈的怪物受到的傷害 +25%
   if (game.lanterns.length && inLanternLight(m.x, m.z)) dmg = dmg * (1 + LANTERN_VULN);
@@ -3222,6 +3442,19 @@ function killMob(m, by) {
   m.incomingDmg = 0;
   if (m.kind === 'magma_bomber') broadcast({ type: 'spawner_fx', fx: 'explode', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
   if (m.kind === 'magma_slime' && !((m.silenceLeft || 0) > 0)) splitMagmaSlime(m); // 沉默中死亡不分裂
+  if (m.kind === 'demon_bomber' && !((m.silenceLeft || 0) > 0)) {
+    for (const tw of towers) {
+      if (Math.hypot(tw.x - m.x, tw.z - m.z) <= 3.5 * TILE_SIZE) tw.jammedLeft = Math.max(tw.jammedLeft || 0, 2.2);
+    }
+    broadcast({ type: 'spawner_fx', fx: 'demon_bomb', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
+  }
+  if (m.kind === 'insect_splitter' && !((m.silenceLeft || 0) > 0) && !m.fromSplit) {
+    broadcast({ type: 'spawner_fx', fx: 'split', mobId: m.id, x: r2(m.x), y: r2(m.y + 0.5), z: r2(m.z) });
+    for (const lo of [-0.55, 0.55]) {
+      const c = spawnChildMob('insect_larva', m, lo);
+      if (c) { c.fromSplit = true; c.speed *= 1.2; }
+    }
+  }
   const i = mobs.indexOf(m);
   if (i >= 0) mobs.splice(i, 1);
   const killer = typeof by === 'number' ? players.get(by) : null;
@@ -4995,7 +5228,7 @@ function towerTick(dt, now) {
     const by = 'tower:' + t.id;
 
     if (t.type === 'spikes') {
-      t.cd -= (t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt) * overclockFactor(t) * mapHasteFactor(t);
+      t.cd -= (t.frosted ? dt * (1 - FROST_TOWER_SLOW) : dt) * ((t.jammedLeft || 0) > 0 ? 0.65 : 1) * overclockFactor(t) * mapHasteFactor(t);
       if (t.cd > 0) continue;
       const inRange = mobs.filter((m) => !(m.charmedLeft > 0) && !m.flying && Math.hypot(m.x - t.x, m.z - t.z) <= st.range);
       if (inRange.length >= 2 && hasTr(st, 'spike_shock')) {
@@ -5141,6 +5374,7 @@ function towerTick(dt, now) {
     let fbTarget = null, fbD = Infinity, fbScore = -Infinity; // Overkill 回退：射程內全部已被預訂打死時用原本目標
     for (const m of mobs) {
       if (m.charmedLeft > 0) continue;
+      if (!canTowerHitMob(t, st, m)) continue;
       if (checkPillarLos && isBlockedByPillar(t.x, t.z, m.x, m.z, game.pillars)) continue;
       // 💜 魅惑免疫中的普通怪不會被迷惑塔選為目標（避免浪費射擊）；Boss 不受影響
       if (t.type === 'charm' && !m.boss && (m.charmImmuneLeft || 0) > 0) continue;
@@ -7635,7 +7869,7 @@ function stageCardsFor(p) {
     return { id, unlocked: stageUnlocked(id, cleared), cleared: cleared.includes(id), requires: st.requires };
   });
 }
-function sendStageCards(p) { send(p.ws, { type: 'stage_cards', cards: stageCardsFor(p), clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) }); }
+function sendStageCards(p) { send(p.ws, { type: 'stage_cards', cards: stageCardsFor(p), clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs) }); sendMissionBoard(p); }
 
 // 發一件防禦塔裝備進帳號倉庫（達到裝備庫上限時自動分解換鑽）
 function grantGear(p, gear) {
@@ -7761,6 +7995,39 @@ function returnToHub(reason = '') {
   broadcastClassState();
 }
 
+function currentMissionBoard() {
+  return generateMissionBoard(Date.now());
+}
+function sendMissionBoard(p) {
+  const board = currentMissionBoard();
+  const isHost = !activeRoom || !activeRoom.hostAccountKey || p.accountKey === activeRoom.hostAccountKey || players.size <= 1;
+  send(p.ws, { type: 'mission_board', board, selectedMissionId: game.selectedMissionId || (board.missions[0] && board.missions[0].id) || null, isHost });
+}
+function selectMission(p, msg) {
+  const board = currentMissionBoard();
+  const mid = String(msg.missionId || '');
+  const mission = board.missions.find((m) => m.id === mid);
+  if (!mission) return send(p.ws, { type: 'stage_rejected', reason: '此限時懸賞已刷新，請重新選擇' });
+  if (activeRoom && activeRoom.hostAccountKey && players.size > 1 && p.accountKey !== activeRoom.hostAccountKey) {
+    return send(p.ws, { type: 'stage_rejected', reason: '多人房僅限房主選擇懸賞關卡' });
+  }
+  game.selectedMissionId = mission.id;
+  broadcast({ type: 'mission_selected', missionId: mission.id, mission, by: p.id, byName: p.name });
+}
+function launchMission(p, msg) {
+  const board = currentMissionBoard();
+  const mid = String(msg.missionId || game.selectedMissionId || '');
+  const mission = board.missions.find((m) => m.id === mid);
+  if (!mission) return send(p.ws, { type: 'stage_rejected', reason: '此限時懸賞已刷新，請重新選擇' });
+  if (activeRoom && activeRoom.hostAccountKey && players.size > 1 && p.accountKey !== activeRoom.hostAccountKey) {
+    return send(p.ws, { type: 'stage_rejected', reason: '多人房僅限房主發起出征' });
+  }
+  game.selectedMissionId = mission.id;
+  game.activeMission = mission;
+  broadcast({ type: 'mission_selected', missionId: mission.id, mission, by: p.id, byName: p.name });
+  selectStage(p, { stage: mission.biomeId });
+}
+
 function selectStage(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'stage_rejected', reason });
   const id = String(msg.stage || '');
@@ -7806,7 +8073,13 @@ function beginStageCombat() {
   game.landmarkSeed = carryLandmarkSeed || nextLandmarkSeed();
   game.launchStage = null; game.launchLeft = 0;
   game.unlockedIslands = 1;
-  randomizeMonsterCrystals(st); // 🎲 先隨機決定本局怪物水晶位置
+  if (game.activeMission && game.activeMission.preview && Array.isArray(game.activeMission.preview.spawnTowers) && game.activeMission.preview.spawnTowers.length) {
+    const st0 = game.activeMission.preview.spawnTowers[0];
+    setMonsterIslandPositions([{ id: 0, gx: st0.gx, gz: st0.gz }]);
+    game.monsterIslandsSnapshot = MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz }));
+  } else {
+    randomizeMonsterCrystals(st); // 🎲 先隨機決定本局怪物水晶位置
+  }
   rollSpawnerKinds(st); // ☁️🔥 每局隨機抽出各怪物島的怪物塔類型
   game.monsterTiles = monsterTilesForCount(1);
   game.difficulty = 'endless'; // 關卡沿用無盡模式的波次系統（自動倒數進下一波）
@@ -7995,14 +8268,15 @@ function harvestCrop(p, auto = false, remote = false) {
     if (!game.defeatHarvest) {
       p.magicCores = normalizeMagicCores(p.magicCores);
       p.materials = normalizeMaterials(p.materials);
-      const numCores = stageIdx >= 3 ? 2 : 1;
+      const gMult = (game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1;
+      const numCores = (stageIdx >= 3 ? 2 : 1) * gMult;
       for (let ci = 0; ci < numCores; ci++) {
-        const ck = pickStageMagicCore(game.stage || 'plains');
+        const ck = pickStageMagicCore(game.stage || 'lava_rift');
         p.magicCores[ck] = (p.magicCores[ck] || 0) + 1;
         coreDrops[ck] = (coreDrops[ck] || 0) + 1;
       }
-      const dewGain = 2 + Math.min(2, Math.floor(stageIdx / 2));
-      const dustGain = 1 + (stageIdx >= 3 ? 1 : 0);
+      const dewGain = (2 + Math.min(2, Math.floor(stageIdx / 2))) * gMult;
+      const dustGain = (1 + (stageIdx >= 3 ? 1 : 0)) * gMult;
       p.materials.tree_dew = (p.materials.tree_dew || 0) + dewGain;
       p.materials.refine_dust = (p.materials.refine_dust || 0) + dustGain;
       matDrops.tree_dew = dewGain;
@@ -8688,6 +8962,11 @@ const server = http.createServer(async (req, res) => {
   if (url === '/api/health') {
     const h = await db.dbHealth();
     return json(res, 200, { ok: true, db: h.mode, dbOk: h.ok, players: players.size });
+  }
+  if (url === '/api/mission-board') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(currentMissionBoard()));
+    return;
   }
   if (url === '/api/status') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -9451,7 +9730,10 @@ wss.on('connection', (ws, req) => {
       return;
     }
     if (msg.type === 'restart') { const t = Date.now(); if (t - lastRestartAt >= 1000) { lastRestartAt = t; returnToHub('restart'); } return; }
-  if (msg.type === 'select_stage') { selectStage(me, msg); return; }
+  if (msg.type === 'select_stage') { game.activeMission = null; selectStage(me, msg); return; }
+  if (msg.type === 'get_mission_board') { sendMissionBoard(me); return; }
+  if (msg.type === 'select_mission') { selectMission(me, msg); return; }
+  if (msg.type === 'launch_mission') { launchMission(me, msg); return; }
   if (msg.type === 'ping_marker') { handlePingMarker(me, msg); return; }
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
@@ -9767,6 +10049,7 @@ function runRoomTick() {
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   tickNewMobs(sdt);
+  tickRacialMobs(sdt);
   for (const m of [...mobs]) {
     if (m._dead) continue;
     // 💜 被迷惑塔魅惑的敵人：地面怪嚴格沿關卡道路 waypoints 移動迎戰，不偏離路面或飄到海上
@@ -9915,17 +10198,18 @@ function runRoomTick() {
         }
       } else placeMob(m, -1);
     } else if (!m.blockedBySoldier && !m.blockedByPlayer && !m.blockedByCharmed && slow > 0) {
-      m.progress += m.speed * slow * frenzyMult * sdt;
+      m.progress += m.speed * slow * frenzyMult * racialMobSpeedMult(m) * sdt;
       if (m.flying) {
         const ap = m.airPoly || game.airPolys[m.islandId || 0];
+        const flyY = m.swoopCycle ? m.y : FLYING_MOB_Y;
         if (ap) {
           const pt = sampleAirPoly(ap, m.progress);
-          m.x = pt.x; m.z = pt.z; m.y = FLYING_MOB_Y; m.yaw = pt.yaw;
+          m.x = pt.x; m.z = pt.z; m.y = flyY; m.yaw = pt.yaw;
         } else {
           const ratio = Math.min(1, m.progress / Math.max(1, m.airDist));
           m.x = m.airStartX + (CORE_POS.x - m.airStartX) * ratio;
           m.z = m.airStartZ + (CORE_POS.z - m.airStartZ) * ratio;
-          m.y = FLYING_MOB_Y;
+          m.y = flyY;
           m.yaw = Math.atan2(CORE_POS.x - m.airStartX, CORE_POS.z - m.airStartZ);
         }
       } else {

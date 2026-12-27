@@ -4319,3 +4319,79 @@ body.buildOn #cropPrompt { bottom: calc(164px + env(safe-area-inset-bottom, 0px)
 .lobbyHead .loginEmblem.small svg { width: 24px; height: 24px; display: block; }
 .lobbyHeadRight { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
 .lobbyGold, .lobbyDia, .lobbyRedDia { display: inline-flex; align-items: center; gap: 5px; }
+
+
+/* ==================== 🗺️ 限時關卡任務板（25 分鐘輪換 ＋ 俯視地圖預覽） ==================== */
+.missionBoardBar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 12px; padding: 10px 14px;
+  background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 12px;
+}
+.missionBoardTitle { font-size: 16px; font-weight: 800; color: #f8fafc; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.missionBoardSub { font-size: 12px; font-weight: 500; color: #94a3b8; }
+.missionBoardMeta { display: flex; align-items: center; gap: 10px; }
+.missionTimerPill {
+  background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd; font-size: 12px; padding: 5px 10px; border-radius: 999px;
+}
+.missionTimerPill b { color: #fde047; font-variant-numeric: tabular-nums; }
+.missionEndlessBtn {
+  background: linear-gradient(135deg, #312e81, #4c1d95); color: #e0e7ff;
+  border: 1px solid rgba(167, 139, 250, 0.45); border-radius: 9px;
+  padding: 6px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.missionEndlessBtn:hover { filter: brightness(1.12); }
+.missionBoardWrap {
+  display: grid; grid-template-columns: minmax(260px, 1.05fr) minmax(300px, 1.15fr);
+  gap: 14px; align-items: start;
+}
+@media (max-width: 820px) {
+  .missionBoardWrap { grid-template-columns: 1fr; }
+}
+.missionList { display: flex; flex-direction: column; gap: 8px; max-height: 480px; overflow-y: auto; padding-right: 4px; }
+.missionCard {
+  text-align: left; width: 100%; padding: 10px 12px; border-radius: 11px; cursor: pointer;
+  background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #e2e8f0; transition: border-color 0.15s, background 0.15s, transform 0.12s;
+}
+.missionCard:hover { border-color: rgba(125, 211, 252, 0.55); background: rgba(30, 41, 59, 0.85); }
+.missionCard.active { border-color: #34d399; background: rgba(16, 46, 38, 0.78); box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35); }
+.missionCard.golden {
+  background: linear-gradient(135deg, rgba(66, 32, 6, 0.86), rgba(30, 27, 18, 0.88));
+  border: 1px solid rgba(251, 191, 36, 0.65);
+}
+.missionCard.golden.active { border-color: #fde047; box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.45); }
+.mcHead { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.mcTitle { font-size: 14px; font-weight: 800; color: #f8fafc; }
+.mcBadge {
+  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+  background: rgba(51, 65, 85, 0.85); color: #cbd5e1; white-space: nowrap;
+}
+.mcBadge.gold { background: rgba(245, 158, 11, 0.25); color: #fde047; border: 1px solid rgba(251, 191, 36, 0.5); }
+.mcSub { font-size: 12px; color: #94a3b8; display: flex; justify-content: space-between; gap: 8px; }
+.missionDetailPanel {
+  background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.missionPreviewBox {
+  background: rgba(2, 6, 23, 0.75); border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.missionPreviewHead { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #cbd5e1; }
+.missionSyncHint { font-size: 11px; color: #34d399; font-weight: 600; }
+#missionPreviewCanvas { width: 100%; max-width: 340px; height: auto; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.18); display: block; }
+.missionPreviewLegend { display: flex; gap: 14px; font-size: 11px; color: #94a3b8; }
+.missionDetailInfo { font-size: 12.5px; color: #cbd5e1; display: flex; flex-direction: column; gap: 6px; }
+.mdAffix {
+  padding: 6px 9px; border-radius: 8px; background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35); color: #fde68a; font-size: 12px;
+}
+.mdPills { display: flex; flex-wrap: wrap; gap: 5px; }
+.mdPill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.24); color: #e2e8f0; }
+.mdDrops { margin: 0; padding-left: 16px; font-size: 12px; color: #a7f3d0; }
+.missionLaunchBtn {
+  width: 100%; padding: 11px 14px; border: none; border-radius: 10px; font-size: 14px; font-weight: 800;
+  color: #052e16; background: linear-gradient(135deg, #34d399, #10b981); cursor: pointer;
+}
+.missionLaunchBtn:hover { filter: brightness(1.08); }
+.missionLaunchBtn:disabled { opacity: 0.55; cursor: not-allowed; }

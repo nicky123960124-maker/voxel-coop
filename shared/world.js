@@ -1,6 +1,16 @@
 // 共用決定性體素世界：可擴建 3×3 地塊 + 邊緣怪物水晶（Node 伺服器與瀏覽器共用）
 import { TOWER_CATEGORIES, TOWER_CATEGORY_ORDER, TOWER_CATEGORY_MAP, getTowerCategory } from './plant-cores.js';
 export { TOWER_CATEGORIES, TOWER_CATEGORY_ORDER, TOWER_CATEGORY_MAP, getTowerCategory };
+import {
+  RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
+  isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
+  pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, MISSION_AFFIX_IDS, generateMissionBoard,
+} from './racial-mobs.js';
+export {
+  RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
+  isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
+  pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, MISSION_AFFIX_IDS, generateMissionBoard,
+};
 export const WORLD_SEED = 20261218;
 export const TILE_SIZE = 2;       // 每塊地塊 = 3×3 方塊平台
 export const FLOOR_Y = 2;         // 地塊頂面高度
@@ -1262,17 +1272,24 @@ export function getTowerCost(type, towers) {
 
 // ---------- 每 10 波元素領主 Boss ----------
 export const BOSS_DEFS = {
-  boss_lava: { kind: 'boss_lava', name: '熔岩巨像', icon: '🔥', color: '#ff5722', hex: 0xff5722, skill: '熔岩震地', skillTag: '震地癱瘓砲台' },
-  boss_frost: { kind: 'boss_frost', name: '極寒領主', icon: '❄️', color: '#40c4ff', hex: 0x40c4ff, skill: '寒霜光環', skillTag: '減速砲台・半血護盾' },
-  boss_void: { kind: 'boss_void', name: '虛空召喚師', icon: '🟣', color: '#c084fc', hex: 0xa855f7, skill: '虛空裂隙', skillTag: '召喚哥布林' },
+  // 五大種族領主 Boss（正式實裝）
+  demon_boss:  { kind: 'demon_boss',  race: 'demon',  name: '魔族領主・燼心君主', icon: '🔥', color: '#ef4444', hex: 0xef4444, skill: '焦土衝擊', skillTag: '灼燒砲塔・半血狂暴' },
+  insect_boss: { kind: 'insect_boss', race: 'insect', name: '蟲族領主・孢母女皇', icon: '🪲', color: '#22c55e', hex: 0x22c55e, skill: '寄生孵化', skillTag: '灑出工蟲・潛地突襲' },
+  dragon_boss: { kind: 'dragon_boss', race: 'dragon', name: '龍族領主・古鱗霸龍', icon: '🐉', color: '#f59e0b', hex: 0xf59e0b, skill: '龍威咆哮', skillTag: '黑金重甲・震懾砲塔' },
+  alien_boss:  { kind: 'alien_boss',  race: 'alien',  name: '外星領主・收割矩陣零號', icon: '👽', color: '#38bdf8', hex: 0x38bdf8, skill: '超載折躍', skillTag: '一次厚盾・干擾折躍' },
+  sky_boss:    { kind: 'sky_boss',    race: 'sky',    name: '天空領主・嵐翼聖隼', icon: '☁️', color: '#a78bfa', hex: 0xa78bfa, skill: '風暴俯衝', skillTag: '高低循環・低空破綻' },
+  // 舊版 Boss（封存備用，不出現在正式關卡與圖鑑）
+  boss_lava: { kind: 'boss_lava', name: '熔岩巨像', icon: '🔥', color: '#ff5722', hex: 0xff5722, skill: '熔岩震地', skillTag: '震地癱瘓砲台', archived: true },
+  boss_frost: { kind: 'boss_frost', name: '極寒領主', icon: '❄️', color: '#40c4ff', hex: 0x40c4ff, skill: '寒霜光環', skillTag: '減速砲台・半血護盾', archived: true },
+  boss_void: { kind: 'boss_void', name: '虛空召喚師', icon: '🟣', color: '#c084fc', hex: 0xa855f7, skill: '虛空裂隙', skillTag: '召喚哥布林', archived: true },
 };
-export const BOSS_KINDS = ['boss_lava', 'boss_frost', 'boss_void'];
-export const isBossKind = (k) => BOSS_KINDS.includes(k);
+export const BOSS_KINDS = ['demon_boss', 'insect_boss', 'dragon_boss', 'alien_boss', 'sky_boss', 'boss_lava', 'boss_frost', 'boss_void'];
+export const isBossKind = (k) => BOSS_KINDS.includes(k) || isRacialBossKind(k);
 export function bossForWave(w) {
   if (!w || w % 10 !== 0) return null;
-  const cycleIdx = Math.floor(w / 10 - 1) % 3;
+  const cycleIdx = Math.floor(w / 10 - 1) % RACIAL_BOSS_KEYS.length;
   const tier = Math.floor((w - 1) / 30) + 1;
-  return { kind: BOSS_KINDS[cycleIdx], cycleIdx, tier };
+  return { kind: RACIAL_BOSS_KEYS[cycleIdx], cycleIdx, tier };
 }
 
 // ---------- 鑽石經濟（賣掉武器 → 鑽石；屬性 / 強化鎚仍賣金幣）----------
@@ -1685,18 +1702,64 @@ export const STAGES = {
     dropText: '史詩～傳說（夜晚濃霧・提燈光圈內怪物受到傷害 +25%）', bossName: '墓園亡靈主教', bossKind: 'boss_void',
     normalWeights: [8, 36, 38, 16, 2], bossWeights: [0, 10, 42, 34, 14],
   },
+  // 五大種族生態主題地圖（正式限時任務板關卡）
+  lava_rift: {
+    id: 'lava_rift', raceId: 'demon', icon: '🔥', name: '熔岩裂縫・魔族領地', short: '熔岩裂縫', waves: 10, requires: null, biome: 'lava_rift',
+    hpMult: 1.20, dmgMult: 1.12, speedMult: 1.03, bossHpMult: 1.35, armorBonus: 0.03, eliteChance: 0.08,
+    clearDiamonds: 110, expMult: 1.35, clearGearMin: 2, twoSidesAtWave: 0,
+    recommend: '🔥 魔族生態圖 · 產出魔焰魔核',
+    featuredTowers: ['ice', 'sniper', 'barracks', 'tesla'],
+    dropText: '魔焰魔核・生命樹露・燼心魔角 3D 塔飾品', bossName: '魔族領主・燼心君主', bossKind: 'demon_boss',
+    normalWeights: [25, 42, 25, 8, 0], bossWeights: [0, 22, 46, 26, 6],
+  },
+  spore_jungle: {
+    id: 'spore_jungle', raceId: 'insect', icon: '🪲', name: '孢子叢林・蟲族巢域', short: '孢子叢林', waves: 10, requires: null, biome: 'spore_jungle',
+    hpMult: 1.15, dmgMult: 1.08, speedMult: 1.05, bossHpMult: 1.30, armorBonus: 0.02, eliteChance: 0.09,
+    clearDiamonds: 110, expMult: 1.35, clearGearMin: 2, twoSidesAtWave: 0,
+    recommend: '🪲 蟲族生態圖 · 產出蟲群魔核',
+    featuredTowers: ['flamethrower', 'spikes', 'cannon', 'charm'],
+    dropText: '蟲群魔核・生命樹露・孢母甲冠 3D 塔飾品', bossName: '蟲族領主・孢母女皇', bossKind: 'insect_boss',
+    normalWeights: [25, 42, 25, 8, 0], bossWeights: [0, 22, 46, 26, 6],
+  },
+  dragon_altar: {
+    id: 'dragon_altar', raceId: 'dragon', icon: '🐉', name: '古龍祭壇・龍族聖域', short: '古龍祭壇', waves: 10, requires: null, biome: 'dragon_altar',
+    hpMult: 1.35, dmgMult: 1.18, speedMult: 1.0, bossHpMult: 1.50, armorBonus: 0.06, eliteChance: 0.10,
+    clearDiamonds: 130, expMult: 1.45, clearGearMin: 2, twoSidesAtWave: 0,
+    recommend: '🐉 龍族生態圖 · 產出古龍魔核',
+    featuredTowers: ['sniper', 'tesla', 'barracks', 'aura'],
+    dropText: '古龍魔核・精煉微塵・古龍戰徽 3D 塔飾品', bossName: '龍族領主・古鱗霸龍', bossKind: 'dragon_boss',
+    normalWeights: [18, 40, 30, 10, 2], bossWeights: [0, 16, 46, 30, 8],
+  },
+  gravity_crystal: {
+    id: 'gravity_crystal', raceId: 'alien', icon: '👽', name: '重力晶域・星界前哨', short: '重力晶域', waves: 10, requires: null, biome: 'gravity_crystal',
+    hpMult: 1.25, dmgMult: 1.15, speedMult: 1.04, bossHpMult: 1.40, armorBonus: 0.04, eliteChance: 0.10,
+    clearDiamonds: 125, expMult: 1.42, clearGearMin: 2, twoSidesAtWave: 0,
+    recommend: '👽 外星族生態圖 · 產出星界魔核',
+    featuredTowers: ['mg', 'tesla', 'charm', 'sniper'],
+    dropText: '星界魔核・精煉微塵・星界光環 3D 塔飾品', bossName: '外星領主・收割矩陣零號', bossKind: 'alien_boss',
+    normalWeights: [18, 40, 30, 10, 2], bossWeights: [0, 16, 46, 30, 8],
+  },
+  cloud_islands: {
+    id: 'cloud_islands', raceId: 'sky', icon: '☁️', name: '高空雲島・天空聖域', short: '高空雲島', waves: 10, requires: null, biome: 'cloud_islands',
+    hpMult: 1.22, dmgMult: 1.12, speedMult: 1.04, bossHpMult: 1.38, armorBonus: 0.03, eliteChance: 0.09,
+    hasFlyingMobs: true,
+    recommend: '☁️ 天空族生態圖 · 高低俯衝空戰 · 產出雲翼魔核',
+    featuredTowers: ['sky_cannon', 'sniper', 'tesla', 'aura'],
+    dropText: '雲翼魔核・領主精魄・嵐翼羽冠 3D 塔飾品', bossName: '天空領主・嵐翼聖隼', bossKind: 'sky_boss',
+    normalWeights: [20, 40, 28, 10, 2], bossWeights: [0, 18, 46, 28, 8],
+  },
   endless: {
     id: 'endless', icon: '🌌', name: '無盡模式', short: '無盡', waves: 0, requires: null, biome: 'endless',
     hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, bossHpMult: 1.0, armorBonus: 0, eliteChance: 0.05,
     clearDiamonds: 0, expMult: 1.0, clearGearMin: 0, twoSidesAtWave: 0,
-    recommend: '👤👥 1～3 人 · 隨波數無限成長',
+    recommend: '👤👥 1～3 人 · 五大種族輪替無限成長',
     featuredTowers: [...LOADOUT_TOWERS], featuredAll: true,
-    dropText: '隨波數提升品質', bossName: '元素領主輪替', bossKind: '',
+    dropText: '五大種族魔核與核心材料隨波數提升', bossName: '五大種族領主輪替', bossKind: '',
     normalWeights: null, bossWeights: null,
   },
 };
-export const STAGE_IDS = ['plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon', 'ruins', 'storm', 'graveyard', 'endless'];
-export const CLEARABLE_STAGES = ['plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon', 'ruins', 'storm', 'graveyard'];
+export const STAGE_IDS = ['lava_rift', 'spore_jungle', 'dragon_altar', 'gravity_crystal', 'cloud_islands', 'endless'];
+export const CLEARABLE_STAGES = ['lava_rift', 'spore_jungle', 'dragon_altar', 'gravity_crystal', 'cloud_islands', 'plains', 'tundra', 'hell', 'sky_islands', 'boss_rush', 'canyon', 'ruins', 'storm', 'graveyard'];
 
 export const BOSS_AFFIXES = {
   swift:   { id: 'swift',   icon: '⚡', name: '疾風', desc: '移速 +25%', speedMult: 1.25 },

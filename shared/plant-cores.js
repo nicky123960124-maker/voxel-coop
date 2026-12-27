@@ -254,6 +254,11 @@ export const STAGE_MAGIC_CORE_WEIGHTS = {
   canyon:      [['dragon_core', 50], ['demon_core', 30], ['insect_core', 20]],
   ruins:       [['alien_core', 55], ['dragon_core', 25], ['sky_core', 20]],
   boss_rush:   [['demon_core', 20], ['insect_core', 20], ['dragon_core', 20], ['alien_core', 20], ['sky_core', 20]],
+  lava_rift:       [['demon_core', 100]],
+  spore_jungle:    [['insect_core', 100]],
+  dragon_altar:    [['dragon_core', 100]],
+  gravity_crystal: [['alien_core', 100]],
+  cloud_islands:   [['sky_core', 100]],
   endless:     [['demon_core', 20], ['insect_core', 20], ['dragon_core', 20], ['alien_core', 20], ['sky_core', 20]],
 };
 

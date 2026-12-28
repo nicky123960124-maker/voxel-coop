@@ -208,7 +208,7 @@ function formatNodeRankEffect(tk, node, rank) {
   if (!node || rank <= 0) return '尚未學習';
   if (node.line !== 'a' && node.step === 1) {
     const br = (TOWER_BRANCHES[tk] || {})[node.line];
-    return br ? `已解鎖「${br.name}」並自動加入局內 Lv.5 分支選項` : '已解鎖此特色分支';
+    return br ? `已解鎖「${br.name}」並自動加入局內 Lv.3 分支選項` : '已解鎖此特色分支';
   }
   if (!node.per || !Object.keys(node.per).length) return node.desc;
   const fakeNodes = { [node.id]: rank };
@@ -331,7 +331,7 @@ export function renderTowerTechTreeHtml(opts) {
   const statusPillsHtml = `
     <div class="ttStageStatusPill ${unlockedBranches.length >= TOWER_TECH_MAX_BRANCHES ? 'full' : ''}">
       <span>B/C/D・已解鎖 <b>${unlockedBranches.length} / ${TOWER_TECH_MAX_BRANCHES}</b></span>
-      <small>局內 Lv.5：${inGameChoices.map((k) => k.toUpperCase() + ' ' + ((brDefs[k] && brDefs[k].name) || '')).join(' ＋ ')}</small>
+      <small>局內 Lv.3：${inGameChoices.map((k) => k.toUpperCase() + ' ' + ((brDefs[k] && brDefs[k].name) || '')).join(' ＋ ')}</small>
     </div>
   `;
 
@@ -411,7 +411,7 @@ export function renderTowerTechTreeHtml(opts) {
         </div>
         ${selSt.note && selSt.state !== 'max' ? `<div class="ttInsNote ${selSt.state === 'caplock' ? 'cap' : ''}">${esc(selSt.note)}</div>` : ''}
         ${interactive ? `<button type="button" class="ttUpBtn ${canUp ? 'can' : ''}" data-tt-up="${n.id}" ${canUp ? '' : 'disabled'}>${btnLabel}</button>` : ''}
-        <div class="ttUnifiedNote">⭐ 於星盤解鎖的 2 條特色分支即為局內 Lv.5 升級分支（未滿 2 條自動以 A 線原版強化補位，100% 免費重置）。</div>
+        <div class="ttUnifiedNote">⭐ 於星盤解鎖的 2 條特色分支即為局內 Lv.3 升級分支（未滿 2 條自動以 A 線原版強化補位，100% 免費重置）。</div>
         <div class="ttSummaryBox">
           <div class="ttSummaryHead">✨ ${esc(towerName)} 累計星盤加成${titleTag ? ' · <b>' + esc(titleTag) + '</b>' : ''}</div>
           ${summary.length ? `<div class="ttSummaryTags">${summary.map((s) => `<span>${esc(s)}</span>`).join('')}</div>` : '<div class="ttSummaryEmpty">尚未投入核心素材，點選四向任一節點檢視並升級</div>'}

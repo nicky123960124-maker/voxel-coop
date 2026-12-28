@@ -366,13 +366,33 @@ const LEVEL_WEIGHTS = {
 let lootSeq = 1;
 const newItemId = () => 'it' + (lootSeq++) + '_' + Math.floor(Math.random() * 1e6).toString(36);
 
-// ---------- 防禦塔等級（鎚子升級）----------
-export const TOWER_MAX_LEVEL = 10;
+// ---------- 防禦塔 4 階質變升級（Lv.1 建造 → Lv.2 精良強化 → Lv.3 分支覺醒 → Lv.4 終極滿階）----------
+export const TOWER_MAX_LEVEL = 4;
 export const HAMMER_NAME = '強化鎚';
-// 每升 1 級：傷害 +28%、射速 +8%、射程 +6%
+export const TOWER_TIER_NAMES = { 1: '建造', 2: '精良強化', 3: '分支覺醒', 4: '終極滿階' };
+// 累計升級金幣：240 + 360 + 480 = 1080G（精準對齊舊版 Lv.1→Lv.10 共 9×120G = 1080G）
+export const TOWER_UPGRADE_COSTS = { 1: 240, 2: 360, 3: 480 };
+export function getTowerUpgradeGoldCost(level, discount = 0) {
+  const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  if (lv >= TOWER_MAX_LEVEL) return 0;
+  const base = TOWER_UPGRADE_COSTS[lv] || 240;
+  return Math.max(40, Math.round(base * (1 - Math.min(0.45, Math.max(0, Number(discount) || 0)))));
+}
+export function towerEquivLegacyLevel(level) {
+  const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  return [1, 4, 7, 10][lv - 1] || 1;
+}
+// 4 階質變倍率：Lv.1=原版, Lv.2=對齊舊Lv.4, Lv.3=對齊舊Lv.6~7, Lv.4=對齊舊Lv.10 滿階強度
+const TOWER_TIER_MULT = [
+  { dmg: 1.00, rate: 1.00, range: 1.00 },
+  { dmg: 1.84, rate: 1.24, range: 1.18 },
+  { dmg: 2.54, rate: 1.44, range: 1.33 },
+  { dmg: 3.52, rate: 1.72, range: 1.54 },
+];
 export function towerLevelMult(level) {
-  const l = Math.max(1, Math.min(TOWER_MAX_LEVEL, level || 1)) - 1;
-  return { dmg: 1 + 0.28 * l, rate: 1 + 0.08 * l, range: 1 + 0.06 * l };
+  const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
+  const m = TOWER_TIER_MULT[lv - 1] || TOWER_TIER_MULT[0];
+  return { dmg: m.dmg, rate: m.rate, range: m.range };
 }
 
 
@@ -1006,7 +1026,7 @@ export function computeTowerCombatStats(towerType, level = 1, equippedGears = []
     }
   }
 
-  // 套用 Lv5 升級分支數值調整（A 為原版基礎強化補位，B/C/D 為星盤解鎖之特色分支）
+  // 套用 Lv.3 分支覺醒數值調整（A 為原版基礎強化補位，B/C/D 為星盤解鎖之特色分支）
   if (activeBranch) {
     if (activeBranch === 'a') {
       if (towerType === 'barracks' || towerType === 'summoner') {
@@ -2093,7 +2113,7 @@ export const AURA_EXTRA_CAP = 0.5;  // 額外疊加總和不超過主光環的 5
 export function computeAuraStats(level = 1, gears = [], techBonus = null, branch = null, personalTech = null) {
   const lv = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(level) || 1)));
   const st = computeTowerCombatStats('aura', lv, gears, techBonus, false, branch, personalTech);
-  const grow = 1 + 0.04 * (lv - 1);
+  const grow = [1.00, 1.12, 1.24, 1.36][lv - 1] || 1;
   const legion = st.synergies.includes('iron_legion') ? 1.10 : 1;
   const ocMult = st.branch === 'a' ? 1.15 : (st.branch === 'c' ? 0.50 : 1);
   const def = TOWER_DEFS.aura;
@@ -2114,7 +2134,7 @@ export function computeAuraStats(level = 1, gears = [], techBonus = null, branch
     assistChance: baseAssist + (hasCmdPair ? 0.08 : 0),
     setKey,
     ward: st.branch === 'b',
-    greedKillGold: st.branch === 'c' ? Math.max(2, Math.round(2 + lv * 0.6)) + ((apt && apt.br && apt.br.c && apt.br.c.auraGreedBonus) || 0) : 0,
+    greedKillGold: st.branch === 'c' ? Math.max(2, Math.round(2 + towerEquivLegacyLevel(lv) * 0.6)) + ((apt && apt.br && apt.br.c && apt.br.c.auraGreedBonus) || 0) : 0,
     upgradeDiscount: st.branch === 'c' ? 0.08 : 0,
     syncLink: st.branch === 'd',
     branch: st.branch || null,
@@ -2286,8 +2306,8 @@ export function techRefundTotal(tree) {
 // ---------- 每波怪物數量上限 ----------
 export const MAX_WAVE_MOBS = 45;
 
-// ---------- 防禦塔升級分支（Lv5 解鎖，11 座塔各兩條玩法分支） ----------
-export const TOWER_BRANCH_LEVEL = 5;
+// ---------- 防禦塔 4 階分支覺醒（Lv.3 解鎖，13 座塔 4 向星盤分支） ----------
+export const TOWER_BRANCH_LEVEL = 3;
 export const TARGET_PRIORITIES = [
   { id: 'first',  label: '最前面', icon: '🏃', desc: '優先鎖定剩餘路徑最接近主堡核心的敵人' },
   { id: 'strong', label: '血最多', icon: '💪', desc: '優先集火射程內目前血量最高的敵人' },

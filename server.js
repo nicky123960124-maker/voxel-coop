@@ -12,7 +12,7 @@ import {
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
   monsterTilesForCount, isAnyMonsterCrystalTile, mazeStoneCheck, NATIVE_TILE_LOCKED_MSG, STONE_TOWER_MSG, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
-  towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
+  towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, TOWER_TIER_NAMES, getTowerUpgradeGoldCost, towerEquivLegacyLevel, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins, normalizeAppearance,
   validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, validEquippedMount, techRefundTotal, MAX_WAVE_MOBS,
   checkGlobalTechUpgrade, legacyTechDiamondSpent, globalTechSpentPoints,
@@ -3410,16 +3410,18 @@ function upgradeTower(p, msg, onReject = null) {
   }
   const hi = p.inventory.findIndex((it) => it.kind === 'hammer');
   const auraDisc = auraBuffs.get(t.id)?.upgradeDiscount || 0;
-  const GOLD_UPGRADE_COST = Math.max(20, Math.round(120 * (1 - Math.min(0.45, (runBuffsOf(p).buildDiscount || 0) + auraDisc))));
+  const totalDisc = (runBuffsOf(p).buildDiscount || 0) + auraDisc;
+  const stepGoldCost = getTowerUpgradeGoldCost(t.level || 1, totalDisc);
   let paidGold = 0;
   if (hi >= 0) {
     p.inventory.splice(hi, 1);
     t.hammersUsed = (t.hammersUsed || 0) + 1;
   } else {
-    // 沒有強化鎚時改花 120 金幣升級（整局期間皆適用）
-    if ((p.gold || 0) < GOLD_UPGRADE_COST) return reject('沒有強化鎚，金幣升級需要 ' + GOLD_UPGRADE_COST + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
-    p.gold -= GOLD_UPGRADE_COST;
-    paidGold = GOLD_UPGRADE_COST;
+    // 沒有強化鎚時依 4 階質變定價花金幣升級（240/360/480G，累計 1080G）
+    if ((p.gold || 0) < stepGoldCost) return reject('沒有強化鎚，升至 Lv.' + ((t.level || 1) + 1) + ' 需要 ' + stepGoldCost + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
+    p.gold -= stepGoldCost;
+    paidGold = stepGoldCost;
+    t.upgradeGoldSpent = (t.upgradeGoldSpent || 0) + paidGold;
   }
   t.level = (t.level || 1) + 1;
   recomputeAuras();
@@ -3428,9 +3430,8 @@ function upgradeTower(p, msg, onReject = null) {
   if (t.type === 'miner') refreshMinerOreTarget(t);
   broadcast({ type: 'tower_upgraded', tower: publicTower(t), by: p.id, name: p.name, paidGold, gold: Math.floor(p.gold || 0), quick: !!msg.quick, fromLevel: t.level - 1, steps: 1, usedHammers: paidGold ? 0 : 1, towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) });
 }
-const GOLD_UPGRADE_COST = 120;
 const towerHasBranchChoice = (t) => !!(TOWER_BRANCHES[t.type] && TOWER_BRANCHES[t.type].a && TOWER_BRANCHES[t.type].b);
-// 連升／直上 Lv5：伺服器權威逐級計算強化鎚與金幣花費（先用強化鎚，用完才花 120G／級），絕不採用前端金額
+// 連升／直上 Lv.3 分支覺醒：伺服器權威逐階計算強化鎚與金幣花費（240/360/480G），絕不採用前端金額
 function upgradeTowerMulti(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'upgrade_rejected', reason, quick: true });
   if (game.gameover) return reject('遊戲已結束');
@@ -3443,18 +3444,23 @@ function upgradeTowerMulti(p, msg) {
   if (from === TOWER_BRANCH_LEVEL && !t.branch && towerHasBranchChoice(t)) return reject('請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級');
   let target = from < TOWER_BRANCH_LEVEL ? TOWER_BRANCH_LEVEL : TOWER_MAX_LEVEL;
   if (!t.branch && towerHasBranchChoice(t)) target = Math.min(target, TOWER_BRANCH_LEVEL);
+  const auraDisc = auraBuffs.get(t.id)?.upgradeDiscount || 0;
+  const totalDisc = (runBuffsOf(p).buildDiscount || 0) + auraDisc;
   let hammers = p.inventory.filter((it) => it.kind === 'hammer').length;
   let goldLeft = p.gold || 0;
   let usedHammers = 0, paidGold = 0, steps = 0;
   for (let lv = from; lv < target; lv++) {
+    const stepCost = getTowerUpgradeGoldCost(lv, totalDisc);
     if (hammers > 0) { hammers--; usedHammers++; }
-    else if (goldLeft >= GOLD_UPGRADE_COST) { goldLeft -= GOLD_UPGRADE_COST; paidGold += GOLD_UPGRADE_COST; }
+    else if (goldLeft >= stepCost) { goldLeft -= stepCost; paidGold += stepCost; }
     else break;
     steps++;
   }
-  if (!steps) return reject('資源不足：升級一級需要 1 把強化鎚或 ' + GOLD_UPGRADE_COST + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
+  const firstStepCost = getTowerUpgradeGoldCost(from, totalDisc);
+  if (!steps) return reject('資源不足：升至 Lv.' + (from + 1) + ' 需要 1 把強化鎚或 ' + firstStepCost + 'G（目前 ' + Math.floor(p.gold || 0) + 'G）');
   for (let i = 0; i < usedHammers; i++) { const hi = p.inventory.findIndex((it) => it.kind === 'hammer'); if (hi >= 0) p.inventory.splice(hi, 1); }
   t.hammersUsed = (t.hammersUsed || 0) + usedHammers;
+  t.upgradeGoldSpent = (t.upgradeGoldSpent || 0) + paidGold;
   p.gold = (p.gold || 0) - paidGold;
   t.level = from + steps;
   recomputeAuras();
@@ -4398,7 +4404,7 @@ function guestMeta(p, msg) {
 }
 
 // 英雄塔 Lv5 新增的第 3 名士兵：傷害由 40% 隨等級逐步提升到 Lv9 的 100%，避免 Lv5 傷害暴增
-function thirdSoldierFactor(t) { const lv = t.level || 1; return lv >= 9 ? 1 : Math.max(0.4, 0.4 + 0.15 * (lv - 5)); }
+function thirdSoldierFactor(t) { const lv = t.level || 1; return lv >= 4 ? 1 : (lv === 3 ? 0.65 : 0.4); }
 function soldierSlotDmg(t, st, slotIdx) { return st.soldierDmg; }
 function barracksMaxSoldiers(t) { return 1; } // 🦸 英雄塔：每座只有 1 位英雄
 // 英雄塔：每座只挑「旁邊一格」陸地作為唯一駐守格，士兵固定站在那一格內不亂跑
@@ -4583,7 +4589,8 @@ function removeTower(p, msg) {
   const ownerWasOffline = otherOwner && !players.has(t.ownerId);
   const isFree = !!(TOWER_DEFS[t.type] && TOWER_DEFS[t.type].free);
   const countOfType = towers.filter((tw) => tw.type === t.type && tw.ownerId === t.ownerId).length;
-  const base = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
+  const buildBase = isFree ? 0 : (t.paidCost || getTowerCost(t.type, Array.from({ length: Math.max(0, countOfType - 1) }, () => ({ type: t.type }))));
+  const base = buildBase + (t.upgradeGoldSpent || 0);
   const ptRef = t.personalTech && t.personalTech.refundBonus ? t.personalTech.refundBonus : 0;
   const baseRate = computeTechBonuses(p.techTree).refundRate || 0.7;
   const effRate = Math.min(0.95, baseRate + ptRef);
@@ -5949,7 +5956,7 @@ function towerTick(dt, now) {
             const bpSpD = brPtOf(st);
             t.trapReadyAt = trapNow + Math.round(Math.max(2.0, 3.5 - ((bpSpD && bpSpD.spikeTrapCdRed) || 0)) * 1000);
             victim.rootLeft = Math.max(victim.rootLeft || 0, victim.boss ? 0.8 : 1.8);
-            const bonus = Math.max(4, Math.round(5 + (t.level || 1) * 1.0)) + ((bpSpD && bpSpD.spikeTrapGoldPlus) ? 1 : 0);
+            const bonus = Math.max(4, Math.round(5 + towerEquivLegacyLevel(t.level || 1) * 1.0)) + ((bpSpD && bpSpD.spikeTrapGoldPlus) ? 1 : 0);
             if (!victim.goldMark || (victim.goldMark.bonus || 0) < bonus) victim.goldMark = { ownerId: t.ownerId, towerId: t.id, cap: 12, bonus };
             emitGearFx({ kind: 'shock', x: r2(victim.x), y: r2(victim.y + 0.4), z: r2(victim.z) });
           }
@@ -6234,7 +6241,7 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
           if (t && t.aceCore && t.aceCore.towerType === 'charm') target.aceCharmShield = true;
           target.ptCharmDrainMult = 1 + ((st.personalTech && st.personalTech.charmDrain) || 0);
           target.ptCharmVuln = (st.personalTech && st.personalTech.charmVuln) || 0;
-          target.charmedDmgMult = (1 + 0.18 * ((t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.30 : 0)) * (st.branch === 'a' ? 1.40 : 1);
+          target.charmedDmgMult = (1 + 0.18 * (towerEquivLegacyLevel(t.level || 1) - 1) + (st.synergies.includes('exclusive_set') ? 0.35 : 0) + (hasSyn(st, 'pair_charm_legion') ? 0.30 : 0)) * (st.branch === 'a' ? 1.40 : 1);
           const charmTauntOn = true; // 💜 20261228a 魅惑路障改為基礎內建，不再需要三件套
           if (hasTr(st, 'charm_detonate')) { target.charmDetonateDmg = Math.max(1, Math.round(st.damage * (st.exclusiveSetKey === 'varB' ? 1.2 : 1.1))); target.charmDetonateR = st.exclusiveSetKey === 'varB' ? 3.2 : 2.5; target.charmDetonateBy = by; target.charmVamp = hasSyn(st, 'pair_charm_vamp'); }
           if (st.exclusiveSetKey === 'varB') { target.charmVulnLeft = Math.max(target.charmVulnLeft || 0, cDur); target.charmVulnMult = 1.18; }
@@ -6507,7 +6514,7 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
       }
       if (t.type === 'mg' && st.branch === 'd' && !target.goldMark) {
         const bpMd = brPtOf(st);
-        const bonus = Math.max(3, Math.round(3 + (t.level || 1) * 0.8)) + ((bpMd && bpMd.mgBountyBonus) || 0);
+        const bonus = Math.max(3, Math.round(3 + towerEquivLegacyLevel(t.level || 1) * 0.8)) + ((bpMd && bpMd.mgBountyBonus) || 0);
         target.goldMark = { ownerId: t.ownerId, towerId: t.id, cap: 18, bonus };
       }
       if (t.type === 'sniper' && st.branch === 'c') {
@@ -10803,7 +10810,7 @@ wss.on('connection', (ws, req) => {
     if (DEBUG && msg.type === 'debug_tower_level') {
       const t = towerById.get(msg.towerId);
       if (t) {
-        t.level = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(msg.level) || 5)));
+        t.level = Math.max(1, Math.min(TOWER_MAX_LEVEL, Math.floor(Number(msg.level) || TOWER_BRANCH_LEVEL)));
         if (msg.branch && TOWER_BRANCH_IDS.includes(msg.branch)) {
           t.branch = msg.branch;
           if (t.type === 'mg' && t.branch === 'c') t.jet = { x: t.x, y: FLOOR_Y + 4.4, z: t.z, yaw: 0, atkCd: 0.25, targetId: null, orbitAngle: 0 };

@@ -632,7 +632,7 @@ function renderLevelsTab(p) {
   return '<div class="mlvWrap">' + plHtml
     + '<div class="mlvTowerSec"><div class="mlvSecHead"><h3>⭐ 防禦塔 4 向分支星盤（13 座）</h3>'
     + '</div><div class="mlvGrid">' + cards + '</div>'
-    + '<div class="mlvHint">⭐ 4 向星盤採純材料升級制（已移除場外塔等級與點數上限）：A 線常駐基礎永久生效，B/C/D 特色分支最多解鎖 2 條即為局內 Lv.5 分支，100% 免費重置退還材料。</div></div></div>';
+    + '<div class="mlvHint">⭐ 4 向星盤採純材料升級制（已移除場外塔等級與點數上限）：A 線常駐基礎永久生效，B/C/D 特色分支最多解鎖 2 條即為局內 Lv.3 分支覺醒，100% 免費重置退還材料。</div></div></div>';
 }
 
 // ==================== 🌳 防禦塔專屬 3 層科技樹視圖 ====================

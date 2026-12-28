@@ -6738,3 +6738,266 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   .ttRadNode.is4w .ttNodeCost { font-size: 8.5px; }
   .ttCenterSocket.is4w { width: 60px; height: 60px; }
 }
+
+
+/* ============================================================================
+   🌲 體素木石奇幻風 · 統一 UI 視覺系統 (20261228p)
+   Design Tokens：溫潤深橡木／岩板底板＋2px 微立體像素鑲邊＋翡翠綠主鈕＋琥珀金強調＋羊皮紙字色
+   ============================================================================ */
+:root {
+  --ws-wood-deep: #211913;
+  --ws-wood-dark: #2c221a;
+  --ws-wood-mid: #3a2d22;
+  --ws-wood-hi: #524031;
+  --ws-stone-dark: #25221f;
+  --ws-stone-mid: #332f2a;
+  --ws-stone-rim: #7d6d5a;
+  --ws-border: #6c5b48;
+  --ws-border-hi: #a98e6a;
+  --ws-gold: #e6b85c;
+  --ws-gold-bright: #fde68a;
+  --ws-emerald-hi: #34b876;
+  --ws-emerald-mid: #228e59;
+  --ws-emerald-lo: #16623d;
+  --ws-text: #f5efe2;
+  --ws-text-dim: #cfc3ad;
+  --ws-shadow: 0 4px 0 rgba(14, 10, 7, 0.58), 0 12px 28px rgba(10, 8, 6, 0.45);
+  --ws-bevel: inset 0 2px 0 rgba(255, 240, 210, 0.16), inset 0 -2px 0 rgba(0, 0, 0, 0.38);
+}
+
+/* ---------- 戰鬥頂部 HUD 膠囊與側邊面板 ---------- */
+.panel, .panel.glass {
+  background: linear-gradient(180deg, rgba(44, 34, 26, 0.93), rgba(33, 25, 19, 0.95)) !important;
+  border: 2px solid var(--ws-border) !important;
+  box-shadow: var(--ws-bevel), 0 4px 0 rgba(14, 10, 7, 0.5), 0 8px 20px rgba(0, 0, 0, 0.35) !important;
+  color: var(--ws-text);
+  border-radius: 10px;
+}
+#dmgBoard, #comboHud {
+  background: linear-gradient(180deg, rgba(41, 35, 30, 0.92), rgba(30, 24, 20, 0.95)) !important;
+  border: 2px solid var(--ws-stone-rim) !important;
+}
+.waveBadge, #crystalText {
+  background: linear-gradient(180deg, #4b3928, #33251a) !important;
+  border: 2px solid var(--ws-gold) !important;
+  color: var(--ws-gold-bright) !important;
+  box-shadow: var(--ws-bevel), 0 3px 0 rgba(14, 10, 7, 0.55) !important;
+}
+.statPills, .pill, .hudMailBtn {
+  background: linear-gradient(180deg, rgba(54, 44, 35, 0.92), rgba(36, 28, 22, 0.95));
+  border-color: var(--ws-border);
+  color: var(--ws-text);
+}
+
+/* ---------- 底部熱鍵欄與建塔列 ---------- */
+.hotbar, .buildbar {
+  background: linear-gradient(180deg, rgba(46, 36, 28, 0.95), rgba(31, 24, 18, 0.97)) !important;
+  border: 2px solid var(--ws-border-hi) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--ws-bevel), 0 5px 0 rgba(14, 10, 7, 0.62), 0 12px 24px rgba(0, 0, 0, 0.45) !important;
+}
+.hotbar .slot, .buildbar .slot, .buildbar button {
+  background: linear-gradient(180deg, rgba(58, 48, 39, 0.92), rgba(38, 31, 25, 0.96));
+  border: 2px solid var(--ws-border);
+  color: var(--ws-text);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.14), inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+}
+.hotbar .slot.active, .buildbar .slot.active, .buildbar button.active {
+  border-color: var(--ws-gold) !important;
+  background: linear-gradient(180deg, rgba(84, 62, 34, 0.95), rgba(54, 39, 20, 0.97)) !important;
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.35), 0 0 12px rgba(230, 184, 92, 0.32) !important;
+}
+
+/* ---------- 選塔 4 階質變升級卡 (#towerInspector) ---------- */
+#towerInspector { background: rgba(14, 10, 7, 0.62); backdrop-filter: blur(3px); }
+.tiCard {
+  background: linear-gradient(180deg, #352a21 0%, #261e18 100%) !important;
+  border: 2.5px solid var(--ws-border-hi) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--ws-bevel), 0 6px 0 rgba(14, 10, 7, 0.68), 0 20px 50px rgba(0, 0, 0, 0.65) !important;
+  color: var(--ws-text) !important;
+}
+.tiHead {
+  background: linear-gradient(180deg, rgba(66, 51, 38, 0.88), rgba(44, 34, 25, 0.92)) !important;
+  border-bottom: 2px solid var(--ws-border) !important;
+}
+.tiLvBadge {
+  background: linear-gradient(180deg, #5a4224, #3d2c16) !important;
+  border: 1.5px solid var(--ws-gold) !important;
+  color: var(--ws-gold-bright) !important;
+}
+.tiTierBadge {
+  display: inline-flex; align-items: center; margin-left: 6px; padding: 2px 9px;
+  border-radius: 6px; font-size: 12px; font-weight: 800;
+  background: linear-gradient(180deg, #27583e, #1a3d2b);
+  border: 1.5px solid #48c98a; color: #d8fbe8;
+  vertical-align: middle;
+}
+.tiTierBar {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  margin-bottom: 10px; padding: 8px; border-radius: 10px;
+  background: rgba(24, 18, 14, 0.72); border: 1.5px solid var(--ws-border);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+.tiTierStep {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 5px 4px; border-radius: 7px;
+  background: rgba(51, 43, 36, 0.55); border: 1.5px solid rgba(125, 109, 90, 0.35);
+  color: var(--ws-text-dim); font-size: 11px; text-align: center;
+}
+.tiTierStep b { font-size: 12px; color: #e2d5bf; }
+.tiTierStep.done {
+  background: linear-gradient(180deg, rgba(34, 92, 62, 0.55), rgba(22, 62, 42, 0.65));
+  border-color: rgba(72, 201, 138, 0.55); color: #ccf7df;
+}
+.tiTierStep.done b { color: #6ee7b7; }
+.tiTierStep.cur {
+  background: linear-gradient(180deg, rgba(114, 82, 34, 0.85), rgba(74, 52, 20, 0.9));
+  border-color: var(--ws-gold); color: var(--ws-gold-bright);
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.35), 0 0 10px rgba(230, 184, 92, 0.25);
+}
+.tiTierStep.cur b { color: #fef08a; }
+.tiSec, .tiStat, .tiBranchCard {
+  background: rgba(34, 27, 22, 0.78) !important;
+  border-color: var(--ws-border) !important;
+  color: var(--ws-text);
+}
+.tiUpgradeBtn:not(.tiUpgradeLocked):not(:disabled) {
+  background: linear-gradient(180deg, var(--ws-emerald-hi), var(--ws-emerald-mid) 65%, var(--ws-emerald-lo)) !important;
+  border: 2px solid #6ee7b7 !important;
+  color: #fffdf7 !important;
+  box-shadow: var(--ws-bevel), 0 3px 0 #0e4028 !important;
+}
+.tiUpgradeBtn:not(.tiUpgradeLocked):not(:disabled):hover { filter: brightness(1.07); transform: translateY(-1px); }
+.tiMultiUpBtn:not(:disabled) {
+  background: linear-gradient(180deg, #b8842e, #8c601c) !important;
+  border: 2px solid var(--ws-gold-bright) !important;
+  color: #fffbeb !important;
+  box-shadow: var(--ws-bevel), 0 3px 0 #53360c !important;
+}
+
+/* ---------- 大廳 / 群島海圖簡報 / 鐵匠鋪 / 商店 / 市場 / 排行榜 / 個人資訊卡 / 房間大廳 ---------- */
+.lobbyCard, .tradeCard, .ppCard, .mktCard, .pcCard, .roomCard, .wdModalCard, .srCard, .hvCard, .tblCard, .lbCard {
+  background: linear-gradient(180deg, #342920 0%, #241c16 100%) !important;
+  border: 2.5px solid var(--ws-border-hi) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--ws-bevel), 0 6px 0 rgba(14, 10, 7, 0.65), 0 22px 54px rgba(0, 0, 0, 0.65) !important;
+  color: var(--ws-text) !important;
+}
+.lobbyHead, .tradeHead, .ppHead, .mktHead, .pcHead, .roomHead {
+  border-bottom: 2px solid var(--ws-border) !important;
+  background: linear-gradient(180deg, rgba(64, 50, 38, 0.65), rgba(40, 31, 24, 0.5));
+}
+.lobbyTab, .shopV2Tab, .mktTab, .gearModeBtn, .gearTowerTab {
+  background: linear-gradient(180deg, rgba(58, 47, 38, 0.9), rgba(38, 30, 24, 0.95)) !important;
+  border: 1.5px solid var(--ws-border) !important;
+  color: var(--ws-text-dim) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.1);
+}
+.lobbyTab.active, .shopV2Tab.active, .mktTab.active, .gearModeBtn.active, .gearTowerTab.active {
+  background: linear-gradient(180deg, #7d5b2d, #563d1b) !important;
+  border-color: var(--ws-gold) !important;
+  color: var(--ws-gold-bright) !important;
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.3), 0 2px 0 rgba(20, 14, 8, 0.55) !important;
+}
+.lobbyEnter:not(:disabled), .wdPickBtn, .btnPrimary {
+  background: linear-gradient(180deg, var(--ws-emerald-hi), var(--ws-emerald-mid) 68%, var(--ws-emerald-lo)) !important;
+  border: 2px solid #6ee7b7 !important;
+  color: #fffdf7 !important;
+  box-shadow: var(--ws-bevel), 0 4px 0 #0e4028 !important;
+}
+.lobbyEnter:not(:disabled):hover { filter: brightness(1.06); }
+.archipelago-drawer, #missionDetailPanel {
+  background: linear-gradient(180deg, rgba(46, 37, 29, 0.96), rgba(31, 24, 19, 0.98)) !important;
+  border: 2px solid var(--ws-border-hi) !important;
+  box-shadow: var(--ws-bevel), var(--ws-shadow) !important;
+  color: var(--ws-text) !important;
+}
+.waveDraftCard, .wdCard {
+  background: linear-gradient(180deg, #3a2e23, #271f18) !important;
+  border: 2px solid var(--ws-border-hi) !important;
+  box-shadow: var(--ws-bevel), 0 5px 0 rgba(14, 10, 7, 0.6) !important;
+  color: var(--ws-text) !important;
+}
+.waveDraftCard:hover, .wdCard:hover {
+  border-color: var(--ws-gold) !important;
+  transform: translateY(-3px);
+}
+
+/* ---------- 4 向分支星盤：溫潤黑曜石木框（嚴格保留 12 格 0 重疊尺寸與座標） ---------- */
+.ttFourWayStage {
+  min-height: 420px; height: 440px; max-height: 455px;
+  background: radial-gradient(circle at 50% 50%, rgba(74, 57, 40, 0.45) 0%, rgba(34, 27, 22, 0.94) 68%, rgba(23, 18, 14, 0.98) 100%) !important;
+  border: 2px solid var(--ws-border-hi) !important;
+  box-shadow: inset 0 2px 0 rgba(255, 240, 210, 0.14), inset 0 0 36px rgba(0, 0, 0, 0.55) !important;
+}
+.tacTowerTechRoot .tacTechStrip, .tacTowerTechRoot .tacTechTopBar, .tacTowerTechRoot .tacTechBar,
+.ttHeadBar, .ttTowerListBar, .ttCatBar, .ttTopStrip, .tacTechBar, .tacTechHead, .tacTechSelector {
+  background: linear-gradient(180deg, rgba(48, 38, 30, 0.92), rgba(33, 25, 19, 0.95)) !important;
+  border-color: var(--ws-border) !important;
+}
+.ttAxisBadge {
+  background: rgba(34, 26, 20, 0.92) !important;
+  border-color: var(--ws-border) !important;
+}
+.ttRadNode.is4w .ttNodeRank {
+  background: #241c15 !important;
+  color: var(--ws-gold-bright) !important;
+}
+.ttInspector {
+  background: linear-gradient(180deg, rgba(49, 39, 31, 0.95), rgba(33, 26, 20, 0.97)) !important;
+  border: 2px solid var(--ws-border) !important;
+  box-shadow: var(--ws-bevel) !important;
+  color: var(--ws-text);
+}
+.ttStageStatusPill {
+  background: rgba(34, 26, 20, 0.94) !important;
+  border: 1.5px solid var(--ws-gold) !important;
+}
+.ttRadNode.is4w {
+  background: linear-gradient(180deg, #3c3128, #28201a);
+  border-color: var(--ws-border-hi);
+  color: var(--ws-text);
+}
+.ttRadNode.is4w.selected {
+  border-color: var(--ws-gold-bright) !important;
+  box-shadow: 0 0 0 2px rgba(230, 184, 92, 0.45), 0 0 14px rgba(230, 184, 92, 0.35) !important;
+}
+.ttCenterSocket.is4w {
+  background: radial-gradient(circle, #4f3d28 0%, #2a2017 80%) !important;
+  border-color: var(--ws-gold) !important;
+}
+.ttUnifiedNote {
+  background: rgba(230, 184, 92, 0.1) !important;
+  border-color: rgba(230, 184, 92, 0.32) !important;
+  color: #efe4ce !important;
+}
+
+/* ---------- 登入卡 (#join .card) ---------- */
+#join { background: rgba(18, 14, 10, 0.52); backdrop-filter: blur(4px); }
+#join .card {
+  background: linear-gradient(180deg, #382c22, #261e17);
+  border: 3px solid var(--ws-border-hi);
+  border-radius: 14px;
+  box-shadow: var(--ws-bevel), 0 8px 0 rgba(14, 10, 7, 0.65), 0 20px 50px rgba(0, 0, 0, 0.6);
+  color: var(--ws-text);
+}
+#join .card h1 { color: var(--ws-gold-bright); text-shadow: 0 2px 0 rgba(14, 10, 7, 0.7); }
+#join .card p, #join .card .small { color: var(--ws-text-dim); }
+#join .card input {
+  background: #1d1611; color: var(--ws-text);
+  border: 2px solid var(--ws-border-hi); border-radius: 8px;
+}
+#join .card button {
+  background: linear-gradient(180deg, var(--ws-emerald-hi), var(--ws-emerald-mid));
+  border: 2px solid #6ee7b7; border-radius: 10px;
+  box-shadow: var(--ws-bevel), 0 4px 0 #0e4028;
+}
+
+/* ---------- 緊湊螢幕保護 (1280×600) ---------- */
+@media (max-height: 660px) {
+  .tiCard { max-height: 94vh; }
+  .tiTierBar { padding: 5px 6px; margin-bottom: 6px; }
+  .tiTierStep { padding: 3px 2px; font-size: 10.5px; }
+  .lobbyCard { max-height: 95vh; }
+}

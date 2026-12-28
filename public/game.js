@@ -13,7 +13,7 @@ import {
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
   mazeStoneCheck, NATIVE_TILE_LOCKED_MSG, STONE_TOWER_MSG,
-  RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
+  RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, TOWER_TIER_NAMES, getTowerUpgradeGoldCost, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   APPEARANCE_HAIR_STYLES, APPEARANCE_FACES, APPEARANCE_HEADWEAR, APPEARANCE_SKIN_TONES, APPEARANCE_HAIR_COLORS, APPEARANCE_SHIRT_COLORS, APPEARANCE_PANTS_COLORS, DEFAULT_APPEARANCE, normalizeAppearance,
   LOADOUT_TOWERS, LOADOUT_SIZE, DEFAULT_LOADOUT, normalizeLoadout,
@@ -2994,7 +2994,7 @@ function applyTowerLook(tv, t) {
   setTowerBadge(tv);
   const bHex = bDef ? parseInt(bDef.color.slice(1), 16) : null;
   tv.ring.visible = level >= 2 || !!topR || !!bDef;
-  tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= 5 ? 0xffab40 : 0xffe082)));
+  tv.ring.material.color.setHex(bHex || (topR ? topR.hex : (level >= TOWER_BRANCH_LEVEL ? 0xffab40 : 0xffe082)));
   applyBranchTowerModel(tv);
   applyGlbTowerModel(tv);
   if (tv.badge) tv.badge.position.y = tv.branchModel ? (tv.branchModel.badgeY || 3.4) : ((tv.glbModel && tv.glbModel.badgeY) || (tv.type === 'spikes' ? 1.35 : 3.1));
@@ -3003,9 +3003,67 @@ function applyTowerLook(tv, t) {
   tv.coreGem.material.color.setHex(topR ? topR.hex : (level >= 2 ? 0xffe082 : 0xffffff));
   tv.coreGem.material.emissive.setHex(topR ? topR.hex : (level >= 2 ? 0xffc107 : 0x333333));
   tv.coreGem.material.emissiveIntensity = topR ? 0.9 : (level >= 2 ? 0.6 : 0.1);
-  const sc = 1 + Math.min(9, level - 1) * 0.025;
+  applyTowerTierVisual(tv, level, bHex);
+  const sc = 1 + Math.min(3, level - 1) * 0.055;
   tv.group.scale.set(sc, sc, sc);
   if (prevLevel && level > prevLevel) burst(tv.group.position.x, tv.group.position.y + 1.5, tv.group.position.z, 0xffc107, 22, 5);
+}
+// ⭐ 4 階質變 3D 體素外觀：Lv.2+ 強化木石金鑲底座，Lv.4 終極滿階柔和發光體素王冠
+function applyTowerTierVisual(tv, level, accentHex) {
+  if (!tv || !tv.group) return;
+  const isSpike = tv.type === 'spikes';
+  // Lv.2+ 加厚體素石材底座＋四角琥珀金鉚釘
+  if (level >= 2) {
+    if (!tv.tierBaseGroup) {
+      const bg = new THREE.Group();
+      const bh = isSpike ? 0.07 : 0.16;
+      const bw = isSpike ? 1.56 : 1.72;
+      const stoneMat = new THREE.MeshLambertMaterial({ color: 0x4b433a });
+      const trimMat = new THREE.MeshLambertMaterial({ color: 0xd4a34a, emissive: 0x6b4a10, emissiveIntensity: 0.25 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw), stoneMat);
+      plinth.position.y = bh / 2;
+      bg.add(plinth);
+      const studGeo = new THREE.BoxGeometry(0.18, bh + 0.04, 0.18);
+      const off = bw * 0.46;
+      for (const sx of [-off, off]) for (const sz of [-off, off]) {
+        const st = new THREE.Mesh(studGeo, trimMat);
+        st.position.set(sx, (bh + 0.04) / 2, sz);
+        bg.add(st);
+      }
+      tv.group.add(bg);
+      tv.tierBaseGroup = bg;
+    }
+    tv.tierBaseGroup.visible = true;
+  } else if (tv.tierBaseGroup) {
+    tv.tierBaseGroup.visible = false;
+  }
+  // Lv.4 終極滿階：塔頂柔和不刺眼的體素王冠（4 顆環繞微光方塊＋中央暖金核心）
+  if (level >= TOWER_MAX_LEVEL) {
+    if (!tv.tierCrownGroup) {
+      const cg = new THREE.Group();
+      const col = accentHex || 0xf5c85c;
+      const glowMat = new THREE.MeshLambertMaterial({ color: col, emissive: col, emissiveIntensity: 0.55, transparent: true, opacity: 0.9 });
+      const coreMat = new THREE.MeshLambertMaterial({ color: 0xfff5d6, emissive: col, emissiveIntensity: 0.45, transparent: true, opacity: 0.92 });
+      const center = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), coreMat);
+      center.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+      cg.add(center);
+      const pipGeo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2;
+        const pip = new THREE.Mesh(pipGeo, glowMat);
+        pip.position.set(Math.cos(ang) * 0.46, 0, Math.sin(ang) * 0.46);
+        cg.add(pip);
+      }
+      tv.group.add(cg);
+      tv.tierCrownGroup = cg;
+    }
+    const baseY = tv.branchModel ? ((tv.branchModel.badgeY || 3.4) - 0.55) : ((tv.glbModel && tv.glbModel.badgeY ? tv.glbModel.badgeY - 0.55 : (isSpike ? 0.92 : 2.55)));
+    tv.tierCrownGroup.position.y = baseY;
+    tv.tierCrownGroup.userData.baseY = baseY;
+    tv.tierCrownGroup.visible = true;
+  } else if (tv.tierCrownGroup) {
+    tv.tierCrownGroup.visible = false;
+  }
 }
 function rebuildBlockCells() {
   blockCells = new Set(['0,0']);
@@ -7184,7 +7242,7 @@ function handle(m) {
       if (m.towerMeta) { meta.towerMeta = normalizeClientTowerMeta(m.towerMeta); updateTowerTechTabBadge(); }
       if (lobbyOpen) renderLobby();
       refreshLevelsProfile(m);
-      audio.playSfx(m.action === 'reset' ? 'uiClick' : 'levelUp');
+      audio.playSfx(m.action === 'reset' ? 'starReset' : 'starUnlock');
       break;
     }
     case 'tower_tech_rejected': {
@@ -7563,7 +7621,7 @@ function handle(m) {
         showQuickUpgradeFloat('⬆️ ' + nm + (m.steps > 1 ? ' 連升 ' + m.steps + ' 級，' : ' ') + '升至 Lv.' + m.tower.level + (cost ? '（' + cost + '）' : '') + brHint);
       }
       if (m.by === me.id) {
-        const brHint = (m.tower.level === TOWER_BRANCH_LEVEL && !m.tower.branch) ? ' ⭐ 已解鎖 Lv5 升級分支！' : '';
+        const brHint = (m.tower.level === TOWER_BRANCH_LEVEL && !m.tower.branch) ? ' ⭐ 已解鎖 Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒！' : '';
         showMsg((m.paidGold ? '💰 花費 ' + m.paidGold + 'G ' : '🔨 ') + '防禦塔升級到 Lv' + m.tower.level + '！' + brHint);
       } else showMsg((m.name || '隊友') + ' 把防禦塔升級到 Lv' + m.tower.level);
       break;
@@ -8475,7 +8533,7 @@ function updateHotbar() {
   $('slotGunAmmo').textContent = cdLeft > 0 ? (cdLeft / 1000).toFixed(1) + 's' : '';
   $('slotBladeLv').textContent = '升級錘';
   gEl.title = ci.name + '・' + ci.weapon + ' [1]：左鍵施放「' + ci.skill + '」';
-  $('slotBlade').title = '敲擊升級錘 [2]：對準防禦塔按左鍵直接升級（Lv.5 未選分支時會跳出分支選擇）';
+  $('slotBlade').title = '敲擊升級錘 [2]：對準防禦塔按左鍵直接升級（Lv.3 未選分支時會跳出分支選擇）';
   gEl.classList.toggle('active', !buildMode && me.weapon !== 'hammer');
   $('slotBlade').classList.toggle('active', !buildMode && me.weapon === 'hammer');
   const c = $('slotInvCount'); c.textContent = invN; c.classList.toggle('zero', invN === 0);
@@ -9403,7 +9461,7 @@ function tblSlotBranchRowHtml(tk) {
   const lo = getTowerInGameBranchChoices(tk, tm.techNodes);
   const unl = getUnlockedFeatureBranches(tk, tm.techNodes);
   return '<div class="lsBranchRow"><span class="lsBrLbl">星盤分支</span>' + lo.map((bid) => tblChipHtml(tk, bid)).join('')
-    + '<button type="button" class="lsBranchBtn" data-tblopen="' + tk + '" title="於 4 向星盤解鎖的 2 條特色分支即為局內 Lv.5 分支">⭐ 星盤 ' + unl.length + '/2</button></div>';
+    + '<button type="button" class="lsBranchBtn" data-tblopen="' + tk + '" title="於 4 向星盤解鎖的 2 條特色分支即為局內 Lv.3 分支覺醒">⭐ 星盤 ' + unl.length + '/2</button></div>';
 }
 function tblCardBranchRowHtml(tk) {
   if (!TOWER_BRANCHES[tk]) return '';
@@ -9424,7 +9482,7 @@ function renderTblDrawer() {
   const all = TOWER_BRANCHES[tk];
   const { stats, unl, lo } = tblBranchInfo(tk);
   if ($('tblHeadIco')) $('tblHeadIco').innerHTML = renderTowerIconSvg(tk, { cls: 'tblIcoSvg' });
-  if ($('tblTitle')) $('tblTitle').textContent = def.name + ' · Lv.5 升級分支攜帶（4 選 2 · 已選 ' + lo.length + '/2）';
+  if ($('tblTitle')) $('tblTitle').textContent = def.name + ' · Lv.3 升級分支攜帶（4 選 2 · 已選 ' + lo.length + '/2）';
   if ($('tblCarry')) {
     $('tblCarry').innerHTML = '<span class="tblCarryLbl">目前出戰攜帶</span>' + lo.map((bid) => tblChipHtml(tk, bid)).join('<span class="tblCarryPlus">＋</span>')
       + '<span class="tblCarryUnl">已解鎖 ' + unl.length + ' / 4 個分支</span>';
@@ -9878,7 +9936,7 @@ lobbyEl.addEventListener('click', (e) => {
   const ttSelEl = e.target.closest('[data-tt-sel]');
   if (ttSelEl) {
     tacTechSelNode = ttSelEl.dataset.ttSel;
-    audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    audio.playSfx('starInspect'); renderTacticalTowerTechPane(); return;
   }
   const ttUpEl = e.target.closest('[data-tt-up]');
   if (ttUpEl) {
@@ -10934,33 +10992,41 @@ function updateLootViews(dt, t) {
 // ---------- 面對防禦塔按 E 查看詳情與數值介面 ----------
 let inspectTarget = null;
 // ⚡ 面板「直上 Lv5／一鍵連升」按鈕：預估花費只做顯示，實際扣款由伺服器逐級計算
+function towerUpgradeDiscountFor(tv) {
+  const auraDisc = (tv && tv.aura && tv.aura.upgradeDiscount) || 0;
+  const buildDisc = (me && me.runBuffs && me.runBuffs.buildDiscount) || 0;
+  return Math.min(0.45, auraDisc + buildDisc);
+}
 function multiUpgradePlan(tv) {
   const from = tv.level || 1;
   const brPair = TOWER_BRANCHES[tv.type];
   const hasBr = !!(brPair && brPair.a && brPair.b);
   let target = from < TOWER_BRANCH_LEVEL ? TOWER_BRANCH_LEVEL : TOWER_MAX_LEVEL;
   if (!tv.branch && hasBr) target = Math.min(target, TOWER_BRANCH_LEVEL);
-  let hammers = hammerCount(), gold = Math.floor(me.gold || 0), uh = 0, pg = 0, steps = 0;
+  const disc = towerUpgradeDiscountFor(tv);
+  let hammers = hammerCount(), gold = Math.floor(me.gold || 0), uh = 0, pg = 0, steps = 0, totalNeed = 0;
   for (let lv = from; lv < target; lv++) {
+    const cost = getTowerUpgradeGoldCost(lv, disc);
+    totalNeed += cost;
     if (hammers > 0) { hammers--; uh++; }
-    else if (gold >= 120) { gold -= 120; pg += 120; }
+    else if (gold >= cost) { gold -= cost; pg += cost; }
     else break;
     steps++;
   }
-  return { from, target, steps, uh, pg, locked: from === TOWER_BRANCH_LEVEL && !tv.branch && hasBr };
+  return { from, target, steps, uh, pg, totalNeed, locked: from === TOWER_BRANCH_LEVEL && !tv.branch && hasBr };
 }
 function multiUpgradeBtnHtml(tv, isMine) {
   if ((tv.level || 1) >= TOWER_MAX_LEVEL) return '';
   const pl = multiUpgradePlan(tv);
-  const toFive = pl.from < TOWER_BRANCH_LEVEL;
-  const title = toFive ? '⚡ 直上 Lv.' + TOWER_BRANCH_LEVEL : '⚡ 一鍵連升';
+  const toBr = pl.from < TOWER_BRANCH_LEVEL;
+  const title = toBr ? '⚡ 直上 Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒' : '⚡ 直上 Lv.' + TOWER_MAX_LEVEL + ' 終極滿階';
   let sub, disabled = false;
   if (!isMine) { sub = '限建塔者升級'; disabled = true; }
-  else if (pl.locked) { sub = '請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支'; disabled = true; }
-  else if (!pl.steps) { sub = '資源不足（需 ' + (pl.target - pl.from) * 120 + 'G 到 Lv.' + pl.target + '）'; disabled = true; }
+  else if (pl.locked) { sub = '請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒'; disabled = true; }
+  else if (!pl.steps) { sub = '資源不足（直上需 ' + pl.totalNeed + 'G）'; disabled = true; }
   else {
     const reach = pl.from + pl.steps;
-    sub = (pl.uh ? '🔨×' + pl.uh : '') + (pl.uh && pl.pg ? ' ＋ ' : '') + (pl.pg ? '💰' + pl.pg + 'G' : '') + ' → Lv.' + reach + (reach < pl.target ? '（資源不足，升到這裡）' : '');
+    sub = (pl.uh ? '🔨×' + pl.uh : '') + (pl.uh && pl.pg ? ' ＋ ' : '') + (pl.pg ? '💰' + pl.pg + 'G' : '') + ' → Lv.' + reach + ' ' + (TOWER_TIER_NAMES[reach] || '') + (reach < pl.target ? '（資源不足，升到這裡）' : '');
   }
   return '<button type="button" class="tiMultiUpBtn" data-ti="upgrade_multi"' + (disabled ? ' disabled' : '') + '>' + title + '<small>' + esc(sub) + '</small></button>';
 }
@@ -11161,8 +11227,10 @@ function renderTowerInspector() {
   const branchLocked = !maxed && tv.level === TOWER_BRANCH_LEVEL && !tv.branch && !!brPairUp && !!brPairUp.a && !!brPairUp.b;
   let upSub = '';
   if (branchLocked) { const cUp = (Array.isArray(tv.branchChoices) && tv.branchChoices.length === 2 ? tv.branchChoices : ['a', 'b']).map((k) => brPairUp[k]).filter(Boolean); upSub = '⭐ 請先在「⚔️ 戰鬥設定」分頁選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 升級分支（' + cUp.map((b) => b.icon + ' ' + b.name).join(' ／ ') + '），選好後即可升級'; }
-  else if (maxed) upSub = '已達最高等級 Lv.' + TOWER_MAX_LEVEL;
-  else if (!hc) upSub = '沒有強化鎚：本次改花 💰120G 升級（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < 120 ? '，金幣不足' : '');
+  const stepCost = maxed ? 0 : getTowerUpgradeGoldCost(tv.level || 1, towerUpgradeDiscountFor(tv));
+  if (branchLocked) {}
+  else if (maxed) upSub = '已達終極滿階 Lv.' + TOWER_MAX_LEVEL;
+  else if (!hc) upSub = '沒有強化鎚：升至 Lv.' + (tv.level + 1) + ' ' + (TOWER_TIER_NAMES[tv.level + 1] || '') + ' 需 💰' + stepCost + 'G（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < stepCost ? '，金幣不足' : '');
   else {
     const previews = tv.type === 'miner'
       ? ['每波產金 ' + Math.round(stM.mineGold) + '→' + Math.round(nextStM.mineGold) + 'G']
@@ -11178,11 +11246,11 @@ function renderTowerInspector() {
   const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
   inspectorEl.innerHTML = '<div class="tiCard">'
     + '<div class="tiHead"><div class="tiIco">' + icon(def.icon) + '</div>'
-    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span><span class="tiMetaLv">🗼 場外 Lv.' + metaLvOf(tv) + '</span></h2>'
+    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span><span class="tiTierBadge">' + esc(TOWER_TIER_NAMES[tv.level] || '建造') + '</span></h2>'
     + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
     + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
     + '<div class="tiBody">'
-    + ''
+    + '<div class="tiTierBar">' + [1, 2, 3, 4].map((tLv) => '<div class="tiTierStep' + (tv.level > tLv ? ' done' : (tv.level === tLv ? ' cur' : '')) + '"><b>Lv.' + tLv + '</b><span>' + esc(TOWER_TIER_NAMES[tLv]) + '</span></div>').join('') + '</div>'
     + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
     + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
     + '</div>'
@@ -11258,7 +11326,7 @@ function renderTowerInspector() {
             + '<p class="tiBrDesc">' + esc(chosenDef.desc) + '</p></div>';
         } else if (tv.level >= TOWER_BRANCH_LEVEL) {
           brHtml = '<div class="tiSec tiBranchPick">'
-            + '<h3>⭐ Lv5 升級分支（二選一 · 選定後永久保留）</h3>'
+            + '<h3>⭐ Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒（二選一 · 選定後永久保留）</h3>'
             + '<div class="tiBranchGrid">'
             + (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a']).map((k) => {
                 const bd = brPair[k];
@@ -11323,7 +11391,7 @@ function renderTowerInspector() {
     + (tv.type === 'barracks' ? '<button type="button" class="tiUpgradeBtn tiRallyBtn" data-ti="rally"' + (tv.ownerId === me.id || (gs.hostId != null && gs.hostId === me.id) ? '' : ' disabled') + '>🚩 移動集結點<small>點擊後在金色範圍圈內點地板插旗，英雄會前往新集結點</small></button>' : '')
     + (branchLocked
       ? '<button type="button" class="tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" aria-disabled="true">🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支<small>' + esc(upSub) + '</small></button>'
-      : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < 120) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達滿級' : (!hc ? '花 120G 強化升級' : '強化升級') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + '）') + '<small>' + esc(upSub) + '</small></button>')
+      : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < stepCost) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達終極滿階' : (!hc ? '花 ' + stepCost + 'G 升階' : '強化鎚升階') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + ' ' + esc(TOWER_TIER_NAMES[tv.level + 1] || '') + '）') + '<small>' + esc(upSub) + '</small></button>')
 
     + multiUpgradeBtnHtml(tv, tv.ownerId === me.id)
     + towerRemoveBtnHtml(tv, refundGold)
@@ -12664,7 +12732,7 @@ function stageIslandSvg(id) {
   return '<svg viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' + (STAGE_ISLAND_SVG[id] || STAGE_ISLAND_SVG.plains)() + '</svg>';
 }
 const STAGE_GUIDE = {
-  plains: { quick: '精良～稀有', tips: ['新手友善的均衡關卡：怪物血量與速度為基準，共 10 波。', '路線單純，適合熟悉鋪路、架塔與升級節奏。', '經濟穩定後優先把主力塔升到 Lv5 選擇分支。'], towers: ['機槍塔', '加農砲', '英雄塔', '寒冰塔'] },
+  plains: { quick: '精良～稀有', tips: ['新手友善的均衡關卡：怪物血量與速度為基準，共 10 波。', '路線單純，適合熟悉鋪路、架塔與升級節奏。', '經濟穩定後優先把主力塔升到 Lv.3 解鎖分支覺醒。'], towers: ['機槍塔', '加農砲', '英雄塔', '寒冰塔'] },
   tundra: { quick: '稀有～史詩', tips: ['地形血量 ×1.65、移速 ×1.15，共 15 波，冰霜敵人更耐打。', '怪物跑得比較快，建議用寒冰塔或地刺減速爭取輸出時間。', '關底 Boss「極寒巨像」，記得保留金幣升級主力塔。'], towers: ['寒冰塔', '機槍塔', '地刺', '狙擊雷射塔'] },
   hell: { quick: '史詩～傳說', tips: ['超高血量重甲火焰與黑曜系敵人，地形血量 ×3.2、額外護甲 18%，共 20 波。', '第 10 波起開放第二面怪物島，需要同時防守兩個方向。', '關底 Boss「煉獄魔王」，建議準備範圍傷害與高階裝備。'], towers: ['加農砲', '噴火槍', '磁暴雷電塔', '狙擊雷射塔'] },
   sky_islands: { quick: '稀有～史詩', tips: ['飛行怪會無視迷宮直接飛向水晶，地面迷宮擋不住牠們。', '騎乘坐騎進行空戰傷害 +30%；天空砲對飛行怪 +35%，並擁有全圖射程。', '共 12 波，關底 Boss「蒼穹暴風領主」。'], towers: ['天空砲', '狙擊雷射塔', '磁暴雷電塔', '機槍塔'] },

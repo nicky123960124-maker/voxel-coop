@@ -394,10 +394,11 @@
       nz({ t, dur: 0.26, vol: 0.34, pink: true, freq: 900 * k, freq2: 1800, q: 0.8, a: 0.03, out: v });
       fm({ f: 95 * k, ratio: 0.5, index: 2.5, indexEnd: 1.2, t, dur: 0.24, vol: 0.16, a: 0.02, out: v, filter: { freq: 700 } });
     },
-    tesla(v, t, o, k) { // 磁暴：電弧 FM（高比例、快速顫動）＋噼啪
-      fm({ f: 1400 * k, f2: 700 * k, ratio: 7.1, index: 2.2, indexEnd: 0.4, t, dur: 0.16, vol: 0.14, out: v, filter: { type: 'bandpass', freq: 3500, q: 1.2 } });
-      for (let i = 0; i < 3; i++) nz({ t: t + i * 0.035 + Math.random() * 0.01, dur: 0.018, vol: 0.22, freq: 5500 + Math.random() * 3000, q: 3, out: v });
-      osc({ f: 120, f2: 60, t, dur: 0.12, vol: 0.18, out: v });
+    tesla(v, t, o, k) { // 雷電塔：柔和清脆高壓電弧＋微火花
+      fm({ f: 1280 * k, f2: 640 * k, ratio: 5.5, index: 1.8, indexEnd: 0.25, t, dur: 0.16, vol: 0.13, a: 0.003, out: v, filter: { type: 'bandpass', freq: 2900, q: 1.4 } });
+      for (let i = 0; i < 3; i++) nz({ t: t + i * 0.034 + Math.random() * 0.008, dur: 0.016, vol: 0.15, freq: 4200 + Math.random() * 2200, q: 3.2, out: v });
+      chime({ f: penta(10) * k, t: t + 0.015, dur: 0.12, vol: 0.06, bright: 1.15, out: v });
+      osc({ f: 115, f2: 58, t, dur: 0.11, vol: 0.14, out: v });
     },
     sniper(v, t, o, k) { // 狙擊雷射：下掃雷射「啾」＋鎖定叮
       fm({ f: 2600 * k, f2: 380, ratio: 1, index: 0.9, indexEnd: 0.1, t, dur: 0.26, vol: 0.18, a: 0.002, out: v });
@@ -405,25 +406,28 @@
       sub({ t, f: 160, f2: 55, dur: 0.22, vol: 0.3, body: false, out: v });
     },
     sky_cannon(v, t, o) { EV.skyLock.fn(v, t, o, 1); },
-    charm(v, t, o, k) { // 迷惑：顫音 FM 雙音，夢幻
-      fm({ f: penta(6) * k, ratio: 1, index: 0.8, indexEnd: 0.3, t, dur: 0.34, vol: 0.14, a: 0.02, out: v, detune: 8 });
-      fm({ f: penta(8) * k, ratio: 1, index: 0.8, indexEnd: 0.3, t: t + 0.05, dur: 0.34, vol: 0.12, a: 0.02, out: v, detune: -8 });
-      chime({ f: penta(11), t: t + 0.12, dur: 0.3, vol: 0.06, out: v });
+    charm(v, t, o, k) { // 迷惑塔：空靈心靈波動雙聲部＋浮游泛音
+      fm({ f: penta(6) * k, f2: penta(7) * k, ratio: 1, index: 0.7, indexEnd: 0.2, t, dur: 0.36, vol: 0.12, a: 0.03, out: v, detune: 9 });
+      fm({ f: penta(8) * k, f2: penta(9) * k, ratio: 1, index: 0.7, indexEnd: 0.2, t: t + 0.05, dur: 0.36, vol: 0.10, a: 0.03, out: v, detune: -9 });
+      chime({ f: penta(11) * k, t: t + 0.10, dur: 0.28, vol: 0.06, bright: 0.9, out: v });
+      chime({ f: penta(13) * k, t: t + 0.17, dur: 0.24, vol: 0.04, bright: 0.85, out: v });
     },
-    aura(v, t, o, k) { // 光環輔助：柔和上行墊音
-      fm({ f: penta(2) * k, ratio: 2, index: 0.5, indexEnd: 0.1, t, dur: 0.5, vol: 0.1, a: 0.08, out: v });
-      fm({ f: penta(4) * k, ratio: 2, index: 0.5, indexEnd: 0.1, t: t + 0.06, dur: 0.5, vol: 0.08, a: 0.08, out: v });
-      chime({ f: penta(9), t: t + 0.12, dur: 0.35, vol: 0.05, out: v });
+    aura(v, t, o, k) { // 光環塔：溫暖水晶共鳴三和弦
+      fm({ f: penta(2) * k, ratio: 2, index: 0.4, indexEnd: 0.08, t, dur: 0.48, vol: 0.09, a: 0.06, out: v });
+      fm({ f: penta(4) * k, ratio: 2, index: 0.4, indexEnd: 0.08, t: t + 0.05, dur: 0.48, vol: 0.08, a: 0.06, out: v });
+      fm({ f: penta(7) * k, ratio: 2, index: 0.35, indexEnd: 0.08, t: t + 0.10, dur: 0.45, vol: 0.07, a: 0.06, out: v });
+      chime({ f: penta(11) * k, t: t + 0.14, dur: 0.34, vol: 0.055, bright: 1.05, out: v });
     },
     summoner(v, t, o, k) { // 召喚：傳送門上揚＋亮音
       fm({ f: 220 * k, f2: 880 * k, ratio: 3, index: 1.2, indexEnd: 0.2, t, dur: 0.26, vol: 0.14, a: 0.02, out: v });
       nz({ t, dur: 0.22, vol: 0.1, freq: 1200, freq2: 5000, q: 1.4, a: 0.04, out: v });
       chime({ f: penta(7), t: t + 0.2, dur: 0.26, vol: 0.1, out: v });
     },
-    miner(v, t, o, k) { // 挖礦：金屬敲擊
-      nz({ t, dur: 0.03, vol: 0.26, freq: 3000, q: 3, out: v });
-      fm({ f: 740 * k, ratio: 1.41, index: 2.4, indexEnd: 0.1, t, dur: 0.16, vol: 0.2, out: v });
-      sub({ t, f: 160, f2: 90, dur: 0.08, vol: 0.18, body: false, out: v });
+    miner(v, t, o, k) { // 挖礦塔：清脆敲礦＋金幣入帳叮噹
+      nz({ t, dur: 0.025, vol: 0.2, freq: 3200, q: 3.2, out: v });
+      fm({ f: 760 * k, ratio: 1.41, index: 2.1, indexEnd: 0.1, t, dur: 0.14, vol: 0.17, out: v });
+      chime({ f: penta(8) * k, t: t + 0.06, dur: 0.16, vol: 0.12, bright: 1.1, out: v });
+      chime({ f: penta(10) * k, t: t + 0.115, dur: 0.22, vol: 0.13, bright: 1.15, out: v });
     },
     barracks(v, t, o, k) { // 英雄塔：軍鼓式電子擊
       nz({ t, dur: 0.08, vol: 0.24, freq: 1800, freq2: 500, q: 1, out: v });
@@ -551,7 +555,24 @@
     nz({ t: t + 0.2, dur: 0.16, vol: 0.18, freq: 900, freq2: 250, filter: 'lowpass', out: v });
     sub({ t: t + 0.2, f: 130, f2: 50, dur: 0.18, vol: 0.3, out: v });
   } });
-  def('buildReject', { bus: 'ui', gap: 140, max: 1, dur: 0.3, label: '無法建造 / 錯誤', cat: 'UI 介面', fn(v, t) {
+  // ===== 4 向分支星盤專屬音效 =====
+  def('starInspect', { bus: 'ui', gap: 55, max: 3, dur: 0.16, label: '星盤節點檢視輕觸', cat: 'UI 介面', fn(v, t) {
+    pluck({ f: penta(6), f2: penta(7), t, dur: 0.07, vol: 0.13, index: 1.2, out: v });
+    chime({ f: penta(10), t: t + 0.015, dur: 0.12, vol: 0.08, bright: 1.0, out: v });
+  } });
+  def('starUnlock', { bus: 'ui', gap: 110, max: 2, dur: 0.56, label: '星盤升級／解鎖分支', cat: 'UI 介面', fn(v, t) {
+    [5, 7, 9, 12].forEach((deg, i) => {
+      chime({ f: penta(deg), t: t + i * 0.055, dur: 0.26 + i * 0.04, vol: 0.14 - i * 0.01, bright: 1.1, out: v });
+    });
+    fm({ f: penta(5), f2: penta(9), ratio: 2, index: 0.5, indexEnd: 0.1, t, dur: 0.26, vol: 0.08, a: 0.015, out: v });
+  } });
+  def('starReset', { bus: 'ui', gap: 180, max: 1, dur: 0.5, label: '星盤免費重置回流', cat: 'UI 介面', fn(v, t) {
+    [10, 7, 5, 2].forEach((deg, i) => {
+      chime({ f: penta(deg), t: t + i * 0.055, dur: 0.22, vol: 0.11, bright: 0.95, out: v });
+    });
+    nz({ t, dur: 0.22, vol: 0.08, freq: 2400, freq2: 650, q: 1.4, a: 0.02, out: v });
+  } });
+    def('buildReject', { bus: 'ui', gap: 140, max: 1, dur: 0.3, label: '無法建造 / 錯誤', cat: 'UI 介面', fn(v, t) {
     fm({ f: 196, f2: 185, ratio: 0.5, index: 1.6, indexEnd: 0.8, t, dur: 0.09, vol: 0.2, out: v, filter: { freq: 1400 } });
     fm({ f: 147, f2: 138, ratio: 0.5, index: 1.6, indexEnd: 0.8, t: t + 0.1, dur: 0.13, vol: 0.2, out: v, filter: { freq: 1200 } });
   } });

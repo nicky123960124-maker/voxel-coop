@@ -4857,7 +4857,7 @@ for (const ev of ['pointerdown', 'keydown', 'click']) {
 }
 canvas.addEventListener('click', () => {
   if (me.id || hasJoined) ensureGameAudio(true);
-  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && !playerProfileOpen && !tradeOpen && !seedPanelOpen && !classPanelOpen() && $('stageResult').classList.contains('hidden') && $('harvestModal').classList.contains('hidden')) canvas.requestPointerLock();
+  if (me.id && !locked && !invOpen && !settingsOpen && !lobbyOpen && !inspectTowerId && !playerProfileOpen && !seedPanelOpen && !classPanelOpen() && $('stageResult').classList.contains('hidden') && $('harvestModal').classList.contains('hidden')) canvas.requestPointerLock();
 });
 document.addEventListener('pointerlockchange', () => {
   const wasLocked = locked;
@@ -4912,7 +4912,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
-  if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !tradeOpen) {
+  if (e.code === 'KeyE' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen) {
     e.preventDefault();
     if (playerProfileOpen) { closePlayerProfile(); return; }
     if (playerInteractTarget && hub.phase === 'hub') { requestInspectPlayer(playerInteractTarget.id); return; }
@@ -4934,7 +4934,7 @@ document.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (isTypingTarget(e.target)) return; // 打字輸入時不觸發任何遊戲按鍵操作
   // 按 Enter 開啟聊天輸入框
-  if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter') && hasJoined && !lobbyOpen && !invOpen && !settingsOpen && !playerProfileOpen && !tradeOpen) {
+  if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter') && hasJoined && !lobbyOpen && !invOpen && !settingsOpen && !playerProfileOpen) {
     e.preventDefault();
     openChatInput();
     return;
@@ -4954,7 +4954,7 @@ document.addEventListener('keydown', (e) => {
   }
   // 無盡開戰中按 N：把下一波疊加進來一起打（建造模式中也有效）
   if (e.code === 'KeyN' && !e.repeat) { e.preventDefault(); callNextWave(); }
-  if (e.code === 'KeyU' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !settingsOpen && !inspectTowerId && !tradeOpen) { e.preventDefault(); quickUpgradeAimedTower(); }
+  if (e.code === 'KeyU' && !e.repeat && !isTypingTarget(e.target) && !lobbyOpen && !invOpen && !settingsOpen && !inspectTowerId) { e.preventDefault(); quickUpgradeAimedTower(); }
   if (buildMode) {
     const sl = activeSlots();
     if (e.code === 'Digit1') { buildHold = false; buildType = sl[0]; updateBuildBar(); }
@@ -12193,7 +12193,8 @@ function buildStageMap(map) {
     + main.map((m) => '<path class="routeBase" vector-effect="non-scaling-stroke" d="' + m[1] + '"/>').join('')
     + main.map((m) => '<path class="routeLit hidden" data-route="' + m[0] + '" vector-effect="non-scaling-stroke" d="' + m[1] + '"/>').join('')
     + '</svg>';
-  h += STAGE_IDS.map((id) => {
+  // 舊版海圖已隱藏、改由限時任務板選關；第 6 批 STAGE_IDS 改為種族生態後，只畫海圖上有座標的舊關卡，避免 pos 為 undefined 讓 renderLobby 中斷
+  h += STAGE_IDS.filter((id) => Array.isArray(p[id])).map((id) => {
     const pos = p[id];
     const fl = STAGE_MAP_FLOAT[id] || [1, 5, 0];
     const deep = id === 'boss_rush' || id === 'endless' ? ' deepSea' : '';

@@ -9916,13 +9916,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   // 20261223z /sfx/<安全檔名>.mp3 直接對應 public/sfx/，只允許小寫英數與底線，避免漏列或路徑跳脫
+  // 20261228q /bgm/<安全檔名>.mp3 生態背景音樂，只允許小寫英數與底線；不存在回 404
+  const bgmm = /^\/bgm\/([a-z0-9_]+\.mp3)$/.exec(url);
   const sfxm = /^\/sfx\/([a-z0-9_]+\.mp3)$/.exec(url);
   // 20261223aa /models/turrets/<安全檔名>.glb 3D 塔模型，只允許小寫英數與底線；不存在回 404
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
-  const route = sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : ROUTES[url];
+  const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
   fs.readFile(path.join(ROOT, route[0]), (err, data) => {
-    if (err) { if (sfxm || mdlm) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; } res.writeHead(500); res.end('Read error'); return; }
+    if (err) { if (sfxm || mdlm || bgmm) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; } res.writeHead(500); res.end('Read error'); return; }
     res.writeHead(200, { 'Content-Type': route[1], 'Cache-Control': 'no-cache' });
     res.end(data);
   });

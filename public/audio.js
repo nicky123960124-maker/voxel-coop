@@ -5,21 +5,38 @@ let vols = { ...DEF };
 let mode = 'peace', playing = false, timer = null, nextTime = 0, step = 0;
 let bgmEl = null, wantBgm = false;
 // ---------- Boss 戰鬥音樂：與平時 BGM 平滑交叉淡入淡出 ----------
-const BOSS_BGM_SRC = { boss_lava: '/bgm_boss_lava.mp3?v=1', boss_frost: '/bgm_boss_frost.mp3?v=1', boss_void: '/bgm_boss_void.mp3?v=1' };
+// 20261228q 8 首生態 BGM（public/bgm/，-16.4 LUFS 統一響度、無縫循環）；bgm_custom.mp3 保留不刪、不再預設播放
+const BGM_BOSS_SRC = '/bgm/bgm_boss.mp3?v=20261228q';
+const BOSS_BGM_SRC = { boss: BGM_BOSS_SRC };
 const BIOME_BGM_SRC = {
-  hub: '/bgm_custom.mp3?v=2',
-  plains: '/bgm_custom.mp3?v=2',
-  tundra: '/bgm_custom.mp3?v=2',
-  hell: '/bgm_custom.mp3?v=2',
-  sky: '/bgm_custom.mp3?v=2',
-  canyon: '/bgm_custom.mp3?v=2',
-  boss_rush: '/bgm_custom.mp3?v=2',
-  endless: '/bgm_custom.mp3?v=2',
+  hub: '/bgm/bgm_hub.mp3?v=20261228q',
+  lava_rift: '/bgm/bgm_lava_rift.mp3?v=20261228q',
+  spore_jungle: '/bgm/bgm_spore_jungle.mp3?v=20261228q',
+  dragon_altar: '/bgm/bgm_dragon_altar.mp3?v=20261228q',
+  gravity_crystal: '/bgm/bgm_gravity_crystal.mp3?v=20261228q',
+  cloud_islands: '/bgm/bgm_cloud_islands.mp3?v=20261228q',
+  endless: '/bgm/bgm_endless.mp3?v=20261228q',
+  // 舊關卡生態沿用最接近的種族島曲目
+  plains: '/bgm/bgm_spore_jungle.mp3?v=20261228q',
+  ruins: '/bgm/bgm_spore_jungle.mp3?v=20261228q',
+  hell: '/bgm/bgm_lava_rift.mp3?v=20261228q',
+  tundra: '/bgm/bgm_cloud_islands.mp3?v=20261228q',
+  sky: '/bgm/bgm_cloud_islands.mp3?v=20261228q',
+  sky_islands: '/bgm/bgm_cloud_islands.mp3?v=20261228q',
+  canyon: '/bgm/bgm_dragon_altar.mp3?v=20261228q',
+  storm: '/bgm/bgm_gravity_crystal.mp3?v=20261228q',
+  graveyard: '/bgm/bgm_endless.mp3?v=20261228q',
+  boss_rush: '/bgm/bgm_endless.mp3?v=20261228q',
 };
+const BGM_CROSSFADE_MS = 1200;
+let sceneBiome = 'hub'; // 伺服器同步的生態（選關倒數時會先預覽關卡生態）
+let scenePhase = 'hub'; // hub / launching 視為尚未進入戰鬥地圖 → 主城曲
+const hubPhase = (ph) => !ph || ph === 'hub' || ph === 'launching';
 const biomeEls = {};
 let biomeWanted = 'hub';
 const bossEls = {};
-let bossWanted = null; // 目前應該播放的 Boss 種類（null = 平時音樂）
+let bossWanted = null; // 'boss' = 播放 Boss 戰曲（null = 平時音樂）
+let bossKind = null; // 最近一次的 Boss 種類（除錯用）
 const fades = new Map(); // el -> { target, timer }
 const bgmLevel = () => (vols.muted ? 0 : Math.max(0, Math.min(1, (vols.master / 100) * (vols.bgm / 100))));
 const fadeList = new Set();
@@ -63,7 +80,7 @@ function ensureBiomeEl(b) {
   return el;
 }
 function currentNormalEl() { return ensureBiomeEl(biomeWanted); }
-function applyBiomeBgm(b, fadeMs = 1100) {
+function applyBiomeBgm(b, fadeMs = BGM_CROSSFADE_MS) {
   biomeWanted = BIOME_BGM_SRC[b] ? b : 'hub';
   const targetEl = currentNormalEl();
   bgmEl = targetEl;
@@ -76,9 +93,10 @@ function applyBiomeBgm(b, fadeMs = 1100) {
     fadeTo(targetEl, lvl, fadeMs, false);
   }
 }
-function applyBossBgm(kind, fadeMs = 1400) {
+function applyBossBgm(kind, fadeMs = BGM_CROSSFADE_MS) {
   const lvl = bgmLevel();
-  const normal = ensureBgm();
+  // 20261228q 不可呼叫 ensureBgm()：它會 syncBgmVol() 把平時曲瞬間歸零，導致 Boss 進出時沒有交叉淡出
+  const normal = currentNormalEl(); bgmEl = normal;
   if (kind && BOSS_BGM_SRC[kind]) {
     const el = ensureBossEl(kind);
     for (const k of Object.keys(bossEls)) if (k !== kind) fadeTo(bossEls[k], 0, fadeMs, true);
@@ -948,6 +966,12 @@ function comboSample(comboId) {
 
 const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, levelUp: 200, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  hit: 60, coin: 70, bossKill: 800, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
+function refreshSceneBgm() {
+  const nb = hubPhase(scenePhase) ? 'hub' : sceneBiome;
+  if (nb === biomeWanted && bgmEl === ensureBiomeEl(nb)) return;
+  applyBiomeBgm(nb);
+}
+
 const audio = {
   unlock() {
     if (!ensure()) return false;
@@ -986,16 +1010,34 @@ const audio = {
   sampleInfo() { return { total: Object.keys(SAMPLES).length, loadedCount: sampleLoaded, loaded: Object.keys(sampleBuf), failed: { ...sampleFailed }, plays: { ...samplePlays }, state: ctx ? ctx.state : 'none' }; },
   preloadSamples() { try { if (!ctx) ensure(); preloadSamples(); } catch {} },
   setBiomeBgm(b) {
-    const nb = BIOME_BGM_SRC[b] ? b : 'hub';
-    if (nb === biomeWanted && bgmEl === ensureBiomeEl(nb)) return;
-    applyBiomeBgm(nb);
+    sceneBiome = BIOME_BGM_SRC[b] ? b : 'hub';
+    refreshSceneBgm();
+  },
+  // 20261228q 場景路由：主城／大廳／出征倒數 → 主城曲；戰鬥地圖 → 依生態；Boss 由 setBossBgm 疊加
+  setBgmPhase(ph) {
+    scenePhase = ph || 'hub';
+    refreshSceneBgm();
+  },
+  setSceneBgm(b, ph) {
+    if (b !== undefined) sceneBiome = BIOME_BGM_SRC[b] ? b : 'hub';
+    if (ph !== undefined) scenePhase = ph || 'hub';
+    refreshSceneBgm();
+  },
+  bgmRouteInfo() {
+    const target = bossWanted ? BGM_BOSS_SRC : (BIOME_BGM_SRC[biomeWanted] || BIOME_BGM_SRC.hub);
+    const tracks = {};
+    for (const [url, el] of Object.entries(biomeEls)) tracks[url] = { paused: el.paused, volume: Math.round(el.volume * 1000) / 1000, loop: el.loop };
+    for (const [k, el] of Object.entries(bossEls)) tracks[BOSS_BGM_SRC[k]] = { paused: el.paused, volume: Math.round(el.volume * 1000) / 1000, loop: el.loop };
+    return { phase: scenePhase, biome: sceneBiome, normal: biomeWanted, boss: bossWanted, bossKind, target, level: bgmLevel(), wantBgm, tracks };
   },
   getBiomeBgm() { return biomeWanted; },
   setBossBgm(kind) {
-    kind = kind && BOSS_BGM_SRC[kind] ? kind : null;
-    if (kind === bossWanted) return;
-    bossWanted = kind;
-    applyBossBgm(kind);
+    // 任何 Boss 種類（含 5 大種族 Boss demon_boss 等）一律切到統一的 Boss 戰曲
+    bossKind = kind ? String(kind) : null;
+    const nk = kind ? 'boss' : null;
+    if (nk === bossWanted) return;
+    bossWanted = nk;
+    applyBossBgm(nk);
   },
   getBossBgm() { return bossWanted; },
   bossBgmInfo() {

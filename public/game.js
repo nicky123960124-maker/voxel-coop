@@ -12141,6 +12141,8 @@ function applyPhase(m) {
   if (biome === undefined) biome = hub.phase === 'hub' ? 'hub' : (hub.launchStage && STAGES[hub.launchStage] ? STAGES[hub.launchStage].biome : (hub.stage || 'hub'));
   hub.biome = biome || 'hub';
   applyBiome(hub.biome, hub.landmarkSeed);
+  // 20261228q 生態 BGM 路由：主城／出征倒數播主城曲，進入戰鬥地圖依生態播放（applyBiome 可能因生態未變而提早返回，所以在這裡同步階段）
+  if (audio && audio.setBgmPhase) audio.setBgmPhase(hub.phase);
   // 遺跡岩壁高度依 biome 決定：若牆壁資料比 biome 先套用，這裡補重建一次
   if (biomeChangedForWalls !== currentBiome) { biomeChangedForWalls = currentBiome; rebuildCanyonMeshes(); }
   if (prevPhase !== hub.phase) onPhaseChanged(prevPhase, hub.phase);

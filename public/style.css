@@ -7720,3 +7720,24 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
 #harvestModal .hvBtns button { border: 2px solid #0f2e1c; border-radius: 4px; box-shadow: 0 0 0 2px #34d399, 0 4px 0 #0f2e1c; }
 #harvestModal #hvWait { color: #e7d3a8; }
 #harvestModal .harvestCard::before, #harvestModal .harvestCard::after { color: #fcd34d; text-shadow: 0 0 8px rgba(252,211,77,.6); }
+
+/* ===== 20261228w 👤 資訊介面總覽：移除舊版塔熟練度摘要／舊版塔等級／舊版塔裝備，改為現行出戰防禦塔卡 ===== */
+#playerProfileModal .ppTowerCardNow {
+  position: relative; align-items: center; text-align: center; gap: 8px;
+  padding: 18px 12px 16px; min-height: 250px; justify-content: center;
+  border-color: color-mix(in srgb, var(--tc, #94a3b8) 45%, transparent);
+  background: radial-gradient(circle at 50% 28%, color-mix(in srgb, var(--tc, #94a3b8) 18%, transparent), rgba(30, 41, 59, 0.7) 70%);
+}
+#playerProfileModal .ppTowerCardNow .ppTowerSlotTag { position: absolute; top: 8px; left: 10px; margin: 0; }
+#playerProfileModal .ppTowerBigIco { width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; }
+#playerProfileModal .ppTowerBigIco svg { width: 80px; height: 80px; }
+#playerProfileModal .ppTowerNowName { font-size: 16px; font-weight: 800; color: #f8fafc; }
+#playerProfileModal .ppTowerNowStats { display: flex; gap: 12px; justify-content: center; font-size: 12px; color: #cbd5e1; }
+#playerProfileModal .ppTowerNowStats b { color: #fde68a; }
+#playerProfileModal .ppTowerBrChips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+#playerProfileModal .ppTowerBrChip {
+  font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  color: #e2e8f0; background: rgba(15, 23, 42, 0.7);
+  border: 1px solid color-mix(in srgb, var(--tc, #94a3b8) 55%, transparent);
+}
+#playerProfileModal .ppTowerBrChip.none { color: #94a3b8; border-style: dashed; font-weight: 600; }

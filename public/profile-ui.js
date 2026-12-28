@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   SKINS, CLASS_DEFS, CLASS_IDS, TOWER_DEFS, LOADOUT_TOWERS, STAGES, STAGE_IDS,
-  GEAR_RARITIES, GEAR_TEMPLATES, computeGearStats, normalizeAppearance, validSkin,
+  normalizeAppearance, validSkin,
 } from '/shared/world.js';
 import {
   MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MASTERY_FRAME_META,
@@ -227,11 +227,6 @@ let onPinMedalsCallback = null;
 let onTradeCallback = null;
 let onCloseCallback = null;
 
-function gearShortStats(g, towerKey) {
-  const gs = computeGearStats(g, towerKey || (GEAR_TEMPLATES[g.templateId]?.onlyTower) || 'mg');
-  return (gs.tags || []).slice(0, 2).join(' · ') || '防禦塔裝備';
-}
-
 let onTowerTechCallback = null;
 let techViewTower = null;
 export function initProfileUI({ onPinMedals, onTrade, onClose, onTowerTech } = {}) {
@@ -392,40 +387,31 @@ function renderActiveProfile() {
         + '</div>';
     }).join('');
 
-    // Top 3 防禦塔熟練度摘要
-    const topTowers = LOADOUT_TOWERS
-      .map((tk) => ({ tk, info: masteryProgressInfo(mastery.towers[tk] || 0) }))
-      .sort((a, b) => b.info.exp - a.info.exp)
-      .slice(0, 3);
-    const topTowersHtml = topTowers.map(({ tk, info }) => {
-      const def = TOWER_DEFS[tk] || { name: tk, icon: 'turret' };
-      const fm = MASTERY_FRAME_META[info.frameTier] || MASTERY_FRAME_META.none;
-      return '<div class="ppMiniMastery tier-' + info.frameTier + '" style="border-color:' + fm.color + '">'
-        + '<span class="ppMiniIco">' + icon(def.icon) + '</span>'
-        + '<div class="ppMiniInfo"><b>' + esc(def.name) + '</b><span>Lv.' + info.level + ' · 傷害 +' + Math.round(info.dmgBonus * 1000) / 10 + '%</span></div>'
-        + '</div>';
-    }).join('');
-
-    // 攜帶防禦塔與裝備
-    const list = Array.isArray(p.towers) ? p.towers : [];
-    const towersGridHtml = list.map((t, idx) => {
+    // 🗼 目前出戰防禦塔（現行出戰配置）：只顯示現行 4 向分支星盤狀態，舊版塔熟練度 Lv 與舊版塔裝備不再顯示
+    const list = Array.isArray(p.towers) && p.towers.length ? p.towers
+      : (Array.isArray(p.towerLoadout) ? p.towerLoadout.map((tk) => ({ type: tk })) : []);
+    const towersGridHtml = list.length ? list.map((t, idx) => {
       const def = TOWER_DEFS[t.type] || { name: t.type, icon: 'turret' };
-      const tLv = t.masteryLv || masteryProgressInfo(mastery.towers[t.type] || 0).level;
-      const fm = MASTERY_FRAME_META[masteryFrameTier(tLv)] || MASTERY_FRAME_META.none;
-      const gears = Array.isArray(t.gears) ? t.gears : [];
-      const gearsHtml = gears.length ? gears.map((g) => {
-        const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
-        const tpl = GEAR_TEMPLATES[g.templateId] || {};
-        return '<div class="ppGearRow" style="border-left-color:' + r.color + '">'
-          + '<div class="ppGearRowName" style="color:' + r.color + '"><span>' + (tpl.icon || '⚙') + '</span><span>' + esc(g.name) + (g.level ? ' +' + g.level : '') + '</span></div>'
-          + '<div class="ppGearRowStat">' + esc(gearShortStats(g, t.type)) + '</div>'
-          + '</div>';
-      }).join('') : '<div class="ppGearEmpty">尚未裝備塔裝備</div>';
-      return '<div class="ppTowerCard" style="border-color:' + fm.color + '66">'
-        + '<div class="ppTowerHead">' + icon(def.icon) + '<span>' + esc(def.name) + '</span><span class="ppTowerLvTag" style="color:' + fm.color + '">Lv.' + tLv + '</span></div>'
-        + '<div class="ppTowerGears">' + gearsHtml + '</div>'
+      const src = p.towerMeta && p.towerMeta[t.type];
+      const tn = src && src.techNodes ? sanitizeTowerTechNodes(t.type, src.techNodes) : {};
+      const spentN = towerTechSpentCost(t.type, tn);
+      const unlBr = getUnlockedFeatureBranches(t.type, tn);
+      const brNames = unlBr.map((ln) => {
+        const tr = TOWER_TECH_TREES[t.type];
+        const b = tr && tr[ln];
+        return b ? (b.branchName || ln.toUpperCase()) : ln.toUpperCase();
+      });
+      const chipsHtml = brNames.length
+        ? brNames.map((nm) => '<span class="ppTowerBrChip">' + esc(nm) + '</span>').join('')
+        : '<span class="ppTowerBrChip none">尚未解鎖特色分支</span>';
+      return '<div class="ppTowerCard ppTowerCardNow" style="--tc:' + towerThemeColor(t.type) + '">'
+        + '<span class="ppTowerSlotTag">出戰 ' + (idx + 1) + '</span>'
+        + '<div class="ppTowerBigIco">' + renderTowerIconSvg(t.type, { cls: 'ppTowerBigSvg' }) + '</div>'
+        + '<div class="ppTowerNowName">' + esc(def.name) + '</div>'
+        + '<div class="ppTowerNowStats"><span>⭐ 特色分支 <b>' + unlBr.length + '</b> / 2</span><span>已投資 <b>' + spentN + '</b> 級</span></div>'
+        + '<div class="ppTowerBrChips">' + chipsHtml + '</div>'
         + '</div>';
-    }).join('');
+    }).join('') : '<div class="ppGearEmpty">尚未選擇出戰防禦塔</div>';
 
     bodyEl.innerHTML =
       '<div class="ppOverviewGrid">'
@@ -450,9 +436,7 @@ function renderActiveProfile() {
           + '<div class="ppStatTile"><small>🌊 無盡最高波</small><b>第 ' + (p.bestWave || 0) + ' 波</b></div>'
           + '<div class="ppStatTile"><small>🎖️ 成就／勳章</small><b>' + achCount + '/' + ACHIEVEMENTS.length + ' · ' + unlockedMedals.length + '枚</b></div>'
         + '</div>'
-        + '<div class="ppSecTitle">⭐ 主力防禦塔熟練度摘要</div>'
-        + '<div class="ppMiniMasteryGrid">' + topTowersHtml + '</div>'
-        + '<div class="ppSecTitle">🗼 目前攜帶防禦塔與裝備（3 座）</div>'
+        + '<div class="ppSecTitle">🗼 目前出戰防禦塔（' + list.length + ' 座）</div>'
         + '<div class="ppTowersGrid">' + towersGridHtml + '</div>'
       + '</div>'
       + '</div>';

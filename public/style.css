@@ -6667,3 +6667,74 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
 @media (max-height: 640px) {
   .spawnerWarnBanner { top: 96px; font-size: 12px; padding: 4px 12px; }
 }
+
+
+/* === 4-WAY STAR DISC 20261228o === */
+.ttWrap.ttFourWay { display: grid; grid-template-columns: minmax(420px, 1.25fr) minmax(270px, 0.85fr); gap: 14px; align-items: stretch; }
+.ttFourWayStage { position: relative; min-height: 410px; aspect-ratio: 4 / 3; max-height: 490px; background: radial-gradient(circle at 50% 50%, rgba(30,41,59,0.92), rgba(9,13,24,0.96)); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; overflow: hidden; }
+.ttFourWayStage .ttRadialSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ttFourWayStage .ttRadialNodes { position: absolute; inset: 0; }
+.ttEdge.line-a, .ttEdge.line-b, .ttEdge.line-c, .ttEdge.line-d { stroke: rgba(148,163,184,0.28); stroke-width: 3; stroke-linecap: round; }
+.ttEdge.active { stroke: var(--lc, #34d399); stroke-width: 4; filter: drop-shadow(0 0 6px var(--lc, #34d399)); }
+.ttRadNode.is4w {
+  position: absolute; transform: translate(-50%, -50%);
+  width: 66px; min-height: 52px; padding: 3px 3px 2px;
+  border-radius: 11px; border: 2px solid rgba(148,163,184,0.34);
+  background: rgba(15,23,42,0.92); color: #e2e8f0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+}
+.ttRadNode.is4w:hover { transform: translate(-50%, -50%) scale(1.07); border-color: var(--lc, #38bdf8); z-index: 6; }
+.ttRadNode.is4w.selected { border-color: #fff; box-shadow: 0 0 0 2px var(--lc, #38bdf8), 0 0 16px var(--lc, #38bdf8); z-index: 7; }
+.ttRadNode.is4w.invested { border-color: var(--lc, #34d399); background: linear-gradient(180deg, rgba(30,41,59,0.96), rgba(15,23,42,0.98)); }
+.ttRadNode.is4w.st-max { border-color: #fde047; box-shadow: 0 0 10px rgba(250,204,21,0.35); }
+.ttRadNode.is4w.st-locked, .ttRadNode.is4w.st-caplock { opacity: 0.56; filter: saturate(0.55); }
+.ttRadNode.is4w.st-caplock { border-style: dashed; border-color: rgba(248,113,113,0.55); }
+.ttRadNode.is4w.isKeystone { border-radius: 14px; }
+.ttRadNode.is4w .ttNodeIco { font-size: 16px; line-height: 1.05; }
+.ttRadNode.is4w .ttNodeRank { position: absolute; top: -7px; right: -6px; font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 99px; background: #0f172a; border: 1px solid var(--lc, #64748b); color: #f8fafc; line-height: 1.2; }
+.ttRadNode.is4w .ttNodeName { font-size: 10px; font-weight: 700; max-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.ttRadNode.is4w .ttNodeCost { font-size: 9.5px; font-weight: 700; line-height: 1.1; opacity: 0.92; }
+.ttRadNode.is4w .ttNodeCost.isMax { color: #fde047; }
+.ttCenterSocket.is4w {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 72px; height: 72px; border-radius: 50%; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  padding: 4px; font-size: 10px;
+}
+.ttCenterSocket.is4w .ttCoreName, .ttCenterSocket.is4w .ttEmptyLabel { font-size: 10px; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ttCenterSocket.is4w .ttEmptyHint { font-size: 9px; opacity: 0.8; }
+.ttAxisBadge {
+  position: absolute; z-index: 3; pointer-events: none;
+  padding: 4px 8px; border-radius: 9px;
+  background: rgba(15,23,42,0.84); border: 1px solid rgba(148,163,184,0.28);
+  display: flex; flex-direction: column; gap: 1px; max-width: 148px;
+}
+.ttAxisBadge b { font-size: 11px; color: var(--lc, #e2e8f0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ttAxisBadge span { font-size: 10px; color: #94a3b8; }
+.ttAxisBadge.on { border-color: var(--lc, #34d399); }
+.ttAxisBadge.on span { color: #86efac; }
+.ttAxisBadge.cap { border-color: rgba(248,113,113,0.45); }
+.ttAxisBadge.cap span { color: #fca5a5; }
+.ttStageStatusPill {
+  position: absolute; right: 12px; top: 10px; z-index: 3; pointer-events: none;
+  padding: 5px 10px; border-radius: 10px; text-align: right;
+  background: rgba(15,23,42,0.88); border: 1px solid rgba(56,189,248,0.35);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.ttStageStatusPill.full { border-color: rgba(250,204,21,0.65); }
+.ttStageStatusPill span { font-size: 11.5px; color: #e2e8f0; }
+.ttStageStatusPill b { color: #fde047; }
+.ttStageStatusPill small { font-size: 10px; color: #93c5fd; }
+.ttInsNote.cap { background: rgba(239,68,68,0.14); border-color: rgba(248,113,113,0.45); color: #fecaca; }
+.ttUnifiedNote { margin-top: 8px; padding: 7px 9px; border-radius: 8px; font-size: 11px; line-height: 1.4; color: #cbd5e1; background: rgba(56,189,248,0.09); border: 1px solid rgba(56,189,248,0.22); }
+@media (max-height: 680px), (max-width: 1320px) {
+  .ttWrap.ttFourWay { grid-template-columns: minmax(380px, 1.2fr) minmax(250px, 0.85fr); gap: 10px; }
+  .ttFourWayStage { min-height: 340px; max-height: 390px; }
+  .ttRadNode.is4w { width: 58px; min-height: 44px; padding: 2px; }
+  .ttRadNode.is4w .ttNodeIco { font-size: 14px; }
+  .ttRadNode.is4w .ttNodeName { font-size: 9px; max-width: 52px; }
+  .ttRadNode.is4w .ttNodeCost { font-size: 8.5px; }
+  .ttCenterSocket.is4w { width: 60px; height: 60px; }
+}

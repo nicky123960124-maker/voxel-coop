@@ -44,7 +44,7 @@ import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { animateOutfit, applyWeaponActionAnim, pulseOutfit } from '/player-outfits.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi, isLootSpotlightOpen, advanceLootSpotlight } from '/shop-3d.js';
 import { towerMetaInfo, normalizeTowerMeta, TOWER_META_MAX_LEVEL, TOWER_TECH_POINT_CAP } from '/shared/progression.js';
-import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle, sanitizeTowerTechNodes, towerTechSpentCost, towerTechRefundMaterials } from '/shared/tower-tech-trees.js';
+import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle, sanitizeTowerTechNodes, towerTechSpentCost, towerTechRefundMaterials , getUnlockedFeatureBranches, getTowerInGameBranchChoices } from '/shared/tower-tech-trees.js';
 import { renderTowerIconSvg, renderTowerTechTreeHtml, towerThemeColor } from '/tower-tech-ui.js';
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
@@ -9399,15 +9399,19 @@ function tblChipHtml(tk, bid) {
 }
 function tblSlotBranchRowHtml(tk) {
   if (!TOWER_BRANCHES[tk]) return '';
-  const { lo, unl } = tblBranchInfo(tk);
-  return '<div class="lsBranchRow"><span class="lsBrLbl">Lv.5 分支</span>' + lo.map((bid) => tblChipHtml(tk, bid)).join('')
-    + '<button type="button" class="lsBranchBtn" data-tblopen="' + tk + '" title="選擇「' + esc(TOWER_DEFS[tk].name) + '」攜帶的 2 個 Lv.5 分支（已解鎖 ' + unl.length + '/4）">⚙ 選分支</button></div>';
+  const tm = getTowerMetaEntry(tk);
+  const lo = getTowerInGameBranchChoices(tk, tm.techNodes);
+  const unl = getUnlockedFeatureBranches(tk, tm.techNodes);
+  return '<div class="lsBranchRow"><span class="lsBrLbl">星盤分支</span>' + lo.map((bid) => tblChipHtml(tk, bid)).join('')
+    + '<button type="button" class="lsBranchBtn" data-tblopen="' + tk + '" title="於 4 向星盤解鎖的 2 條特色分支即為局內 Lv.5 分支">⭐ 星盤 ' + unl.length + '/2</button></div>';
 }
 function tblCardBranchRowHtml(tk) {
   if (!TOWER_BRANCHES[tk]) return '';
-  const { lo, unl } = tblBranchInfo(tk);
+  const tm = getTowerMetaEntry(tk);
+  const lo = getTowerInGameBranchChoices(tk, tm.techNodes);
+  const unl = getUnlockedFeatureBranches(tk, tm.techNodes);
   return '<div class="lcBranchRow"><span class="lcBrChips">' + lo.map((bid) => '<i class="lcBrDot" style="--bc:' + tblSlotColor(tk, bid) + '" title="' + esc(bid.toUpperCase() + ' ' + ((TOWER_BRANCHES[tk][bid] || {}).name || '')) + '">' + bid.toUpperCase() + '</i>').join('') + '</span>'
-    + '<span class="lcBranchBtn" role="button" data-tblopen="' + tk + '" title="選擇「' + esc(TOWER_DEFS[tk].name) + '」的 Lv.5 升級分支（4 選 2）">⚙ 分支 ' + unl.length + '/4</span></div>';
+    + '<span class="lcBranchBtn" role="button" data-tblopen="' + tk + '" title="點擊開啟「' + esc(TOWER_DEFS[tk].name) + '」4 向分支星盤（已解鎖 ' + unl.length + '/2）">⭐ 星盤 ' + unl.length + '/2</span></div>';
 }
 function tblFmtNum(n) { return Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('en-US'); }
 function renderTblDrawer() {
@@ -9452,10 +9456,11 @@ function renderTblDrawer() {
   }
 }
 function openTblDrawer(tk) {
-  if (!LOADOUT_TOWERS.includes(tk) || !TOWER_BRANCHES[tk]) return;
-  tblDrawerTower = tk;
-  audio.playSfx('uiClick');
-  renderTblDrawer();
+  if (!TOWER_DEFS[tk]) return;
+  tacTechViewTower = tk;
+  tacTechSelNode = null;
+  setLobbyTab('tower_tech');
+  renderTacticalTowerTechPane();
 }
 function closeTblDrawer() {
   if (!tblDrawerTower) return;
@@ -9686,7 +9691,7 @@ function renderTacticalTowerTechPane() {
   const tr = _TTT[tk];
   if (!tr) return;
   const m = getTowerMetaEntry(tk);
-  const ids = [tr.t1[0], tr.t1[1], tr.t2.a, tr.t2.b, tr.t3].map((n) => n.id);
+  const ids = [...tr.a, ...tr.b.nodes, ...tr.c.nodes, ...tr.d.nodes].map((n) => n.id);
   if (!ids.includes(tacTechSelNode)) {
     tacTechSelNode = (ids.find((id) => (m.techNodes[id] || 0) > 0) || ids[0]);
   }
@@ -9709,11 +9714,11 @@ function renderTacticalTowerTechPane() {
     const tm = getTowerMetaEntry(tId);
     const tCat = TOWER_CATEGORIES[getTowerCategory(tId)] || { color: '#94a3b8', icon: '⚔️', name: '主攻' };
     const active = tId === tk;
-    return '<button type="button" class="ttStripBtn' + (active ? ' active' : '') + (tm.avail > 0 ? ' hasPts' : '') + '" data-tactt="open" data-tower="' + tId + '" style="--tc:' + towerThemeColor(tId) + ';--catc:' + tCat.color + '" title="' + esc(tDef.name + '（' + tCat.name + ' · Lv.' + tm.level + ' · 可用 ' + tm.avail + ' 點）') + '">'
+    const unlN = getUnlockedFeatureBranches(tId, tm.techNodes).length;
+    return '<button type="button" class="ttStripBtn' + (active ? ' active' : '') + '" data-tactt="open" data-tower="' + tId + '" style="--tc:' + towerThemeColor(tId) + ';--catc:' + tCat.color + '" title="' + esc(tDef.name + '（' + tCat.name + ' · 特色分支 ' + unlN + '/2）') + '">'
       + renderTowerIconSvg(tId, { cls: 'ttStripIco' })
-      + '<span class="ttStripLv">' + (tpcStrip[tId] ? '★' + ((coresStrip.find((c) => c.id === tpcStrip[tId]) || {}).stars || 1) : '空槽') + '</span>'
+      + '<span class="ttStripLv">' + (tpcStrip[tId] ? '★' + ((coresStrip.find((c) => c.id === tpcStrip[tId]) || {}).stars || 1) : (unlN + '/2')) + '</span>'
       + '<span class="ttStripCatDot" style="background:' + tCat.color + '"></span>'
-      + (tm.avail > 0 ? '<span class="ttStripDot">+' + tm.avail + '</span>' : '')
       + '</button>';
   }).join('');
 
@@ -11177,7 +11182,7 @@ function renderTowerInspector() {
     + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
     + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
     + '<div class="tiBody">'
-    + '<div class="tiMetaNote">🗼 場外等級 Lv.' + metaLvOf(tv) + ' / 20：' + (tv.type === 'miner' ? '產金' : tv.type === 'aura' ? '光環加成' : (tv.type === 'barracks' || tv.type === 'summoner') ? '盟友能力' : '基礎傷害') + ' +' + ((metaLvOf(tv) - 1) * 1.5).toFixed(1) + '%（純戰鬥累積經驗）</div>'
+    + ''
     + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
     + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
     + '</div>'
@@ -11255,7 +11260,7 @@ function renderTowerInspector() {
           brHtml = '<div class="tiSec tiBranchPick">'
             + '<h3>⭐ Lv5 升級分支（二選一 · 選定後永久保留）</h3>'
             + '<div class="tiBranchGrid">'
-            + (Array.isArray(tv.branchChoices) && tv.branchChoices.length === 2 ? tv.branchChoices : ['a', 'b']).map((k) => {
+            + (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a']).map((k) => {
                 const bd = brPair[k];
                 if (!bd) return '';
                 return '<button type="button" class="tiBranchCard" data-ti="branch" data-branch="' + k + '"' + (isMine ? '' : ' disabled title="只能為自己的塔選擇分支"') + ' style="--bc:' + (bd.slotColor || bd.color) + '">'
@@ -11275,7 +11280,7 @@ function renderTowerInspector() {
               })()
             + '</div>';
         } else {
-          const c2 = (Array.isArray(tv.branchChoices) && tv.branchChoices.length === 2 ? tv.branchChoices : ['a', 'b']).map((k) => brPair[k]).filter(Boolean);
+          const c2 = (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a']).map((k) => brPair[k]).filter(Boolean);
           brHtml = '<div class="tiSec tiBranchPreview"><span>⭐ 升至 <b>Lv' + TOWER_BRANCH_LEVEL + '</b> 解鎖攜帶分支：' + c2.map((b) => b.icon + ' ' + esc(b.name)).join(' ／ ') + '</span></div>';
         }
       }
@@ -15613,7 +15618,7 @@ function towerMvpHtml(list, total) {
 // ==================== ⭐ 角色等級 HUD 與升級提示 ====================
 function personalTechLineHtml(tv) {
   const pt = tv && tv.personalTech;
-  if (!pt || !pt.active) return '<div class="tiPersonalTech empty">🌳 專屬科技樹：尚未配置（個人資料 → ⭐ 角色與塔場外等級 → 🌳 科技樹）</div>';
+  if (!pt || !pt.active) return '<div class="tiPersonalTech empty">⭐ 4 向分支星盤：尚未投入素材（大廳 → 戰術室 → ⭐ 專屬科技樹）</div>';
   const lines = describeTowerPersonalTech(pt);
   return '<div class="tiPersonalTech">🌳 專屬科技樹加成【' + esc(towerTechSummaryTitle(pt)) + '】<small>已投入 ' + (pt.spent || 0) + ' 點</small><div class="tiPtTags">' + lines.map((x) => '<span>' + esc(x) + '</span>').join('') + '</div></div>';
 }

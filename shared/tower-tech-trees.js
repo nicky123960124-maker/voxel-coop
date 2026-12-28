@@ -1,363 +1,750 @@
-// ==================== 🌳 13 座防禦塔專屬「3 層特色分枝科技樹」（前後端共用）====================
-// 使用第一波累積的該塔專屬科技點（場外等級 Lv.L → L-1 點）。
-// 第 1 層：2 個基礎強化節點，各 0～3 級，每級 1 點
-// 第 2 層：流派二選一（branchA / branchB 互斥），各 0～3 級，每級 1 點；需第 1 層累計投入 ≥ 2 點
-// 第 3 層：1 個終極專精，0～1 級，耗 2 點；需該塔場外等級 ≥ Lv.10 且第 2 層已投入 ≥ 2 點
+// ==================== 🌟 13 座防禦塔「4 向分支星盤」（前後端共用）====================
+// 每座塔以中心植核槽往四個方向伸出 A／B／C／D 共 4 條線 × 3 格 = 12 格：
+// - A 線（基礎常駐線）：預設開啟、永久生效、不佔特色分支額度；3 格（各 0～3 級，消耗生命樹露）
+// - B／C／D 線（進階特色分支，最多同時解鎖 2 條，100% 免費重置退還全部材料）：
+//   - 第 1 格：🔓 解鎖 [分支名稱]（0～1 級，消耗生命樹露）
+//   - 第 2 格：⚡ 分支專屬強化（0～3 級，消耗精煉微塵，須先解鎖第 1 格）
+//   - 第 3 格：👑 分支終極質變（0～1 級，消耗領主精魄，須第 2 格 ≥ 1 級）
+// 純材料升級制，移除場外塔等級與 8 點上限。
+
 import { LOADOUT_TOWERS } from './world.js';
-import { TOWER_TECH_POINT_CAP } from './progression.js';
-export { TOWER_TECH_POINT_CAP };
 
-export const TOWER_TECH_TIER2_REQ = 2;   // 第 1 層累計投入點數
-export const TOWER_TECH_TIER3_REQ = 2;   // 第 2 層累計投入點數
-export const TOWER_TECH_TIER3_META_LV = 10;
+export const TOWER_TECH_MAX_BRANCHES = 2;
+// 保留舊常數匯出以相容既有模組引用
+export const TOWER_TECH_POINT_CAP = 0;
+export const TOWER_TECH_TIER2_REQ = 1;
+export const TOWER_TECH_TIER3_REQ = 1;
+export const TOWER_TECH_TIER3_META_LV = 1;
+export const TOWER_TECH_ULTIMATE_STAR_REQ = 1;
 
-// 效果欄位說明（per = 每級加成）：
-// dmg 傷害%、rate 攻速%、range 射程%、crit 暴擊率(絕對)、critDmg 暴擊傷害(絕對倍率)、splash 濺射半徑%、
-// boss 對 Boss 增傷、elite 對菁英/Boss 增傷、air 對空軍增傷、slowVuln 對緩速/凍結目標增傷、slowTime 緩速時間%、
-// burn 灼燒傷害%、cone 噴火扇形角度%、charmDur 魅惑時間%、charmDrain 魅惑流失加速、charmVuln 魅惑結束後易傷、
-// chain 額外連鎖目標、chainDmg 連鎖傷害比例、soldierHp / soldierDmg 士兵或盟友%、spawnRate 出兵/召喚速度%、allySpeed 盟友移速%、
-// mineGold 產金%、oreRadius 金礦偵測 +格、floorChance 地板建材掉率(絕對)、
-// auraRate 光環攻速加成%、auraCrit 光環暴擊加成%、auraRadius 光環半徑%、auraDmg 光環內友軍塔傷害%
-const N = (id, tier, icon, name, maxRank, cost, per, desc, extra = {}) => ({ id, tier, icon, name, maxRank, cost, per, desc, ...extra });
+export const TOWER_TECH_MAT_COST = {
+  a: [2, 3, 5],        // A 線每格 0→1 / 1→2 / 2→3（生命樹露）
+  unlock: [3],         // B/C/D 第 1 格解鎖（生命樹露）
+  boost: [2, 4, 6],    // B/C/D 第 2 格專屬強化（精煉微塵）
+  ultimate: [2],       // B/C/D 第 3 格終極質變（領主精魄）
+};
+
+// 節點建構子
+const N = (id, line, step, icon, name, maxRank, per, desc, extra = {}) => ({
+  id, line, step, tier: line === 'a' ? 1 : step, icon, name, maxRank, cost: 1, per, desc, ...extra,
+});
 
 export const TOWER_TECH_TREES = {
   mg: {
-    t1: [
-      N('mg_t1a', 1, '🎯', '精準膛線', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('mg_t1b', 1, '⚙️', '潤滑機件', 3, 1, { rate: 0.05 }, '攻速 +5% / 級'),
-      N('mg_t1c', 1, '🎯', '穩定準星', 3, 1, { range: 0.05, crit: 0.02 }, '射程 +5%、暴擊率 +2% / 級'),
+    a: [
+      N('mg_a1', 'a', 1, '🎯', '精準膛線', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('mg_a2', 'a', 2, '⚙️', '潤滑機件', 3, { rate: 0.04 }, '攻速 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+      N('mg_a3', 'a', 3, '🔧', '穩定槍架', 3, { range: 0.04, buildCostDisc: 0.03 }, '射程 +4%/+7%/+10%，建造費用 -3%/-6%/-9%', { tables: { range: [0.04, 0.07, 0.10], buildCostDisc: [0.03, 0.06, 0.09] } }),
     ],
-    t2: {
-      a: N('mg_t2a', 2, '🔥', '過熱連射', 3, 1, { rate: 0.10, crit: 0.05 }, '攻速 +10%、暴擊率 +5% / 級', { branch: 'a' }),
-      b: N('mg_t2b', 2, '🛡️', '穿甲破盾', 3, 1, { dmg: 0.08, elite: 0.10 }, '傷害 +8%、對菁英/Boss 增傷 +10% / 級', { branch: 'b' }),
+    b: {
+      branchName: '抑制槍', role: '控場：定身＋沉默',
+      nodes: [
+        N('mg_b1', 'b', 1, '🔓', '解鎖 抑制槍', 1, { unlockBranch: 'b' }, '解鎖局內分支【抑制槍】：對同目標連射滿 6 發釋放範圍定身＋沉默脈衝'),
+        N('mg_b2', 'b', 2, '⚡', '壓制節奏', 3, { mgSuppressNeedRed: 1, mgSuppressRadPct: 0.08 }, '觸發連射 6→5/5/4 發，脈衝範圍 +8%/+14%/+20%（定身不延長）', { tables: { mgSuppressNeedRed: [1, 1, 2], mgSuppressRadPct: [0.08, 0.14, 0.20] } }),
+        N('mg_b3', 'b', 3, '👑', '沉默回響', 1, { mgSilenceEcho: 1 }, '壓制脈衝結束時，被沉默普通怪 1.5 秒內受機槍傷 +20%（同目標 6 秒限 1 次，Boss 無效）'),
+      ],
     },
-    t3: N('mg_t3', 3, '🌪️', '終極・彈幕風暴', 1, 2, { rate: 0.25, crit: 0.10, mgStorm: 1 }, '攻速 +25%、暴擊率 +10%，每第 5 發追加一輪 60% 傷害的彈幕'),
-  },
-  ice: {
-    t1: [
-      N('ice_t1a', 1, '❄️', '寒霜結晶', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('ice_t1b', 1, '🧊', '持久冰凍', 3, 1, { slowTime: 0.10 }, '緩速持續時間 +10% / 級'),
-      N('ice_t1c', 1, '🔭', '寒域延伸', 3, 1, { range: 0.05, rate: 0.04 }, '射程 +5%、攻速 +4% / 級'),
-    ],
-    t2: {
-      a: N('ice_t2a', 2, '🥶', '深寒增傷', 3, 1, { slowTime: 0.12, slowVuln: 0.08 }, '緩速時間 +12%、對緩速/凍結目標增傷 +8% / 級', { branch: 'a' }),
-      b: N('ice_t2b', 2, '🌨️', '冰霜擴散', 3, 1, { splash: 0.15, range: 0.08 }, '冰霜擴散範圍 +15%、射程 +8% / 級', { branch: 'b' }),
+    c: {
+      branchName: '戰鬥機', role: '游擊：全場追擊',
+      nodes: [
+        N('mg_c1', 'c', 1, '🔓', '解鎖 戰鬥機', 1, { unlockBranch: 'c' }, '解鎖局內分支【戰鬥機】：轉為停機坪，派出 1 架戰鬥機全場追蹤攻擊'),
+        N('mg_c2', 'c', 2, '⚡', '僚機彈藥', 3, { mgJetDmgPct: 0.08, mgJetRetarget: 1 }, '戰鬥機傷害 +8%/+14%/+20%，擊殺後更快轉向下一目標（不增機數）', { tables: { mgJetDmgPct: [0.08, 0.14, 0.20], mgJetRetarget: [0.25, 0.45, 0.65] } }),
+        N('mg_c3', 'c', 3, '👑', '雙翼掠襲', 1, { mgJetDive: 1 }, '戰鬥機每第 6 次攻擊俯衝掠襲，對路徑上最多 2 名敵人各造成 70% 傷害（5 秒冷卻）'),
+      ],
     },
-    t3: N('ice_t3', 3, '🏔️', '終極・永凍領域', 1, 2, { slowTime: 0.30, slowVuln: 0.25, freezeChance: 0.15 }, '緩速時間 +30%、對緩速/凍結目標全隊外該塔增傷 +25%、凍結機率 +15%'),
+    d: {
+      branchName: '金幣槍', role: '經濟：賞金標記',
+      nodes: [
+        N('mg_d1', 'd', 1, '🔓', '解鎖 金幣槍', 1, { unlockBranch: 'd' }, '解鎖局內分支【金幣槍】：命中掛賞金標記，敵人死亡額外掉金幣'),
+        N('mg_d2', 'd', 2, '⚡', '賞金加碼', 3, { mgBountyBonus: 1 }, '金幣標記額外金幣 +1/+1/+2（每座機槍塔每波賞金上限 18 金）', { tables: { mgBountyBonus: [1, 1, 2] } }),
+        N('mg_d3', 'd', 3, '👑', '懸賞通緝', 1, { mgWantedBonus: 1 }, '同波標記目標被擊殺達 8 隻時額外發 8 金（每波 1 次；全隊標記類額外金幣上限 60 金/波）'),
+      ],
+    },
   },
+
   cannon: {
-    t1: [
-      N('cannon_t1a', 1, '💣', '高爆裝藥', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('cannon_t1b', 1, '🔭', '長管砲身', 3, 1, { range: 0.05 }, '射程 +5% / 級'),
-      N('cannon_t1c', 1, '💥', '擴散裝藥', 3, 1, { splash: 0.06, rate: 0.03 }, '爆炸半徑 +6%、攻速 +3% / 級'),
+    a: [
+      N('cannon_a1', 'a', 1, '💣', '高爆裝藥', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('cannon_a2', 'a', 2, '💥', '擴散裝藥', 3, { splash: 0.04 }, '爆炸半徑 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+      N('cannon_a3', 'a', 3, '♻️', '戰地回收', 3, { refundBonus: 0.05 }, '拆除加農砲退還比例 +5% / +10% / +15%（最高不超過 95%）', { table: [0.05, 0.10, 0.15] }),
     ],
-    t2: {
-      a: N('cannon_t2a', 2, '💥', '重砲濺射', 3, 1, { splash: 0.12, splashDmg: 0.06 }, '爆炸半徑 +12%、範圍傷害 +6% / 級', { branch: 'a' }),
-      b: N('cannon_t2b', 2, '🎯', '破甲重彈', 3, 1, { dmg: 0.10, critDmg: 0.15 }, '單體傷害 +10%、暴擊傷害 +15% / 級', { branch: 'b' }),
+    b: {
+      branchName: '定時塔', role: '延遲引爆：黏著炸藥',
+      nodes: [
+        N('cannon_b1', 'b', 1, '🔓', '解鎖 定時塔', 1, { unlockBranch: 'b' }, '解鎖局內分支【定時塔】：黏著定時炸藥 2.5 秒後大範圍引爆（單怪最多 2 顆）'),
+        N('cannon_b2', 'b', 2, '⚡', '引信縮短', 3, { cannonFuseRed: 0.3 }, '定時炸藥倒數 2.5 秒 → 2.2 / 2.0 / 1.8 秒（單怪上限 2 顆不變）', { tables: { cannonFuseRed: [0.3, 0.5, 0.7] } }),
+        N('cannon_b3', 'b', 3, '👑', '殉爆連鎖', 1, { cannonChainBomb: 1 }, '炸藥引爆時若旁有另一顆未爆炸藥，使其提前引爆（傷害 60%，每輪最多連鎖 1 次）'),
+      ],
     },
-    t3: N('cannon_t3', 3, '☄️', '終極・隕石轟擊', 1, 2, { dmg: 0.20, splash: 0.25, splashDmg: 0.10 }, '傷害 +20%、爆炸半徑 +25%、範圍傷害 +10%'),
+    c: {
+      branchName: '散射炮', role: '全場齊射：含對空',
+      nodes: [
+        N('cannon_c1', 'c', 1, '🔓', '解鎖 散射炮', 1, { unlockBranch: 'c' }, '解鎖局內分支【散射炮】：齊射射程內全部敵人含飛行怪（單發 62%，上限 16 名）'),
+        N('cannon_c2', 'c', 2, '⚡', '齊射校準', 3, { cannonScatterBonus: 0.04 }, '散射單發傷害 62% → 66% / 70% / 74%（目標上限 16 不變）', { tables: { cannonScatterBonus: [0.04, 0.08, 0.12] } }),
+        N('cannon_c3', 'c', 3, '👑', '交叉彈幕', 1, { cannonCrossSalvo: 1 }, '齊射後被至少 2 發波及的敵人再受 1 次 40% 散射傷害（每輪最多 1 次）'),
+      ],
+    },
+    d: {
+      branchName: '推推炮', role: '位移控場：路徑擊退',
+      nodes: [
+        N('cannon_d1', 'd', 1, '🔓', '解鎖 推推炮', 1, { unlockBranch: 'd' }, '解鎖局內分支【推推炮】：命中將目標與後方最多 4 名敵人沿路徑推回（Boss 免疫，3 秒冷卻）'),
+        N('cannon_d2', 'd', 2, '⚡', '推距穩定', 3, { cannonPushPct: 0.08 }, '擊退距離 +8% / +14% / +20%（3 秒同目標冷卻與 Boss 免疫保留）', { tables: { cannonPushPct: [0.08, 0.14, 0.20] } }),
+        N('cannon_d3', 'd', 3, '👑', '回推撞擊', 1, { cannonPushCollide: 1 }, '被推回敵人撞到後方敵人時，後方敵人踉蹌 0.3 秒（同敵人 4 秒免疫，Boss 無效）'),
+      ],
+    },
   },
+
   sniper: {
-    t1: [
-      N('sniper_t1a', 1, '🎯', '穿甲彈頭', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('sniper_t1b', 1, '🔍', '狙擊鏡校準', 3, 1, { range: 0.04 }, '射程 +4% / 級'),
-      N('sniper_t1c', 1, '🎯', '弱點鎖定', 3, 1, { crit: 0.04, critDmg: 0.06 }, '暴擊率 +4%、暴擊傷害 +6% / 級'),
+    a: [
+      N('sniper_a1', 'a', 1, '🎯', '穿甲彈頭', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('sniper_a2', 'a', 2, '🔭', '狙擊鏡校準', 3, { range: 0.03 }, '射程 +3% / +6% / +9%', { table: [0.03, 0.06, 0.09] }),
+      N('sniper_a3', 'a', 3, '💥', '弱點鎖定', 3, { crit: 0.03 }, '暴擊率 +3% / +5% / +7%', { table: [0.03, 0.05, 0.07] }),
     ],
-    t2: {
-      a: N('sniper_t2a', 2, '💀', '致命狙殺', 3, 1, { crit: 0.07, critDmg: 0.20 }, '暴擊率 +7%、暴擊傷害 +20% / 級', { branch: 'a' }),
-      b: N('sniper_t2b', 2, '⚡', '速射裝填', 3, 1, { rate: 0.10, boss: 0.10 }, '攻速 +10%、對 Boss 增傷 +10% / 級', { branch: 'b' }),
+    b: {
+      branchName: '獵王狙擊', role: '斬殺：低血與 Boss',
+      nodes: [
+        N('sniper_b1', 'b', 1, '🔓', '解鎖 獵王狙擊', 1, { unlockBranch: 'b' }, '解鎖局內分支【獵王狙擊】：暴擊 +20%、對 Boss/低血(<40%) +45%，擊殺返還 50% 冷卻'),
+        N('sniper_b2', 'b', 2, '⚡', '斬殺窗口', 3, { sniperExecBonus: 0.05 }, '對低血(<40%)與 Boss 增傷 +45% → +50% / +55% / +60%', { tables: { sniperExecBonus: [0.05, 0.10, 0.15] } }),
+        N('sniper_b3', 'b', 3, '👑', '連殺裝填', 1, { sniperChainReload: 1 }, '擊殺返還冷卻後，2 秒內再擊殺額外返還 15% 冷卻（3 秒冷卻，單次返還上限 50%）'),
+      ],
     },
-    t3: N('sniper_t3', 3, '👁️', '終極・死神凝視', 1, 2, { crit: 0.15, critDmg: 0.50, boss: 0.20 }, '暴擊率 +15%、暴擊傷害 +50%、對 Boss 增傷 +20%'),
+    c: {
+      branchName: '棱鏡灼燒', role: '單體升溫：越照越痛',
+      nodes: [
+        N('sniper_c1', 'c', 1, '🔓', '解鎖 棱鏡灼燒', 1, { unlockBranch: 'c' }, '解鎖局內分支【棱鏡灼燒】：每 0.68 秒升溫照射單目標，傷害遞增最高 2.1×'),
+        N('sniper_c2', 'c', 2, '⚡', '升溫上限', 3, { sniperPrismCapAdd: 0.1 }, '升溫最高倍率 2.1× → 2.2× / 2.3× / 2.4×', { tables: { sniperPrismCapAdd: [0.1, 0.2, 0.3] } }),
+        N('sniper_c3', 'c', 3, '👑', '過熱折射', 1, { sniperPrismRefract: 1 }, '升溫達最高後，光束邊緣對目標旁 1 名敵人造成 30% 傷害（切換目標重置）'),
+      ],
+    },
+    d: {
+      branchName: '衛星定位塔', role: '團隊標記：全隊增傷',
+      nodes: [
+        N('sniper_d1', 'd', 1, '🔓', '解鎖 衛星定位塔', 1, { unlockBranch: 'd' }, '解鎖局內分支【衛星定位塔】：掛 4 秒雷射鎖定(全隊 +28%)，每 7 次友塔命中召軌道補刀'),
+        N('sniper_d2', 'd', 2, '⚡', '鎖定延長', 3, { sniperLockDurAdd: 0.4 }, '雷射鎖定 4 秒 → 4.4 / 4.8 / 5.2 秒（全隊 +28% 不疊加）', { tables: { sniperLockDurAdd: [0.4, 0.8, 1.2] } }),
+        N('sniper_d3', 'd', 3, '👑', '軌道齊落', 1, { sniperOrbitalSplash: 1 }, '軌道雷射補刀命中後，對目標周圍 1.8 格造成 40% 補刀傷害'),
+      ],
+    },
   },
+
   tesla: {
-    t1: [
-      N('tesla_t1a', 1, '⚡', '高壓線圈', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('tesla_t1b', 1, '🔋', '快速蓄電', 3, 1, { rate: 0.05 }, '攻速 +5% / 級'),
-      N('tesla_t1c', 1, '🔗', '電弧擴散', 3, 1, { range: 0.05, crit: 0.02 }, '射程 +5%、暴擊率 +2% / 級'),
+    a: [
+      N('tesla_a1', 'a', 1, '⚡', '高壓線圈', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('tesla_a2', 'a', 2, '🔋', '快速蓄電', 3, { rate: 0.04 }, '攻速 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+      N('tesla_a3', 'a', 3, '🔗', '末端導電', 3, { teslaLastChainDmg: 0.06 }, '連鎖最後一跳的傷害 +6% / +10% / +14%（不增跳躍數）', { table: [0.06, 0.10, 0.14] }),
     ],
-    t2: {
-      a: N('tesla_t2a', 2, '🌩️', '連鎖過載', 3, 1, { chain: 1, chainDmg: 0.06 }, '額外連鎖 +1 名敵人、連鎖傷害 +6% / 級', { branch: 'a' }),
-      b: N('tesla_t2b', 2, '🔌', '高壓感電', 3, 1, { rate: 0.08, crit: 0.05 }, '攻速 +8%、暴擊率 +5% / 級', { branch: 'b' }),
+    b: {
+      branchName: '磁暴電場', role: '地面持續：電域',
+      nodes: [
+        N('tesla_b1', 'b', 1, '🔓', '解鎖 磁暴電場', 1, { unlockBranch: 'b' }, '解鎖局內分支【磁暴電場】：主目標 +25%，腳下留存 2.5 秒高壓電場（單怪上限 2 場）'),
+        N('tesla_b2', 'b', 2, '⚡', '電場延長', 3, { teslaFieldDurAdd: 0.3 }, '電場持續 2.5 秒 → 2.8 / 3.1 / 3.4 秒（單怪最多 2 場不變）', { tables: { teslaFieldDurAdd: [0.3, 0.6, 0.9] } }),
+        N('tesla_b3', 'b', 3, '👑', '電場短路', 1, { teslaFieldShort: 1 }, '兩個電場重疊處的敵人受到一次 40% 電擊（每 3 秒最多 1 次）'),
+      ],
     },
-    t3: N('tesla_t3', 3, '⛈️', '終極・雷神之怒', 1, 2, { chain: 2, dmg: 0.15, chainDmg: 0.15 }, '額外連鎖 +2 名敵人、傷害 +15%、連鎖傷害 +15%'),
-  },
-  flamethrower: {
-    t1: [
-      N('flame_t1a', 1, '🔥', '高溫燃料', 3, 1, { dmg: 0.06, burn: 0.06 }, '傷害與灼燒 +6% / 級'),
-      N('flame_t1b', 1, '🧯', '加壓油泵', 3, 1, { rate: 0.05 }, '攻速 +5% / 級'),
-      N('flame_t1c', 1, '💨', '高壓噴嘴', 3, 1, { range: 0.05, dot: 0.06 }, '射程 +5%、燃燒傷害 +6% / 級'),
-    ],
-    t2: {
-      a: N('flame_t2a', 2, '🌋', '烈焰灼燒', 3, 1, { dmg: 0.06, burn: 0.15, cone: 0.08 }, '傷害 +6%、灼燒 +15%、噴射範圍 +8% / 級', { branch: 'a' }),
-      b: N('flame_t2b', 2, '💨', '高壓噴射', 3, 1, { rate: 0.10, range: 0.08 }, '攻速 +10%、射程 +8% / 級', { branch: 'b' }),
+    c: {
+      branchName: '蓄能雷柱', role: '單體重擊：必暴',
+      nodes: [
+        N('tesla_c1', 'c', 1, '🔓', '解鎖 蓄能雷柱', 1, { unlockBranch: 'c' }, '解鎖局內分支【蓄能雷柱】：每 3.8 秒降下 6.4× 必暴巨型雷柱＋定身 1.0 秒'),
+        N('tesla_c2', 'c', 2, '⚡', '蓄能提速', 3, { teslaPillarCdRed: 0.2 }, '雷柱間隔 3.8 秒 → 3.6 / 3.4 / 3.2 秒（定身 1.0 秒不延長）', { tables: { teslaPillarCdRed: [0.2, 0.4, 0.6] } }),
+        N('tesla_c3', 'c', 3, '👑', '雷柱餘電', 1, { teslaPillarAftershock: 1 }, '雷柱定身結束後，目標 1.5 秒內受雷電傷害 +12%（同目標 4 秒限 1 次）'),
+      ],
     },
-    t3: N('flame_t3', 3, '☀️', '終極・煉獄烈焰', 1, 2, { burn: 0.60, cone: 0.25, dmg: 0.10 }, '灼燒傷害 +60%、噴射範圍 +25%、傷害 +10%'),
-  },
-  charm: {
-    t1: [
-      N('charm_t1a', 1, '💜', '心靈增幅', 3, 1, { dmg: 0.06 }, '精神傷害 +6% / 級'),
-      N('charm_t1b', 1, '🌀', '魅惑延續', 3, 1, { charmDur: 0.08 }, '魅惑時間 +8% / 級'),
-      N('charm_t1c', 1, '🔭', '催眠波段', 3, 1, { range: 0.05, rate: 0.04 }, '射程 +5%、攻速 +4% / 級'),
-    ],
-    t2: {
-      a: N('charm_t2a', 2, '☠️', '劇毒侵蝕', 3, 1, { charmDrain: 0.25, charmVuln: 0.06 }, '被魅惑敵人每秒流失加速 +25%、魅惑結束後易傷 +6% / 級', { branch: 'a' }),
-      b: N('charm_t2b', 2, '🌫️', '毒霧蔓延', 3, 1, { range: 0.08, charmDur: 0.10, splash: 0.10 }, '射程 +8%、魅惑時間 +10%、毒霧擴散 +10% / 級', { branch: 'b' }),
+    d: {
+      branchName: '電磁脈衝塔', role: '反制：破盾沉默對空',
+      nodes: [
+        N('tesla_d1', 'd', 1, '🔓', '解鎖 電磁脈衝塔', 1, { unlockBranch: 'd' }, '解鎖局內分支【電磁脈衝塔】：環形 EMP 震碎護盾、對飛行怪強減速＋沉默 2.0 秒'),
+        N('tesla_d2', 'd', 2, '⚡', '破盾加深', 3, { teslaEmpShieldPct: 0.10 }, '對護盾傷害 +10% / +16% / +22%（沉默不延長）', { tables: { teslaEmpShieldPct: [0.10, 0.16, 0.22] } }),
+        N('tesla_d3', 'd', 3, '👑', '脈衝餘波', 1, { teslaEmpAfterSlow: 1 }, 'EMP 命中飛行怪在沉默結束後，再輕微減速 1.2 秒（嚴守移速地板）'),
+      ],
     },
-    t3: N('charm_t3', 3, '👑', '終極・萬魔臣服', 1, 2, { charmDur: 0.40, charmVuln: 0.20, dmg: 0.15 }, '魅惑時間 +40%、魅惑結束後易傷 +20%、精神傷害 +15%'),
   },
-  aura: {
-    t1: [
-      N('aura_t1a', 1, '✨', '共鳴水晶', 3, 1, { auraRate: 0.08, auraCrit: 0.08 }, '光環攻速與暴擊加成 +8% / 級'),
-      N('aura_t1b', 1, '📡', '擴音法陣', 3, 1, { auraRadius: 0.06 }, '光環半徑 +6% / 級'),
-      N('aura_t1c', 1, '🎯', '共鳴暴擊', 3, 1, { auraCrit: 0.03 }, '光環額外暴擊 +3% / 級'),
-    ],
-    t2: {
-      a: N('aura_t2a', 2, '⚔️', '戰意光環', 3, 1, { auraDmg: 0.05, auraCrit: 0.10 }, '友軍塔傷害 +5%、光環暴擊加成 +10% / 級', { branch: 'a' }),
-      b: N('aura_t2b', 2, '🌬️', '疾風光環', 3, 1, { auraRate: 0.12, auraRadius: 0.08 }, '光環攻速加成 +12%、光環半徑 +8% / 級', { branch: 'b' }),
-    },
-    t3: N('aura_t3', 3, '🌟', '終極・神聖領域', 1, 2, { auraRate: 0.25, auraCrit: 0.25, auraRadius: 0.20, auraDmg: 0.10 }, '光環攻速與暴擊加成 +25%、光環半徑 +20%、友軍塔傷害 +10%'),
-  },
-  spikes: {
-    t1: [
-      N('spikes_t1a', 1, '🗡️', '鋒利尖刺', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('spikes_t1b', 1, '🔩', '彈簧機關', 3, 1, { rate: 0.05 }, '觸發速度 +5% / 級'),
-      N('spikes_t1c', 1, '💥', '致命倒鉤', 3, 1, { crit: 0.04, dmg: 0.03 }, '暴擊率 +4%、傷害 +3% / 級'),
-    ],
-    t2: {
-      a: N('spikes_t2a', 2, '🩸', '倒鉤穿刺', 3, 1, { dmg: 0.08, crit: 0.06, critDmg: 0.10 }, '傷害 +8%、暴擊率 +6%、暴擊傷害 +10% / 級', { branch: 'a' }),
-      b: N('spikes_t2b', 2, '🕸️', '密佈陷阱', 3, 1, { rate: 0.10, range: 0.08 }, '冷卻縮短（觸發速度 +10%）、範圍 +8% / 級', { branch: 'b' }),
-    },
-    t3: N('spikes_t3', 3, '⚰️', '終極・絞肉地帶', 1, 2, { dmg: 0.25, rate: 0.20, spikeBleed: 1 }, '傷害 +25%、觸發速度 +20%，刺中的敵人流血 3 秒（每秒 20% 地刺傷害）'),
-  },
-  barracks: {
-    t1: [
-      N('barracks_t1a', 1, '❤️', '精良護甲', 3, 1, { soldierHp: 0.07 }, '士兵血量 +7% / 級'),
-      N('barracks_t1b', 1, '⚔️', '鋒利長劍', 3, 1, { soldierDmg: 0.06 }, '士兵攻擊 +6% / 級'),
-      N('barracks_t1c', 1, '📯', '軍號鼓舞', 3, 1, { spawnRate: 0.06 }, '補兵速度 +6% / 級'),
-    ],
-    t2: {
-      a: N('barracks_t2a', 2, '🛡️', '精銳軍團', 3, 1, { soldierHp: 0.10, soldierDmg: 0.08 }, '士兵血量 +10%、攻擊 +8% / 級', { branch: 'a' }),
-      b: N('barracks_t2b', 2, '📯', '快速徵召', 3, 1, { spawnRate: 0.12, soldierDmg: 0.04 }, '出兵冷卻縮短（補兵速度 +12%）、士兵攻擊 +4% / 級', { branch: 'b' }),
-    },
-    t3: N('barracks_t3', 3, '🏰', '終極・皇家禁衛', 1, 2, { soldierHp: 0.30, soldierDmg: 0.25, spawnRate: 0.25 }, '士兵血量 +30%、攻擊 +25%、補兵速度 +25%'),
-  },
+
   sky_cannon: {
-    t1: [
-      N('sky_t1a', 1, '🛰️', '軌道裝藥', 3, 1, { dmg: 0.06 }, '傷害 +6% / 級'),
-      N('sky_t1b', 1, '⏱️', '自動裝填', 3, 1, { rate: 0.05 }, '攻速 +5% / 級'),
-      N('sky_t1c', 1, '🔭', '高空雷達', 3, 1, { range: 0.06, air: 0.05 }, '射程 +6%、對空傷害 +5% / 級'),
+    a: [
+      N('sky_a1', 'a', 1, '🛰️', '軌道裝藥', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('sky_a2', 'a', 2, '⏱️', '自動裝填', 3, { rate: 0.04 }, '攻速 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+      N('sky_a3', 'a', 3, '📡', '落點預報', 3, { skyFlightRed: 0.06 }, '砲彈飛行時間 -6% / -10% / -14%（最低 0.25 秒）', { table: [0.06, 0.10, 0.14] }),
     ],
-    t2: {
-      a: N('sky_t2a', 2, '🦅', '防空獵手', 3, 1, { air: 0.15, splash: 0.05 }, '對空軍傷害 +15%、爆炸半徑 +5% / 級', { branch: 'a' }),
-      b: N('sky_t2b', 2, '🔁', '連射防空', 3, 1, { rate: 0.10, crit: 0.05 }, '攻速 +10%、暴擊率 +5% / 級', { branch: 'b' }),
+    b: {
+      branchName: '軌道精準', role: '對空打王：極速破甲',
+      nodes: [
+        N('sky_b1', 'b', 1, '🔓', '解鎖 軌道精準', 1, { unlockBranch: 'b' }, '解鎖局內分支【軌道精準】：飛行時間 -45%，對飛行怪/Boss +40% 並破甲 3 秒(+20%)'),
+        N('sky_b2', 'b', 2, '⚡', '破甲延長', 3, { skyArmorDurAdd: 0.4 }, '破甲持續 3 秒 → 3.4 / 3.8 / 4.2 秒（+20% 易傷取最高）', { tables: { skyArmorDurAdd: [0.4, 0.8, 1.2] } }),
+        N('sky_b3', 'b', 3, '👑', '精準補射', 1, { skyArmorFollowup: 1 }, '對已被破甲的飛行怪或 Boss，下一發額外 +15% 傷害（不疊破甲層數）'),
+      ],
     },
-    t3: N('sky_t3', 3, '🌠', '終極・天罰審判', 1, 2, { air: 0.40, dmg: 0.15, splash: 0.15 }, '對空軍傷害 +40%、傷害 +15%、爆炸半徑 +15%'),
+    c: {
+      branchName: '生化酸雨彈', role: '地面封鎖：腐蝕酸池',
+      nodes: [
+        N('sky_c1', 'c', 1, '🔓', '解鎖 生化酸雨彈', 1, { unlockBranch: 'c' }, '解鎖局內分支【生化酸雨彈】：落地形成 5 秒腐蝕酸池扣血＋破甲（單怪上限 2 池）'),
+        N('sky_c2', 'c', 2, '⚡', '酸池延長', 3, { skyAcidDurAdd: 0.4 }, '酸池持續 5 秒 → 5.4 / 5.7 / 6.0 秒（單怪上限 2 池不變）', { tables: { skyAcidDurAdd: [0.4, 0.7, 1.0] } }),
+        N('sky_c3', 'c', 3, '👑', '酸蝕爆散', 1, { skyAcidPop: 1 }, '酸池結束時，對池內敵人造成一次 35% 砲彈傷害（每池限 1 次）'),
+      ],
+    },
+    d: {
+      branchName: '補給軌道砲', role: '落地部署：迷你機槍艙',
+      nodes: [
+        N('sky_d1', 'd', 1, '🔓', '解鎖 補給軌道砲', 1, { unlockBranch: 'd' }, '解鎖局內分支【補給軌道砲】：落地展開 7 秒迷你機槍艙掃射（每塔同時上限 1 座）'),
+        N('sky_d2', 'd', 2, '⚡', '艙體續航', 3, { skyPodDurAdd: 0.6 }, '機槍艙存在 7 秒 → 7.6 / 8.2 / 8.8 秒（上限 1 座不變）', { tables: { skyPodDurAdd: [0.6, 1.2, 1.8] } }),
+        N('sky_d3', 'd', 3, '👑', '艙體殉爆', 1, { skyPodExplode: 1 }, '機槍艙結束時爆炸，對周圍 2 格造成 60% 砲彈傷害（每座艙限 1 次）'),
+      ],
+    },
   },
-  miner: {
-    t1: [
-      N('miner_t1a', 1, '💰', '富礦勘探', 3, 1, { mineGold: 0.10 }, '每波結算產金 +10% / 級'),
-      N('miner_t1b', 1, '⛏️', '強化鑽頭', 3, 1, { mineGold: 0.08 }, '每波結算產金 +8% / 級'),
-      N('miner_t1c', 1, '🧱', '礦脈副產', 3, 1, { floorChance: 0.05 }, '建材額外掉率 +5% / 級'),
+
+  flamethrower: {
+    a: [
+      N('flame_a1', 'a', 1, '🔥', '高溫燃料', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('flame_a2', 'a', 2, '🕯️', '餘燼附著', 3, { burnDurAdd: 0.2 }, '燃燒持續時間 +0.2 / +0.4 / +0.6 秒（不改每跳傷）', { table: [0.2, 0.4, 0.6] }),
+      N('flame_a3', 'a', 3, '💨', '高壓噴嘴', 3, { range: 0.04 }, '射程 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
     ],
-    t2: {
-      a: N('miner_t2a', 2, '💎', '礦脈共鳴', 3, 1, { mineGold: 0.15, oreRadius: 0.5 }, '每波結算產金 +15%、金礦偵測 +0.5 格 / 級', { branch: 'a' }),
-      b: N('miner_t2b', 2, '🚜', '高效鑽探', 3, 1, { mineGold: 0.12, floorChance: 0.10 }, '每波結算產金 +12%、金礦額外掉地板機率 +10% / 級', { branch: 'b' }),
+    b: {
+      branchName: '煉獄焦土', role: '地面火海：持續灼燒',
+      nodes: [
+        N('flame_b1', 'b', 1, '🔓', '解鎖 煉獄焦土', 1, { unlockBranch: 'b' }, '解鎖局內分支【煉獄焦土】：射程 +1.8 格、扇形 +25%，每 4 噴點燃 3 秒焦土火海'),
+        N('flame_b2', 'b', 2, '⚡', '火海延長', 3, { flameScorchDurAdd: 0.3 }, '焦土持續 3 秒 → 3.3 / 3.6 / 4.0 秒', { tables: { flameScorchDurAdd: [0.3, 0.6, 1.0] } }),
+        N('flame_b3', 'b', 3, '👑', '火海蔓延', 1, { flameScorchSpread: 1 }, '焦土結束時向前延伸 1 格持續 1.5 秒（傷害減半，同塔最多 3 處火區）'),
+      ],
     },
-    t3: N('miner_t3', 3, '🏆', '終極・黃金礦脈', 1, 2, { mineGold: 0.40, oreRadius: 1.5, floorChance: 0.20 }, '每波結算產金 +40%、金礦偵測 +1.5 格、地板建材掉率 +20%'),
+    c: {
+      branchName: '藍焰熔爐', role: '破防：融甲破盾',
+      nodes: [
+        N('flame_c1', 'c', 1, '🔓', '解鎖 藍焰熔爐', 1, { unlockBranch: 'c' }, '解鎖局內分支【藍焰熔爐】：窄束遠距高溫噴流，持續融甲(+22%)並對護盾雙倍傷害'),
+        N('flame_c2', 'c', 2, '⚡', '熔盾加深', 3, { flameShieldBonus: 0.10 }, '對護盾傷害再 +10% / +16% / +22%（融甲 +22% 不疊加）', { tables: { flameShieldBonus: [0.10, 0.16, 0.22] } }),
+        N('flame_c3', 'c', 3, '👑', '藍焰貫盾', 1, { flameShieldBreakBurst: 1 }, '擊破敵人護盾時，造成 1 次 50% 噴火傷害（同敵人 4 秒限 1 次）'),
+      ],
+    },
+    d: {
+      branchName: '引爆火油槍', role: '疊層引爆：範圍爆炸',
+      nodes: [
+        N('flame_d1', 'd', 1, '🔓', '解鎖 引爆火油槍', 1, { unlockBranch: 'd' }, '解鎖局內分支【引爆火油槍】：前 3 噴塗油疊層，第 4 噴引爆所有沾油敵人'),
+        N('flame_d2', 'd', 2, '⚡', '油爆加濃', 3, { flameOilBurstPct: 0.08 }, '引爆傷害各層 +8% / +14% / +20%', { tables: { flameOilBurstPct: [0.08, 0.14, 0.20] } }),
+        N('flame_d3', 'd', 3, '👑', '油爆殘火', 1, { flameOilEmber: 1 }, '引爆後原地留 2 秒小火（每跳 15% 噴火傷；不疊油也不再引爆）'),
+      ],
+    },
   },
+
+  barracks: {
+    a: [
+      N('barracks_a1', 'a', 1, '❤️', '英雄體魄', 3, { soldierHp: 0.06 }, '英雄生命 +6% / +10% / +14%', { table: [0.06, 0.10, 0.14] }),
+      N('barracks_a2', 'a', 2, '⚔️', '英雄武藝', 3, { soldierDmg: 0.05 }, '英雄攻擊 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('barracks_a3', 'a', 3, '⛺', '戰地整備', 3, { heroRespawnRed: 0.08 }, '英雄重生時間 -8% / -14% / -20%', { table: [0.08, 0.14, 0.20] }),
+    ],
+    b: {
+      branchName: '狂風劍聖', role: '高速群斬',
+      nodes: [
+        N('barracks_b1', 'b', 1, '🔓', '解鎖 狂風劍聖', 1, { unlockBranch: 'b' }, '解鎖局內分支【狂風劍聖】：攻速 +28%、暴擊 +18%，每 3 刀橫掃、每 4.5 秒旋風斬'),
+        N('barracks_b2', 'b', 2, '⚡', '連斬節奏', 3, { heroSweepBonus: 0.15 }, '每第 3 刀橫掃 1.6× → 1.75× / 1.9× / 2.05×', { tables: { heroSweepBonus: [0.15, 0.30, 0.45] } }),
+        N('barracks_b3', 'b', 3, '👑', '劍舞殘影', 1, { heroWhirlFollow: 1 }, '旋風斬結束後，英雄接下來 2 刀攻速 +20%（不縮短旋風斬冷卻）'),
+      ],
+    },
+    c: {
+      branchName: '貫空龍騎', role: '投矛對空',
+      nodes: [
+        N('barracks_c1', 'c', 1, '🔓', '解鎖 貫空龍騎', 1, { unlockBranch: 'c' }, '解鎖局內分支【貫空龍騎】：5.8 格投矛可打空軍，每 5.5 秒雷霆貫穿槍破甲 4 秒'),
+        N('barracks_c2', 'c', 2, '⚡', '長矛貫穿', 3, { heroSpearPiercePct: 0.4 }, '投矛貫穿目標後方 1 名敵人，造成 40% / 50% / 60% 傷害', { tables: { heroSpearPiercePct: [0.40, 0.50, 0.60] } }),
+        N('barracks_c3', 'c', 3, '👑', '雷霆落點', 1, { heroThunderDrop: 1 }, '雷霆貫穿槍命中飛行怪時，落雷對下方 2 格地面敵人造成 50% 傷害'),
+      ],
+    },
+    d: {
+      branchName: '炎魔狂戰', role: '低血狂暴＋陣亡自爆',
+      nodes: [
+        N('barracks_d1', 'd', 1, '🔓', '解鎖 炎魔狂戰', 1, { unlockBranch: 'd' }, '解鎖局內分支【炎魔狂戰】：低血高傷、重生減半、陣亡引爆 2.8 格 2.8× 烈焰震波'),
+        N('barracks_d2', 'd', 2, '⚡', '餘燼狂性', 3, { heroBerserkCapAdd: 0.05 }, '低血增傷上限 +45% → +50% / +55% / +60%（保留血量 -18% 代價）', { tables: { heroBerserkCapAdd: [0.05, 0.10, 0.15] } }),
+        N('barracks_d3', 'd', 3, '👑', '殉焰火痕', 1, { heroDeathTrail: 1 }, '陣亡烈焰震波後留 3 秒火痕持續小額燃燒（同敵人 4 秒限 1 次，不延長暈眩）'),
+      ],
+    },
+  },
+
   summoner: {
-    t1: [
-      N('summoner_t1a', 1, '🛡️', '聖盾鍛造', 3, 1, { soldierHp: 0.07 }, '盟友血量 +7% / 級'),
-      N('summoner_t1b', 1, '🗡️', '聖劍祝福', 3, 1, { soldierDmg: 0.06 }, '盟友攻擊 +6% / 級'),
-      N('summoner_t1c', 1, '⚡', '疾速召喚', 3, 1, { spawnRate: 0.06 }, '召喚速度 +6% / 級'),
+    a: [
+      N('summoner_a1', 'a', 1, '🛡️', '盟友體魄', 3, { soldierHp: 0.06 }, '盟友生命 +6% / +10% / +14%', { table: [0.06, 0.10, 0.14] }),
+      N('summoner_a2', 'a', 2, '🗡️', '盟友武藝', 3, { soldierDmg: 0.05 }, '盟友攻擊 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('summoner_a3', 'a', 3, '⏳', '持久契約', 3, { allyDurPct: 0.04 }, '盟友存在時間 +4% / +7% / +10%（不增召喚上限）', { table: [0.04, 0.07, 0.10] }),
     ],
-    t2: {
-      a: N('summoner_t2a', 2, '👑', '聖騎精銳', 3, 1, { soldierHp: 0.10, soldierDmg: 0.08 }, '盟友血量 +10%、攻擊 +8% / 級', { branch: 'a' }),
-      b: N('summoner_t2b', 2, '🏃', '迅捷召喚', 3, 1, { spawnRate: 0.12, allySpeed: 0.08 }, '召喚冷卻大幅縮短（召喚速度 +12%）、盟友移速 +8% / 級', { branch: 'b' }),
+    b: {
+      branchName: '狂風先鋒', role: '快攻人海',
+      nodes: [
+        N('summoner_b1', 'b', 1, '🔓', '解鎖 狂風先鋒', 1, { unlockBranch: 'b' }, '解鎖局內分支【狂風先鋒】：召喚冷卻 -30%、盟友傷害 +18%、攻速 +12%'),
+        N('summoner_b2', 'b', 2, '⚡', '先鋒號令', 3, { sumRushCdRed: 0.04 }, '召喚冷卻再 -4% / -7% / -10%（不增上限）', { tables: { sumRushCdRed: [0.04, 0.07, 0.10] } }),
+        N('summoner_b3', 'b', 3, '👑', '先鋒接力', 1, { sumDeathRelay: 1 }, '盟友陣亡時，下一隻召喚提前 0.6 秒（每 4 秒最多 1 次）'),
+      ],
     },
-    t3: N('summoner_t3', 3, '⚜️', '終極・天界聖軍', 1, 2, { soldierHp: 0.30, soldierDmg: 0.25, spawnRate: 0.20 }, '盟友血量 +30%、攻擊 +25%、召喚速度 +20%'),
+    c: {
+      branchName: '秘法弓法團', role: '遠程對空',
+      nodes: [
+        N('summoner_c1', 'c', 1, '🔓', '解鎖 秘法弓法團', 1, { unlockBranch: 'c' }, '解鎖局內分支【秘法弓法團】：召喚遠程弓手/法師盟友，可攻擊飛行怪'),
+        N('summoner_c2', 'c', 2, '⚡', '對空齊射', 3, { sumAirDmgPct: 0.08 }, '弓法盟友對飛行怪傷害 +8% / +14% / +20%', { tables: { sumAirDmgPct: [0.08, 0.14, 0.20] } }),
+        N('summoner_c3', 'c', 3, '👑', '齊射標記', 1, { sumAirMark: 1 }, '弓法命中飛行怪時，該飛行怪 2 秒內受對空傷害 +8%（不疊加）'),
+      ],
+    },
+    d: {
+      branchName: '方塊巨像', role: '單體巨像重擊',
+      nodes: [
+        N('summoner_d1', 'd', 1, '🔓', '解鎖 方塊巨像', 1, { unlockBranch: 'd' }, '解鎖局內分支【方塊巨像】：上限 1 隻，召喚 2 倍體型高血巨像範圍震地'),
+        N('summoner_d2', 'd', 2, '⚡', '震地擴張', 3, { sumGolemRadPct: 0.08 }, '巨像震地範圍 +8% / +14% / +20%', { tables: { sumGolemRadPct: [0.08, 0.14, 0.20] } }),
+        N('summoner_d3', 'd', 3, '👑', '巨像踏地', 1, { sumGolemStagger: 1 }, '每第 3 次震地使周圍普通敵人踉蹌 0.3 秒（同敵人 4 秒免疫，Boss 減半）'),
+      ],
+    },
+  },
+
+  spikes: {
+    a: [
+      N('spikes_a1', 'a', 1, '🗡️', '鋒利尖刺', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('spikes_a2', 'a', 2, '🔩', '彈簧機關', 3, { rate: 0.04 }, '觸發速度 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+      N('spikes_a3', 'a', 3, '💰', '鋪設折扣', 3, { buildCostDisc: 0.04 }, '地刺建造費用 -4% / -7% / -10%', { table: [0.04, 0.07, 0.10] }),
+    ],
+    b: {
+      branchName: '彈射飛針', role: '對空飛針',
+      nodes: [
+        N('spikes_b1', 'b', 1, '🔓', '解鎖 彈射飛針', 1, { unlockBranch: 'b' }, '解鎖局內分支【彈射飛針】：冷卻 -25%，向 3.5 格內彈射 2 根對空飛刺(65%)'),
+        N('spikes_b2', 'b', 2, '⚡', '飛針強化', 3, { spikeNeedleBonus: 0.07 }, '對空飛刺傷害 65% → 72% / 78% / 85%', { tables: { spikeNeedleBonus: [0.07, 0.13, 0.20] } }),
+        N('spikes_b3', 'b', 3, '👑', '落針', 1, { spikeNeedleDrop: 1 }, '飛刺命中飛行怪後，斷針對下方 1.5 格地面敵人造成 30% 傷害（2 秒冷卻）'),
+      ],
+    },
+    c: {
+      branchName: '彈簧跳板', role: '彈飛回推',
+      nodes: [
+        N('spikes_c1', 'c', 1, '🔓', '解鎖 彈簧跳板', 1, { unlockBranch: 'c' }, '解鎖局內分支【彈簧跳板】：彈回最多 3 隻怪 2.2 格並短暈 0.7 秒（同怪 5 秒冷卻）'),
+        N('spikes_c2', 'c', 2, '⚡', '彈程加長', 3, { spikeBounceAdd: 0.2 }, '彈回距離 2.2 格 → 2.4 / 2.6 / 2.8 格（5 秒冷卻與 Boss 減弱保留）', { tables: { spikeBounceAdd: [0.2, 0.4, 0.6] } }),
+        N('spikes_c3', 'c', 3, '👑', '彈飛撞擊', 1, { spikeBounceCollide: 1 }, '被彈回敵人撞到後方敵人時，雙方受 45% 地刺傷（同敵人 5 秒限 1 次，Boss 無效）'),
+      ],
+    },
+    d: {
+      branchName: '貪婪捕獸夾', role: '定身賞金',
+      nodes: [
+        N('spikes_d1', 'd', 1, '🔓', '解鎖 貪婪捕獸夾', 1, { unlockBranch: 'd' }, '解鎖局內分支【貪婪捕獸夾】：每 3.5 秒夾住首名踏入敵人定身 1.8 秒並掛賞金'),
+        N('spikes_d2', 'd', 2, '⚡', '夾具重裝', 3, { spikeTrapCdRed: 0.3 }, '重裝時間 3.5 秒 → 3.2 / 3.0 / 2.8 秒（定身不延長）', { tables: { spikeTrapCdRed: [0.3, 0.5, 0.7] } }),
+        N('spikes_d3', 'd', 3, '👑', '賞金加封', 1, { spikeTrapGoldPlus: 1 }, '被夾住敵人死亡時額外金幣 +1（每座地刺每波上限 12 金；全隊標記類上限 60 金/波）'),
+      ],
+    },
+  },
+
+  ice: {
+    a: [
+      N('ice_a1', 'a', 1, '❄️', '寒霜結晶', 3, { dmg: 0.05 }, '基礎傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('ice_a2', 'a', 2, '🧊', '持久冰凍', 3, { slowTime: 0.06 }, '緩速持續時間 +6% / +10% / +14%（嚴守移速地板）', { table: [0.06, 0.10, 0.14] }),
+      N('ice_a3', 'a', 3, '🔭', '寒域延伸', 3, { range: 0.04 }, '射程 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+    ],
+    b: {
+      branchName: '群冰塔', role: '範圍緩速',
+      nodes: [
+        N('ice_b1', 'b', 1, '🔓', '解鎖 群冰塔', 1, { unlockBranch: 'b' }, '解鎖局內分支【群冰塔】：對命中半徑 3.6 格內全部敵人穩定施加範圍緩速'),
+        N('ice_b2', 'b', 2, '⚡', '霜環加厚', 3, { iceAoeRadAdd: 0.3 }, '群冰命中半徑 +0.3 / +0.5 / +0.7 格（緩速強度不破地板）', { tables: { iceAoeRadAdd: [0.3, 0.5, 0.7] } }),
+        N('ice_b3', 'b', 3, '👑', '霜環回潮', 1, { iceRingRipple: 1 }, '每 7 秒群冰範圍邊緣再擴散一圈弱緩速持續 1 秒（嚴守移速地板）'),
+      ],
+    },
+    c: {
+      branchName: '破綻塔', role: '易傷暴擊（不減速）',
+      nodes: [
+        N('ice_c1', 'c', 1, '🔓', '解鎖 破綻塔', 1, { unlockBranch: 'c' }, '解鎖局內分支【破綻塔】：取消減速，改掛破綻（全傷 +45%、被暴擊率 +18%）'),
+        N('ice_c2', 'c', 2, '⚡', '破綻瞄準', 3, { iceWeakCritAdd: 0.04 }, '破綻的被暴擊率 +18% → +22% / +24% / +26%（易傷 +45% 取最高）', { tables: { iceWeakCritAdd: [0.04, 0.06, 0.08] } }),
+        N('ice_c3', 'c', 3, '👑', '破綻引爆', 1, { iceWeakCritSplash: 1 }, '破綻目標被暴擊時，對周圍 1.8 格濺射該次暴擊 35% 傷害（同目標 2 秒限 1 次）'),
+      ],
+    },
+    d: {
+      branchName: '冬天塔', role: '全圖寒潮',
+      nodes: [
+        N('ice_d1', 'd', 1, '🔓', '解鎖 冬天塔', 1, { unlockBranch: 'd' }, '解鎖局內分支【冬天塔】：每 8 秒全地圖寒潮，為所有存活敵人施加一層緩速'),
+        N('ice_d2', 'd', 2, '⚡', '寒潮預告', 3, { iceWinterCdRed: 0.6 }, '寒潮間隔 8 秒 → 7.4 / 6.8 / 6.2 秒（緩速強度不提高）', { tables: { iceWinterCdRed: [0.6, 1.2, 1.8] } }),
+        N('ice_d3', 'd', 3, '👑', '雪幕殘留', 1, { iceWinterVeil: 1 }, '寒潮後全圖留 2 秒薄雪，維持寒潮緩速的一半強度（嚴守移速地板）'),
+      ],
+    },
+  },
+
+  aura: {
+    a: [
+      N('aura_a1', 'a', 1, '✨', '共鳴水晶', 3, { auraRate: 0.04 }, '光環攻速加成 +4% / +7% / +10%（單塔光環攻速上限 +40%）', { table: [0.04, 0.07, 0.10] }),
+      N('aura_a2', 'a', 2, '📡', '擴音法陣', 3, { auraRadius: 0.04 }, '光環半徑 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+      N('aura_a3', 'a', 3, '🎯', '共鳴暴擊', 3, { auraCrit: 0.02 }, '光環暴擊加成 +2% / +3% / +4%', { table: [0.02, 0.03, 0.04] }),
+    ],
+    b: {
+      branchName: '守護力場', role: '防護：震退淨化',
+      nodes: [
+        N('aura_b1', 'b', 1, '🔓', '解鎖 守護力場', 1, { unlockBranch: 'b' }, '解鎖局內分支【守護力場】：每 4.5 秒衝擊波震退緩速敵人 2 秒，友塔抗減速暈眩減半'),
+        N('aura_b2', 'b', 2, '⚡', '淨化範圍', 3, { auraWardRadPct: 0.08 }, '衝擊波半徑 +8% / +14% / +20%（震退距離不增）', { tables: { auraWardRadPct: [0.08, 0.14, 0.20] } }),
+        N('aura_b3', 'b', 3, '👑', '守護餘波', 1, { auraWardAfter: 1 }, '衝擊波後 2 秒內，範圍內友塔受到的減速效果再減 15%'),
+      ],
+    },
+    c: {
+      branchName: '財富圖騰', role: '經濟：賞金折扣',
+      nodes: [
+        N('aura_c1', 'c', 1, '🔓', '解鎖 財富圖騰', 1, { unlockBranch: 'c' }, '解鎖局內分支【財富圖騰】：攻速增幅減半，範圍友塔擊殺掉金幣＋升級 8% 折扣'),
+        N('aura_c2', 'c', 2, '⚡', '賞金穩定', 3, { auraGreedBonus: 1 }, '友塔擊殺額外金幣 +1/+1/+1，折扣維持上限 15%（每座光環每波賞金上限 15 金）', { tables: { auraGreedBonus: [1, 1, 1] } }),
+        N('aura_c3', 'c', 3, '👑', '豐收帳', 1, { auraHarvestBonus: 1 }, '每波結束時若光環內友塔擊殺達 12 隻，額外 +6 金（全隊標記類上限 60 金/波）'),
+      ],
+    },
+    d: {
+      branchName: '同步稜鏡', role: '暴擊連動追擊',
+      nodes: [
+        N('aura_d1', 'd', 1, '🔓', '解鎖 同步稜鏡', 1, { unlockBranch: 'd' }, '解鎖局內分支【同步稜鏡】：連線最近 2 座輸出塔，任一暴擊另一塔免費追擊（0.6 秒冷卻）'),
+        N('aura_d2', 'd', 2, '⚡', '連線穩定', 3, { auraSyncDmgPct: 0.08 }, '追擊傷害 +8% / +14% / +20%（0.6 秒冷卻不變）', { tables: { auraSyncDmgPct: [0.08, 0.14, 0.20] } }),
+        N('aura_d3', 'd', 3, '👑', '稜鏡回折', 1, { auraSyncEcho: 1 }, '追擊若暴擊，0.6 秒後再補一次 30% 追擊（每 2 秒最多 1 次）'),
+      ],
+    },
+  },
+
+  charm: {
+    a: [
+      N('charm_a1', 'a', 1, '💜', '心靈增幅', 3, { dmg: 0.05 }, '精神傷害 +5% / +9% / +13%', { table: [0.05, 0.09, 0.13] }),
+      N('charm_a2', 'a', 2, '🌀', '魅惑延續', 3, { charmDur: 0.05 }, '魅惑時間 +5% / +8% / +11%（免疫時間不縮短）', { table: [0.05, 0.08, 0.11] }),
+      N('charm_a3', 'a', 3, '🔭', '催眠波段', 3, { range: 0.04 }, '射程 +4% / +7% / +10%', { table: [0.04, 0.07, 0.10] }),
+    ],
+    b: {
+      branchName: '心靈震盪', role: '群體易傷',
+      nodes: [
+        N('charm_b1', 'b', 1, '🔓', '解鎖 心靈震盪', 1, { unlockBranch: 'b' }, '解鎖局內分支【心靈震盪】：命中釋放 3.5 格心靈波，減速 2 秒＋全傷易傷 +20%'),
+        N('charm_b2', 'b', 2, '⚡', '震盪擴散', 3, { charmWaveRadAdd: 0.2 }, '衝擊波半徑 +0.2 / +0.4 / +0.6 格（易傷 +20% 取最高）', { tables: { charmWaveRadAdd: [0.2, 0.4, 0.6] } }),
+        N('charm_b3', 'b', 3, '👑', '震盪回聲', 1, { charmWaveEcho: 1 }, '衝擊波結束時，對範圍內敵人造成一次 30% 精神傷害（每波 1 次）'),
+      ],
+    },
+    c: {
+      branchName: '恐懼尖塔', role: '逆行恐懼',
+      nodes: [
+        N('charm_c1', 'c', 1, '🔓', '解鎖 恐懼尖塔', 1, { unlockBranch: 'c' }, '解鎖局內分支【恐懼尖塔】：傷害 +60%，恐懼使普通怪回跑 1.8 秒（6 秒免疫；Boss 強減速）'),
+        N('charm_c2', 'c', 2, '⚡', '恐懼餘韻', 3, { charmFearImmRed: 0.4 }, '恐懼免疫 6 秒 → 5.6 / 5.2 / 5.0 秒（最低 5 秒，回跑不延長）', { tables: { charmFearImmRed: [0.4, 0.8, 1.0] } }),
+        N('charm_c3', 'c', 3, '👑', '恐懼餘悸', 1, { charmFearVuln: 1 }, '恐懼結束後 2 秒內，該敵人受精神傷害 +12%（不延長逃跑）'),
+      ],
+    },
+    d: {
+      branchName: '傀儡複製體', role: '亡魂召喚',
+      nodes: [
+        N('charm_d1', 'd', 1, '🔓', '解鎖 傀儡複製體', 1, { unlockBranch: 'd' }, '解鎖局內分支【傀儡複製體】：掛 5 秒魂印，死亡誕生紫色幻影作戰 6 秒（每塔上限 3 隻）'),
+        N('charm_d2', 'd', 2, '⚡', '幻影續存', 3, { charmGhostDurAdd: 0.5 }, '幻影作戰時間 6 秒 → 6.5 / 7.0 / 7.5 秒（每塔上限 3 隻不變）', { tables: { charmGhostDurAdd: [0.5, 1.0, 1.5] } }),
+        N('charm_d3', 'd', 3, '👑', '亡魂交接', 1, { charmGhostPop: 1 }, '幻影消失時，對最近敵人造成一次 40% 精神傷害（不增幻影數）'),
+      ],
+    },
+  },
+
+  miner: {
+    a: [
+      N('miner_a1', 'a', 1, '💰', '穩定班表', 3, { minerFlatGold: 2 }, '每波結算固定額外 +2 / +4 / +6 金幣（固定小額不乘%）', { table: [2, 4, 6] }),
+      N('miner_a2', 'a', 2, '🧭', '勘探標記', 3, { oreRadius: 0.4 }, '金礦偵測範圍 +0.4 / +0.8 / +1.2 格', { table: [0.4, 0.8, 1.2] }),
+      N('miner_a3', 'a', 3, '🧱', '礦脈副產', 3, { floorChance: 0.03 }, '地板建材掉率 +3% / +6% / +9%（每波最多多 1 塊）', { table: [0.03, 0.06, 0.09] }),
+    ],
+    b: {
+      branchName: '建材精煉', role: '穩定地板',
+      nodes: [
+        N('miner_b1', 'b', 1, '🔓', '解鎖 建材精煉', 1, { unlockBranch: 'b' }, '解鎖局內分支【建材精煉】：金礦旁 80% 掉 +2 地板，無金礦也有 25% 掉 +1 地板'),
+        N('miner_b2', 'b', 2, '⚡', '精煉提純', 3, { minerNoOreFloorAdd: 0.05 }, '無金礦產地板機率 25% → 30% / 35% / 40%（每波最多多 1 塊）', { tables: { minerNoOreFloorAdd: [0.05, 0.10, 0.15] } }),
+        N('miner_b3', 'b', 3, '👑', '建材箱', 1, { minerFloorCrate: 1 }, '每 4 波固定獲得 2 塊地板（固定數量，不隨機）'),
+      ],
+    },
+    c: {
+      branchName: '賞金雷射鑽', role: '採礦兼輸出',
+      nodes: [
+        N('miner_c1', 'c', 1, '🔓', '解鎖 賞金雷射鑽', 1, { unlockBranch: 'c' }, '解鎖局內分支【賞金雷射鑽】：被動產金略降，改主動發射雷射切割敵人並噴金幣'),
+        N('miner_c2', 'c', 2, '⚡', '雷射切割', 3, { minerLaserDmgPct: 0.08 }, '雷射傷害 +8% / +14% / +20%（噴金受單波上限）', { tables: { minerLaserDmgPct: [0.08, 0.14, 0.20] } }),
+        N('miner_c3', 'c', 3, '👑', '雷射結算', 1, { minerLaserSettle: 1 }, '每波結束若雷射有命中敵人，額外 +6 金（雷射額外金每座上限 12 金/波，全隊挖礦科技上限 24 金/波）'),
+      ],
+    },
+    d: {
+      branchName: '淘金賭場', role: '波末大獎',
+      nodes: [
+        N('miner_d1', 'd', 1, '🔓', '解鎖 淘金賭場', 1, { unlockBranch: 'd' }, '解鎖局內分支【淘金賭場】：波末幸運開礦，機率觸發 2.5× 金幣大獎或建材碎片'),
+        N('miner_d2', 'd', 2, '⚡', '幸運加碼', 3, { minerJackpotAdd: 0.03 }, '大獎觸發機率 +3% / +5% / +7%（倍率 2.5× 不變，每波限 1 次）', { tables: { minerJackpotAdd: [0.03, 0.05, 0.07] } }),
+        N('miner_d3', 'd', 3, '👑', '保底開礦', 1, { minerPityGold: 1 }, '連續 3 波未中大獎時，第 4 波固定 +10 金（全隊挖礦科技上限 24 金/波）'),
+      ],
+    },
   },
 };
 
-export function towerTechNodesOf(towerType) {
+export function allTowerTechNodes(towerType) {
   const tr = TOWER_TECH_TREES[towerType];
   if (!tr) return [];
-  return [tr.t1[0], tr.t1[1], tr.t2.a, tr.t2.b, tr.t3];
+  return [...tr.a, ...tr.b.nodes, ...tr.c.nodes, ...tr.d.nodes];
 }
+
 export function findTowerTechNode(towerType, nodeId) {
-  return towerTechNodesOf(towerType).find((n) => n.id === nodeId) || null;
-}
-const rankOf = (nodes, id) => Math.max(0, Math.floor(Number(nodes && nodes[id]) || 0));
-
-// 該塔已花費的科技點（第 3 層每級 2 點）
-export function towerTechSpentCost(towerType, techNodes) {
-  let s = 0;
-  for (const n of towerTechNodesOf(towerType)) s += Math.min(n.maxRank, rankOf(techNodes, n.id)) * n.cost;
-  return s;
+  return allTowerTechNodes(towerType).find((n) => n.id === nodeId) || null;
 }
 
-// 清理：只保留合法節點、限制上限、修正互斥（同時有 A/B 時保留 A）
-export function sanitizeTowerTechNodes(towerType, techNodes) {
-  const tr = TOWER_TECH_TREES[towerType];
-  const out = {};
-  if (!tr || !techNodes || typeof techNodes !== 'object') return out;
-  for (const n of towerTechNodesOf(towerType)) {
-    const r = Math.min(n.maxRank, rankOf(techNodes, n.id));
-    if (r > 0) out[n.id] = r;
+export function hasLegacyTowerTechNodes(towerType, rawNodes) {
+  if (!rawNodes || typeof rawNodes !== 'object') return false;
+  const valid = new Set(allTowerTechNodes(towerType).map((n) => n.id));
+  for (const [k, v] of Object.entries(rawNodes)) {
+    if ((Number(v) || 0) > 0 && !valid.has(k)) return true;
   }
-  if (out[tr.t2.a.id] && out[tr.t2.b.id]) delete out[tr.t2.b.id];
+  return false;
+}
+
+// 取得該塔目前星盤解鎖的 B/C/D 特色分支（最多 2 條）
+export function getUnlockedFeatureBranches(towerType, rawNodes) {
+  const tr = TOWER_TECH_TREES[towerType];
+  if (!tr || !rawNodes || typeof rawNodes !== 'object') return [];
+  const out = [];
+  for (const ln of ['b', 'c', 'd']) {
+    const id1 = tr[ln].nodes[0].id;
+    if ((Math.floor(Number(rawNodes[id1]) || 0)) >= 1) {
+      out.push(ln);
+      if (out.length >= TOWER_TECH_MAX_BRANCHES) break;
+    }
+  }
   return out;
 }
 
-export function towerTechTierInvested(towerType, techNodes, tier) {
-  const tr = TOWER_TECH_TREES[towerType];
-  if (!tr) return 0;
-  if (tier === 1) return rankOf(techNodes, tr.t1[0].id) * tr.t1[0].cost + rankOf(techNodes, tr.t1[1].id) * tr.t1[1].cost;
-  if (tier === 2) return rankOf(techNodes, tr.t2.a.id) * tr.t2.a.cost + rankOf(techNodes, tr.t2.b.id) * tr.t2.b.cost;
-  return 0;
+// 局內升級分支清單：星盤解鎖的 B/C/D（最多 2 條）；不足 2 條時自動補上 'a'（基礎強化原版型態）
+export function getTowerInGameBranchChoices(towerType, rawNodes) {
+  const nodes = sanitizeTowerTechNodes(towerType, rawNodes);
+  const unlocked = getUnlockedFeatureBranches(towerType, nodes);
+  if (unlocked.length >= 2) return unlocked.slice(0, 2);
+  if (unlocked.length === 1) return ['a', unlocked[0]];
+  return ['a'];
 }
 
-// 伺服器權威驗證：回傳 { ok, reason, node, nextRank }
-export function checkTowerTechUpgrade(towerType, techNodes, nodeId, metaLevel, availablePoints) {
+export function sanitizeTowerTechNodes(towerType, rawNodes) {
   const tr = TOWER_TECH_TREES[towerType];
-  if (!tr || !LOADOUT_TOWERS.includes(towerType)) return { ok: false, reason: '未知的防禦塔' };
-  const node = findTowerTechNode(towerType, nodeId);
-  if (!node) return { ok: false, reason: '未知的科技節點' };
-  const cur = rankOf(techNodes, nodeId);
-  if (cur >= node.maxRank) return { ok: false, reason: '「' + node.name + '」已達最高等級' };
-  if (node.tier === 2) {
-    if (towerTechTierInvested(towerType, techNodes, 1) < TOWER_TECH_TIER2_REQ) return { ok: false, reason: '需先在第 1 層累計投入 ' + TOWER_TECH_TIER2_REQ + ' 點' };
-    const other = node.branch === 'a' ? tr.t2.b : tr.t2.a;
-    if (rankOf(techNodes, other.id) > 0) return { ok: false, reason: '流派二選一：「' + other.name + '」已選擇，另一邊已鎖定（洗點後可改選）' };
+  if (!tr || !rawNodes || typeof rawNodes !== 'object') return {};
+  const out = {};
+  // A 線常駐
+  for (const n of tr.a) {
+    const r = Math.max(0, Math.min(n.maxRank, Math.floor(Number(rawNodes[n.id]) || 0)));
+    if (r > 0) out[n.id] = r;
   }
-  if (node.tier === 3) {
-    if ((Number(metaLevel) || 1) < TOWER_TECH_TIER3_META_LV) return { ok: false, reason: '終極專精需場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' 解鎖' };
-    if (towerTechTierInvested(towerType, techNodes, 2) < TOWER_TECH_TIER3_REQ) return { ok: false, reason: '需先在第 2 層流派投入 ' + TOWER_TECH_TIER3_REQ + ' 點' };
+  // B/C/D 最多 2 條解鎖，且嚴格檢查前置
+  let unlockedCount = 0;
+  for (const ln of ['b', 'c', 'd']) {
+    const [n1, n2, n3] = tr[ln].nodes;
+    const r1 = Math.max(0, Math.min(n1.maxRank, Math.floor(Number(rawNodes[n1.id]) || 0)));
+    if (r1 >= 1 && unlockedCount < TOWER_TECH_MAX_BRANCHES) {
+      out[n1.id] = 1;
+      unlockedCount++;
+      const r2 = Math.max(0, Math.min(n2.maxRank, Math.floor(Number(rawNodes[n2.id]) || 0)));
+      if (r2 > 0) {
+        out[n2.id] = r2;
+        const r3 = Math.max(0, Math.min(n3.maxRank, Math.floor(Number(rawNodes[n3.id]) || 0)));
+        if (r3 > 0) out[n3.id] = r3;
+      }
+    }
   }
-  const spent = towerTechSpentCost(towerType, techNodes);
-  if (spent + node.cost > TOWER_TECH_POINT_CAP) return { ok: false, reason: '已達該塔天賦點上限（' + spent + '/' + TOWER_TECH_POINT_CAP + '），可點「↺ 重置天賦」重新配點' };
-  if ((Number(availablePoints) || 0) < node.cost) return { ok: false, reason: '天賦點不足（需要 ' + node.cost + ' 點）' };
-  return { ok: true, node, nextRank: cur + 1 };
+  return out;
 }
 
-// 🌳 統一輔助：把該塔點出的第 1～3 層加成彙總
+export function towerTechSpentCost(towerType, rawNodes) {
+  const nodes = sanitizeTowerTechNodes(towerType, rawNodes);
+  let sum = 0;
+  for (const n of allTowerTechNodes(towerType)) sum += (nodes[n.id] || 0);
+  return sum;
+}
 
-export const TOWER_TECH_ULTIMATE_STAR_REQ = 3;
+export function towerTechTierInvested(towerType, rawNodes, tier) {
+  const nodes = sanitizeTowerTechNodes(towerType, rawNodes);
+  let sum = 0;
+  for (const n of allTowerTechNodes(towerType)) if (n.tier === tier) sum += (nodes[n.id] || 0);
+  return sum;
+}
 
 export function towerTechNodeMaterialCost(node, nextRank = 1, smithDiscount = 0) {
-  if (!node) return { key: 'tree_dew', amount: 2 };
-  const disc = Math.max(0, Math.min(0.5, Number(smithDiscount) || 0));
-  const r = Math.max(1, Math.floor(Number(nextRank) || 1));
-  if (node.tier === 1) {
-    return { key: 'tree_dew', amount: Math.max(1, Math.round((r + 1) * (1 - disc))) };
+  const disc = Math.max(0, Math.min(0.4, Number(smithDiscount) || 0));
+  const idx = Math.max(0, Math.floor(nextRank) - 1);
+  let key = 'tree_dew';
+  let base = 2;
+  if (node.line === 'a') {
+    key = 'tree_dew';
+    base = TOWER_TECH_MAT_COST.a[idx] ?? 5;
+  } else if (node.step === 1) {
+    key = 'tree_dew';
+    base = TOWER_TECH_MAT_COST.unlock[0];
+  } else if (node.step === 2) {
+    key = 'refine_dust';
+    base = TOWER_TECH_MAT_COST.boost[idx] ?? 6;
+  } else {
+    key = 'lord_essence';
+    base = TOWER_TECH_MAT_COST.ultimate[0];
   }
-  if (node.tier === 2) {
-    return { key: 'refine_dust', amount: Math.max(1, Math.round((r + 1) * (1 - disc))) };
-  }
-  return { key: 'lord_essence', amount: Math.max(1, Math.round(3 * (1 - disc))) };
+  return { key, amount: Math.max(1, Math.round(base * (1 - disc))) };
 }
 
-export function towerTechRefundMaterials(towerType, techNodes, spentMaterials = null) {
+export function towerTechRefundMaterials(towerType, rawNodes, spentMaterials = null) {
   const out = { tree_dew: 0, refine_dust: 0, lord_essence: 0 };
-  const hasLogged = spentMaterials && typeof spentMaterials === 'object'
-    && ((Number(spentMaterials.tree_dew) || 0) + (Number(spentMaterials.refine_dust) || 0) + (Number(spentMaterials.lord_essence) || 0)) > 0;
-  if (hasLogged) {
-    out.tree_dew = Math.max(0, Math.floor(Number(spentMaterials.tree_dew) || 0));
-    out.refine_dust = Math.max(0, Math.floor(Number(spentMaterials.refine_dust) || 0));
-    out.lord_essence = Math.max(0, Math.floor(Number(spentMaterials.lord_essence) || 0));
+  if (spentMaterials && typeof spentMaterials === 'object') {
+    let any = false;
+    for (const k of Object.keys(out)) {
+      const v = Math.max(0, Math.floor(Number(spentMaterials[k]) || 0));
+      if (v > 0) { out[k] = v; any = true; }
+    }
+    if (any) return out;
+  }
+  // 相容舊存檔（若沒有 spentMaterials，依舊節點或新節點估算退還）
+  if (hasLegacyTowerTechNodes(towerType, rawNodes)) {
+    for (const [k, v] of Object.entries(rawNodes || {})) {
+      const r = Math.max(0, Math.floor(Number(v) || 0));
+      if (!r) continue;
+      if (/_t3$/.test(k)) out.lord_essence += 2 * r;
+      else if (/_t2/.test(k)) { for (let i = 0; i < r; i++) out.refine_dust += [2, 4, 6][i] || 6; }
+      else { for (let i = 0; i < r; i++) out.tree_dew += [2, 3, 5][i] || 5; }
+    }
     return out;
   }
-  const clean = sanitizeTowerTechNodes(towerType, techNodes);
-  for (const n of towerTechNodesOf(towerType)) {
-    const rk = clean[n.id] || 0;
-    for (let r = 1; r <= rk; r++) {
-      const c = towerTechNodeMaterialCost(n, r, 0);
+  const nodes = sanitizeTowerTechNodes(towerType, rawNodes);
+  for (const n of allTowerTechNodes(towerType)) {
+    const r = nodes[n.id] || 0;
+    for (let lv = 1; lv <= r; lv++) {
+      const c = towerTechNodeMaterialCost(n, lv, 0);
       out[c.key] = (out[c.key] || 0) + c.amount;
     }
   }
   return out;
 }
 
-export function checkTowerTechMaterialUpgrade(towerType, techNodes, nodeId, opts = {}) {
+// 4 向星盤純材料升級檢查
+export function checkTowerTechMaterialUpgrade(towerType, rawNodes, nodeId, opts = {}) {
+  const tr = TOWER_TECH_TREES[towerType];
+  if (!tr) return { ok: false, reason: '未知的防禦塔' };
   const node = findTowerTechNode(towerType, nodeId);
   if (!node) return { ok: false, reason: '未知的科技節點' };
-  const nodes = sanitizeTowerTechNodes(towerType, techNodes);
+  const nodes = sanitizeTowerTechNodes(towerType, rawNodes);
   const cur = nodes[nodeId] || 0;
-  if (cur >= node.maxRank) return { ok: false, reason: '此節點已達滿級' };
-  const socketedCore = opts.socketedCore || null;
+  if (cur >= node.maxRank) return { ok: false, code: 'max', reason: '此節點已達滿級' };
+
+  const unlocked = getUnlockedFeatureBranches(towerType, nodes);
+  if (node.line !== 'a') {
+    const lineNodes = tr[node.line].nodes;
+    if (node.step === 1) {
+      if (unlocked.length >= TOWER_TECH_MAX_BRANCHES && !unlocked.includes(node.line)) {
+        const names = unlocked.map((l) => tr[l].branchName).join('、');
+        return {
+          ok: false,
+          code: 'branch_cap',
+          reason: '此塔已解鎖 ' + TOWER_TECH_MAX_BRANCHES + ' 條特色分支（' + names + '），最多同時解鎖 2 條！請先點擊「↺ 免費重置」退還 100% 素材後再重選',
+        };
+      }
+    } else if (node.step === 2) {
+      if ((nodes[lineNodes[0].id] || 0) < 1) {
+        return { ok: false, code: 'prereq', reason: '請先點亮第 1 格【解鎖 ' + tr[node.line].branchName + '】' };
+      }
+    } else if (node.step === 3) {
+      if ((nodes[lineNodes[1].id] || 0) < 1) {
+        return { ok: false, code: 'prereq', reason: '請先投入至少 1 級【' + lineNodes[1].name + '】' };
+      }
+    }
+  }
+
   const materials = opts.materials || {};
   const smithDiscount = Number(opts.smithDiscount) || 0;
-  const t1Inv = towerTechTierInvested(towerType, nodes, 1);
-  const t2Inv = towerTechTierInvested(towerType, nodes, 2);
-
-  if (node.tier === 2) {
-    if (!socketedCore) return { ok: false, reason: '請先於星盤中央嵌入此塔植核以長出專屬外圈分枝' };
-    if (t1Inv < TOWER_TECH_TIER2_REQ) return { ok: false, reason: `需先在內圈基礎分枝投入至少 ${TOWER_TECH_TIER2_REQ} 級` };
-  }
-  if (node.tier === 3) {
-    if (!socketedCore) return { ok: false, reason: '請先於星盤中央嵌入此塔植核' };
-    const stars = Math.max(1, Math.round(Number(socketedCore.stars) || 1));
-    if (stars < TOWER_TECH_ULTIMATE_STAR_REQ) {
-      return { ok: false, reason: `需將此塔嵌入的植核升至 ★${TOWER_TECH_ULTIMATE_STAR_REQ} 才可解鎖終極大節點（目前 ★${stars}）` };
-    }
-    if (t2Inv < TOWER_TECH_TIER3_REQ) return { ok: false, reason: `需先在植核專屬外圈分枝投入至少 ${TOWER_TECH_TIER3_REQ} 級` };
-  }
-
   const nextRank = cur + 1;
   const cost = towerTechNodeMaterialCost(node, nextRank, smithDiscount);
   const have = Math.max(0, Math.floor(Number(materials[cost.key]) || 0));
   if (have < cost.amount) {
     const label = cost.key === 'tree_dew' ? '💧 生命樹露' : cost.key === 'refine_dust' ? '✨ 精煉微塵' : '👑 領主精魄';
-    return { ok: false, reason: `${label}不足（需要 ${cost.amount}，目前 ${have}）`, cost };
+    return { ok: false, code: 'material', reason: label + '不足（需要 ' + cost.amount + '，目前 ' + have + '）', cost };
   }
   return { ok: true, node, nextRank, cost };
 }
 
-export function computeTowerPersonalTechBonus(towerType, techNodes) {
-  const tr = TOWER_TECH_TREES[towerType];
-  const b = { towerType, active: false, spent: 0, branch: null, branchName: null, ultimate: false, ranks: {} };
-  if (!tr) return b;
-  const nodes = sanitizeTowerTechNodes(towerType, techNodes);
-  for (const n of towerTechNodesOf(towerType)) {
-    const r = rankOf(nodes, n.id);
-    if (r <= 0) continue;
-    b.ranks[n.id] = r;
-    b.active = true;
-    for (const [k, v] of Object.entries(n.per)) b[k] = +(((b[k] || 0) + v * r)).toFixed(4);
+// 舊函式相容別名
+export function checkTowerTechUpgrade(towerType, rawNodes, nodeId, opts = {}) {
+  return checkTowerTechMaterialUpgrade(towerType, rawNodes, nodeId, opts);
+}
+
+// 讀取某節點在 rank 級的每個屬性值（支援 table / tables 漸進表）
+function nodeValuesAtRank(n, rank) {
+  const vals = {};
+  if (!n || rank <= 0 || !n.per) return vals;
+  const idx = Math.min(n.maxRank, rank) - 1;
+  const keys = Object.keys(n.per);
+  for (const k of keys) {
+    if (k === 'unlockBranch') continue;
+    if (n.tables && Array.isArray(n.tables[k])) {
+      vals[k] = n.tables[k][Math.min(idx, n.tables[k].length - 1)] || 0;
+    } else if (Array.isArray(n.table) && keys.length === 1) {
+      vals[k] = n.table[Math.min(idx, n.table.length - 1)] || 0;
+    } else {
+      vals[k] = n.per[k] * rank;
+    }
   }
-  b.spent = towerTechSpentCost(towerType, nodes);
-  if (rankOf(nodes, tr.t2.a.id) > 0) { b.branch = 'a'; b.branchName = tr.t2.a.icon + ' ' + tr.t2.a.name; }
-  else if (rankOf(nodes, tr.t2.b.id) > 0) { b.branch = 'b'; b.branchName = tr.t2.b.icon + ' ' + tr.t2.b.name; }
-  b.ultimate = rankOf(nodes, tr.t3.id) > 0;
-  b.ultimateName = b.ultimate ? tr.t3.icon + ' ' + tr.t3.name : null;
+  return vals;
+}
+
+// 計算該塔專屬 4 向星盤加成（A 線掛在根物件永久生效；B/C/D 線掛在 b.br[line]，只對局內選中該分支的塔生效）
+export function computeTowerPersonalTechBonus(towerType, rawNodes) {
+  const b = {
+    active: false,
+    unlockedBranches: [],
+    dmg: 0, rate: 0, range: 0, crit: 0, critDmg: 0, splash: 0, splashDmg: 0,
+    slowDur: 0, slowBonus: 0, burnDmg: 0, burnDur: 0, charmDur: 0,
+    soldierHp: 0, soldierDmg: 0, soldierThorns: 0, heroRespawnRed: 0,
+    auraDmg: 0, auraRate: 0, auraRadius: 0, mineGold: 0,
+    buildCostDisc: 0, refundBonus: 0, skyFlightRed: 0, teslaLastChainDmg: 0, allyDurPct: 0,
+    br: { b: {}, c: {}, d: {} },
+    keystones: [],
+  };
+  const tr = TOWER_TECH_TREES[towerType];
+  if (!tr) return b;
+  const nodes = sanitizeTowerTechNodes(towerType, rawNodes);
+  b.unlockedBranches = getUnlockedFeatureBranches(towerType, nodes);
+
+  for (const n of tr.a) {
+    const r = nodes[n.id] || 0;
+    if (r <= 0) continue;
+    b.active = true;
+    const vals = nodeValuesAtRank(n, r);
+    for (const [k, v] of Object.entries(vals)) b[k] = (b[k] || 0) + v;
+  }
+
+  for (const lk of ['b', 'c', 'd']) {
+    const lineObj = tr[lk];
+    if (!lineObj) continue;
+    const [uNode, boostNode, ultNode] = lineObj.nodes;
+    if ((nodes[uNode.id] || 0) < 1) continue;
+    b.active = true;
+    const target = b.br[lk];
+    for (const n of [boostNode, ultNode]) {
+      const r = nodes[n.id] || 0;
+      if (r <= 0) continue;
+      const vals = nodeValuesAtRank(n, r);
+      for (const [k, v] of Object.entries(vals)) target[k] = (target[k] || 0) + v;
+      if (n.step === 3 && r >= 1) b.keystones.push(n.name);
+    }
+  }
   return b;
 }
 
-const pct = (x) => '+' + Math.round(x * 100) + '%';
-// 面板用：列出已生效的關鍵加成文字
-export function describeTowerPersonalTech(b) {
+const STAT_LABELS = {
+  dmg: (v) => '傷害 +' + Math.round(v * 100) + '%',
+  rate: (v) => '攻速 +' + Math.round(v * 100) + '%',
+  range: (v) => '射程 +' + Math.round(v * 100) + '%',
+  crit: (v) => '暴擊 +' + Math.round(v * 100) + '%',
+  critDmg: (v) => '暴傷 +' + Math.round(v * 100) + '%',
+  splash: (v) => '濺射半徑 +' + Math.round(v * 100) + '%',
+  splashDmg: (v) => '濺射傷害 +' + Math.round(v * 100) + '%',
+  slowDur: (v) => '緩速時長 +' + (+v.toFixed(2)) + 's',
+  burnDmg: (v) => '灼燒傷 +' + Math.round(v * 100) + '%',
+  burnDur: (v) => '灼燒時長 +' + (+v.toFixed(2)) + 's',
+  charmDur: (v) => '迷惑時長 +' + (+v.toFixed(2)) + 's',
+  soldierHp: (v) => '血量 +' + Math.round(v * 100) + '%',
+  soldierDmg: (v) => '攻擊 +' + Math.round(v * 100) + '%',
+  soldierThorns: (v) => '反傷 +' + Math.round(v * 100) + '%',
+  heroRespawnRed: (v) => '重生縮短 ' + Math.round(v * 100) + '%',
+  auraDmg: (v) => '光環增傷 +' + Math.round(v * 100) + '%',
+  auraRate: (v) => '光環攻速 +' + Math.round(v * 100) + '%',
+  auraRadius: (v) => '光環半徑 +' + Math.round(v * 100) + '%',
+  mineGold: (v) => '產金 +' + Math.round(v * 100) + '%',
+  buildCostDisc: (v) => '建費 -' + Math.round(v * 100) + '%',
+  refundBonus: (v) => '拆塔返金 +' + Math.round(v * 100) + '%',
+  skyFlightRed: (v) => '落彈時間 -' + Math.round(v * 100) + '%',
+  teslaLastChainDmg: (v) => '末跳傷害 +' + Math.round(v * 100) + '%',
+  allyDurPct: (v) => '盟友存續 +' + Math.round(v * 100) + '%',
+};
+
+export function describeTowerPersonalTech(b, onlyLine = null) {
   if (!b || !b.active) return [];
-  const out = [];
-  const add = (k, label, f = pct) => { if (b[k]) out.push(label + ' ' + f(b[k])); };
-  add('dmg', '傷害'); add('rate', b.towerType === 'miner' ? '採礦速度' : b.towerType === 'spikes' ? '觸發速度' : '攻速');
-  add('range', '射程'); add('crit', '暴擊率'); add('critDmg', '暴傷'); add('splash', '範圍');
-  add('boss', '對Boss'); add('elite', '對菁英/Boss'); add('air', '對空軍'); add('slowVuln', '對緩速目標'); add('slowTime', '緩速時間');
-  add('burn', '灼燒'); add('cone', '噴射範圍'); add('charmDur', '魅惑時間'); add('charmVuln', '魅惑後易傷');
-  add('chain', '連鎖', (x) => '+' + x + ' 名'); add('chainDmg', '連鎖傷害');
-  add('soldierHp', b.towerType === 'summoner' ? '盟友血量' : '士兵血量'); add('soldierDmg', b.towerType === 'summoner' ? '盟友攻擊' : '士兵攻擊');
-  add('spawnRate', b.towerType === 'summoner' ? '召喚速度' : '補兵速度'); add('allySpeed', '盟友移速');
-  add('mineGold', '產金'); add('oreRadius', '金礦偵測', (x) => '+' + x + ' 格'); add('floorChance', '建材掉率');
-  add('auraRate', '光環攻速'); add('auraCrit', '光環暴擊'); add('auraRadius', '光環半徑'); add('auraDmg', '友軍塔傷害');
-  if (b.mgStorm) out.push('每第 5 發追加彈幕');
-  if (b.spikeBleed) out.push('刺中流血 3 秒');
-  if (b.freezeChance) out.push('凍結機率 +' + Math.round(b.freezeChance * 100) + '%');
-  return out;
+  const list = [];
+  if (!onlyLine || onlyLine === 'a') {
+    for (const [k, fmt] of Object.entries(STAT_LABELS)) {
+      if (b[k] > 0) list.push(fmt(b[k]));
+    }
+  }
+  if (!onlyLine && Array.isArray(b.unlockedBranches) && b.unlockedBranches.length) {
+    list.push('已解鎖分支 ' + b.unlockedBranches.map((l) => l.toUpperCase()).join(' / '));
+  }
+  if (Array.isArray(b.keystones)) {
+    for (const ks of b.keystones) if (!onlyLine) list.push('👑 ' + ks);
+  }
+  return list;
 }
 
 export function towerTechSummaryTitle(b) {
   if (!b || !b.active) return '';
-  const parts = [];
-  if (b.branchName) parts.push(b.branchName);
-  if (b.ultimateName) parts.push(b.ultimateName);
-  return parts.length ? parts.join(' ＋ ') : '基礎強化';
+  if (b.keystones && b.keystones.length) return b.keystones.join(' · ');
+  if (b.unlockedBranches && b.unlockedBranches.length) return '已解鎖 ' + b.unlockedBranches.map((l) => l.toUpperCase()).join('＋');
+  return 'A 線常駐強化';
 }

@@ -14,7 +14,7 @@ import {
 } from '/shared/progression.js';
 import {
   TOWER_TECH_TREES, computeTowerPersonalTechBonus, checkTowerTechUpgrade, sanitizeTowerTechNodes, towerTechSpentCost,
-  towerTechTierInvested, describeTowerPersonalTech, towerTechSummaryTitle, TOWER_TECH_TIER2_REQ, TOWER_TECH_TIER3_REQ, TOWER_TECH_TIER3_META_LV,
+  towerTechTierInvested, describeTowerPersonalTech, towerTechSummaryTitle, TOWER_TECH_TIER2_REQ, TOWER_TECH_TIER3_REQ, TOWER_TECH_TIER3_META_LV, allTowerTechNodes, getUnlockedFeatureBranches,
 } from '/shared/tower-tech-trees.js';
 import { createShowcaseAvatar, applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { animateOutfit } from '/player-outfits.js';
@@ -622,20 +622,17 @@ function renderLevelsTab(p) {
     const availN = Math.max(0, info.availableTechPoints !== undefined ? info.availableTechPoints : totalN - spentN);
     const hasPts = p.isSelf ? availN > 0 : false;
     if (hasPts) { unspentTotal += availN; unspentTowers++; }
-    return '<div class="mlvTower' + (p.isSelf ? ' clickable' : '') + (hasPts ? ' hasPts' : '') + '" data-mlv-tower="' + tk + '" style="--tc:' + towerThemeColor(tk) + '"' + (p.isSelf ? ' data-tt="open" data-tower="' + tk + '" title="點擊打開專屬科技樹' + (hasPts ? '（有 ' + availN + ' 點未使用）' : '') + '"' : '') + '>'
-      + (hasPts ? '<span class="mlvPtsBadge" title="有 ' + availN + ' 點未使用的科技點">+' + availN + '</span>' : '')
+    const unlBr = getUnlockedFeatureBranches(tk, tn);
+    return '<div class="mlvTower' + (p.isSelf ? ' clickable' : '') + '" data-mlv-tower="' + tk + '" style="--tc:' + towerThemeColor(tk) + '"' + (p.isSelf ? ' data-tt="open" data-tower="' + tk + '" title="點擊打開 4 向分支星盤"' : '') + '>'
       + '<div class="mlvTowerHead">' + renderTowerIconSvg(tk, { cls: 'mlvTowerIco' })
-      + '<div class="mlvTowerTitle"><b>' + esc(def.name) + '</b><span class="mlvTowerLv">場外 Lv.<em>' + info.level + '</em> / ' + TOWER_META_MAX_LEVEL + '</span></div></div>'
-      + '<div class="mlvBar"><div style="width:' + Math.round(info.pct * 100) + '%"></div></div>'
-      + '<div class="mlvTowerFoot"><span class="mlvExpLine">' + (info.maxLevel ? 'MAX' : ('EXP ' + info.curExp + ' / ' + info.nextExp)) + '</span><span class="mlvBonusLine">' + label + ' <b>' + pctTxtShort(info.dmgMult) + '</b></span></div>'
-      + '<div class="mlvTpRow"><span class="mlvTp' + (availN > 0 ? ' hot' : '') + '">✨ 科技點 <b>' + availN + '</b>' + (spentN ? '<small class="mlvTpUsed">（已用 ' + spentN + '）</small>' : '') +  '</span>'
-      + (p.isSelf ? '<button type="button" class="mlvTreeBtn' + (hasPts ? ' hot' : '') + '" data-tt="open" data-tower="' + tk + '">🌳 科技樹</button>' : '') + '</div></div>';
+      + '<div class="mlvTowerTitle"><b>' + esc(def.name) + '</b><span class="mlvTowerLv">特色分支 <em>' + unlBr.length + '</em> / 2</span></div></div>'
+      + '<div class="mlvTpRow"><span class="mlvTp">⭐ 已投資 <b>' + spentN + '</b> 級</span>'
+      + (p.isSelf ? '<button type="button" class="mlvTreeBtn" data-tt="open" data-tower="' + tk + '">⭐ 4 向星盤</button>' : '') + '</div></div>';
   }).join('');
   return '<div class="mlvWrap">' + plHtml
-    + '<div class="mlvTowerSec"><div class="mlvSecHead"><h3>🗼 防禦塔場外等級（13 座）</h3>'
-    + (p.isSelf ? (unspentTowers ? '<span class="mlvUnspentHint">✨ ' + unspentTowers + ' 座塔共有 <b>' + unspentTotal + '</b> 點科技點未使用，金框塔可直接配置</span>' : '<span class="mlvUnspentHint none">✅ 目前沒有未使用的科技點</span>') : '')
+    + '<div class="mlvTowerSec"><div class="mlvSecHead"><h3>⭐ 防禦塔 4 向分支星盤（13 座）</h3>'
     + '</div><div class="mlvGrid">' + cards + '</div>'
-    + '<div class="mlvHint">✨ 每升 1 級 +1 點該塔專屬科技點（Lv.20 共 19 點），點擊任一塔卡片或「🌳 科技樹」即可配置該塔專屬 3 層科技樹（免費洗點）。場外經驗來源：蓋塔 +15、該塔擊殺 +10（Boss +60）、攜帶完成波次 +20、通關 +80。</div></div></div>';
+    + '<div class="mlvHint">⭐ 4 向星盤採純材料升級制（已移除場外塔等級與點數上限）：A 線常駐基礎永久生效，B/C/D 特色分支最多解鎖 2 條即為局內 Lv.5 分支，100% 免費重置退還材料。</div></div></div>';
 }
 
 // ==================== 🌳 防禦塔專屬 3 層科技樹視圖 ====================
@@ -690,25 +687,25 @@ function renderTowerTechTree(p, tk) {
   const tr = TOWER_TECH_TREES[tk];
   if (!tr) return '';
   const m = techMetaOf(p, tk);
-  const ids = [tr.t1[0], tr.t1[1], tr.t2.a, tr.t2.b, tr.t3].map((n) => n.id);
+  const ids = allTowerTechNodes(tk).map((n) => n.id);
   if (techSelTower !== tk || !ids.includes(techSelNode)) {
     techSelTower = tk;
     techSelNode = (ids.find((id) => (m.nodes[id] || 0) > 0) || ids[0]);
   }
   const idx = LOADOUT_TOWERS.indexOf(tk);
   const col = towerThemeColor(tk);
+  const unlBr = getUnlockedFeatureBranches(tk, m.nodes);
   return '<div class="ttWrap runTree ttRun ttRunH" data-tt-tower="' + tk + '" style="--cc:' + col + '">'
     + '<div class="ttHead">'
     + '<button type="button" class="ttBack" data-tt="back">◀ 返回列表</button>'
     + '<button type="button" class="ttNav" data-tt="nav" data-dir="-1" title="上一座">‹</button>'
     + renderTowerIconSvg(tk, { cls: 'ttHeadIco' })
-    + '<div class="ttTitle"><b>' + esc(def.name) + ' 專屬科技樹</b><span>（' + (idx + 1) + ' / ' + LOADOUT_TOWERS.length + '）</span></div>'
+    + '<div class="ttTitle"><b>' + esc(def.name) + ' 4 向分支星盤</b><span>（' + (idx + 1) + ' / ' + LOADOUT_TOWERS.length + '）</span></div>'
     + '<button type="button" class="ttNav" data-tt="nav" data-dir="1" title="下一座">›</button>'
-    + '<span class="ttLv">🗼 場外 Lv.' + m.level + ' / ' + TOWER_META_MAX_LEVEL + '</span>'
-    + '<span class="ttTp' + (m.avail > 0 ? ' hot' : '') + '">✨ 可用科技點 ' + m.avail + ' 點</span>'
-    + '<button type="button" class="ttReset' + (m.spent ? '' : ' off') + '" data-tt="reset">🔄 免費洗點' + (m.spent ? '（返還 ' + m.spent + '）' : '') + '</button>'
+    + '<span class="ttLv">⭐ 特色分支 ' + unlBr.length + ' / 2</span>'
+    + '<button type="button" class="ttReset' + (m.spent ? '' : ' off') + '" data-tt="reset">↺ 免費重置</button>'
     + '</div>'
-    + renderTowerTechTreeHtml({ towerId: tk, nodes: m.nodes, metaLevel: m.level, avail: m.avail, selected: techSelNode, interactive: !!p.isSelf })
+    + renderTowerTechTreeHtml({ towerId: tk, towerName: def.name, techNodes: m.nodes, materials: p.materials || {}, selectedNodeId: techSelNode, interactive: !!p.isSelf })
     + '</div>';
 }
 

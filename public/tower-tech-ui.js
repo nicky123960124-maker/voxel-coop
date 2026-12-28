@@ -192,10 +192,10 @@ export function towerTechNodeStates(tk, rawNodes, opts = {}) {
 }
 
 const LINE_META = {
-  a: { key: 'a', label: 'A・常駐基礎', short: 'A', color: '#34d399', dir: 'top' },
-  b: { key: 'b', label: 'B 特色分支', short: 'B', color: '#f59e0b', dir: 'right' },
-  c: { key: 'c', label: 'C 特色分支', short: 'C', color: '#38bdf8', dir: 'bottom' },
-  d: { key: 'd', label: 'D 特色分支', short: 'D', color: '#c084fc', dir: 'left' },
+  a: { key: 'a', label: 'A・常駐基礎', short: 'A', color: '#4cc38a', dir: 'top' },
+  b: { key: 'b', label: 'B 特色分支', short: 'B', color: '#e0a94a', dir: 'right' },
+  c: { key: 'c', label: 'C 特色分支', short: 'C', color: '#b48ae0', dir: 'bottom' },
+  d: { key: 'd', label: 'D 特色分支', short: 'D', color: '#6fb6dc', dir: 'left' },
 };
 
 const STEP_LABELS = {
@@ -203,12 +203,14 @@ const STEP_LABELS = {
   2: '第 2 格 · 專屬強化',
   3: '第 3 格 · 終極質變',
 };
+const STEP_SHAPE_LABELS = { 1: '◆ 菱形符文石', 2: '⬡ 六角晶體', 3: '◉ 金框光環' };
+const STEP_SHAPE_CLASS = { 1: 'shape-rune', 2: 'shape-hex', 3: 'shape-orb' };
 
 function formatNodeRankEffect(tk, node, rank) {
   if (!node || rank <= 0) return '尚未學習';
   if (node.line !== 'a' && node.step === 1) {
     const br = (TOWER_BRANCHES[tk] || {})[node.line];
-    return br ? `已解鎖「${br.name}」並自動加入局內 Lv.3 分支選項` : '已解鎖此特色分支';
+    return br ? '已解鎖「' + br.name + '」並自動加入局內 Lv.3 分支選項' : '已解鎖此特色分支';
   }
   if (!node.per || !Object.keys(node.per).length) return node.desc;
   const fakeNodes = { [node.id]: rank };
@@ -221,14 +223,96 @@ function formatNodeRankEffect(tk, node, rank) {
   return list.length ? list.join('、') : node.desc;
 }
 
+// 由分支 role 文字自動推導 1～2 個流派特色標籤
+const ROLE_TAG_RULES = [
+  [/經濟|賞金|金幣|淘金|折扣|大獎|建材|採礦/, '💰 經濟打錢'],
+  [/召喚|複製|部署|艙|傀儡|亡魂/, '🐾 召喚'],
+  [/控場|定身|沉默|擊退|回推|彈飛|恐懼|逆行|緩速|封鎖|黏著/, '🧊 控場定身'],
+  [/範圍|群體|全場|齊射|火海|群|電域|寒潮|爆炸|連鎖|殉爆|濺/, '💥 範圍清怪'],
+  [/光環|輔助|防護|淨化|守護|團隊|全隊|補給/, '🔆 光環輔助'],
+  [/對空/, '🏹 對空'],
+  [/斬殺|重擊|暴擊|爆發|引爆|必暴|破甲|融甲|破盾|易傷|升溫|巨像/, '🔥 高爆發'],
+  [/游擊|追擊|快攻|高速|極速/, '⚡ 高速追擊'],
+];
+export function branchRoleTags(role) {
+  const s = String(role || '');
+  const out = [];
+  for (const [re, tag] of ROLE_TAG_RULES) {
+    if (re.test(s) && !out.includes(tag)) out.push(tag);
+    if (out.length >= 2) break;
+  }
+  if (!out.length && s) out.push(s.split(/[：:＋+]/)[0].slice(0, 6));
+  if (!out.length) out.push('特色分支');
+  return out;
+}
+
 // 4 向十字星盤幾何（640 × 480，中心 (320, 240)，A 上 / B 右 / C 下 / D 左，各 3 格）
 const FOUR_WAY_POS = {
   center: { x: 320, y: 240 },
-  a: [{ x: 320, y: 162 }, { x: 320, y: 102 }, { x: 320, y: 42 }],
-  b: [{ x: 416, y: 240 }, { x: 498, y: 240 }, { x: 580, y: 240 }],
-  c: [{ x: 320, y: 318 }, { x: 320, y: 378 }, { x: 320, y: 438 }],
-  d: [{ x: 224, y: 240 }, { x: 142, y: 240 }, { x: 60,  y: 240 }],
+  a: [{ x: 320, y: 164 }, { x: 320, y: 100 }, { x: 320, y: 36 }],
+  b: [{ x: 414, y: 240 }, { x: 496, y: 240 }, { x: 578, y: 240 }],
+  c: [{ x: 320, y: 316 }, { x: 320, y: 380 }, { x: 320, y: 444 }],
+  d: [{ x: 226, y: 240 }, { x: 144, y: 240 }, { x: 62,  y: 240 }],
 };
+
+// ---------- 解鎖脈衝：按下 ⬆ 學習／升級 後，等伺服器確認節點等級真的上升才播放 ----------
+let ttPulsePending = null; // { id, rank, at }
+let ttPulseActive = null; // { id, until }
+if (typeof document !== 'undefined' && !globalThis.__ttForgePulseHook) {
+  globalThis.__ttForgePulseHook = true;
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const up = t.closest('[data-tt-up], [data-tt="up"]');
+    if (!up || up.disabled) return;
+    const id = up.dataset.ttUp || up.dataset.node;
+    if (!id) return;
+    const wrap = up.closest('.ttFourWay');
+    const nodeEl = wrap && wrap.querySelector('[data-tt-sel="' + CSS.escape(id) + '"]');
+    const rank = nodeEl ? Number(nodeEl.dataset.rank || 0) : 0;
+    ttPulsePending = { id, rank, at: Date.now() };
+  }, true);
+}
+
+function astrolabeRingsSvg() {
+  const cx = 320, cy = 240;
+  let outerTicks = '';
+  for (let i = 0; i < 72; i++) {
+    const ang = (i / 72) * Math.PI * 2;
+    const long = i % 6 === 0;
+    const r1 = long ? 206 : 212, r2 = 220;
+    outerTicks += '<line x1="' + (cx + Math.cos(ang) * r1).toFixed(1) + '" y1="' + (cy + Math.sin(ang) * r1).toFixed(1) + '" x2="' + (cx + Math.cos(ang) * r2).toFixed(1) + '" y2="' + (cy + Math.sin(ang) * r2).toFixed(1) + '"/>';
+  }
+  let glyphs = '';
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    const x = cx + Math.cos(ang) * 176, y = cy + Math.sin(ang) * 176;
+    glyphs += '<path d="M' + x.toFixed(1) + ' ' + (y - 5).toFixed(1) + ' L' + (x + 3.4).toFixed(1) + ' ' + y.toFixed(1) + ' L' + x.toFixed(1) + ' ' + (y + 5).toFixed(1) + ' L' + (x - 3.4).toFixed(1) + ' ' + y.toFixed(1) + ' Z"/>';
+  }
+  let innerTicks = '';
+  for (let i = 0; i < 24; i++) {
+    const ang = (i / 24) * Math.PI * 2;
+    innerTicks += '<line x1="' + (cx + Math.cos(ang) * 118).toFixed(1) + '" y1="' + (cy + Math.sin(ang) * 118).toFixed(1) + '" x2="' + (cx + Math.cos(ang) * 126).toFixed(1) + '" y2="' + (cy + Math.sin(ang) * 126).toFixed(1) + '"/>';
+  }
+  return '<g class="ttAstroRing ttAstroRingOuter">'
+    + '<circle cx="320" cy="240" r="222" class="ttAstroLine"/>'
+    + '<circle cx="320" cy="240" r="204" class="ttAstroLine thin"/>'
+    + '<g class="ttAstroTicks">' + outerTicks + '</g>'
+    + '</g>'
+    + '<g class="ttAstroRing ttAstroRingInner">'
+    + '<circle cx="320" cy="240" r="184" class="ttAstroLine dashed"/>'
+    + '<circle cx="320" cy="240" r="128" class="ttAstroLine thin"/>'
+    + '<circle cx="320" cy="240" r="116" class="ttAstroLine"/>'
+    + '<g class="ttAstroGlyphs">' + glyphs + '</g>'
+    + '<g class="ttAstroTicks">' + innerTicks + '</g>'
+    + '</g>';
+}
+
+function astrolabeDustHtml() {
+  const pts = [[9, 22], [18, 70], [27, 12], [36, 86], [44, 30], [57, 14], [63, 80], [72, 24], [81, 66], [90, 36], [14, 46], [86, 88], [50, 92], [31, 52], [68, 50], [76, 8]];
+  return '<div class="ttAstroDust" aria-hidden="true">' + pts.map((p, i) =>
+    '<i style="left:' + p[0] + '%;top:' + p[1] + '%;--d:' + (6 + (i % 5) * 1.7).toFixed(1) + 's;--dl:-' + ((i * 0.9) % 7).toFixed(1) + 's"></i>').join('') + '</div>';
+}
 
 export function renderTowerTechTreeHtml(opts) {
   const {
@@ -268,13 +352,39 @@ export function renderTowerTechTreeHtml(opts) {
   const summary = describeTowerPersonalTech(totalBonus);
   const titleTag = towerTechSummaryTitle(totalBonus);
 
-  const mkLine = (p1, p2, active, lineKey) => {
-    const len = Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y));
-    return `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="ttEdge line-${lineKey} ${active ? 'active' : ''}" style="--elen:${len};--lc:${LINE_META[lineKey].color}"/>`;
+  // 脈衝判定：只有等級真的上升才播放
+  let pulseId = null;
+  if (ttPulsePending) {
+    if (Date.now() - ttPulsePending.at > 4000) ttPulsePending = null;
+    else {
+      const pst = states[ttPulsePending.id];
+      if (pst && pst.rank > ttPulsePending.rank) { ttPulseActive = { id: ttPulsePending.id, until: Date.now() + 1500 }; ttPulsePending = null; }
+    }
+  }
+  // 伺服器更新常會連續重繪兩次，脈衝在 1.5 秒內的重繪都保留
+  if (ttPulseActive) {
+    if (Date.now() < ttPulseActive.until && states[ttPulseActive.id]) pulseId = ttPulseActive.id;
+    else ttPulseActive = null;
+  }
+
+  const lineNodes = (lk) => (lk === 'a' ? tr.a : tr[lk]?.nodes) || [];
+
+  // ---------- 四向流光能量導管（古銅雙軌＋已學習色帶＋流動光點） ----------
+  const conduit = (p1, p2, active, lit, lk, idx) => {
+    const dx = p2.x - p1.x, dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * 3.4, ny = (dx / len) * 3.4;
+    const rail = (s) => '<line x1="' + (p1.x + nx * s).toFixed(1) + '" y1="' + (p1.y + ny * s).toFixed(1) + '" x2="' + (p2.x + nx * s).toFixed(1) + '" y2="' + (p2.y + ny * s).toFixed(1) + '" class="ttConduitRail"/>';
+    const core = '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y + '" class="ttConduitCore ' + (active ? 'active' : (lit ? 'lit' : '')) + '"/>';
+    const flow = active
+      ? '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y + '" class="ttConduitFlow" style="animation-delay:-' + (idx * 0.45).toFixed(2) + 's"/>'
+      : '';
+    return '<g class="ttConduit line-' + lk + ' ' + (active ? 'active' : '') + '" style="--lc:' + LINE_META[lk].color + '">' + rail(1) + rail(-1) + core + flow + '</g>';
   };
 
   let svgEdges = '';
   let nodesMarkup = '';
+  let zoneGlow = '';
 
   const nodeHtml = (n, pos) => {
     const st = states[n.id];
@@ -282,161 +392,207 @@ export function renderTowerTechTreeHtml(opts) {
     const invested = st.rank > 0;
     const matInfo = MAT_META[st.cost.key] || MAT_META.tree_dew;
     const lm = LINE_META[n.line];
-    const isUlt = n.line !== 'a' && n.step === 3;
+    const isUlt = n.step === 3;
     const isUnlock = n.line !== 'a' && n.step === 1;
     const cls = [
-      'ttRadNode', 'is4w', 'line-' + n.line, 'st-' + st.state,
+      'ttRadNode', 'is4w', 'forge', 'line-' + n.line, 'step-' + n.step, STEP_SHAPE_CLASS[n.step] || '', 'st-' + st.state,
       invested ? 'invested' : '',
       isSel ? 'selected' : '',
       isUlt ? 'isKeystone' : '',
       isUnlock ? 'isUnlockNode' : '',
+      st.state === 'ready' ? 'canLearn' : '',
+      pulseId === n.id ? 'ttPulse' : '',
     ].filter(Boolean).join(' ');
-    return `<button type="button" class="${cls}" data-tt-sel="${n.id}" style="left:${(pos.x / 640 * 100).toFixed(2)}%;top:${(pos.y / 480 * 100).toFixed(2)}%;--lc:${lm.color}" title="${esc(n.name)}（點一下檢視詳情，不會直接升級）">
-      <span class="ttNodeRing"></span>
-      <span class="ttNodeIco">${n.icon}</span>
-      <span class="ttNodeRank">${st.rank}/${n.maxRank}</span>
-      <span class="ttNodeName">${esc(n.name)}</span>
-      ${st.state !== 'max' ? `<span class="ttNodeCost" style="color:${matInfo.color}">${matInfo.icon}${st.cost.amount}</span>` : '<span class="ttNodeCost isMax">MAX</span>'}
-    </button>`;
+    let pips = '';
+    for (let i = 0; i < n.maxRank; i++) pips += '<i class="' + (i < st.rank ? 'on' : '') + '"></i>';
+    return '<button type="button" class="' + cls + '" data-tt-sel="' + n.id + '" data-tt="node" data-node="' + n.id + '" data-rank="' + st.rank + '" data-step="' + n.step + '" style="left:' + (pos.x / 640 * 100).toFixed(2) + '%;top:' + (pos.y / 480 * 100).toFixed(2) + '%;--lc:' + lm.color + '" title="' + esc(n.name) + '（點一下檢視詳情，不會直接升級）">'
+      + (isUlt && st.rank >= n.maxRank ? '<span class="ttUltHalo" aria-hidden="true"></span><span class="ttUltCrown" aria-hidden="true">✦</span>' : '')
+      + '<span class="ttSelRing" aria-hidden="true"></span>'
+      + '<span class="ttNodeShape" aria-hidden="true"></span>'
+      + '<span class="ttNodeBody">'
+      + '<span class="ttNodeIco">' + n.icon + '</span>'
+      + '<span class="ttNodeName">' + esc(n.name) + '</span>'
+      + '<span class="ttNodePips" aria-label="' + st.rank + '/' + n.maxRank + '">' + pips + '</span>'
+      + '</span>'
+      + '<span class="ttNodeRank">' + st.rank + '/' + n.maxRank + '</span>'
+      + (st.state !== 'max' ? '<span class="ttNodeCost" style="--mc:' + matInfo.color + '">' + matInfo.icon + st.cost.amount + '</span>' : '<span class="ttNodeCost isMax">MAX</span>')
+      + (pulseId === n.id ? '<span class="ttPulseWave" aria-hidden="true"></span><span class="ttPulseWave w2" aria-hidden="true"></span>' : '')
+      + '</button>';
   };
 
   for (const lk of ['a', 'b', 'c', 'd']) {
-    const arr = (lk === 'a' ? tr.a : tr[lk]?.nodes) || [];
+    const arr = lineNodes(lk);
     const pts = FOUR_WAY_POS[lk];
+    const lineOn = lk === 'a' ? arr.some((n) => (states[n.id]?.rank || 0) > 0) : unlockedBranches.includes(lk);
+    const end = pts[pts.length - 1];
+    const gx = lk === 'b' ? end.x - 60 : lk === 'd' ? end.x + 60 : 320;
+    const gy = lk === 'a' ? end.y + 60 : lk === 'c' ? end.y - 60 : 240;
+    const vert = lk === 'a' || lk === 'c';
+    zoneGlow += '<ellipse cx="' + gx + '" cy="' + gy + '" rx="' + (vert ? 64 : 150) + '" ry="' + (vert ? 118 : 52) + '" class="ttZoneGlow ' + (lineOn ? 'on' : '') + '" style="--lc:' + LINE_META[lk].color + '"/>';
     arr.forEach((n, idx) => {
       const prevPt = idx === 0 ? FOUR_WAY_POS.center : pts[idx - 1];
       const st = states[n.id];
-      svgEdges += mkLine(prevPt, pts[idx], st && st.rank > 0, lk);
+      const active = !!(st && st.rank > 0);
+      const lit = lk === 'a' || unlockedBranches.includes(lk);
+      svgEdges += conduit(prevPt, pts[idx], active, lit, lk, idx);
       nodesMarkup += nodeHtml(n, pts[idx]);
     });
   }
 
-  // 四軸方向標籤（放在各軸外緣不重疊的位置）
-  const branchBadge = (lk, stylePos) => {
+  // ---------- 四角流派角卡（點擊只聚焦該分支第 1 格） ----------
+  const cornerPos = {
+    a: 'left:10px;top:10px',
+    b: 'right:10px;top:10px',
+    d: 'left:10px;bottom:10px',
+    c: 'right:10px;bottom:10px',
+  };
+  const branchCard = (lk) => {
     const lm = LINE_META[lk];
     const br = brDefs[lk];
+    const treeBr = lk === 'a' ? null : tr[lk];
+    const first = lineNodes(lk)[0];
     const isUnl = lk === 'a' || unlockedBranches.includes(lk);
     const isCapBlocked = lk !== 'a' && !isUnl && unlockedBranches.length >= TOWER_TECH_MAX_BRANCHES;
-    const lbl = lk === 'a' ? 'A・常駐基礎' : `${lm.short}・${br ? br.name : lm.label}`;
-    const tag = lk === 'a' ? '永久生效' : (isUnl ? '已解鎖 ✓' : (isCapBlocked ? '已達 2/2 上限' : '可解鎖'));
-    return `<div class="ttAxisBadge line-${lk} ${isUnl ? 'on' : ''} ${isCapBlocked ? 'cap' : ''}" style="${stylePos};--lc:${lm.color}"><b>${esc(lbl)}</b><span>${tag}</span></div>`;
+    const name = lk === 'a' ? '常駐基礎' : (br ? br.name : (treeBr?.branchName || lm.label));
+    const tags = lk === 'a' ? ['🛡️ 常駐強化', '♾️ 不佔名額'] : branchRoleTags(treeBr?.role || br?.role || '');
+    const status = lk === 'a' ? '常駐生效' : (isUnl ? '已啟動' : (isCapBlocked ? '名額已滿' : '可解鎖'));
+    const stCls = lk === 'a' ? 'perm' : (isUnl ? 'on' : (isCapBlocked ? 'cap' : 'avail'));
+    const focused = selSt && selSt.node.line === lk;
+    const ranks = lineNodes(lk).reduce((s, n) => s + (states[n.id]?.rank || 0), 0);
+    const maxRanks = lineNodes(lk).reduce((s, n) => s + n.maxRank, 0);
+    return '<button type="button" class="ttAxisBadge ttCornerCard line-' + lk + ' ' + stCls + (focused ? ' focused' : '') + '" style="' + cornerPos[lk] + ';--lc:' + lm.color + '"'
+      + (first ? ' data-tt-sel="' + first.id + '" data-tt="node" data-node="' + first.id + '"' : '')
+      + ' title="點擊聚焦 ' + esc(lm.short) + ' 線第 1 格（只選取檢視，不會直接升級）">'
+      + '<span class="ttCornerHead"><b class="ttCornerLetter">' + lm.short + '</b><b class="ttCornerName">' + esc(name) + '</b><em class="ttCornerProg">' + ranks + '/' + maxRanks + '</em></span>'
+      + '<span class="ttCornerTags">' + tags.map((t) => '<i>' + esc(t) + '</i>').join('') + '</span>'
+      + '<span class="ttCornerState"><i class="ttStateLamp"></i>' + status + '</span>'
+      + '</button>';
   };
-  const axisBadgesHtml =
-    branchBadge('a', 'left:12px;top:10px')
-    + branchBadge('b', 'right:12px;top:138px')
-    + branchBadge('c', 'left:12px;bottom:10px')
-    + branchBadge('d', 'left:12px;top:138px');
+  const axisBadgesHtml = ['a', 'b', 'c', 'd'].map(branchCard).join('');
 
-  // 右上角解鎖進度膠囊
-  const statusPillsHtml = `
-    <div class="ttStageStatusPill ${unlockedBranches.length >= TOWER_TECH_MAX_BRANCHES ? 'full' : ''}">
-      <span>B/C/D・已解鎖 <b>${unlockedBranches.length} / ${TOWER_TECH_MAX_BRANCHES}</b></span>
-      <small>局內 Lv.3：${inGameChoices.map((k) => k.toUpperCase() + ' ' + ((brDefs[k] && brDefs[k].name) || '')).join(' ＋ ')}</small>
-    </div>
-  `;
+  // ---------- 中央植核核心槽：多層鍛造魔導核心圓環 ----------
+  const branchDots = ['b', 'c', 'd'].map((lk) => '<i class="' + (unlockedBranches.includes(lk) ? 'on' : '') + '" style="--lc:' + LINE_META[lk].color + '" title="' + lk.toUpperCase() + '"></i>').join('');
+  const coreInner = (hasCore
+    ? '<span class="ttCoreStars">' + '★'.repeat(Math.min(PLANT_CORE_MAX_STARS, coreStars)) + '</span>'
+    : '')
+    + '<span class="ttCoreEmblem">' + renderTowerIconSvg(towerId, { cls: 'ttCoreTowerIco' }) + '</span>'
+    + (hasCore
+      ? '<span class="ttCoreName">' + esc(socketedCore.name) + '</span>'
+      : '<span class="ttEmptyLabel">🌱 植核槽</span><span class="ttEmptyHint">' + (ownedCoresForTower.length ? '可嵌 ' + ownedCoresForTower.length : '空槽') + '</span>');
+  const centerHtml = '<button type="button" class="ttCenterSocket is4w forge ' + (hasCore ? 'filled' : 'empty') + (justSocketed ? ' ttSocketBloom' : '') + (pulseId ? ' ttCorePulse' : '') + '" data-tactt="toggle-socket" style="--corec:' + (hasCore ? coreRar.color : theme) + ';--tt-theme:' + theme + '" title="' + (hasCore ? '點擊更換或卸下此塔植核' : '點擊嵌入此塔植核（選配）') + '">'
+    + '<span class="ttCoreRingOuter" aria-hidden="true"></span>'
+    + '<span class="ttCoreRingMid" aria-hidden="true"></span>'
+    + '<span class="ttCoreHalo" aria-hidden="true"></span>'
+    + coreInner
+    + '<span class="ttCoreBranchBadge" title="B/C/D 特色分支已啟動 ' + unlockedBranches.length + ' / ' + TOWER_TECH_MAX_BRANCHES + '"><span class="ttCoreBranchDots">' + branchDots + '</span>已啟動 ' + unlockedBranches.length + '/' + TOWER_TECH_MAX_BRANCHES + '</span>'
+    + (pulseId ? '<span class="ttPulseWave core" aria-hidden="true"></span><span class="ttPulseWave core w2" aria-hidden="true"></span>' : '')
+    + '</button>';
 
-  // 中央植核插槽（純植核升星／出戰核心，不影響星盤解鎖）
-  const centerHtml = hasCore
-    ? `<button type="button" class="ttCenterSocket filled is4w ${justSocketed ? 'ttSocketBloom' : ''}" data-tactt="toggle-socket" style="--corec:${coreRar.color}" title="點擊更換或卸下此塔植核">
-        <span class="ttCoreHalo"></span>
-        <span class="ttCoreStars">${'★'.repeat(Math.min(PLANT_CORE_MAX_STARS, coreStars))}</span>
-        <span class="ttCoreIco">🌱</span>
-        <span class="ttCoreName">${esc(socketedCore.name)}</span>
-      </button>`
-    : `<button type="button" class="ttCenterSocket empty is4w" data-tactt="toggle-socket" title="點擊嵌入此塔植核（選配）">
-        <span class="ttEmptySlotIco">🌱</span>
-        <span class="ttEmptyLabel">植核槽</span>
-        <span class="ttEmptyHint">${ownedCoresForTower.length ? `可嵌 ${ownedCoresForTower.length}` : '空槽'}</span>
-      </button>`;
+  // 局內 Lv.3 分支提示：放在頂部正中央（A 線第 3 格上方空間不足時由 CSS 隱藏）
+  const statusPillsHtml = '<div class="ttStageStatusPill ' + (unlockedBranches.length >= TOWER_TECH_MAX_BRANCHES ? 'full' : '') + '">'
+    + '<span>局內 Lv.3：' + (inGameChoices.length ? inGameChoices.map((k) => '<b style="color:' + (LINE_META[k]?.color || '#e6b85c') + '">' + k.toUpperCase() + ' ' + esc((brDefs[k] && brDefs[k].name) || (k === 'a' ? '原版強化' : '')) + '</b>').join(' ＋ ') : '—') + '</span>'
+    + '</div>';
 
   let pickerHtml = '';
   if (socketPickerOpen) {
     const coreOpts = ownedCoresForTower.map((c) => {
       const cr = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
       const cur = hasCore && socketedCore.id === c.id;
-      return `<button type="button" class="ttPickItem ${cur ? 'current' : ''}" data-tactt="do-socket" data-core-id="${esc(c.id)}" style="--rc:${cr.color}">
-        <b>🌱 ${esc(c.name)}</b>
-        <span>${esc(cr.name)} · ★${c.stars || 1} · 倍率 ×${c.basePower}</span>
-        <em>${cur ? '已嵌入' : '點此嵌入'}</em>
-      </button>`;
+      return '<button type="button" class="ttPickItem ' + (cur ? 'current' : '') + '" data-tactt="do-socket" data-core-id="' + esc(c.id) + '" style="--rc:' + cr.color + '">'
+        + '<b>🌱 ' + esc(c.name) + '</b>'
+        + '<span>' + esc(cr.name) + ' · ★' + (c.stars || 1) + ' · 倍率 ×' + c.basePower + '</span>'
+        + '<em>' + (cur ? '已嵌入' : '點此嵌入') + '</em>'
+        + '</button>';
     }).join('');
-    pickerHtml = `
-      <div class="ttSocketPicker">
-        <div class="ttPickHead">
-          <span>🌱 選擇要嵌入「${esc(towerName)}」星盤中央的植核（4 向星盤進度跟塔走，換核不掉點）</span>
-          <button type="button" class="ttPickClose" data-tactt="toggle-socket">✕</button>
-        </div>
-        ${ownedCoresForTower.length
-          ? `<div class="ttPickGrid">${coreOpts}</div>`
-          : `<div class="ttPickEmpty">目前背包裡還沒有「${esc(towerName)}」的植核。<button type="button" class="ttGoForgeBtn" data-tactt="go-forge">🔮 前往鐵匠鋪開魔核</button></div>`}
-        ${hasCore ? '<div class="ttPickFoot"><button type="button" class="ttUnsocketBtn" data-tactt="do-socket" data-core-id="">卸下目前植核</button></div>' : ''}
-      </div>
-    `;
+    pickerHtml = '<div class="ttSocketPicker">'
+      + '<div class="ttPickHead">'
+      + '<span>🌱 選擇要嵌入「' + esc(towerName) + '」星盤中央的植核（4 向星盤進度跟塔走，換核不掉點）</span>'
+      + '<button type="button" class="ttPickClose" data-tactt="toggle-socket">✕</button>'
+      + '</div>'
+      + (ownedCoresForTower.length
+        ? '<div class="ttPickGrid">' + coreOpts + '</div>'
+        : '<div class="ttPickEmpty">目前背包裡還沒有「' + esc(towerName) + '」的植核。<button type="button" class="ttGoForgeBtn" data-tactt="go-forge">🔮 前往鐵匠鋪開魔核</button></div>')
+      + (hasCore ? '<div class="ttPickFoot"><button type="button" class="ttUnsocketBtn" data-tactt="do-socket" data-core-id="">卸下目前植核</button></div>' : '')
+      + '</div>';
   }
 
-  // 右側檢視面板（鐵律：點擊節點僅檢視，按 ⬆ 學習/升級 按鈕才真正升級）
+  // ---------- 右側：羊皮紙符文鍛造卡（鐵律：點擊節點僅檢視，按 ⬆ 學習/升級 按鈕才真正升級） ----------
   let inspectorHtml = '';
   if (selSt) {
     const n = selSt.node;
     const lm = LINE_META[n.line];
     const br = brDefs[n.line];
+    const treeBr = n.line === 'a' ? null : tr[n.line];
     const matInfo = MAT_META[selSt.cost.key] || MAT_META.tree_dew;
-    const lineTag = n.line === 'a'
-      ? 'A 線・常駐基礎（永久生效・不佔分支額度）'
-      : `${lm.short} 線・${br ? br.name : '特色分支'} · ${STEP_LABELS[n.step] || ''}`;
+    const branchName = n.line === 'a' ? '常駐基礎' : (br ? br.name : (treeBr?.branchName || '特色分支'));
+    const tags = n.line === 'a' ? ['🛡️ 常駐強化', '♾️ 不佔名額'] : branchRoleTags(treeBr?.role || br?.role || '');
+    const roleText = n.line === 'a' ? '永久生效・不佔分支額度' : (treeBr?.role || '');
     const curEff = formatNodeRankEffect(towerId, n, selSt.rank);
     const nextEff = selSt.rank < n.maxRank ? formatNodeRankEffect(towerId, n, selSt.rank + 1) : '';
     const chk = checkTowerTechMaterialUpgrade(towerId, nodes, n.id, { materials, smithDiscount });
     const canUp = interactive && chk.ok;
-    const btnLabel = selSt.state === 'max'
-      ? '✨ 已達滿級'
-      : (n.line !== 'a' && n.step === 1
-        ? `⬆ 學習 / 解鎖分支（${matInfo.icon} ${selSt.cost.amount}｜持有 ${selSt.have}）`
-        : `⬆ 學習 / 升級（${matInfo.icon} ${selSt.cost.amount}｜持有 ${selSt.have}）`);
+    const isUnlockBtn = n.line !== 'a' && n.step === 1 && selSt.rank === 0;
+    const btnLabel = selSt.state === 'max' ? '✨ 已達滿級' : (isUnlockBtn ? '⬆ 學習 / 解鎖分支' : '⬆ 學習 / 升級');
+    let dots = '';
+    for (let i = 1; i <= n.maxRank; i++) dots += '<i class="' + (i <= selSt.rank ? 'on' : (i === selSt.rank + 1 && selSt.state !== 'locked' && selSt.state !== 'caplock' ? 'next' : '')) + '"></i>';
+    const enough = selSt.have >= selSt.cost.amount;
+    const stateText = { max: '已達滿級', ready: '可學習', poor: '素材不足', locked: '尚未解鎖', caplock: '分支名額已滿' }[selSt.state] || '';
+    const stepShort = ((STEP_LABELS[n.step] || '').split('·')[1] || '').trim();
 
-    inspectorHtml = `
-      <div class="ttInspect" data-tt-inspect="${n.id}" style="--lc:${lm.color}">
-        <div class="ttInsTop">
-          <div class="ttInsIco">${n.icon}</div>
-          <div class="ttInsTitle">
-            <div class="ttInsName">${esc(n.name)} <span class="ttInsRank">Lv.${selSt.rank} / ${n.maxRank}</span></div>
-            <div class="ttInsTier" style="color:${lm.color}">${esc(lineTag)}</div>
-          </div>
-        </div>
-        <div class="ttInsDesc">${esc(n.desc)}</div>
-        <div class="ttInsStats">
-          <div><label>目前生效</label><b>${esc(curEff)}</b></div>
-          ${nextEff ? `<div><label>下一級效果</label><b class="next">${esc(nextEff)}</b></div>` : ''}
-          ${selSt.state !== 'max' ? `<div><label>升級消耗</label><b style="color:${matInfo.color}">${matInfo.icon} ${matInfo.name} ×${selSt.cost.amount}（持有 ${selSt.have}）</b></div>` : ''}
-        </div>
-        ${selSt.note && selSt.state !== 'max' ? `<div class="ttInsNote ${selSt.state === 'caplock' ? 'cap' : ''}">${esc(selSt.note)}</div>` : ''}
-        ${interactive ? `<button type="button" class="ttUpBtn ${canUp ? 'can' : ''}" data-tt-up="${n.id}" ${canUp ? '' : 'disabled'}>${btnLabel}</button>` : ''}
-        <div class="ttUnifiedNote">⭐ 於星盤解鎖的 2 條特色分支即為局內 Lv.3 升級分支（未滿 2 條自動以 A 線原版強化補位，100% 免費重置）。</div>
-        <div class="ttSummaryBox">
-          <div class="ttSummaryHead">✨ ${esc(towerName)} 累計星盤加成${titleTag ? ' · <b>' + esc(titleTag) + '</b>' : ''}</div>
-          ${summary.length ? `<div class="ttSummaryTags">${summary.map((s) => `<span>${esc(s)}</span>`).join('')}</div>` : '<div class="ttSummaryEmpty">尚未投入核心素材，點選四向任一節點檢視並升級</div>'}
-        </div>
-      </div>
-    `;
+    inspectorHtml = '<div class="ttInspect ttRuneCard" data-tt-inspect="' + n.id + '" style="--lc:' + lm.color + '">'
+      + '<div class="ttRuneHead">'
+      + '<div class="ttRuneIco ' + (STEP_SHAPE_CLASS[n.step] || '') + '"><span class="ttNodeShape" aria-hidden="true"></span><span class="ttRuneIcoGlyph">' + n.icon + '</span></div>'
+      + '<div class="ttRuneTitle">'
+      + '<div class="ttInsName">' + esc(n.name) + '</div>'
+      + '<div class="ttRuneBadges">'
+      + '<span class="ttRuneLineBadge">' + lm.short + '・' + esc(branchName) + '</span>'
+      + '<span class="ttRuneStepBadge">' + esc(STEP_SHAPE_LABELS[n.step] || '') + (stepShort ? ' · ' + esc(stepShort) : '') + '</span>'
+      + '</div>'
+      + '<div class="ttRuneTags">' + tags.map((t) => '<i>' + esc(t) + '</i>').join('') + (roleText ? '<em>' + esc(roleText) + '</em>' : '') + '</div>'
+      + '</div>'
+      + '</div>'
+      + '<div class="ttRuneProgress">'
+      + '<span class="ttRuneProgLabel">階級進度</span>'
+      + '<span class="ttRuneDots">' + dots + '</span>'
+      + '<span class="ttRuneProgTrack"><i style="width:' + Math.round((selSt.rank / Math.max(1, n.maxRank)) * 100) + '%"></i></span>'
+      + '<b class="ttInsRank">Lv.' + selSt.rank + ' / ' + n.maxRank + '</b>'
+      + '<span class="ttRuneState st-' + selSt.state + '">' + esc(stateText) + '</span>'
+      + '</div>'
+      + '<div class="ttInsDesc">' + esc(n.desc) + '</div>'
+      + '<div class="ttRuneCompare ' + (nextEff ? '' : 'single') + '">'
+      + '<div class="ttRuneEff cur"><label>目前效果</label><b>' + esc(curEff) + '</b></div>'
+      + (nextEff ? '<div class="ttRuneArrow" aria-hidden="true">➜</div><div class="ttRuneEff next"><label>下一級效果</label><b>' + esc(nextEff) + '</b></div>' : '')
+      + '</div>'
+      + (selSt.state !== 'max'
+        ? '<div class="ttRuneCostRow"><span class="ttRuneCostLabel">升級消耗</span><span class="ttMatCapsule ' + (enough ? 'ok' : 'lack') + '" style="--mc:' + matInfo.color + '">' + matInfo.icon + ' ' + esc(matInfo.name) + ' ×' + selSt.cost.amount + '<em>持有 ' + selSt.have + '</em></span></div>'
+        : '')
+      + (selSt.note && selSt.state !== 'max' ? '<div class="ttInsNote ' + (selSt.state === 'caplock' ? 'cap' : '') + '">' + esc(selSt.note) + '</div>' : '')
+      + (interactive ? '<button type="button" class="ttUpBtn ' + (canUp ? 'can' : '') + (selSt.state === 'max' ? ' maxed' : '') + '" data-tt-up="' + n.id + '" data-tt="up" data-node="' + n.id + '" ' + (canUp ? '' : 'disabled') + '>' + btnLabel + '</button>' : '')
+      + '<div class="ttUnifiedNote">⭐ 於星盤解鎖的 2 條特色分支即為局內 Lv.3 升級分支（未滿 2 條自動以 A 線原版強化補位，100% 免費重置）。</div>'
+      + '<div class="ttSummaryBox">'
+      + '<div class="ttSummaryHead">✨ ' + esc(towerName) + ' 累計星盤加成' + (titleTag ? ' · <b>' + esc(titleTag) + '</b>' : '') + '</div>'
+      + (summary.length ? '<div class="ttSummaryTags">' + summary.map((s) => '<span>' + esc(s) + '</span>').join('') + '</div>' : '<div class="ttSummaryEmpty">尚未投入核心素材，點選四向任一節點檢視並升級</div>')
+      + '</div>'
+      + '</div>';
   }
 
-  return `
-    <div class="ttWrap ttRadialLayout ttFourWay ${compact ? 'compact' : ''}" style="--tt-theme:${theme}">
-      <div class="ttCanvasStage ttFourWayStage">
-        ${axisBadgesHtml}
-        ${statusPillsHtml}
-        <svg class="ttRadialSvg" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-          <circle cx="320" cy="240" r="82" class="ttOrbitRing inner"/>
-          <circle cx="320" cy="240" r="158" class="ttOrbitRing outer active"/>
-          ${svgEdges}
-        </svg>
-        <div class="ttRadialNodes">
-          ${centerHtml}
-          ${nodesMarkup}
-        </div>
-        ${pickerHtml}
-      </div>
-      ${inspectorHtml}
-    </div>
-  `;
+  return '<div class="ttWrap ttRadialLayout ttFourWay ttForge ' + (compact ? 'compact' : '') + '" style="--tt-theme:' + theme + '" data-tt-pulse="' + (pulseId || '') + '">'
+    + '<div class="ttCanvasStage ttFourWayStage ttForgeStage">'
+    + '<div class="ttAstroTexture" aria-hidden="true"></div>'
+    + astrolabeDustHtml()
+    + '<svg class="ttAstroRingsSvg" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' + astrolabeRingsSvg() + '</svg>'
+    + '<svg class="ttRadialSvg" viewBox="0 0 640 480" preserveAspectRatio="none" aria-hidden="true">'
+    + '<g class="ttZoneGlows">' + zoneGlow + '</g>'
+    + svgEdges
+    + '</svg>'
+    + axisBadgesHtml
+    + '<div class="ttRadialNodes">'
+    + centerHtml
+    + nodesMarkup
+    + '</div>'
+    + statusPillsHtml
+    + pickerHtml
+    + '</div>'
+    + inspectorHtml
+    + '</div>';
 }

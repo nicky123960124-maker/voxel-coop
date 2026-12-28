@@ -7001,3 +7001,491 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   .tiTierStep { padding: 3px 2px; font-size: 10.5px; }
   .lobbyCard { max-height: 95vh; }
 }
+
+
+/* ============================================================================
+   🌌 魔導星盤鍛造台 (20261228r)：雙層反向旋轉星環＋星塵＋四色流光導管＋三階異形節點
+   ＋多層鍛造核心＋四角流派角卡＋右側羊皮紙符文鍛造卡（融合 🌲 體素木石奇幻風）
+   ========================================================================== */
+.ttForge .ttForgeStage {
+  container-type: size;
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(96, 70, 42, 0.34) 0%, rgba(40, 30, 22, 0.0) 46%),
+    radial-gradient(ellipse at 50% 50%, #2b2219 0%, #1d1712 62%, #14100c 100%) !important;
+  border: 2px solid var(--ws-border-hi) !important;
+  box-shadow: inset 0 2px 0 rgba(255, 240, 210, 0.14), inset 0 0 0 4px rgba(58, 44, 32, 0.9), inset 0 0 0 5px rgba(169, 142, 106, 0.35), inset 0 0 60px rgba(0, 0, 0, 0.7) !important;
+}
+.ttAstroTexture {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0.55;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(169, 142, 106, 0.05) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(90deg, rgba(169, 142, 106, 0.05) 0 1px, transparent 1px 26px),
+    radial-gradient(circle at 50% 50%, rgba(230, 184, 92, 0.07), transparent 38%);
+}
+.ttAstroDust { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ttAstroDust i {
+  position: absolute; width: 3px; height: 3px; border-radius: 50%;
+  background: rgba(246, 222, 170, 0.55); box-shadow: 0 0 5px rgba(230, 184, 92, 0.35);
+  animation: ttDustFloat var(--d, 8s) ease-in-out var(--dl, 0s) infinite;
+}
+@keyframes ttDustFloat {
+  0%, 100% { transform: translate(0, 0); opacity: 0.18; }
+  50% { transform: translate(4px, -9px); opacity: 0.6; }
+}
+.ttAstroRingsSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ttForgeStage .ttRadialSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ttAstroRing { transform-box: view-box; transform-origin: 320px 240px; }
+.ttAstroRingOuter { animation: ttAstroSpin 140s linear infinite; }
+.ttAstroRingInner { animation: ttAstroSpinRev 190s linear infinite; }
+@keyframes ttAstroSpin { to { transform: rotate(360deg); } }
+@keyframes ttAstroSpinRev { to { transform: rotate(-360deg); } }
+.ttAstroLine { fill: none; stroke: rgba(196, 160, 110, 0.30); stroke-width: 1.4; }
+.ttAstroLine.thin { stroke: rgba(196, 160, 110, 0.18); stroke-width: 0.9; }
+.ttAstroLine.dashed { stroke: rgba(214, 176, 120, 0.26); stroke-width: 1.2; stroke-dasharray: 3 7; }
+.ttAstroTicks line { stroke: rgba(206, 170, 116, 0.34); stroke-width: 1.1; }
+.ttAstroGlyphs path { fill: rgba(214, 176, 120, 0.22); stroke: rgba(230, 184, 92, 0.28); stroke-width: 0.8; }
+
+/* 區域柔和光暈 */
+.ttZoneGlow { fill: var(--lc); opacity: 0.05; filter: blur(14px); }
+.ttZoneGlow.on { opacity: 0.13; }
+
+/* 流光導管 */
+.ttConduitRail { stroke: rgba(150, 116, 74, 0.55); stroke-width: 1.2; stroke-linecap: round; }
+.ttConduitCore { stroke: rgba(92, 72, 52, 0.85); stroke-width: 3.2; stroke-linecap: round; }
+.ttConduitCore.lit { stroke: color-mix(in srgb, var(--lc) 38%, #5c4834); stroke-width: 3.4; }
+.ttConduitCore.active {
+  stroke: color-mix(in srgb, var(--lc) 78%, #fff4dc);
+  stroke-width: 4.2;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--lc) 60%, transparent));
+}
+.ttConduitFlow {
+  stroke: #fff6df; stroke-width: 3; stroke-linecap: round;
+  stroke-dasharray: 2 16; opacity: 0.85;
+  animation: ttConduitFlow 1.8s linear infinite;
+  filter: drop-shadow(0 0 3px var(--lc));
+}
+@keyframes ttConduitFlow { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+
+/* ---------- 三階異形節點 ---------- */
+.ttRadNode.is4w.forge {
+  --nw: 60px; --nh: 60px;
+  width: var(--nw); height: var(--nh); min-height: 0; padding: 0;
+  border: 0 !important; border-radius: 0; background: transparent !important;
+  box-shadow: none !important;
+  display: block; overflow: visible;
+  z-index: 4;
+}
+.ttRadNode.is4w.forge.step-1 { --nw: 60px; --nh: 54px; }
+.ttRadNode.is4w.forge.step-2 { --nw: 66px; --nh: 52px; }
+.ttRadNode.is4w.forge.step-3 { --nw: 60px; --nh: 60px; }
+.ttRadNode.is4w.forge:hover { transform: translate(-50%, -50%) scale(1.06); z-index: 8; }
+.ttRadNode.is4w.forge .ttNodeShape {
+  position: absolute; inset: 0; display: block;
+  background: linear-gradient(160deg, #4a3b2d 0%, #2c231b 55%, #211a14 100%);
+  transition: filter 0.15s ease;
+}
+/* 第 1 格：菱形／切角符文石 */
+.ttRadNode.is4w.forge.shape-rune .ttNodeShape {
+  clip-path: polygon(28% 0%, 72% 0%, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0% 72%, 0% 28%);
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--lc) 22%, #4a3b2d), #2a211a 60%, #1d1712);
+}
+.ttRadNode.is4w.forge.shape-rune::before {
+  content: ''; position: absolute; inset: 5px; pointer-events: none; z-index: 1;
+  clip-path: polygon(28% 0%, 72% 0%, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0% 72%, 0% 28%);
+  background: linear-gradient(160deg, #3a2e23, #221b15);
+}
+/* 第 2 格：六角晶體 */
+.ttRadNode.is4w.forge.shape-hex .ttNodeShape {
+  clip-path: polygon(25% 2%, 75% 2%, 100% 50%, 75% 98%, 25% 98%, 0% 50%);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--lc) 30%, #4a3b2d), color-mix(in srgb, var(--lc) 12%, #241c16) 70%);
+}
+.ttRadNode.is4w.forge.shape-hex::before {
+  content: ''; position: absolute; inset: 4px; pointer-events: none; z-index: 1;
+  clip-path: polygon(25% 2%, 75% 2%, 100% 50%, 75% 98%, 25% 98%, 0% 50%);
+  background: linear-gradient(165deg, #3b2f24, #221b15);
+}
+/* 第 3 格：大圓金框光環徽章 */
+.ttRadNode.is4w.forge.shape-orb .ttNodeShape {
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #6b5228 0%, #4a3819 45%, #2a2010 100%);
+  box-shadow: inset 0 0 0 3px #c9a050, inset 0 0 0 5px #5a4320, inset 0 0 14px rgba(0, 0, 0, 0.6);
+}
+.ttRadNode.is4w.forge .ttNodeBody {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  pointer-events: none;
+}
+.ttRadNode.is4w.forge .ttNodeIco { font-size: 14px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+.ttRadNode.is4w.forge .ttNodeName {
+  font-size: 9.5px; font-weight: 800; color: #f1e7d3; max-width: 58px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15;
+  text-shadow: 0 1px 1px rgba(0,0,0,.7);
+}
+.ttRadNode.is4w.forge.shape-rune .ttNodeName { max-width: 52px; }
+.ttRadNode.is4w.forge.shape-orb .ttNodeName { max-width: 50px; font-size: 9.5px; }
+.ttRadNode.is4w.forge.shape-orb .ttNodeIco { font-size: 15px; }
+.ttNodePips { display: flex; gap: 2px; line-height: 1; }
+.ttNodePips i {
+  width: 5px; height: 5px; border-radius: 50%; display: block;
+  background: rgba(20, 15, 11, 0.9); border: 1px solid rgba(207, 195, 173, 0.45);
+}
+.ttNodePips i.on { background: var(--lc); border-color: color-mix(in srgb, var(--lc) 60%, #fff); box-shadow: 0 0 4px color-mix(in srgb, var(--lc) 60%, transparent); }
+
+/* 狀態 */
+.ttRadNode.is4w.forge.invested .ttNodeShape { filter: brightness(1.12) saturate(1.1); }
+.ttRadNode.is4w.forge.invested.shape-orb .ttNodeShape { box-shadow: inset 0 0 0 3px #f0cf7a, inset 0 0 0 5px #6b4f22, 0 0 12px rgba(230, 184, 92, 0.35); }
+.ttRadNode.is4w.forge.invested:not(.shape-orb) .ttNodeShape { background: linear-gradient(160deg, color-mix(in srgb, var(--lc) 70%, #3a2e23), color-mix(in srgb, var(--lc) 35%, #221b15)); }
+.ttRadNode.is4w.forge.st-locked, .ttRadNode.is4w.forge.st-caplock { opacity: 0.62; filter: saturate(0.5); }
+.ttRadNode.is4w.forge.st-locked, .ttRadNode.is4w.forge.st-caplock { opacity: 0.62; }
+.ttRadNode.is4w.forge.selected { opacity: 1; filter: none; z-index: 9; }
+.ttRadNode.is4w.forge.st-max .ttNodeShape { filter: brightness(1.15); }
+
+/* 等級徽章與素材角標 */
+.ttRadNode.is4w.forge .ttNodeRank {
+  position: absolute; z-index: 3; top: -3px; right: -5px;
+  font-size: 9px; font-weight: 900; padding: 0 4px; border-radius: 99px; line-height: 1.35;
+  background: #241c15 !important; border: 1px solid color-mix(in srgb, var(--lc) 70%, #6c5b48); color: var(--ws-gold-bright) !important;
+}
+.ttRadNode.is4w.forge.shape-rune .ttNodeRank { top: 4px; right: -2px; }
+.ttRadNode.is4w.forge .ttNodeCost {
+  position: absolute; z-index: 3; bottom: -4px; left: -4px;
+  font-size: 8.5px; font-weight: 800; padding: 0 4px; border-radius: 99px; line-height: 1.4;
+  background: rgba(24, 18, 13, 0.95); border: 1px solid color-mix(in srgb, var(--mc, #cfc3ad) 55%, #3a2e23);
+  color: var(--mc, #cfc3ad);
+}
+.ttRadNode.is4w.forge.shape-rune .ttNodeCost { bottom: 3px; left: -2px; }
+.ttRadNode.is4w.forge .ttNodeCost.isMax { color: #f0cf7a; border-color: rgba(230, 184, 92, 0.6); }
+
+/* 可升級呼吸微光 */
+.ttRadNode.is4w.forge.canLearn .ttNodeShape { animation: ttCanLearnBreath 2.6s ease-in-out infinite; }
+@keyframes ttCanLearnBreath {
+  0%, 100% { filter: drop-shadow(0 0 1px color-mix(in srgb, var(--lc) 30%, transparent)) brightness(1); }
+  50% { filter: drop-shadow(0 0 7px color-mix(in srgb, var(--lc) 70%, transparent)) brightness(1.12); }
+}
+
+/* 選取中聚焦金環 */
+.ttSelRing {
+  position: absolute; inset: -7px; border-radius: 50%; pointer-events: none; z-index: 0; opacity: 0;
+  border: 2px solid var(--ws-gold-bright);
+  box-shadow: 0 0 0 2px rgba(230, 184, 92, 0.35), 0 0 16px rgba(253, 230, 138, 0.45), inset 0 0 10px rgba(253, 230, 138, 0.25);
+}
+.ttRadNode.is4w.forge.shape-rune .ttSelRing { inset: -4px; }
+.ttRadNode.is4w.forge.selected .ttSelRing { opacity: 1; animation: ttSelRingPulse 2.2s ease-in-out infinite; }
+@keyframes ttSelRingPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(230, 184, 92, 0.35), 0 0 12px rgba(253, 230, 138, 0.35), inset 0 0 8px rgba(253, 230, 138, 0.2); }
+  50% { box-shadow: 0 0 0 3px rgba(230, 184, 92, 0.5), 0 0 20px rgba(253, 230, 138, 0.55), inset 0 0 12px rgba(253, 230, 138, 0.3); }
+}
+
+/* 終極點滿：外環旋轉微光＋皇冠星點 */
+.ttUltHalo {
+  position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 60%, rgba(253, 230, 138, 0.55) 75%, transparent 90%);
+  -webkit-mask: radial-gradient(circle, transparent 62%, #000 64%, #000 72%, transparent 74%);
+  mask: radial-gradient(circle, transparent 62%, #000 64%, #000 72%, transparent 74%);
+  animation: ttAstroSpin 9s linear infinite;
+}
+.ttUltCrown {
+  position: absolute; top: -13px; left: 50%; transform: translateX(-50%); z-index: 4;
+  font-size: 12px; color: #f6de9a; text-shadow: 0 0 6px rgba(230, 184, 92, 0.7); pointer-events: none;
+}
+
+/* 解鎖脈衝光波 */
+.ttPulseWave {
+  position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; border-radius: 50%;
+  transform: translate(-50%, -50%); pointer-events: none; z-index: 1;
+  border: 2px solid rgba(253, 230, 138, 0.75);
+  box-shadow: 0 0 14px rgba(230, 184, 92, 0.45);
+  animation: ttPulseWave 1.1s ease-out forwards;
+}
+.ttPulseWave.w2 { animation-delay: 0.22s; opacity: 0; }
+.ttPulseWave.core { border-color: color-mix(in srgb, var(--tt-theme, #e6b85c) 60%, #fff4dc); }
+@keyframes ttPulseWave {
+  0% { transform: translate(-50%, -50%) scale(0.6); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+}
+
+/* ---------- 中心植核核心槽：多層鍛造魔導核心 ---------- */
+.ttCenterSocket.is4w.forge {
+  width: 72px; height: 72px; border-radius: 50%;
+  border: 0 !important;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--tt-theme, #e6b85c) 26%, #3a2c1e) 0%, #2a2017 62%, #1b1510 100%) !important;
+  box-shadow: inset 0 0 0 3px #b8904a, inset 0 0 0 5px #4a3720, inset 0 0 18px rgba(0, 0, 0, 0.65), 0 0 18px color-mix(in srgb, var(--tt-theme, #e6b85c) 28%, transparent) !important;
+  gap: 0; padding: 6px 4px 4px;
+  overflow: visible;
+}
+.ttCenterSocket.is4w.forge .ttCoreRingOuter {
+  position: absolute; inset: -12px; border-radius: 50%; pointer-events: none;
+  border: 1.5px dashed rgba(206, 170, 116, 0.55);
+  animation: ttAstroSpin 60s linear infinite;
+}
+.ttCenterSocket.is4w.forge .ttCoreRingMid {
+  position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
+  border: 2px solid rgba(120, 92, 56, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(230, 184, 92, 0.25), 0 0 0 1px rgba(30, 22, 15, 0.9);
+}
+.ttCenterSocket.is4w.forge .ttCoreHalo {
+  position: absolute; inset: 6px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--corec, var(--tt-theme)) 32%, transparent), transparent 70%);
+  animation: ttCoreHaloBreath 3.4s ease-in-out infinite;
+}
+@keyframes ttCoreHaloBreath { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.ttCenterSocket.is4w.forge .ttCoreEmblem { position: relative; z-index: 2; width: 34px; height: 34px; display: block; }
+.ttCenterSocket.is4w.forge .ttCoreEmblem .twIcon { display: block; width: 100%; height: 100%; }
+.ttCenterSocket.is4w.forge .ttCoreStars { position: relative; z-index: 2; font-size: 8px; line-height: 1; color: #f6de9a; letter-spacing: 0.5px; }
+.ttCenterSocket.is4w.forge .ttCoreName, .ttCenterSocket.is4w.forge .ttEmptyLabel { position: relative; z-index: 2; font-size: 9px; max-width: 66px; color: #f1e7d3; }
+.ttCenterSocket.is4w.forge .ttEmptyHint { position: relative; z-index: 2; font-size: 8px; opacity: 0.8; color: #cfc3ad; }
+.ttCoreBranchBadge {
+  position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); z-index: 3;
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  font-size: 8.5px; font-weight: 800; color: #f1e7d3;
+  padding: 1px 6px; border-radius: 99px;
+  background: rgba(28, 21, 15, 0.95); border: 1px solid rgba(230, 184, 92, 0.55);
+}
+.ttCoreBranchDots { display: inline-flex; gap: 2px; }
+.ttCoreBranchDots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(20, 15, 11, 0.9); border: 1px solid rgba(207, 195, 173, 0.45); }
+.ttCoreBranchDots i.on { background: var(--lc); border-color: color-mix(in srgb, var(--lc) 60%, #fff); box-shadow: 0 0 4px var(--lc); }
+
+/* ---------- 四角流派角卡 ---------- */
+.ttCornerCard {
+  position: absolute; z-index: 5; pointer-events: auto; cursor: pointer;
+  width: 150px; max-width: 150px; padding: 5px 8px 5px; border-radius: 9px;
+  display: flex; flex-direction: column; gap: 3px; text-align: left;
+  background: linear-gradient(180deg, rgba(58, 45, 33, 0.95), rgba(34, 26, 19, 0.96)) !important;
+  border: 1.5px solid color-mix(in srgb, var(--lc) 45%, var(--ws-border)) !important;
+  border-left: 4px solid var(--lc) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.12), 0 3px 0 rgba(14, 10, 7, 0.5);
+  color: var(--ws-text); font: inherit;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.ttCornerCard:hover { transform: translateY(-1px); border-color: var(--lc) !important; }
+.ttCornerCard.focused { box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.14), 0 0 0 1.5px rgba(253, 230, 138, 0.55), 0 3px 0 rgba(14, 10, 7, 0.5); }
+.ttCornerHead { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ttCornerLetter {
+  flex: none; width: 17px; height: 17px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10.5px; color: #1c150e !important; background: var(--lc);
+}
+.ttCornerName { font-size: 11.5px; color: #f5efe2 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.ttCornerProg { font-style: normal; font-size: 9.5px; font-weight: 800; color: var(--ws-gold-bright); }
+.ttCornerTags { display: flex; flex-wrap: wrap; gap: 3px; }
+.ttCornerTags i {
+  font-style: normal; font-size: 9px; font-weight: 700; line-height: 1.4; padding: 0 5px; border-radius: 99px;
+  color: color-mix(in srgb, var(--lc) 55%, #fff4dc);
+  background: color-mix(in srgb, var(--lc) 16%, rgba(20, 15, 11, 0.8));
+  border: 1px solid color-mix(in srgb, var(--lc) 45%, transparent);
+  white-space: nowrap;
+}
+.ttCornerState { display: flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 700; color: #cfc3ad; }
+.ttStateLamp { width: 7px; height: 7px; border-radius: 50%; background: #6b6258; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.ttCornerCard.perm .ttStateLamp { background: #4cc38a; box-shadow: 0 0 5px rgba(76, 195, 138, 0.6); }
+.ttCornerCard.perm .ttCornerState { color: #9fe3bf; }
+.ttCornerCard.on .ttStateLamp { background: var(--lc); box-shadow: 0 0 5px var(--lc); }
+.ttCornerCard.on .ttCornerState { color: color-mix(in srgb, var(--lc) 60%, #fff4dc); }
+.ttCornerCard.avail .ttStateLamp { background: #e6b85c; animation: ttLampBlink 2.4s ease-in-out infinite; }
+.ttCornerCard.avail .ttCornerState { color: #f0d79a; }
+.ttCornerCard.cap .ttStateLamp { background: #b9705f; }
+.ttCornerCard.cap .ttCornerState { color: #e2a89a; }
+@keyframes ttLampBlink { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+/* 局內 Lv.3 提示：頂部中央 */
+.ttForgeStage .ttStageStatusPill {
+  display: none;
+  left: 50%; right: auto; top: 6px; transform: translateX(-50%);
+  text-align: center; padding: 2px 9px; border-radius: 99px; z-index: 3;
+  max-width: 46%;
+}
+.ttForgeStage .ttStageStatusPill span { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+
+/* ---------- 右側：羊皮紙符文鍛造卡 ---------- */
+.ttRuneCard {
+  position: relative;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 12px 10px; border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(255, 236, 196, 0.10), transparent 55%),
+    linear-gradient(180deg, #efe0bf 0%, #e3d0a8 100%);
+  border: 2px solid #8a6a3e;
+  box-shadow: inset 0 0 0 3px rgba(120, 88, 46, 0.25), inset 0 0 26px rgba(120, 84, 40, 0.28), 0 4px 0 rgba(14, 10, 7, 0.55);
+  color: #3a2a1a;
+  overflow: hidden;
+}
+.ttRuneCard::before, .ttRuneCard::after {
+  content: ''; position: absolute; width: 14px; height: 14px; pointer-events: none;
+  border: 2px solid #a07a3e; opacity: 0.7;
+}
+.ttRuneCard::before { left: 5px; top: 5px; border-right: 0; border-bottom: 0; }
+.ttRuneCard::after { right: 5px; bottom: 5px; border-left: 0; border-top: 0; }
+.ttRuneHead { display: flex; align-items: center; gap: 12px; }
+.ttRuneIco {
+  position: relative; flex: none; width: 58px; height: 58px; --lc: var(--lc);
+}
+.ttRuneIco .ttNodeShape {
+  position: absolute; inset: 0;
+  background: linear-gradient(160deg, #4a3b2d, #241c15);
+}
+.ttRuneIco.shape-rune .ttNodeShape { clip-path: polygon(28% 0%, 72% 0%, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0% 72%, 0% 28%); background: linear-gradient(160deg, color-mix(in srgb, var(--lc) 45%, #4a3b2d), #2a211a); }
+.ttRuneIco.shape-hex .ttNodeShape { clip-path: polygon(25% 2%, 75% 2%, 100% 50%, 75% 98%, 25% 98%, 0% 50%); background: linear-gradient(165deg, color-mix(in srgb, var(--lc) 50%, #4a3b2d), #2a211a); }
+.ttRuneIco.shape-orb .ttNodeShape { border-radius: 50%; background: radial-gradient(circle at 50% 38%, #6b5228, #2a2010); box-shadow: inset 0 0 0 3px #c9a050, inset 0 0 0 5px #5a4320; }
+.ttRuneIcoGlyph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.ttRuneTitle { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.ttRuneCard .ttInsName { font-size: 17px; font-weight: 900; color: #3a2614; line-height: 1.2; }
+.ttRuneBadges { display: flex; flex-wrap: wrap; gap: 4px; }
+.ttRuneLineBadge {
+  font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 99px;
+  color: #fff8ea; background: color-mix(in srgb, var(--lc) 62%, #3a2a1a);
+  border: 1px solid color-mix(in srgb, var(--lc) 70%, #3a2a1a);
+}
+.ttRuneStepBadge {
+  font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 99px;
+  color: #5a3d16; background: rgba(230, 184, 92, 0.35); border: 1px solid rgba(138, 106, 62, 0.6);
+}
+.ttRuneTags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ttRuneTags i {
+  font-style: normal; font-size: 10px; font-weight: 800; padding: 0 6px; border-radius: 99px;
+  color: color-mix(in srgb, var(--lc) 45%, #2a1c0e);
+  background: color-mix(in srgb, var(--lc) 22%, #f6ead0);
+  border: 1px solid color-mix(in srgb, var(--lc) 55%, #8a6a3e);
+}
+.ttRuneTags em { font-style: normal; font-size: 10.5px; color: #6b5134; }
+.ttRuneProgress {
+  display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 8px;
+  background: rgba(90, 62, 30, 0.12); border: 1px solid rgba(138, 106, 62, 0.45);
+}
+.ttRuneProgLabel { font-size: 10.5px; font-weight: 800; color: #6b5134; }
+.ttRuneDots { display: inline-flex; gap: 4px; }
+.ttRuneDots i {
+  width: 11px; height: 11px; border-radius: 50%; display: block;
+  background: rgba(120, 90, 50, 0.18); border: 1.5px solid #8a6a3e;
+}
+.ttRuneDots i.on { background: var(--lc); border-color: color-mix(in srgb, var(--lc) 60%, #3a2a1a); box-shadow: 0 0 5px color-mix(in srgb, var(--lc) 50%, transparent); }
+.ttRuneDots i.next { border-style: dashed; border-color: #b8862e; }
+.ttRuneProgTrack { flex: 1; height: 6px; border-radius: 99px; background: rgba(90, 62, 30, 0.22); overflow: hidden; min-width: 30px; }
+.ttRuneProgTrack i { display: block; height: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--lc) 80%, #fff), var(--lc)); border-radius: 99px; }
+.ttRuneCard .ttInsRank { font-size: 11.5px; color: #4a3218; white-space: nowrap; }
+.ttRuneState { font-size: 10px; font-weight: 800; padding: 0 6px; border-radius: 99px; white-space: nowrap; background: rgba(90, 62, 30, 0.14); color: #5a3d16; }
+.ttRuneState.st-ready { background: rgba(34, 142, 89, 0.22); color: #16623d; }
+.ttRuneState.st-poor { background: rgba(184, 112, 40, 0.22); color: #8a4a12; }
+.ttRuneState.st-locked, .ttRuneState.st-caplock { background: rgba(150, 70, 55, 0.18); color: #8a3a2a; }
+.ttRuneState.st-max { background: rgba(230, 184, 92, 0.4); color: #6b4a12; }
+.ttRuneCard .ttInsDesc {
+  font-size: 12px; line-height: 1.5; color: #4a3622;
+  padding: 6px 8px; border-left: 3px solid color-mix(in srgb, var(--lc) 70%, #8a6a3e);
+  background: rgba(255, 248, 230, 0.35); border-radius: 0 6px 6px 0;
+}
+.ttRuneCompare { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: stretch; }
+.ttRuneCompare.single { grid-template-columns: 1fr; }
+.ttRuneEff {
+  padding: 6px 8px; border-radius: 8px; min-width: 0;
+  background: rgba(255, 248, 230, 0.55); border: 1px solid rgba(138, 106, 62, 0.5);
+}
+.ttRuneEff label { display: block; font-size: 10px; font-weight: 800; color: #7a5c36; margin-bottom: 2px; }
+.ttRuneEff b { display: block; font-size: 12px; line-height: 1.45; color: #3a2a1a; font-weight: 700; }
+.ttRuneEff.next { background: color-mix(in srgb, var(--lc) 14%, #fff8e6); border-color: color-mix(in srgb, var(--lc) 55%, #8a6a3e); }
+.ttRuneEff.next label { color: color-mix(in srgb, var(--lc) 50%, #3a2a1a); }
+.ttRuneArrow { align-self: center; color: #8a6a3e; font-size: 14px; }
+.ttRuneCostRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ttRuneCostLabel { font-size: 11px; font-weight: 800; color: #6b5134; }
+.ttMatCapsule {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 800; padding: 2px 4px 2px 9px; border-radius: 99px;
+  color: #3a2a1a; background: rgba(255, 248, 230, 0.7);
+  border: 1.5px solid color-mix(in srgb, var(--mc) 55%, #8a6a3e);
+}
+.ttMatCapsule em {
+  font-style: normal; font-size: 10.5px; padding: 0 7px; border-radius: 99px;
+  background: rgba(34, 142, 89, 0.2); color: #16623d;
+}
+.ttMatCapsule.lack em { background: rgba(170, 70, 50, 0.18); color: #8a3a2a; }
+.ttRuneCard .ttInsNote {
+  font-size: 11px; line-height: 1.4; padding: 5px 8px; border-radius: 7px;
+  background: rgba(184, 112, 40, 0.16); border: 1px solid rgba(160, 110, 50, 0.45); color: #6b3f12;
+}
+.ttRuneCard .ttInsNote.cap { background: rgba(170, 70, 50, 0.14); border-color: rgba(150, 70, 55, 0.45); color: #7a3020; }
+.ttRuneCard .ttUpBtn {
+  cursor: pointer; width: 100%; padding: 9px 12px; border-radius: 9px;
+  font-size: 14px; font-weight: 900; letter-spacing: 0.5px;
+  background: linear-gradient(180deg, var(--ws-emerald-hi), var(--ws-emerald-mid) 68%, var(--ws-emerald-lo));
+  border: 2px solid #6ee7b7; color: #fffdf7;
+  box-shadow: var(--ws-bevel), 0 3px 0 #0e4028;
+}
+.ttRuneCard .ttUpBtn:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+.ttRuneCard .ttUpBtn:disabled {
+  cursor: not-allowed; background: linear-gradient(180deg, #b9a98a, #9c8b6c); border-color: #8a7a5c; color: #f3ead8; box-shadow: none; opacity: 0.85;
+}
+.ttRuneCard .ttUpBtn.maxed:disabled { background: linear-gradient(180deg, #d9b25a, #b08a36); border-color: #e6c878; color: #fff8e0; }
+.ttRuneCard .ttUnifiedNote {
+  margin-top: 0; font-size: 10.5px; padding: 5px 8px;
+  background: rgba(90, 62, 30, 0.10) !important; border-color: rgba(138, 106, 62, 0.4) !important; color: #5a4326 !important;
+}
+.ttRuneCard .ttSummaryBox {
+  margin-top: auto; padding: 7px 8px; border-radius: 8px;
+  background: rgba(58, 42, 26, 0.9); border: 1.5px solid #8a6a3e;
+}
+.ttRuneCard .ttSummaryHead { font-size: 11px; font-weight: 800; color: #f0d79a; margin-bottom: 5px; }
+.ttRuneCard .ttSummaryHead b { color: #fde68a; }
+.ttRuneCard .ttSummaryTags { display: flex; flex-wrap: wrap; gap: 4px; }
+.ttRuneCard .ttSummaryTags span {
+  font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px;
+  background: rgba(230, 184, 92, 0.16); border: 1px solid rgba(230, 184, 92, 0.4); color: #f5efe2;
+}
+.ttRuneCard .ttSummaryEmpty { font-size: 11px; color: #cfc3ad; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ttAstroRingOuter, .ttAstroRingInner, .ttConduitFlow, .ttAstroDust i, .ttUltHalo,
+  .ttRadNode.is4w.forge.canLearn .ttNodeShape, .ttCenterSocket.is4w.forge .ttCoreRingOuter { animation: none; }
+}
+
+
+/* 🌌 魔導星盤鍛造台：矮螢幕（如 1280×600）壓縮上方列並讓星盤高度自適應，內部尺寸以 cqh 等比縮小 */
+.ttForge .ttForgeStage { height: 440px !important; min-height: 420px !important; max-height: 455px !important; }
+.ttForge .ttRuneCard { height: 100%; }
+@media (max-height: 680px) {
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) { padding-top: 6px; padding-bottom: 4px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) .lobbyHead { margin-bottom: 2px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) .lobbyTabs { margin: 2px 0 4px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="tower_tech"]:not(.hidden)) .lobbyFoot { margin-top: 4px; }
+  .ocWorkspace { gap: 5px; }
+  .ocWorkspace .ttCatRow { display: none; }
+  .ocWorkspace .ttHeadBar { padding-top: 3px; padding-bottom: 3px; }
+}
+@media (max-height: 680px) {
+  .ttForge .ttForgeStage { height: 236px !important; min-height: 0 !important; max-height: 236px !important; }
+  .ttForge .ttRuneCard { gap: 5px; padding: 8px 10px 8px; }
+  .ttForge .ttRuneIco { width: 46px; height: 46px; }
+  .ttForge .ttRuneCard .ttInsName { font-size: 15px; }
+  .ttForge .ttRuneCard .ttUpBtn { padding: 6px 10px; font-size: 13px; }
+  .ttForge .ttUnifiedNote { display: none; }
+
+  /* 以 440px 舞台為基準等比縮小（236 / 440 ≈ 0.536） */
+  .ttForge .ttRadNode.is4w.forge.step-1 { --nw: 32px; --nh: 29px; }
+  .ttForge .ttRadNode.is4w.forge.step-2 { --nw: 36px; --nh: 28px; }
+  .ttForge .ttRadNode.is4w.forge.step-3 { --nw: 32px; --nh: 32px; }
+  .ttForge .ttRadNode.is4w.forge .ttNodeIco { font-size: 10px; }
+  .ttForge .ttRadNode.is4w.forge.shape-orb .ttNodeIco { font-size: 10px; }
+  .ttForge .ttRadNode.is4w.forge .ttNodeName { font-size: 7px; max-width: 32px; }
+  .ttForge .ttRadNode.is4w.forge.shape-rune .ttNodeName { max-width: 28px; }
+  .ttForge .ttRadNode.is4w.forge.shape-orb .ttNodeName { max-width: 28px; font-size: 7px; }
+  .ttForge .ttNodePips { display: none; }
+  .ttForge .ttRadNode.is4w.forge .ttNodeRank { font-size: 7px; padding: 0 2px; top: -2px; right: -3px; }
+  .ttForge .ttRadNode.is4w.forge .ttNodeCost { font-size: 7px; padding: 0 2px; bottom: -2px; left: -2px; }
+  .ttForge .ttCenterSocket.is4w.forge { width: 40px; height: 40px; padding: 2px; }
+  .ttForge .ttCenterSocket.is4w.forge .ttCoreEmblem { width: 22px; height: 22px; }
+  .ttForge .ttCenterSocket.is4w.forge .ttCoreName,
+  .ttForge .ttCenterSocket.is4w.forge .ttEmptyLabel,
+  .ttForge .ttCenterSocket.is4w.forge .ttEmptyHint,
+  .ttForge .ttCenterSocket.is4w.forge .ttCoreStars { display: none; }
+  .ttForge .ttCenterSocket.is4w.forge .ttCoreRingOuter { inset: -6px; }
+  .ttForge .ttCenterSocket.is4w.forge .ttCoreRingMid { inset: -3px; }
+  .ttForge .ttCoreBranchBadge { font-size: 7px; bottom: 1px; padding: 0 3px; }
+  .ttForge .ttCoreBranchDots { display: none; }
+  .ttForge .ttCornerCard { width: 118px; max-width: 118px; padding: 3px 5px; gap: 1px; }
+  .ttForge .ttCornerName { font-size: 10px; }
+  .ttForge .ttCornerTags i { font-size: 8px; }
+  .ttForge .ttCornerState { font-size: 8px; }
+}
+@media (max-height: 680px) {
+  .ttForge .ttRuneCard { max-height: 240px; overflow-y: auto; }
+  .ttForge .ttRuneCard .ttInsDesc { font-size: 11px; padding: 4px 6px; }
+  .ttForge .ttRuneEff { padding: 4px 6px; }
+  .ttForge .ttRuneCard .ttSummaryBox { padding: 5px 6px; }
+}

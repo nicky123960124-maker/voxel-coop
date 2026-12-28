@@ -284,6 +284,7 @@ class ShopTurntable {
       if (this.mount && window.MountModels?.animateMount) {
         window.MountModels.animateMount(this.mount, dt, true);
       }
+      if (this.avatar && window.MountModels?.applyRiderPose) window.MountModels.applyRiderPose(this.avatar, this.mount ? this.mountId : null, this.elapsed);
       this.renderer.render(this.scene, this.camera);
     };
     this.rafId = requestAnimationFrame(loop);

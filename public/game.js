@@ -3993,6 +3993,11 @@ function ensureMountMesh(av, mountId) {
   av.group.add(av.bird.group);
   return av.bird;
 }
+// 🪑 騎乘坐姿：本機玩家、遠端隊友共用（坐騎模型模組提供）
+function applyRiderPoseFor(av, mountId) {
+  const MM = window.MountModels;
+  if (MM && MM.applyRiderPose) MM.applyRiderPose(av, mountId, performance.now() * 0.001);
+}
 function animateBird(bird, dt, flying, motion) {
   if (!bird || !bird.group.visible) return;
   const MM = window.MountModels;
@@ -10358,6 +10363,7 @@ function updateLocal(dt) {
   }
   avatar.group.rotation.y = me.yaw;
   animatePlayer(avatar, moving, dt);
+  applyRiderPoseFor(avatar, mounted ? ((avatar.bird && avatar.bird.mountId) || meta.equippedMount || 'sky_bird') : null);
 
   sendAcc += dt;
   if (sendAcc >= 0.066) { // 最多 15Hz
@@ -10586,6 +10592,7 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       g.rotation.y += dy * Math.min(1, dt * 12);
       animatePlayer(r.avatar, _tmpPrevPos.distanceTo(g.position) > 0.005, dt);
+      applyRiderPoseFor(r.avatar, r.mounted && r.avatar.bird && r.avatar.bird.group.visible ? (r.avatar.bird.mountId || 'sky_bird') : null);
     }
     for (const tv of towerViews.values()) {
       tv.coreGem.rotation.y += dt * 1.5;

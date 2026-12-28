@@ -1400,6 +1400,76 @@ export function animateMount(m, dt, moving, motion) {
   m.group.position.y = -0.35 + Math.sin(p * 0.5) * (a.bob ? 0.06 : 0.035);
 }
 
-const api = { buildMount, animateMount, MOUNT_IDS };
+// ======================================================================
+// 🪑 騎乘坐姿（20261228v）：所有坐騎一律「坐著」——停用走路擺腿／甩手，雙腿往前跨坐並輕微外展，
+// 依各坐騎鞍座頂面高度把騎手整體下移，讓臀部與大腿貼在鞍座上；下坐騎時完整還原。
+// 鞍座頂面（avatar 座標，坐騎 group 在 y=-0.35）由射線量測：多數 ≈0.01，星艦摩托／噴射機 ≈0.00。
+// ======================================================================
+export const RIDE_SEATS = {
+  sky_bird:     { top: 0.01, z: -0.05, legX: -1.22, spread: 0.20, armX: -0.80 },
+  frost_dragon: { top: 0.01, z: -0.08, legX: -1.20, spread: 0.26, armX: -0.80 },
+  mech_jet:     { top: 0.00, z: -0.25, legX: -1.26, spread: 0.12, armX: -0.95 },
+  phoenix:      { top: 0.01, z: -0.05, legX: -1.22, spread: 0.20, armX: -0.80 },
+  storm_wolf:   { top: 0.01, z: -0.10, legX: -1.18, spread: 0.24, armX: -0.82 },
+  star_bike:    { top: 0.00, z: -0.20, legX: -1.28, spread: 0.16, armX: -1.02 },
+  void_dragon:  { top: 0.01, z: -0.08, legX: -1.20, spread: 0.28, armX: -0.80 },
+};
+const RIDE_HIP_Y = 0.7;          // 腿部髖關節高度
+const RIDE_THIGH_HALF = 0.135;   // 大腿／靴子截面半厚（往前抬起後，底面約在髖下 0.135）
+const RIDE_LIMBS = ['legL', 'legR', 'armL', 'armR'];
+
+function rideRootOf(p) {
+  let root = p.rideRoot;
+  if (!root) {
+    root = new THREE.Group();
+    root.name = 'rideRoot';
+    p.group.add(root);
+    p.rideRoot = root;
+  }
+  // 之後才加到角色群組的東西（換造型的 upperBody、換色名牌等）也一起收進騎手根節點；坐騎模型留在外面
+  for (const c of [...p.group.children]) {
+    if (c === root) continue;
+    if (c.userData && c.userData.mountModel) continue;
+    root.add(c);
+  }
+  return root;
+}
+
+// mountId：騎乘中的坐騎 ID；未騎乘傳 null／''。每幀在走路動畫之後呼叫。
+export function applyRiderPose(p, mountId, timeSec = 0) {
+  if (!p || !p.parts || !p.group) return;
+  const P = p.parts;
+  if (!mountId) {
+    if (!p._ridingPose) return;
+    p._ridingPose = false;
+    if (p.rideRoot) p.rideRoot.position.set(0, 0, 0);
+    for (const k of RIDE_LIMBS) {
+      const o = P[k]; if (!o) continue;
+      o.rotation.set(0, 0, 0);
+      o.position.z = 0;
+    }
+    if (P.legL) P.legL.position.x = -0.16;
+    if (P.legR) P.legR.position.x = 0.16;
+    if (P.armR) P.armR.rotation.x = -0.9; // 待機持武器姿勢（下一幀 animatePlayer 會再依武器更新）
+    return;
+  }
+  const seat = RIDE_SEATS[mountId] || RIDE_SEATS.sky_bird;
+  const root = rideRootOf(p);
+  p._ridingPose = true;
+  const sway = Math.sin(timeSec * 2.2) * 0.012; // 極輕微呼吸／隨坐騎起伏
+  // 大腿底面貼齊鞍座頂面
+  const drop = (RIDE_HIP_Y - RIDE_THIGH_HALF) - seat.top + (seat.sink || 0);
+  root.position.set(0, -drop + sway, seat.z || 0);
+  const lx = seat.legX ?? -1.22, sp = seat.spread ?? 0.2;
+  if (P.legL) { P.legL.rotation.set(lx, 0, -sp); P.legL.position.z = 0; }
+  if (P.legR) { P.legR.rotation.set(lx, 0, sp); P.legR.position.z = 0; }
+  if ((p.swing || 0) <= 0.001) {
+    const ax = seat.armX ?? -0.8;
+    if (P.armL) { P.armL.rotation.set(ax + sway * 1.5, 0, 0.10); P.armL.position.z = 0; }
+    if (P.armR) { P.armR.rotation.set(ax + sway * 1.5, 0, -0.10); P.armR.position.z = 0; }
+  }
+}
+
+const api = { buildMount, animateMount, MOUNT_IDS, applyRiderPose, RIDE_SEATS };
 if (typeof window !== 'undefined') window.MountModels = api;
 export default api;

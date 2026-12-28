@@ -10741,7 +10741,10 @@ function updateOrbitCamera(dt) {
   }
   // 旋轉中直接跟隨（低延遲），回正時再平滑
   const f = orbitActive ? 1 - Math.exp(-dt * 28) : 1 - Math.exp(-dt * 18);
-  orbitYawCur += (orbitYaw - orbitYawCur) * f;
+  // 20261229b 修正：orbitYaw 被正規化在 -π~π，拖過角色正臉中央（+π ↔ -π 邊界）時
+  // 直接相減會得到約 ∓2π 的角差，鏡頭會瞬間倒轉一整圈；改走最短角差插值並把結果正規化。
+  const dYaw = Math.atan2(Math.sin(orbitYaw - orbitYawCur), Math.cos(orbitYaw - orbitYawCur));
+  orbitYawCur = Math.atan2(Math.sin(orbitYawCur + dYaw * f), Math.cos(orbitYawCur + dYaw * f));
   orbitPitchCur += (orbitPitch - orbitPitchCur) * f;
   if (!orbitActive && orbitYaw === 0 && Math.abs(orbitYawCur) < 0.0015) orbitYawCur = 0;
   if (!orbitActive && orbitPitch === 0 && Math.abs(orbitPitchCur) < 0.0015) orbitPitchCur = 0;

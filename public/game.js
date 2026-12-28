@@ -8588,6 +8588,7 @@ function setLobbyTab(t) {
   if (t === 'class') renderLobbyClassPane();
   if (t === 'tower_tech') renderTacticalTowerTechPane();
   if (t === 'stages') {
+    missionBoardState.drawerOpen = false; // 🏝️ 20261228l 每次打開海圖先收合右側面板，顯示完整群島
     if (!missionBoardState.board) missionBoardState.board = generateMissionBoard(Date.now());
     renderMissionBoard();
     if (ws && ws.readyState === 1) send({ type: 'get_mission_board' });
@@ -12523,6 +12524,8 @@ const missionBoardState = {
   selectedMissionId: null,
   isHost: true,
   selectedBy: '',
+  drawerOpen: false,
+  drawerKind: 'mission',
 };
 
 function formatCountdownMs(ms) {
@@ -12541,8 +12544,9 @@ function isClientMissionHost() {
   return missionBoardState.isHost !== false;
 }
 
-function drawMissionPreviewCanvas(mission) {
-  const canvas = $('missionPreviewCanvas');
+function drawMissionPreviewCanvas(mission, targetCanvas, drawOpts) {
+  const canvas = targetCanvas || $('missionPreviewCanvas');
+  const dOpts = drawOpts || {};
   if (!canvas || !mission || !mission.preview) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -12606,6 +12610,10 @@ function drawMissionPreviewCanvas(mission) {
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
 
+  // 🏝️ 20261228l 群島海圖上的迷你島：背景透明，讓島嶼真正浮在海圖海面上
+  if (dOpts.transparent) {
+    ctx.clearRect(0, 0, W, H);
+  } else {
   // 1. 分層生態海域／背景
   const seaGrad = ctx.createLinearGradient(0, 0, 0, H);
   seaGrad.addColorStop(0, pal.seaTop);
@@ -12644,6 +12652,7 @@ function drawMissionPreviewCanvas(mission) {
     }
   }
   ctx.restore();
+  }
 
   // 座標系：略微壓扁 Y 軸呈現 2.5D 俯斜微立體感
   const rad = pv.gridRadius || 15;
@@ -12803,6 +12812,7 @@ function drawMissionPreviewCanvas(mission) {
     ctx.strokeRect(Math.round(sx - 6), Math.round(sy - 8), 12, 12);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(Math.round(sx - 2), Math.round(sy - 5), 4, 4);
+    if (dOpts.compact) continue;
     const lbl = (sp.dir || '') + '塔';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
@@ -12816,10 +12826,209 @@ function drawMissionPreviewCanvas(mission) {
   }
 
   // 10. 金色緊急懸賞邊框與島型標記
-  if (mission.isGolden) {
+  if (mission.isGolden && !dOpts.transparent) {
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 2.5;
     ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
+  }
+}
+
+
+// ==================== 🏝️ 20261228l 2.5D 動態海圖群島 ＋ 右側滑出出征面板 ====================
+const ARCH_SLOTS = [
+  { x: 13, y: 27 },
+  { x: 36, y: 19 },
+  { x: 60, y: 25 },
+  { x: 19, y: 66 },
+  { x: 43, y: 60 },
+  { x: 66, y: 64 },
+];
+const ARCH_ENDLESS_SLOT = { x: 86, y: 40 };
+const ARCH_BIOME_GLOW = {
+  lava_rift: 'rgba(249, 115, 22, 0.55)',
+  spore_jungle: 'rgba(74, 222, 128, 0.5)',
+  dragon_altar: 'rgba(251, 191, 36, 0.5)',
+  gravity_crystal: 'rgba(56, 189, 248, 0.55)',
+  cloud_islands: 'rgba(224, 242, 254, 0.6)',
+};
+
+function archIslandButtonHtml(m, slot, selected) {
+  const race = MONSTER_RACES[m.raceId];
+  const pv = m.preview || {};
+  const glow = m.isGolden ? 'rgba(251, 191, 36, 0.75)' : (ARCH_BIOME_GLOW[m.biomeId] || 'rgba(125, 211, 252, 0.5)');
+  const routes = pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1);
+  return '<button type="button" class="archIsland' + (m.isGolden ? ' golden' : '') + (selected ? ' selected' : '') + '" data-mid="' + esc(m.id) + '"'
+    + ' style="left:' + slot.x + '%;top:' + slot.y + '%;--archGlow:' + glow + ';" title="' + esc(m.title) + '">'
+    + (m.isGolden ? '<span class="archGoldTag">👑 2× 雙倍懸賞</span>' : '')
+    + '<span class="archIslandBob" style="animation-delay:-' + (slot.x % 3).toFixed(1) + 's">'
+    + '<span class="archBeacon" aria-hidden="true"></span>'
+    + '<canvas class="archIslandCanvas" width="240" height="170" data-arch-mid="' + esc(m.id) + '"></canvas>'
+    + '</span>'
+    + '<span class="archIslandPill"><span class="archPillName">' + esc(m.title) + '</span>'
+    + '<span class="archPillSub">' + esc((pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeShort || '海島') + '・' + routes + ' 路') + '</span></span>'
+    + '</button>';
+}
+
+function archEndlessButtonHtml(selected) {
+  return '<button type="button" class="archIsland archEndless' + (selected ? ' selected' : '') + '" data-endless="1"'
+    + ' style="left:' + ARCH_ENDLESS_SLOT.x + '%;top:' + ARCH_ENDLESS_SLOT.y + '%;--archGlow:rgba(167, 139, 250, 0.7);" title="♾️ 無盡深淵島">'
+    + '<span class="archVortex" aria-hidden="true"></span>'
+    + '<span class="archIslandBob">'
+    + '<span class="archBeacon" aria-hidden="true"></span>'
+    + '<canvas class="archIslandCanvas" id="archEndlessIslandCanvas" width="240" height="170"></canvas>'
+    + '</span>'
+    + '<span class="archIslandPill archEndlessPill"><span class="archPillName">♾️ 無盡深淵島</span>'
+    + '<span class="archPillSub">🌀 無限波次・島內選種子</span></span>'
+    + '</button>';
+}
+
+function drawArchRoutes(missions) {
+  const svg = $('archipelagoRoutes');
+  if (!svg) return;
+  const pts = missions.slice(0, ARCH_SLOTS.length).map((m, i) => ({ ...ARCH_SLOTS[i], golden: !!m.isGolden }));
+  const e = ARCH_ENDLESS_SLOT;
+  const segs = [];
+  // 以一條蜿蜒航線串起各島，再分岔到無盡深淵島
+  const order = [0, 1, 2, 5, 4, 3];
+  for (let i = 0; i < order.length - 1; i++) {
+    const a = pts[order[i]], b = pts[order[i + 1]];
+    if (a && b) segs.push([a, b]);
+  }
+  if (pts[2]) segs.push([pts[2], e]);
+  if (pts[5]) segs.push([pts[5], e]);
+  svg.innerHTML = segs.map(([a, b]) => {
+    const ax = a.x * 10, ay = a.y * 6, bx = b.x * 10, by = b.y * 6;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    const dx = bx - ax, dy = by - ay;
+    const len = Math.hypot(dx, dy) || 1;
+    const bend = Math.min(46, len * 0.16);
+    const cx = mx - (dy / len) * bend, cy = my + (dx / len) * bend;
+    return '<path d="M' + ax.toFixed(1) + ' ' + ay.toFixed(1) + ' Q' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + bx.toFixed(1) + ' ' + by.toFixed(1) + '" class="archRoute' + (a.golden || b.golden ? ' gold' : '') + '"/>';
+  }).join('');
+}
+
+// 🕳️ 無盡深淵島：黑曜石 2.5D 浮島（可選擇是否畫深淵背景）
+function drawEndlessVoidIsland(canvas, opts) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const o = opts || {};
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!o.transparent) {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#0b0618');
+    g.addColorStop(1, '#1b0f33');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 40; i++) {
+      const sx = (i * 73) % W, sy = (i * 41 + 17) % H;
+      ctx.fillStyle = i % 3 ? 'rgba(196, 181, 253, 0.35)' : 'rgba(240, 171, 252, 0.5)';
+      ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
+    }
+  }
+  const cx = W / 2, cy = H * 0.5;
+  const R = Math.min(W, H) * (o.transparent ? 0.36 : 0.34);
+  // 漩渦環
+  ctx.save();
+  for (let k = 0; k < 3; k++) {
+    ctx.strokeStyle = 'rgba(167, 139, 250, ' + (0.42 - k * 0.11).toFixed(2) + ')';
+    ctx.lineWidth = 2.2 - k * 0.5;
+    ctx.setLineDash([6 + k * 3, 5 + k * 2]);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + R * 0.25, R * (1.35 + k * 0.22), R * (0.62 + k * 0.12), 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // 以像素格組成橢圓黑曜島
+  const cell = Math.max(4, Math.round(R / 5.2));
+  const ch = Math.max(3, Math.round(cell * 0.72));
+  const cliff = Math.max(4, Math.round(ch * 1.1));
+  const cols = Math.ceil((R * 1.25) / cell), rows = Math.ceil((R * 0.8) / ch);
+  const solid = (gx, gz) => {
+    const nx = gx / (cols + 0.2), nz = gz / (rows + 0.2);
+    const wob = 0.08 * Math.sin(gx * 1.7 + gz * 0.9);
+    return nx * nx + nz * nz <= 1 + wob && !(gx === cols && gz === -rows);
+  };
+  const tiles = [];
+  for (let gz = -rows - 1; gz <= rows + 1; gz++) for (let gx = -cols - 1; gx <= cols + 1; gx++) if (solid(gx, gz)) tiles.push([gx, gz]);
+  const px = (gx) => Math.round(cx + gx * cell - cell / 2);
+  const py = (gz) => Math.round(cy + gz * ch - ch / 2);
+  ctx.fillStyle = 'rgba(139, 92, 246, 0.38)';
+  for (const [gx, gz] of tiles) ctx.fillRect(px(gx) - 2, py(gz) - 1, cell + 4, ch + cliff + 3);
+  tiles.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  for (const [gx, gz] of tiles) {
+    if (!solid(gx, gz + 1)) {
+      ctx.fillStyle = '#1a1028';
+      ctx.fillRect(px(gx), py(gz) + ch, cell, cliff);
+      ctx.fillStyle = '#0d0816';
+      ctx.fillRect(px(gx), py(gz) + ch + cliff - 2, cell, 2);
+    }
+  }
+  const shades = ['#2a2038', '#312640', '#241b31'];
+  for (const [gx, gz] of tiles) {
+    const hsh = Math.abs(Math.imul(gx + 7, 92821) ^ Math.imul(gz + 3, 68917)) % 3;
+    ctx.fillStyle = shades[hsh];
+    ctx.fillRect(px(gx), py(gz), cell, ch);
+    if (!solid(gx, gz - 1)) {
+      ctx.fillStyle = 'rgba(196, 181, 253, 0.28)';
+      ctx.fillRect(px(gx), py(gz), cell, 2);
+    }
+    if (hsh === 1 && Math.abs(gx) + Math.abs(gz) > 2) {
+      ctx.fillStyle = 'rgba(167, 139, 250, 0.55)';
+      ctx.fillRect(px(gx) + Math.floor(cell / 2), py(gz) + 1, 2, 1);
+    }
+  }
+  // 中央深淵漩渦核心
+  ctx.fillStyle = 'rgba(76, 29, 149, 0.75)';
+  ctx.beginPath(); ctx.ellipse(cx, cy, cell * 1.6, ch * 1.3, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#05030a';
+  ctx.beginPath(); ctx.ellipse(cx, cy, cell * 1.0, ch * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(216, 180, 254, 0.8)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.ellipse(cx, cy, cell * 1.3, ch * 1.05, 0, Math.PI * 0.2, Math.PI * 1.5); ctx.stroke();
+  // 黑曜尖塔
+  for (const [gx, gz] of [[-cols + 1, 0], [cols - 1, -1], [-1, rows - 1]]) {
+    if (!solid(gx, gz)) continue;
+    const x = px(gx) + cell / 2, y = py(gz) + ch / 2;
+    ctx.fillStyle = '#3b2d52'; ctx.fillRect(Math.round(x - 2), Math.round(y - 9), 4, 9);
+    ctx.fillStyle = '#c4b5fd'; ctx.fillRect(Math.round(x - 1), Math.round(y - 11), 2, 3);
+  }
+}
+
+function setArchDrawerOpen(open) {
+  missionBoardState.drawerOpen = !!open;
+  const wrap = $('missionBoardWrap');
+  const drawer = $('missionDetailPanel');
+  if (wrap) wrap.classList.toggle('drawer-open', !!open);
+  if (drawer) {
+    drawer.classList.toggle('open', !!open);
+    drawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+  }
+  const hint = $('archipelagoHint');
+  if (hint) hint.classList.toggle('hidden', !!open);
+}
+
+function renderEndlessDrawer() {
+  const info = $('missionDetailInfo');
+  const btn = $('missionEndlessBtn');
+  const canLaunch = isClientMissionHost();
+  if (info) {
+    info.innerHTML = '<div class="archDrawerTitle endless">♾️ 無盡深淵島</div>'
+      + '<div class="archBadgeRow"><span class="archBadge void">🌀 深淵海域</span><span class="archBadge">♾️ 無限波次</span><span class="archBadge">🏆 榮譽排行榜</span></div>'
+      + '<div style="color:#94a3b8;font-size:12px;">黑曜浮島中央盤旋著深淵漩渦，怪物一波比一波更強，直到守不住為止。</div>'
+      + '<div class="archEndlessSeedBox"><b style="color:#e9d5ff;">🌱 難度在島上的世界樹選擇</b>'
+      + '<div style="margin-top:4px;">進入無盡模式後，到中央世界樹（沃土）按 [E]，從 3 顆無盡種子中挑選難度：</div>'
+      + '<div class="archSeedRow"><span class="archSeed">🌱 <b>普通</b><small>標準無盡・掉落 ×1.0</small></span>'
+      + '<span class="archSeed">👹 <b>噩夢</b><small>每 5 波 1 詞綴・掉落 ×1.5</small></span>'
+      + '<span class="archSeed">🕳️ <b>深淵</b><small>每 5 波 2 詞綴・掉落 ×2.2</small></span></div></div>'
+      + '<div><b style="color:#e2e8f0;">📈 波次強度：</b><span style="color:#cbd5e1;">怪物血量與攻擊隨波次持續提升，每 5 波為一個階段。</span></div>'
+      + '<div><b style="color:#e2e8f0;">🎁 階段獎勵：</b><ul class="mdDrops"><li>每 5 波階段豐收：藍鑽 ＋ 種族魔核與核心素材</li><li>噩夢／深淵種子依難度提高掉落倍率</li></ul></div>'
+      + '<div style="font-size:11.5px;color:#93c5fd;">🏆 撐過的最高波數會記入單人／合作榮譽排行榜。</div>';
+  }
+  if (btn) {
+    btn.disabled = !canLaunch;
+    btn.textContent = canLaunch ? '♾️ 進入無盡模式' : '⏳ 等待房主發起出征';
   }
 }
 
@@ -12837,39 +13046,72 @@ function renderMissionBoard() {
   if (!missions.some((m) => m.id === missionBoardState.selectedMissionId) && missions.length) {
     missionBoardState.selectedMissionId = missions[0].id;
   }
+  const endlessSel = missionBoardState.drawerKind === 'endless';
   const sel = missions.find((m) => m.id === missionBoardState.selectedMissionId) || missions[0];
 
   const cdEl = $('missionCountdown');
   if (cdEl && board.expiresAt) cdEl.textContent = formatCountdownMs(board.expiresAt - now);
 
-  listEl.innerHTML = missions.map((m) => {
-    const active = sel && m.id === sel.id;
-    const race = MONSTER_RACES[m.raceId];
-    const pv = m.preview || {};
-    const archTag = pv.archetypeShort ? ((pv.archetypeIcon || '🏝️') + ' ' + pv.archetypeShort + '・' + (pv.routeCount || 1) + '路') : ((m.waves || 10) + ' 波');
-    return '<button type="button" class="missionCard' + (m.isGolden ? ' golden' : '') + (active ? ' active' : '') + '" data-mid="' + esc(m.id) + '">'
-      + '<div class="mcHead"><span class="mcTitle">' + esc(m.title) + '</span>'
-      + '<span class="mcBadge' + (m.isGolden ? ' gold' : '') + '">' + (m.isGolden ? '✨ 2× 雙倍掉落' : (race ? race.coreName : '種族魔核')) + '</span></div>'
-      + '<div class="mcSub"><span>' + esc(m.subtitle) + '</span><span>' + esc(archTag) + '</span></div>'
-      + '</button>';
-  }).join('');
+  const sig = missions.map((m) => m.id + (m.isGolden ? 'g' : '')).join('|');
+  if (listEl.dataset.sig !== sig || listEl.children.length !== missions.length + 1) {
+    listEl.dataset.sig = sig;
+    listEl.innerHTML = missions.slice(0, ARCH_SLOTS.length).map((m, i) => archIslandButtonHtml(m, ARCH_SLOTS[i], false)).join('')
+      + archEndlessButtonHtml(false);
+    for (const cv of listEl.querySelectorAll('canvas[data-arch-mid]')) {
+      const m = missions.find((x) => x.id === cv.dataset.archMid);
+      if (m) drawMissionPreviewCanvas(m, cv, { transparent: true, compact: true });
+    }
+    drawEndlessVoidIsland($('archEndlessIslandCanvas'), { transparent: true });
+    drawArchRoutes(missions);
+  }
+  for (const b of listEl.querySelectorAll('.archIsland')) {
+    const isSel = missionBoardState.drawerOpen && (b.dataset.endless ? endlessSel : (!endlessSel && sel && b.dataset.mid === sel.id));
+    b.classList.toggle('selected', !!isSel);
+  }
 
-  if (sel) {
+  const syncHint = $('missionRoomSyncHint');
+  if (syncHint) {
+    const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
+    syncHint.textContent = (multi && missionBoardState.selectedBy) ? ('📡 房內選擇：' + missionBoardState.selectedBy) : '';
+  }
+
+  const kindEl = $('archDrawerKind');
+  const mBox = $('missionPreviewBox');
+  const eBox = $('endlessPreviewBox');
+  const eBtn = $('missionEndlessBtn');
+  if (mBox) mBox.classList.toggle('hidden', endlessSel);
+  if (eBox) eBox.classList.toggle('hidden', !endlessSel);
+  if (launchBtn) launchBtn.classList.toggle('hidden', endlessSel);
+  if (eBtn) eBtn.classList.toggle('hidden', !endlessSel);
+  if (kindEl) kindEl.textContent = endlessSel ? '♾️ 無盡深淵簡報' : '🏝️ 海島出征簡報';
+  const drawer = $('missionDetailPanel');
+  if (drawer) drawer.classList.toggle('endless', endlessSel);
+
+  if (endlessSel) {
+    renderEndlessDrawer();
+    drawEndlessVoidIsland($('endlessPreviewCanvas'), { transparent: false });
+  } else if (sel) {
     const race = MONSTER_RACES[sel.raceId];
+    const biome = RACIAL_BIOMES[sel.biomeId];
     const pv = sel.preview || {};
     const prevLbl = $('missionPreviewLabel');
     if (prevLbl) {
-      prevLbl.textContent = (pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + '・' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 條出怪路';
+      prevLbl.textContent = (pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + '・' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 路出怪';
     }
-    const syncHint = $('missionRoomSyncHint');
-    if (syncHint) syncHint.textContent = missionBoardState.selectedBy ? ('📡 房內預覽：' + missionBoardState.selectedBy) : '📡 全房同步預覽';
     const mobPills = (sel.mobs || []).map((k) => {
       const md = RACIAL_MOBS[k];
       return md ? '<span class="mdPill">' + (md.boss ? '👑 ' : '') + esc(md.name) + '</span>' : '';
     }).join('');
-    detailEl.innerHTML = '<div style="font-size:15px;font-weight:800;color:#f8fafc;">' + esc(sel.title) + '</div>'
+    detailEl.innerHTML = '<div class="archDrawerTitle' + (sel.isGolden ? ' golden' : '') + '">' + esc(sel.title) + '</div>'
+      + '<div class="archBadgeRow">'
+      + (race ? '<span class="archBadge">' + race.icon + ' ' + esc(race.name) + '</span>' : '')
+      + (biome ? '<span class="archBadge">' + esc(biome.short || biome.name) + '</span>' : '')
+      + '<span class="archBadge">' + esc((pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + ' · ' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 路出怪') + '</span>'
+      + '<span class="archBadge">🌊 ' + (sel.waves || 10) + ' 波</span>'
+      + (sel.isGolden ? '<span class="archBadge gold">👑 2× 雙倍懸賞</span>' : '')
+      + '</div>'
       + (sel.affix ? '<div class="mdAffix">' + sel.affix.icon + ' <b>金色懸賞詞綴・' + esc(sel.affix.name) + '</b>：' + esc(sel.affix.desc) + '</div>' : '')
-      + '<div style="color:#94a3b8;font-size:12px;">' + esc((RACIAL_BIOMES[sel.biomeId] && RACIAL_BIOMES[sel.biomeId].desc) || '') + '</div>'
+      + '<div style="color:#94a3b8;font-size:12px;">' + esc((biome && biome.desc) || '') + '</div>'
       + '<div><b style="color:#e2e8f0;">👾 出沒種族怪物：</b><div class="mdPills" style="margin-top:4px;">' + mobPills + '</div></div>'
       + '<div><b style="color:#e2e8f0;">🎁 戰利品預覽：</b><ul class="mdDrops">' + (sel.dropPreview || []).map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul></div>'
       + (race ? '<div style="font-size:11.5px;color:#93c5fd;">🎯 克制建議：' + esc(race.weakness) + '</div>' : '');
@@ -12877,44 +13119,54 @@ function renderMissionBoard() {
     const canLaunch = isClientMissionHost();
     if (launchBtn) {
       launchBtn.disabled = !canLaunch;
-      launchBtn.textContent = canLaunch
-        ? ('🚀 帶此陣容出征：' + sel.title)
-        : '⏳ 等待房主發起出征';
+      launchBtn.textContent = canLaunch ? '⚔️ 立即出征' : '⏳ 等待房主發起出征';
     }
   }
+  setArchDrawerOpen(missionBoardState.drawerOpen);
 }
 
-setInterval(() => {
-  const cdEl = $('missionCountdown');
-  if (!cdEl || !missionBoardState.board) return;
-  const left = missionBoardState.board.expiresAt - Date.now();
-  if (left <= 0) {
-    missionBoardState.board = generateMissionBoard(Date.now());
-    if (lobbyOpen && lobbyTab === 'stages') {
-      renderMissionBoard();
-      if (ws && ws.readyState === 1) send({ type: 'get_mission_board' });
-    }
-  } else {
-    cdEl.textContent = formatCountdownMs(left);
-  }
-}, 1000);
 
 if ($('missionList')) {
   $('missionList').addEventListener('click', (e) => {
+    const endless = e.target.closest('[data-endless]');
+    if (endless) {
+      missionBoardState.drawerKind = 'endless';
+      missionBoardState.drawerOpen = true;
+      renderMissionBoard();
+      return;
+    }
     const card = e.target.closest('[data-mid]');
     if (!card) return;
     const mid = card.dataset.mid;
     missionBoardState.selectedMissionId = mid;
+    missionBoardState.drawerKind = 'mission';
+    missionBoardState.drawerOpen = true;
     renderMissionBoard();
     if (ws && ws.readyState === 1 && isClientMissionHost()) {
       send({ type: 'select_mission', missionId: mid });
     }
   });
 }
+if ($('missionBoardWrap')) {
+  $('missionBoardWrap').addEventListener('click', (e) => {
+    if (!missionBoardState.drawerOpen) return;
+    if (e.target.closest('.archIsland') || e.target.closest('.archipelago-drawer')) return;
+    setArchDrawerOpen(false);
+    renderMissionBoard();
+  });
+}
+if ($('archDrawerClose')) {
+  $('archDrawerClose').addEventListener('click', (e) => {
+    e.stopPropagation();
+    setArchDrawerOpen(false);
+    renderMissionBoard();
+  });
+}
 if ($('missionLaunchBtn')) {
   $('missionLaunchBtn').addEventListener('click', () => {
     const mid = missionBoardState.selectedMissionId;
     if (!mid || !ws || ws.readyState !== 1) return;
+    if (!isClientMissionHost()) return;
     send({ type: 'launch_mission', missionId: mid });
     closeLobbyToGame();
   });
@@ -12922,6 +13174,7 @@ if ($('missionLaunchBtn')) {
 if ($('missionEndlessBtn')) {
   $('missionEndlessBtn').addEventListener('click', () => {
     if (!ws || ws.readyState !== 1) return;
+    if (!isClientMissionHost()) return;
     send({ type: 'select_stage', stage: 'endless' });
     closeLobbyToGame();
   });

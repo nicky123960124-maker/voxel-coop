@@ -6383,3 +6383,262 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
     max-width: calc(100vw - 12px);
   }
 }
+
+
+/* ==================== 🏝️ 20261228l 2.5D 動態海圖群島 ＋ 右側滑出出征面板 ==================== */
+.lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) {
+  width: min(1320px, 97vw); height: min(94vh, 940px);
+}
+.lobbyBody:has(> .lobbyPane[data-pane="stages"]:not(.hidden)) {
+  flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+}
+.lobbyPane[data-pane="stages"]:not(.hidden) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.lobbyPane[data-pane="stages"] .missionBoardBar { flex: 0 0 auto; margin-bottom: 8px; padding: 8px 14px; }
+.lobbyPane[data-pane="stages"] .missionSyncHint { min-width: 0; }
+
+.archipelago-stage {
+  position: relative; display: block; flex: 1 1 auto; min-height: 300px;
+  border-radius: 16px; overflow: hidden; isolation: isolate;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  background:
+    radial-gradient(ellipse at 42% 48%, rgba(14, 74, 110, 0.55) 0%, rgba(8, 38, 66, 0.35) 38%, rgba(3, 12, 28, 0) 72%),
+    radial-gradient(ellipse at 88% 42%, rgba(76, 29, 149, 0.28) 0%, rgba(30, 16, 60, 0.12) 30%, rgba(0, 0, 0, 0) 55%),
+    linear-gradient(180deg, #071a30 0%, #051426 45%, #030b1a 100%);
+  box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(186, 230, 253, 0.08);
+}
+.archipelagoSeaDecor { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.archSeaWaves { position: absolute; inset: -40px; opacity: 0.55; }
+.archSeaWavesA {
+  background-image:
+    radial-gradient(ellipse 14px 2px at 20px 10px, rgba(125, 211, 252, 0.22) 0 60%, transparent 70%),
+    radial-gradient(ellipse 10px 1.6px at 70px 34px, rgba(186, 230, 253, 0.14) 0 60%, transparent 70%);
+  background-size: 110px 52px, 110px 52px;
+  animation: archWaveDrift 18s linear infinite;
+}
+.archSeaWavesB {
+  background-image: radial-gradient(ellipse 18px 2px at 40px 22px, rgba(56, 189, 248, 0.12) 0 60%, transparent 70%);
+  background-size: 160px 76px;
+  animation: archWaveDrift 28s linear infinite reverse;
+}
+@keyframes archWaveDrift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-110px, 26px, 0); } }
+.archSeaGrid {
+  position: absolute; inset: 0; opacity: 0.5;
+  background-image:
+    linear-gradient(rgba(148, 197, 230, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 197, 230, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+.archCompassRose {
+  position: absolute; left: 50%; top: 52%; width: min(46%, 380px); aspect-ratio: 1; transform: translate(-50%, -50%);
+  color: rgba(186, 230, 253, 0.07);
+}
+.archipelagoRoutes {
+  position: absolute; top: 0; bottom: 0; left: 0; right: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 1; transition: right 0.38s cubic-bezier(.2,.8,.2,1), width 0.38s cubic-bezier(.2,.8,.2,1);
+}
+.archRoute {
+  fill: none; stroke: rgba(186, 230, 253, 0.42); stroke-width: 2.2; stroke-dasharray: 3 9; stroke-linecap: round;
+  vector-effect: non-scaling-stroke; animation: archRouteFlow 2.4s linear infinite;
+}
+.archRoute.gold { stroke: rgba(251, 191, 36, 0.5); }
+@keyframes archRouteFlow { to { stroke-dashoffset: -24; } }
+
+.archipelagoIslands {
+  position: absolute; top: 0; bottom: 0; left: 0; right: 0; display: block; max-height: none; overflow: visible; padding: 0;
+  z-index: 2; transition: right 0.38s cubic-bezier(.2,.8,.2,1);
+}
+.archipelago-stage.drawer-open .archipelagoIslands,
+.archipelago-stage.drawer-open .archipelagoRoutes { right: min(384px, 42%); width: auto; }
+
+.archIsland {
+  position: absolute; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  width: clamp(128px, 15.5vw, 196px); padding: 0; margin: 0;
+  background: none; border: 0; color: #e2e8f0; cursor: pointer; font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.archIsland:focus-visible { outline: 2px solid rgba(125, 211, 252, 0.8); outline-offset: 4px; border-radius: 12px; }
+.archIslandBob {
+  position: relative; display: block; width: 100%;
+  animation: archBob 4.6s ease-in-out infinite;
+  transition: transform 0.22s ease, filter 0.22s ease;
+}
+@keyframes archBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+.archIslandCanvas {
+  display: block; width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges;
+  filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.45));
+  transition: filter 0.22s ease;
+}
+.archIsland:hover .archIslandBob, .archIsland:focus-visible .archIslandBob { transform: translateY(-9px) scale(1.04); }
+.archIsland:hover .archIslandCanvas { filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 14px var(--archGlow)); }
+
+.archIslandPill {
+  position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; line-height: 1.2;
+  margin-top: -6px; padding: 3px 10px 4px; border-radius: 10px; white-space: nowrap; max-width: 150%;
+  background: rgba(4, 12, 26, 0.82); border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.archPillName { font-size: 12px; font-weight: 800; color: #f1f5f9; }
+.archPillSub { font-size: 10.5px; color: #94a3b8; font-weight: 600; }
+.archIsland:hover .archIslandPill { border-color: rgba(186, 230, 253, 0.55); }
+.archIsland.selected .archIslandPill { border-color: #6ee7b7; box-shadow: 0 0 0 1px rgba(110, 231, 183, 0.45), 0 3px 12px rgba(0, 0, 0, 0.45); }
+.archIsland.selected .archIslandCanvas { filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 16px var(--archGlow)); }
+
+.archBeacon {
+  position: absolute; left: 50%; top: 62%; width: 78%; aspect-ratio: 2.4 / 1; transform: translate(-50%, -50%) scale(0.8);
+  border-radius: 50%; border: 2px solid rgba(110, 231, 183, 0.0); opacity: 0; pointer-events: none;
+  transition: opacity 0.2s;
+}
+.archIsland.selected .archBeacon {
+  opacity: 1; border-color: rgba(110, 231, 183, 0.85);
+  box-shadow: 0 0 18px rgba(52, 211, 153, 0.45), inset 0 0 14px rgba(52, 211, 153, 0.25);
+  animation: archBeaconPulse 1.8s ease-in-out infinite;
+}
+@keyframes archBeaconPulse { 0%, 100% { transform: translate(-50%, -50%) scale(0.96); } 50% { transform: translate(-50%, -50%) scale(1.08); } }
+
+/* 金色雙倍懸賞島 */
+.archIsland.golden .archIslandBob::before {
+  content: ''; position: absolute; left: 50%; top: 55%; width: 96%; aspect-ratio: 1.7 / 1; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none; z-index: -1;
+  background: radial-gradient(ellipse at center, rgba(251, 191, 36, 0.42) 0%, rgba(245, 158, 11, 0.18) 45%, rgba(245, 158, 11, 0) 72%);
+  animation: archGoldShimmer 2.6s ease-in-out infinite;
+}
+@keyframes archGoldShimmer { 0%, 100% { opacity: 0.65; transform: translate(-50%, -50%) scale(0.96); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } }
+.archIsland.golden .archIslandPill { border-color: rgba(251, 191, 36, 0.6); background: rgba(40, 24, 4, 0.84); }
+.archIsland.golden .archPillName { color: #fde68a; }
+.archGoldTag {
+  position: absolute; top: -14px; left: 50%; transform: translateX(-50%); z-index: 4; white-space: nowrap;
+  font-size: 11px; font-weight: 800; color: #422006; padding: 2px 9px; border-radius: 999px;
+  background: linear-gradient(135deg, #fde68a, #f59e0b); border: 1px solid #fef3c7;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.55);
+  animation: archGoldTagFloat 2.2s ease-in-out infinite;
+}
+@keyframes archGoldTagFloat { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -4px); } }
+
+/* 無盡深淵島 */
+.archEndless .archVortex {
+  position: absolute; left: 50%; top: 40%; width: 118%; aspect-ratio: 1.9 / 1; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none; z-index: 0;
+  background: conic-gradient(from 0deg, rgba(139, 92, 246, 0) 0%, rgba(167, 139, 250, 0.42) 18%, rgba(139, 92, 246, 0) 38%, rgba(192, 132, 252, 0.36) 60%, rgba(139, 92, 246, 0) 80%, rgba(167, 139, 250, 0.3) 100%);
+  -webkit-mask: radial-gradient(ellipse at center, transparent 42%, #000 52%, #000 72%, transparent 82%);
+  mask: radial-gradient(ellipse at center, transparent 42%, #000 52%, #000 72%, transparent 82%);
+  animation: archVortexSpin 9s linear infinite;
+}
+@keyframes archVortexSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+.archEndlessPill { border-color: rgba(167, 139, 250, 0.5); background: rgba(20, 10, 40, 0.86); }
+.archEndlessPill .archPillName { color: #e9d5ff; }
+.archIsland.archEndless.selected .archIslandPill { border-color: #c4b5fd; box-shadow: 0 0 0 1px rgba(196, 181, 253, 0.5), 0 3px 12px rgba(0, 0, 0, 0.45); }
+.archIsland.archEndless.selected .archBeacon { border-color: rgba(196, 181, 253, 0.9); box-shadow: 0 0 18px rgba(167, 139, 250, 0.5), inset 0 0 14px rgba(167, 139, 250, 0.25); }
+
+.archipelagoHint {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  font-size: 12px; font-weight: 700; color: #bae6fd; padding: 5px 14px; border-radius: 999px; white-space: nowrap;
+  background: rgba(4, 12, 26, 0.7); border: 1px solid rgba(125, 211, 252, 0.25);
+  transition: opacity 0.25s;
+}
+.archipelagoHint.hidden { opacity: 0; }
+
+/* 右側滑出面板 */
+.archipelago-drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(384px, 42%); z-index: 5;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 0;
+  background: linear-gradient(180deg, rgba(10, 18, 34, 0.97), rgba(6, 12, 24, 0.98));
+  border: 0; border-left: 1px solid rgba(125, 211, 252, 0.28);
+  box-shadow: -18px 0 40px rgba(0, 0, 0, 0.5);
+  transform: translateX(104%); visibility: hidden;
+  transition: transform 0.38s cubic-bezier(.2,.8,.2,1), visibility 0s linear 0.38s;
+}
+.archipelago-drawer.open { transform: translateX(0); visibility: visible; transition: transform 0.38s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+.archipelago-drawer.endless { border-left-color: rgba(167, 139, 250, 0.4); }
+.archDrawerHead { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.archDrawerKind { font-size: 12.5px; font-weight: 800; color: #bae6fd; letter-spacing: 0.5px; }
+.archipelago-drawer.endless .archDrawerKind { color: #ddd6fe; }
+.archDrawerClose {
+  width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 800;
+  color: #cbd5e1; background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.archDrawerClose:hover { color: #fff; border-color: rgba(248, 113, 113, 0.6); }
+.archDrawerScroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.archDrawerFoot { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.archipelago-drawer .missionPreviewBox.hidden, .archDrawerFoot .hidden { display: none; }
+.archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas {
+  width: 100%; max-width: 340px; height: auto; max-height: 210px; object-fit: contain;
+  image-rendering: pixelated; image-rendering: crisp-edges; border-radius: 8px; display: block;
+}
+.archipelago-drawer #endlessPreviewCanvas { border: 1px solid rgba(167, 139, 250, 0.3); }
+.archDrawerTitle { font-size: 16px; font-weight: 800; color: #f8fafc; }
+.archDrawerTitle.golden { color: #fde68a; }
+.archDrawerTitle.endless { color: #e9d5ff; }
+.archBadgeRow { display: flex; flex-wrap: wrap; gap: 5px; }
+.archBadge {
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  background: rgba(30, 41, 59, 0.9); border: 1px solid rgba(148, 163, 184, 0.26); color: #dbeafe;
+}
+.archBadge.gold { background: rgba(245, 158, 11, 0.22); border-color: rgba(251, 191, 36, 0.55); color: #fde047; }
+.archBadge.void { background: rgba(76, 29, 149, 0.35); border-color: rgba(167, 139, 250, 0.5); color: #e9d5ff; }
+.archEndlessSeedBox {
+  padding: 8px 10px; border-radius: 10px; background: rgba(76, 29, 149, 0.18);
+  border: 1px solid rgba(167, 139, 250, 0.32); font-size: 12px; color: #cbd5e1;
+}
+.archSeedRow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.archSeed {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; padding: 6px 4px; border-radius: 8px;
+  background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(167, 139, 250, 0.25); font-size: 12px; color: #f1f5f9;
+}
+.archSeed small { font-size: 10px; color: #a5b4fc; line-height: 1.25; }
+.missionEndlessLaunch {
+  width: 100%; padding: 11px 14px; border-radius: 10px; font-size: 14px; font-weight: 800; cursor: pointer;
+  color: #ede9fe; background: linear-gradient(135deg, #5b21b6, #7c3aed); border: 1px solid rgba(196, 181, 253, 0.5);
+}
+.missionEndlessLaunch:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* 矮螢幕（1280×600）壓縮 */
+@media (max-height: 720px) {
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) { padding: 10px 14px 10px; height: 96vh; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyTabs { margin: 8px 0 6px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyTab { padding: 6px 8px; font-size: 13px; }
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyTitle h1 { font-size: 20px; }
+  .lobbyPane[data-pane="stages"] .missionBoardBar { padding: 5px 12px; margin-bottom: 6px; }
+  .archIsland { width: clamp(104px, 12.5vw, 150px); }
+  .archPillName { font-size: 11px; }
+  .archPillSub { font-size: 9.5px; }
+  .archIslandPill { padding: 2px 8px 3px; }
+  .archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas { max-height: 140px; }
+  .archipelagoHint { bottom: 6px; font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .archSeaWaves, .archRoute, .archIslandBob, .archEndless .archVortex, .archGoldTag, .archIsland.golden .archIslandBob::before { animation: none; }
+}
+
+/* 20261228l 右側面板：預覽縮小，讓掉落／難度說明不必捲動就能看到 */
+.archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas { max-height: 176px; max-width: 270px; }
+.archipelago-drawer .missionPreviewLegend { font-size: 10.5px; gap: 10px; }
+@media (max-height: 720px) {
+  .archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas { max-height: 104px; max-width: 170px; }
+  .archipelago-drawer { gap: 6px; padding: 8px 10px 8px; }
+  .archipelago-drawer .missionPreviewBox { padding: 6px; gap: 4px; }
+}
+@media (max-height: 720px) {
+  .archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas { max-height: 78px; max-width: 128px; }
+  .archipelago-drawer .missionPreviewLegend { display: none; }
+  .archipelago-drawer .missionDetailInfo { gap: 4px; font-size: 12px; }
+}
+@media (max-height: 720px) {
+  .archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas { max-height: 64px; max-width: 104px; }
+}
+@media (max-height: 720px) {
+  .archipelago-drawer .archDrawerScroll { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 8px; align-items: start; }
+  .archipelago-drawer .missionPreviewBox { grid-column: 1; padding: 5px; position: sticky; top: 0; }
+  .archipelago-drawer #missionDetailInfo { grid-column: 2; }
+  .archipelago-drawer #missionPreviewCanvas, .archipelago-drawer #endlessPreviewCanvas { max-height: 100px; max-width: 136px; }
+  .archipelago-drawer .missionPreviewHead { font-size: 10.5px; line-height: 1.3; }
+  .archipelago-drawer .archDrawerTitle { font-size: 14px; }
+}
+@media (max-height: 720px) {
+  .archipelago-drawer #missionDetailInfo { display: contents; }
+  .archipelago-drawer #missionDetailInfo > * { grid-column: 2; min-width: 0; }
+  .archipelago-drawer #missionDetailInfo > .archDrawerTitle { grid-column: 1 / -1; grid-row: 1; }
+  .archipelago-drawer .missionPreviewBox { grid-row: 2; }
+  .archipelago-drawer #missionDetailInfo > :nth-child(2) { grid-row: 2; }
+}

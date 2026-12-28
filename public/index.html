@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228k" />
-<link rel="stylesheet" href="/codex.css?v=20261228k" />
+<link rel="stylesheet" href="/style.css?v=20261228l" />
+<link rel="stylesheet" href="/codex.css?v=20261228l" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228k", "/audio.js": "/audio.js?v=20261228k", "/icons.js": "/icons.js?v=20261228k", "/avatar-models.js": "/avatar-models.js?v=20261228k", "/player-outfits.js": "/player-outfits.js?v=20261228k", "/shop-3d.js": "/shop-3d.js?v=20261228k", "/shared/progression.js": "/shared/progression.js?v=20261228k", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228k", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228k", "/profile-ui.js": "/profile-ui.js?v=20261228k", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228k", "/stage-intro.js": "/stage-intro.js?v=20261228k", "/soldier-models.js": "/soldier-models.js?v=20261228k", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228k", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228k", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228k", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228k", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228k", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228k", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228k", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228k" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228l", "/audio.js": "/audio.js?v=20261228l", "/icons.js": "/icons.js?v=20261228l", "/avatar-models.js": "/avatar-models.js?v=20261228l", "/player-outfits.js": "/player-outfits.js?v=20261228l", "/shop-3d.js": "/shop-3d.js?v=20261228l", "/shared/progression.js": "/shared/progression.js?v=20261228l", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228l", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228l", "/profile-ui.js": "/profile-ui.js?v=20261228l", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228l", "/stage-intro.js": "/stage-intro.js?v=20261228l", "/soldier-models.js": "/soldier-models.js?v=20261228l", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228l", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228l", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228l", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228l", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228l", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228l", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228l", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228l" } }
 </script>
 </head>
 <body>
@@ -382,28 +382,66 @@
       </div>
       <div class="lobbyPane hidden" data-pane="stages">
         <div class="missionBoardBar">
-          <div class="missionBoardTitle">🗺️ 限時關卡任務板 <span class="missionBoardSub">每 25 分鐘全服同步輪換・5 大種族生態圖 ＋ 1 金色雙倍懸賞</span></div>
+          <div class="missionBoardTitle">🗺️ 群島出征海圖 <span class="missionBoardSub">限時關卡任務板・每 25 分鐘全服同步輪換・5 大種族生態島 ＋ 1 金色雙倍懸賞 ＋ ♾️ 無盡深淵島</span></div>
           <div class="missionBoardMeta">
             <span class="missionTimerPill">⏱️ 距離刷新 <b id="missionCountdown">--:--</b></span>
-            <button type="button" id="missionEndlessBtn" class="missionEndlessBtn">♾️ 進入無盡模式</button>
+            <span id="missionRoomSyncHint" class="missionSyncHint"></span>
           </div>
         </div>
-        <div id="missionBoardWrap" class="missionBoardWrap">
-          <div id="missionList" class="missionList"></div>
-          <div id="missionDetailPanel" class="missionDetailPanel">
-            <div class="missionPreviewBox">
-              <div class="missionPreviewHead">
-                <span id="missionPreviewLabel">🗺️ 俯視小地圖預覽</span>
-                <span id="missionRoomSyncHint" class="missionSyncHint"></span>
-              </div>
-              <canvas id="missionPreviewCanvas" width="320" height="220"></canvas>
-              <div class="missionPreviewLegend">
-                <span>🌳 世界樹</span><span>💎 怪物塔</span><span>🛤️ 行軍路線</span>
-              </div>
-            </div>
-            <div id="missionDetailInfo" class="missionDetailInfo"></div>
-            <button type="button" id="missionLaunchBtn" class="missionLaunchBtn">🚀 帶此陣容出征</button>
+        <div id="missionBoardWrap" class="missionBoardWrap archipelago-stage">
+          <div class="archipelagoSeaDecor" aria-hidden="true">
+            <div class="archSeaWaves archSeaWavesA"></div>
+            <div class="archSeaWaves archSeaWavesB"></div>
+            <div class="archSeaGrid"></div>
+            <svg class="archCompassRose" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="86" fill="none" stroke="currentColor" stroke-width="1.2"/>
+              <circle cx="100" cy="100" r="70" fill="none" stroke="currentColor" stroke-width="0.8" stroke-dasharray="2 4"/>
+              <circle cx="100" cy="100" r="30" fill="none" stroke="currentColor" stroke-width="0.8"/>
+              <polygon points="100,8 108,100 100,112 92,100" fill="currentColor"/>
+              <polygon points="100,192 108,100 100,88 92,100" fill="currentColor" opacity="0.55"/>
+              <polygon points="8,100 100,92 112,100 100,108" fill="currentColor" opacity="0.55"/>
+              <polygon points="192,100 100,92 88,100 100,108" fill="currentColor" opacity="0.55"/>
+              <polygon points="40,40 96,96 100,100 92,104" fill="currentColor" opacity="0.35"/>
+              <polygon points="160,40 104,96 100,100 108,96" fill="currentColor" opacity="0.35"/>
+              <polygon points="40,160 96,104 100,100 96,96" fill="currentColor" opacity="0.35"/>
+              <polygon points="160,160 104,104 100,100 104,96" fill="currentColor" opacity="0.35"/>
+              <text x="100" y="6" text-anchor="middle" font-size="12" fill="currentColor">N</text>
+            </svg>
           </div>
+          <svg id="archipelagoRoutes" class="archipelagoRoutes" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div id="missionList" class="missionList archipelagoIslands"></div>
+          <div class="archipelagoHint" id="archipelagoHint">🧭 點選任一座海島查看地形與出征</div>
+          <aside id="missionDetailPanel" class="missionDetailPanel archipelago-drawer" aria-hidden="true">
+            <div class="archDrawerHead">
+              <span id="archDrawerKind" class="archDrawerKind">🏝️ 海島出征簡報</span>
+              <button type="button" id="archDrawerClose" class="archDrawerClose" title="收合面板">✕</button>
+            </div>
+            <div class="archDrawerScroll">
+              <div class="missionPreviewBox" id="missionPreviewBox">
+                <div class="missionPreviewHead">
+                  <span id="missionPreviewLabel">🗺️ 2.5D 海島地形預覽</span>
+                </div>
+                <canvas id="missionPreviewCanvas" width="320" height="220"></canvas>
+                <div class="missionPreviewLegend">
+                  <span>🌳 世界樹</span><span>💎 怪物塔</span><span>🛤️ 行軍路線</span>
+                </div>
+              </div>
+              <div class="missionPreviewBox hidden" id="endlessPreviewBox">
+                <div class="missionPreviewHead">
+                  <span>🕳️ 無盡深淵・黑曜島</span>
+                </div>
+                <canvas id="endlessPreviewCanvas" width="320" height="220"></canvas>
+                <div class="missionPreviewLegend">
+                  <span>🌳 世界樹</span><span>🌀 深淵漩渦</span><span>♾️ 無限波次</span>
+                </div>
+              </div>
+              <div id="missionDetailInfo" class="missionDetailInfo"></div>
+            </div>
+            <div class="archDrawerFoot">
+              <button type="button" id="missionLaunchBtn" class="missionLaunchBtn">⚔️ 立即出征</button>
+              <button type="button" id="missionEndlessBtn" class="missionEndlessBtn missionEndlessLaunch hidden">♾️ 進入無盡模式</button>
+            </div>
+          </aside>
         </div>
         <div id="stageGrid" class="stageMap hidden"></div>
       </div>
@@ -763,12 +801,12 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228k"></script>
-<script type="module" src="/mount-models.js?v=20261228k"></script>
-<script type="module" src="/crop-models.js?v=20261228k"></script>
-<script src="/sfx-synth.js?v=20261228k"></script>
-<script type="module" src="/game.js?v=20261228k"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261228k"></script>
-<script type="module" src="/codex.js?v=20261228k"></script>
+<script type="module" src="/tower-branch-models.js?v=20261228l"></script>
+<script type="module" src="/mount-models.js?v=20261228l"></script>
+<script type="module" src="/crop-models.js?v=20261228l"></script>
+<script src="/sfx-synth.js?v=20261228l"></script>
+<script type="module" src="/game.js?v=20261228l"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261228l"></script>
+<script type="module" src="/codex.js?v=20261228l"></script>
 </body>
 </html>

@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228t" />
-<link rel="stylesheet" href="/codex.css?v=20261228t" />
+<link rel="stylesheet" href="/style.css?v=20261228u" />
+<link rel="stylesheet" href="/codex.css?v=20261228u" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228t", "/audio.js": "/audio.js?v=20261228t", "/icons.js": "/icons.js?v=20261228t", "/avatar-models.js": "/avatar-models.js?v=20261228t", "/player-outfits.js": "/player-outfits.js?v=20261228t", "/shop-3d.js": "/shop-3d.js?v=20261228t", "/shared/progression.js": "/shared/progression.js?v=20261228t", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228t", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228t", "/profile-ui.js": "/profile-ui.js?v=20261228t", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228t", "/stage-intro.js": "/stage-intro.js?v=20261228t", "/soldier-models.js": "/soldier-models.js?v=20261228t", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228t", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228t", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228t", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228t", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228t", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228t", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228t", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228t" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228u", "/audio.js": "/audio.js?v=20261228u", "/icons.js": "/icons.js?v=20261228u", "/avatar-models.js": "/avatar-models.js?v=20261228u", "/player-outfits.js": "/player-outfits.js?v=20261228u", "/shop-3d.js": "/shop-3d.js?v=20261228u", "/shared/progression.js": "/shared/progression.js?v=20261228u", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228u", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228u", "/profile-ui.js": "/profile-ui.js?v=20261228u", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228u", "/stage-intro.js": "/stage-intro.js?v=20261228u", "/soldier-models.js": "/soldier-models.js?v=20261228u", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228u", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228u", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228u", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228u", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228u", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228u", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228u", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228u" } }
 </script>
 </head>
 <body>
@@ -224,7 +224,7 @@
 <div id="autoClaimBar" class="hidden" aria-live="polite"><div class="acText" id="autoClaimText"></div><div class="acTrack"><div class="acFill" id="autoClaimFill"></div></div></div>
 <div id="autoClaimToast" class="hidden" role="status"></div>
 <div id="seedPanel" class="hidden"><div class="seedCard"><button type="button" class="seedClose" id="seedClose">✕</button><h2>🌱 選擇難度種子</h2><p class="seedSub">種下後本場難度即鎖定，作物會隨波次一起長大，過關後回到這裡親手收成！</p><div id="seedList" class="seedList"></div></div></div>
-<div id="harvestModal" class="hidden"><div class="harvestCard"><div class="hvRibbons"></div><h2 id="hvTitle">🌾 豐收大慶典！</h2><div id="hvSeed" class="hvSeed"></div><div class="hvDia" id="hvDia">+0 💎</div><div class="hvGearTitle">🎁 大樹收成的防禦塔裝備</div><div id="hvGears" class="hvGears"></div><div id="hvExtra" class="hvExtra"></div><div class="hvBtns"><button id="hvContinueBtn" type="button" class="hidden">⚔️ 繼續戰鬥</button><button id="hvReturnBtn" type="button">🏠 同意返回主城</button></div><p id="hvWait" class="small"></p></div></div>
+<div id="harvestModal" class="hidden"><div class="harvestCard"><div class="hvRibbons"></div><h2 id="hvTitle">🌾 豐收大慶典！</h2><div id="hvSeed" class="hvSeed"></div><div class="hvDia" id="hvDia">+0 💎</div><div class="hvGearTitle">🎁 本局獲得的獎勵</div><div id="hvGears" class="hvGears"></div><div id="hvExtra" class="hvExtra"></div><div class="hvBtns"><button id="hvContinueBtn" type="button" class="hidden">⚔️ 繼續戰鬥</button><button id="hvReturnBtn" type="button">🏠 同意返回主城</button></div><p id="hvWait" class="small"></p></div></div>
 <div id="stageResult" class="hidden"><div class="stageResultCard"><h2 id="srTitle"></h2><div id="srBody"></div><div class="srBtns"><button id="srReturnBtn" type="button" class="lobbyEnter">🏠 返回主城安全島</button></div><p id="srAuto" class="small"></p></div></div>
 <div id="hubHint" class="hidden"></div>
 <div id="frostTint" class="hidden"><span>❄️ 寒霜光環：移動速度 -25%</span></div>
@@ -801,12 +801,12 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228t"></script>
-<script type="module" src="/mount-models.js?v=20261228t"></script>
-<script type="module" src="/crop-models.js?v=20261228t"></script>
-<script src="/sfx-synth.js?v=20261228t"></script>
-<script type="module" src="/game.js?v=20261228t"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261228t"></script>
-<script type="module" src="/codex.js?v=20261228t"></script>
+<script type="module" src="/tower-branch-models.js?v=20261228u"></script>
+<script type="module" src="/mount-models.js?v=20261228u"></script>
+<script type="module" src="/crop-models.js?v=20261228u"></script>
+<script src="/sfx-synth.js?v=20261228u"></script>
+<script type="module" src="/game.js?v=20261228u"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261228u"></script>
+<script type="module" src="/codex.js?v=20261228u"></script>
 </body>
 </html>

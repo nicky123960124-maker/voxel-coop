@@ -4252,7 +4252,11 @@ function updateIslandPathLines(dt, t) {
   islandPathOpacity += (target - islandPathOpacity) * Math.min(1, dt * 6);
   for (const m of islandPathLineMats) { m.uniforms.uTime.value = t; m.uniforms.uOpacity.value = islandPathOpacity; }
   for (const m of islandPathArrowMats) m.opacity = Math.min(1, islandPathOpacity * 1.05);
+  // 🔮 20261228u 沿路徑奔跑的發光圓球只在開戰前的備戰預覽顯示；開戰（水晶啟動）後、結算／結束時一律隱藏
+  const pathDotsPreview = gs.crystalState !== 'active' && !gs.over && hub.phase !== 'harvest' && hub.phase !== 'victory' && hub.phase !== 'gameover';
   for (const d of islandPathDots) {
+    if (d.mesh.visible !== pathDotsPreview) d.mesh.visible = pathDotsPreview;
+    if (!pathDotsPreview) continue;
     const f = ((t * 0.16 + d.off) % 1) * d.total;
     let i = 1;
     while (i < d.cum.length - 1 && d.cum[i] < f) i++;
@@ -7541,8 +7545,9 @@ function handle(m) {
         setBuildMode(false); clearHeldButtons(); keysClear();
         if (inspectTowerId) closeTowerInspector();
         burst(CORE_POS.x, FLOOR_Y + 3, CORE_POS.z, 0xfde047, 16, 6);
-        showMsg('🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！');
+        showMsg('🎉 過關勝利！結算獎勵已直接入帳，獎勵介面即將跳出');
         updateHarvestBanner();
+        flushPendingSettledHarvest();
         break;
       }
       audio.setMode('peace'); audio.setBossBgm(null); audio.playSfx('victory');
@@ -7561,7 +7566,9 @@ function handle(m) {
       clearRandomEventUi();
       closeSeedPanel();
       // 🌳 20261228a 10 秒自動回大廳時，還沒領完／關掉的大樹獎勵畫面要留著，直到玩家自己領取或關閉
-      if (treeRewardUiOpen() || treeRewardPendingShow) { treeRewardLobbyHold = true; treeRewardShowPendingIfAny(); }
+      // 🎁 20261228u 玩家已在結算獎勵介面看完並按「返回主城」：回到主城時直接關閉獎勵介面，不必再按一次
+      if (harvestReturnClicked) { harvestReturnClicked = false; treeRewardDismissed = true; hideHarvestModal(); }
+      else if (treeRewardUiOpen() || treeRewardPendingShow) { treeRewardLobbyHold = true; treeRewardShowPendingIfAny(); }
       else hideHarvestModal();
       cropState.seedId = null; cropState.cropStage = 0; cropModelKey = ''; syncCropVisual(); updateHarvestBanner();
       myTowerStats = {}; _lastTowerDmgHtml = ''; if (dmgMode === 'towers') renderTowerDmgList(); clearLootViews(); bossState.clear(); updateBossHud(); applyTowerFx([]); newestBossId = 0; audio.setBossBgm(null); setFrostChill(false);
@@ -7785,8 +7792,9 @@ function handle(m) {
       hub.result = m.result || { kind: 'defeat', stage: hub.stage, stageName: hub.stage && STAGES[hub.stage] ? STAGES[hub.stage].name : '', wave: m.endlessWave || 0 };
       if (m.phase === 'harvest') {
         gs.over = false; hub.phase = 'harvest';
-        showMsg('🌿 無盡挑戰結束！大樹獎勵結算畫面已自動跳出');
+        showMsg('🎁 挑戰結束！結算獎勵已直接入帳');
         updateHarvestBanner();
+        flushPendingSettledHarvest();
         break;
       }
       hub.phase = 'gameover'; hub.resultLeft = m.resultLeft || 8; hub.resultSeen = performance.now();
@@ -14452,7 +14460,7 @@ function cropLabelText() {
   if (!cropState.seedId) return '🌱 按 [E] 種下難度種子';
   const c = cropState.info || {};
   const nm = (c.seedIcon || '') + ' ' + (c.seedName || '');
-  if (hub.phase === 'harvest') return cropClaimedByMe() ? '✅ 已收成 · ' + nm : '🎉 按 [E] 收成豐收獎勵';
+  if (hub.phase === 'harvest') return '🎁 結算獎勵已發放 · ' + nm;
   if (hub.stage === 'endless' && cropState.beanMilestone >= 5 && !cropClaimedByMe()) return '🌿 按 [E] 領取第 ' + cropState.beanMilestone + ' 波階段豐收';
   return nm + ' · 成長 ' + cropState.cropStage + '/4';
 }
@@ -14508,8 +14516,7 @@ function updateCropPrompt() {
   let txt = '';
   if (cropRoot && cropRoot.visible && me.id && nearCropClient() && !seedPanelOpen && $('harvestModal').classList.contains('hidden')) {
     if (!cropState.seedId && hub.phase === 'combat') txt = '🌱 按 [E] 種下難度種子';
-    else if (cropState.seedId && hub.phase === 'harvest' && !cropClaimedByMe()) txt = cropState.endlessEnded ? '🌿 按 [E] 收成無盡魔豆樹獎勵' : '🎉 按 [E] 收成你的豐收獎勵！';
-    else if (cropState.seedId && hub.phase === 'harvest' && cropClaimedByMe()) txt = '🏠 按 [E] 重新打開豐收結算視窗，按同意返回主城';
+    // 🎁 20261228u 已刪除按 [E] 採收：結束時直接跳出結算獎勵介面，不再顯示採收提示
     // 🌳 20261228a 戰鬥進行中不顯示大樹／魔豆樹領獎提示
   }
   if (!txt && hub.phase === 'combat' && me.id && !(stageIntro && stageIntro.isActive())) {
@@ -14532,16 +14539,15 @@ function updateHarvestBanner() {
   let clickable = false;
   if (hub.phase === 'harvest' && cropState.seedId) {
     const v = harvestVoteSummary();
-    const tree = cropState.endlessEnded ? '魔豆樹' : '大樹';
-    if (cropClaimedByMe()) {
+    // 🎁 20261228u 結束時伺服器已直接結算並跳出獎勵介面；橫幅只在玩家關掉介面後提示可重新打開，不再出現按 [E] 採收字樣
+    const modalOpen = !$('harvestModal').classList.contains('hidden');
+    if (!modalOpen) {
+      const v = harvestVoteSummary();
       if (v.total > 1) txt = v.mine
-        ? '🌾 ' + v.n + '/' + v.total + ' 位玩家已同意返回主城，等待其他玩家…'
-        : '🌾 已收成豐收獎勵！' + (v.n > 0 ? v.n + '/' + v.total + ' 位玩家已同意返回主城，' : '') + '請打開結算視窗按「同意返回主城」（點這裡或靠近' + tree + '按 [E]）';
-      else txt = '🌾 已收成豐收獎勵！點這裡或靠近' + tree + '按 [E] 打開結算視窗返回主城';
+        ? '🏠 ' + v.n + '/' + v.total + ' 位玩家已同意返回主城，等待其他玩家…（點這裡重新打開結算獎勵）'
+        : '🎁 結算獎勵已發放！點這裡重新打開結算獎勵介面，按「返回主城」' + (v.n > 0 ? '（' + v.n + '/' + v.total + ' 已同意）' : '');
+      else txt = '🎁 結算獎勵已發放！點這裡重新打開結算獎勵介面，按「返回主城」';
       clickable = true;
-    } else {
-      txt = cropState.endlessEnded ? '🌿 無盡挑戰結束！去中央魔豆樹按 [E] 收成你的獎勵！' : '🎉 過關大豐收！快去中央土坑按 [E] 收成你的專屬獎勵！';
-      if (v.total > 1 && v.n > 0) txt += '　🌾 ' + v.n + '/' + v.total + ' 位玩家已同意返回主城，領完' + tree + '獎勵後請按同意';
     }
   }
   if (el.textContent !== txt) el.textContent = txt;
@@ -14702,9 +14708,19 @@ let hvCountAnim = 0;
 function showHarvestModal(m) {
   const el = $('harvestModal');
   const seed = m.seed || {};
-  $('hvTitle').textContent = m.kind === 'stage' ? '🌾 豐收大慶典！' : '🌿 魔豆樹階段豐收！';
+  $('hvTitle').textContent = m.kind === 'stage' ? (m.settleReason === 'defeat' || (hub.result && hub.result.kind === 'defeat') ? '🌳 本局結算獎勵' : '🏆 過關結算獎勵！') : '🌌 無盡結算獎勵！';
   let sub = (seed.icon || '') + ' ' + (seed.name || '') + (seed.diff ? '（' + seed.diff + '）' : '') + ' · ' + (m.icon || '') + ' ' + (m.stageName || '');
   if (m.milestones && m.milestones.length) sub += ' · 第 ' + m.milestones.join('、') + ' 波里程碑';
+  // 🎁 20261228u 結算獎勵介面加上本局戰績
+  {
+    const res = hub.result || {};
+    const wv = m.wave || res.wave || gs.endlessWave || 0;
+    const outcome = res.kind === 'defeat' ? (m.kind === 'stage' ? '挑戰失敗' : '無盡結束') : (m.kind === 'stage' ? '過關勝利' : '挑戰結束');
+    const stats = ['本局戰績：' + outcome];
+    if (wv) stats.push((m.kind === 'stage' ? '完成波次 ' : '撐過 ') + wv + ' 波');
+    if (typeof gs.coreHp === 'number' && m.kind === 'stage') stats.push('核心 HP ' + Math.max(0, Math.round(gs.coreHp)) + '/' + Math.round(gs.maxCoreHp || 0));
+    sub += ' · ' + stats.join(' · ');
+  }
   $('hvSeed').textContent = sub;
   const rewardCards = [];
   let idxCard = 0;
@@ -14742,6 +14758,7 @@ function showHarvestModal(m) {
   step();
   $('hvContinueBtn').classList.toggle('hidden', !(m.kind === 'endless' && hub.phase === 'combat'));
   updateHarvestVoteUi();
+  updateHarvestBanner();
 }
 function updateHarvestVoteUi() {
   const btn = $('hvReturnBtn'), wait = $('hvWait');
@@ -14749,13 +14766,13 @@ function updateHarvestVoteUi() {
   const endlessMid = hub.phase !== 'harvest';
   btn.classList.remove('hidden');
   if (hub.phase === 'hub' || treeRewardLobbyHold) { btn.textContent = '✅ 收下獎勵並關閉'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
-  if (endlessMid) { btn.textContent = '🏠 返回主城安全島'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
+  if (endlessMid) { btn.textContent = '🏠 返回主城'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
   const v = harvestVoteSummary();
   const total = Math.max(1, v.total || 1);
   btn.classList.toggle('hvAgreed', v.mine && total > 1);
-  if (total <= 1) { btn.textContent = '🏠 返回主城安全島'; wait.textContent = ''; return; }
+  if (total <= 1) { btn.textContent = '🏠 返回主城'; wait.textContent = ''; return; }
   if (v.mine) btn.textContent = '✅ 已同意返回主城（' + v.n + ' / ' + total + '），等待其他玩家…';
-  else btn.textContent = '🏠 同意返回主城（' + v.n + ' / ' + total + '）';
+  else btn.textContent = '🏠 返回主城（同意 ' + v.n + ' / ' + total + '）';
   const agreed = (cropState.returnVoteNames || []).map((n) => '✅ ' + n);
   const waiting = (cropState.returnWaiting || []).map((w) => (w.claimed ? '⏳ ' : '🎁 未領獎 ') + w.name);
   let t = '';
@@ -14765,7 +14782,10 @@ function updateHarvestVoteUi() {
   else t += (t ? '\n' : '') + '所有人都按「同意返回主城」後，才會一起返回主城初始點';
   wait.textContent = t;
 }
-function hideHarvestModal() { $('harvestModal').classList.add('hidden'); treeRewardLobbyHold = false; treeRewardPendingShow = null; }
+function flushPendingSettledHarvest() { if (!pendingSettledHarvest) return; const pm = pendingSettledHarvest; pendingSettledHarvest = null; if (hub.phase === 'harvest') handleCropMessages({ ...pm, settled: false }); }
+function hideHarvestModal() { $('harvestModal').classList.add('hidden'); treeRewardLobbyHold = false; treeRewardPendingShow = null; updateHarvestBanner(); }
+let harvestReturnClicked = false; // 🎁 20261228u
+let pendingSettledHarvest = null; // 🎁 20261228u
 let treeRewardLobbyHold = false;     // 回到大廳後仍保留大樹獎勵畫面
 let treeRewardPendingShow = null;    // 自動領取但玩家還沒看到的獎勵內容
 let treeRewardAutoReqPhase = '';     // 本次結算是否已自動請求彈出
@@ -14792,10 +14812,11 @@ setInterval(treeRewardAutoPopupCheck, 300);
 $('hvReturnBtn').addEventListener('click', () => {
   // 已回到大廳：按鈕只負責關閉獎勵畫面
   if (hub.phase === 'hub' || treeRewardLobbyHold) { treeRewardDismissed = true; hideHarvestModal(); return; }
+  harvestReturnClicked = true;
   send({ type: 'return_hub' });
 });
 if ($('harvestBanner')) $('harvestBanner').addEventListener('click', () => {
-  if (hub.phase !== 'harvest' || !cropClaimedByMe()) return;
+  if (hub.phase !== 'harvest') return;
   send({ type: 'harvest_reopen' });
 });
 $('hvContinueBtn').addEventListener('click', () => hideHarvestModal());
@@ -14830,6 +14851,7 @@ function handleCropMessages(m) {
     case 'harvest_result': {
       applyCropInfo(m);
       autoTreePendingAt = 0;
+      if (hub.phase === 'combat' && m.settled) { pendingSettledHarvest = m; return true; } // 🎁 結算明細若比階段切換早到，先暫存
       if (hub.phase === 'combat') return true; // 🌳 戰鬥中不跳出大樹獎勵
       treeRewardPendingShow = null;
       const gearList = (m.gears || []).map((x) => x && (x.gear || x)).filter(Boolean);
@@ -14879,7 +14901,7 @@ const autoClaim = { deadline: 0, offset: 0, total: 10000, lastSec: -1 };
 function updateAutoClaimBar() {
   const el = $('autoClaimBar');
   if (!el) return;
-  const active = hub.phase === 'harvest' && autoClaim.deadline > 0;
+  const active = false; // 🎁 20261228u 已取消 10 秒自動領取／自動回城倒數，改由玩家在結算獎勵介面按「返回主城」
   if (!active) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); autoClaim.lastSec = -1; return; }
   const leftMs = Math.max(0, autoClaim.deadline - (Date.now() + autoClaim.offset));
   const sec = Math.ceil(leftMs / 1000);
@@ -15788,8 +15810,8 @@ function tileTipInfo(hit) {
   if (!inStage) return null;
   // 中央沃土／發芽種子地塊
   if (cropRoot && cropRoot.visible && Math.hypot(hit.x - CORE_POS.x, hit.z - CORE_POS.z) <= 2.1) {
-    let d = '開戰前靠近按 [E] 種下難度種子；作物隨波次成長，過關後回這裡按 [E] 收成專屬獎勵。';
-    if (cropState.seedId) d = (cropState.info && cropState.info.seedName ? cropState.info.seedName + ' · ' : '') + (hub.phase === 'harvest' ? '已成熟！靠近按 [E] 收成專屬獎勵。' : '成長 ' + (cropState.cropStage || 0) + '/4，過關後回這裡按 [E] 收成專屬獎勵。');
+    let d = '開戰前靠近按 [E] 種下難度種子；作物隨波次成長，遊戲結束時會直接結算並跳出獎勵介面。';
+    if (cropState.seedId) d = (cropState.info && cropState.info.seedName ? cropState.info.seedName + ' · ' : '') + (hub.phase === 'harvest' ? '已成熟！結算獎勵已直接發放。' : '成長 ' + (cropState.cropStage || 0) + '/4，遊戲結束時會直接結算並跳出獎勵介面。');
     return { icon: '🌱', name: '中央沃土', tag: '種子地塊', color: '#86efac', desc: d };
   }
   // 遺跡引流閘門

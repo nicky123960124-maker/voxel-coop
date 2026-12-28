@@ -9139,7 +9139,7 @@ function harvestCrop(p, auto = false, remote = false) {
     const c = game.harvestClaims.get(key);
     if (c && c.done) { if (auto) return null; if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
     const diamonds = harvestDiamondsFor(game.stage, game.seedId);
-    const stageIdx = Math.max(1, (Array.isArray(STAGE_ORDER) ? STAGE_ORDER.indexOf(game.stage) + 1 : 1) || 1);
+    const stageIdx = Math.max(1, (Object.keys(STAGES).indexOf(game.stage) + 1) || 1);
     const marketCoinsEarned = game.defeatHarvest ? 0 : Math.min(60, 15 + stageIdx * 5);
     const gears = [];
     const autoTotal = 0;
@@ -9288,6 +9288,34 @@ function harvestCrop(p, auto = false, remote = false) {
 }
 
 // ==================== ⏱️ 遊戲結束 10 秒自動領取樹獎勵並返回主城 ====================
+// 🎁 20261228u 遊戲結束直接結算：不再需要走到中央土坑按 [E] 採收。
+//    進入 harvest 當下由伺服器替每位玩家入帳（harvestCrop 以 harvestClaims 防重複發放），並把獎勵明細推送給該玩家，前端立刻彈出結算獎勵介面。
+function settleHarvestForAll(reason = '') {
+  if (game.phase !== 'harvest') return;
+  clearAutoClaimCountdown();
+  game.autoClaimPending = false;
+  game.autoClaimDeadline = 0;
+  for (const q of players.values()) {
+    if (!game.seedId) break;
+    let payload = null;
+    try {
+      if (!harvestClaimedBy(q)) payload = harvestCrop(q, true);
+      else { const c = game.harvestClaims.get(cropKey(q)); payload = c && c.result ? { ...c.result, reopen: true } : null; }
+    } catch (e) { console.error('settle harvest failed', e); }
+    if (payload && q.ws && q.ws.readyState === 1) {
+      try { send(q.ws, { type: 'harvest_result', ...payload, auto: true, settled: true, settleReason: reason, ...cropInfo() }); } catch (e) { /* 離線玩家略過，重連時再補送 */ }
+    }
+  }
+  for (const q of players.values()) { try { savePlayer(q); } catch (e) { /* ignore */ } }
+}
+// 重連／重新整理時若仍在結算階段，補送該玩家已入帳的獎勵明細，讓結算介面重新跳出
+function resendSettledHarvest(p) {
+  if (!p || game.phase !== 'harvest' || !game.seedId) return;
+  let payload = null;
+  if (!harvestClaimedBy(p)) { try { payload = harvestCrop(p, true); } catch (e) { console.error('resend settle failed', e); } }
+  else { const c = game.harvestClaims.get(cropKey(p)); payload = c && c.result ? { ...c.result, reopen: true } : null; }
+  if (payload && p.ws && p.ws.readyState === 1) send(p.ws, { type: 'harvest_result', ...payload, auto: true, settled: true, settleReason: 'rejoin', ...cropInfo() });
+}
 const AUTO_CLAIM_MS = 10000;
 var autoClaimTimer = null;
 function clearAutoClaimCountdown() {
@@ -9358,6 +9386,11 @@ function cropInteract(p, msg) {
     if (!nearCrop(p)) return send(p.ws, { type: 'seed_rejected', reason: '請靠近中央沃土土坑再按 [E]' });
     return send(p.ws, { type: 'seed_menu', choices: seedChoices(), stage: game.stage, endless: isBeanRun(), current: game.seedId || null });
   }
+  if (game.phase === 'harvest') {
+    // 🎁 20261228u 已刪除「按 [E] 採收果實」：結束時已直接結算，按 E 只重新打開結算獎勵介面
+    if (!harvestClaimedBy(p) && game.seedId) { try { harvestCrop(p, true); } catch (e) { console.error('late settle failed', e); } }
+    return harvestReopen(p);
+  }
   return harvestCrop(p);
 }
 // 🏠 豐收後返回主城：全員同意制
@@ -9391,9 +9424,9 @@ function checkHarvestReturnAll() {
 }
 function harvestReturn(p) {
   if (game.phase !== 'harvest') return;
-  if (!harvestClaimedBy(p)) {
-    send(p.ws, { type: 'harvest_rejected', reason: (isBeanRun() ? '🌿 請先到中央魔豆樹按 [E] 收成你的獎勵' : '🌾 請先到中央大樹按 [E] 領取你的豐收獎勵') + '，再按同意返回主城' });
-    return;
+  // 🎁 20261228u 獎勵已在結束當下由伺服器直接入帳；若因任何原因尚未入帳，這裡補結算，不再要求按 [E]
+  if (!harvestClaimedBy(p) && game.seedId) {
+    try { const payload = harvestCrop(p, true); if (payload) send(p.ws, { type: 'harvest_result', ...payload, auto: true, settled: true, ...cropInfo() }); } catch (e) { console.error('return settle failed', e); }
   }
   let cancelled = false;
   if (game.harvestReturnVotes.has(p.id)) { game.harvestReturnVotes.delete(p.id); cancelled = true; }
@@ -9404,7 +9437,7 @@ function harvestReturn(p) {
 function harvestReopen(p) {
   if (game.phase !== 'harvest') return;
   const c = game.harvestClaims.get(cropKey(p));
-  if (!harvestClaimedBy(p) || !c || !c.result) return send(p.ws, { type: 'harvest_rejected', reason: '請靠近中央大樹按 [E] 先領取你的豐收獎勵' });
+  if (!harvestClaimedBy(p) || !c || !c.result) return send(p.ws, { type: 'harvest_rejected', reason: '目前沒有可顯示的結算獎勵' });
   send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() });
 }
 
@@ -9412,7 +9445,8 @@ function stageVictory() {
   const st = stageDef();
   if (!st || game.phase !== 'combat') return;
   lbRecordRun('stage_clear');
-  game.phase = 'harvest'; // 🌱 過關後留在關卡，等玩家到中央作物按 E 親手收成
+  game.phase = 'harvest'; // 🎁 20261228u 過關後留在關卡，伺服器直接結算並彈出獎勵介面（不再按 E 採收）
+  game.defeatHarvest = false;
   game.crystalState = 'shattered';
   mobs = []; clearPendingProjectiles(); game.activeSpawners = []; game.nextWaveIn = 0;
   game.harvestClaims = new Map(); game.harvestReturnVotes = new Set();
@@ -9442,9 +9476,9 @@ function stageVictory() {
   game.result = { kind: 'victory', stage: st.id, stageName: st.name, icon: st.icon, wave: game.endlessWave, diamonds: harvestDiamondsFor(st.id, game.seedId || 'normal'), nextStage: unlockedNow, rewards: perPlayer, ...towerMvpInfo() };
   game.resultLeft = 0;
   game.cropStage = 4;
-  startAutoClaimCountdown();
   broadcast({ type: 'stage_victory', result: game.result, ...gameInfo() });
   for (const p of players.values()) savePlayer(p);
+  settleHarvestForAll('victory'); // 🎁 20261228u 過關當下直接結算並推送獎勵介面
 }
 
 function stageGameOver() {
@@ -9457,7 +9491,7 @@ function stageGameOver() {
     game.cropStage = computeCropStage();
     game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, endlessHarvest: true, ...towerMvpInfo() };
     game.resultLeft = 0;
-    startAutoClaimCountdown();
+    game.defeatHarvest = false;
     return;
   }
   if (game.seedId) {
@@ -9468,7 +9502,6 @@ function stageGameOver() {
     game.cropStage = 4;
     game.result = { kind: 'defeat', stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', wave: game.endlessWave || 0, defeatHarvest: true, ...towerMvpInfo() };
     game.resultLeft = 0;
-    startAutoClaimCountdown();
     return;
   }
   game.phase = 'gameover';
@@ -10273,7 +10306,8 @@ function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' }
     players.set(p.id, p);
     lbNoteParticipant(p);
     const restored = isRoomSwitch ? false : restoreRunSnapshot(p);
-    if (game.phase === 'harvest' && game.autoClaimPending && !game.autoClaimDeadline) {
+    if (game.phase === 'harvest') { const rp = p; setTimeout(() => { if (rooms.has(targetRoom.code)) withRoom(targetRoom, () => resendSettledHarvest(rp)); }, 1200); }
+    if (false && game.phase === 'harvest' && game.autoClaimPending && !game.autoClaimDeadline) {
       game.autoClaimPending = false;
       const rRef = targetRoom;
       setTimeout(() => {
@@ -10869,6 +10903,7 @@ wss.on('connection', (ws, req) => {
       stageGameOver();
       broadcast({ type: 'game_over', ...gameInfo() });
       for (const q of players.values()) savePlayer(q);
+      settleHarvestForAll('game_over'); // 🎁 20261228u 先讓客戶端切到結算階段，再推送獎勵明細
       return;
     }
     if (DEBUG && msg.type === 'debug_boss_hp') { for (const b of mobs) if (b.boss && (!msg.kind || b.kind === msg.kind)) { b.hp = Math.max(1, Math.round(b.maxHp * Number(msg.ratio))); if (msg.clearShield) { b.shield = 0; } } return; }
@@ -11197,6 +11232,7 @@ function runRoomTick() {
         stageGameOver();
         broadcast({ type: 'game_over', ...gameInfo() });
         for (const q of players.values()) savePlayer(q);
+        settleHarvestForAll('game_over'); // 🎁 20261228u 先讓客戶端切到結算階段，再推送獎勵明細
       }
       continue;
     }

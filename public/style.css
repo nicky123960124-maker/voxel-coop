@@ -7708,3 +7708,15 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   height: min(88vh, 760px) !important;
   max-height: min(88vh, 760px) !important;
 }
+
+/* 🎁 20261228u 結算獎勵介面：融入 🌲 體素木石奇幻風（深橡木／岩板底板、2px 像素鑲邊、琥珀金強調） */
+#harvestModal .harvestCard { color: #f5e6c8; background: linear-gradient(165deg, #4a3322 0%, #3a2819 45%, #2b2f33 100%); border: 3px solid #1c120b; border-radius: 6px; box-shadow: 0 0 0 3px #8a6239, 0 0 0 5px #1c120b, 0 14px 40px rgba(0,0,0,.6), inset 0 0 0 2px rgba(255,214,140,.12); }
+#harvestModal .harvestCard h2 { color: #fcd34d; text-shadow: 0 2px 0 #1c120b, 0 0 10px rgba(252,211,77,.35); }
+#harvestModal .hvSeed, #harvestModal .hvGearTitle, #harvestModal .hvExtra { color: #f5e6c8; }
+#harvestModal .hvDia { color: #7dd3fc; text-shadow: 0 2px 0 #1c120b, 0 0 12px rgba(125,211,252,.45); }
+#harvestModal .hvGear { background: linear-gradient(180deg, #3b3f44, #2b2f33); border: 2px solid var(--rc, #4ade80); border-radius: 4px; box-shadow: 0 0 0 2px #1c120b, 0 0 12px color-mix(in srgb, var(--rc, #4ade80) 45%, transparent); }
+#harvestModal .hvGear .hgName { color: var(--rc, #86efac); }
+#harvestModal .hvGear .hgDesc { color: #d6c7a8; }
+#harvestModal .hvBtns button { border: 2px solid #0f2e1c; border-radius: 4px; box-shadow: 0 0 0 2px #34d399, 0 4px 0 #0f2e1c; }
+#harvestModal #hvWait { color: #e7d3a8; }
+#harvestModal .harvestCard::before, #harvestModal .harvestCard::after { color: #fcd34d; text-shadow: 0 0 8px rgba(252,211,77,.6); }

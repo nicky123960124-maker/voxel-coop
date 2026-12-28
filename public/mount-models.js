@@ -1292,7 +1292,12 @@ function animateVoidFlight(m, dt, moving, motion) {
   });
 
   // ---- 尾巴 ----
-  const tailPhase = t * (1.1 + 1.6 * wF + 0.6 * fs.wStrafe);
+  // 🐉 20261228u 尾巴抽動修正：舊版 tailPhase = t * freq，頻率隨前進／側飛權重改變時，
+  //    相位會被「已累積的時間 t」放大而瞬間跳動（斜飛、停下時特別明顯）。改為逐幀累加 dt * freq，相位永遠連續。
+  const tailFreq = 1.1 + 1.6 * wF + 0.6 * fs.wStrafe;
+  fs.tailPhase = (fs.tailPhase || 0) + dt * tailFreq;
+  if (fs.tailPhase > Math.PI * 2000) fs.tailPhase -= Math.PI * 2000; // 長時間遊玩避免數值過大（2000π 為各尾段頻率比的整週期）
+  const tailPhase = fs.tailPhase;
   a.tails.forEach((tl, i) => {
     const baseWave = Math.sin(tailPhase * tl.speed / 0.7 * 0.8 + (tl.offset || 0));
     if (tl.axis === 'y') {

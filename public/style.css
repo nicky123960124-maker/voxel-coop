@@ -6642,3 +6642,28 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   .archipelago-drawer .missionPreviewBox { grid-row: 2; }
   .archipelago-drawer #missionDetailInfo > :nth-child(2) { grid-row: 2; }
 }
+
+/* 20261228n 怪物塔下波開啟預警 */
+.spawnerWarnBanner {
+  position: fixed;
+  top: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  pointer-events: none;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(42, 32, 12, 0.78);
+  border: 1.5px solid rgba(246, 210, 122, 0.75);
+  color: #fde68a;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 2px #000;
+  box-shadow: 0 0 14px rgba(246, 210, 122, 0.22);
+  white-space: nowrap;
+}
+.spawnerWarnBanner.hidden { display: none; }
+@media (max-height: 640px) {
+  .spawnerWarnBanner { top: 96px; font-size: 12px; padding: 4px 12px; }
+}

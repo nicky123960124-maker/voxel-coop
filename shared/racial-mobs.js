@@ -92,7 +92,7 @@ export const RACIAL_BIOMES = {
     name: '熔岩裂縫・魔族領地',
     short: '熔岩裂縫',
     biome: 'lava_rift',
-    waves: 10,
+    waves: 30,
     requires: null,
     coreKey: 'demon_core',
     bossKind: 'demon_boss',
@@ -108,7 +108,7 @@ export const RACIAL_BIOMES = {
     name: '孢子叢林・蟲族巢域',
     short: '孢子叢林',
     biome: 'spore_jungle',
-    waves: 10,
+    waves: 30,
     requires: null,
     coreKey: 'insect_core',
     bossKind: 'insect_boss',
@@ -124,7 +124,7 @@ export const RACIAL_BIOMES = {
     name: '古龍祭壇・龍族聖域',
     short: '古龍祭壇',
     biome: 'dragon_altar',
-    waves: 10,
+    waves: 30,
     requires: null,
     coreKey: 'dragon_core',
     bossKind: 'dragon_boss',
@@ -140,7 +140,7 @@ export const RACIAL_BIOMES = {
     name: '重力晶域・星界前哨',
     short: '重力晶域',
     biome: 'gravity_crystal',
-    waves: 10,
+    waves: 30,
     requires: null,
     coreKey: 'alien_core',
     bossKind: 'alien_boss',
@@ -156,7 +156,7 @@ export const RACIAL_BIOMES = {
     name: '高空雲島・天空聖域',
     short: '高空雲島',
     biome: 'cloud_islands',
-    waves: 10,
+    waves: 30,
     requires: null,
     coreKey: 'sky_core',
     bossKind: 'sky_boss',
@@ -414,7 +414,7 @@ export function pickRacialMobForWave(raceId, wave, index) {
 
 export function buildRacialWaveQueue(raceId, wave, count, affixId = null) {
   const list = [];
-  const total = Math.max(6, Math.min(45, count || 12));
+  const total = Math.max(6, Math.min(52, count || 12));
   const pool = RACE_REGULAR_MOBS[raceId] || RACE_REGULAR_MOBS.demon;
   const eliteKind = pool[3];
   for (let i = 0; i < total; i++) {

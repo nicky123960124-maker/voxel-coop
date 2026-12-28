@@ -386,6 +386,83 @@ function mazeStoneContext() {
 function mazeStonesInfo() { return { mazeStones: [...(game.mazeStones || [])], nativeTiles: [...(game.nativeTiles || [])] }; }
 const activeIslands = () => MONSTER_ISLANDS.slice(0, game.unlockedIslands);
 const rebuildMonsterTiles = () => { game.monsterTiles = monsterTilesForCount(game.unlockedIslands); };
+
+// 20261228n 一般種族關卡：分批開啟怪物塔（無盡模式不套用）
+const RACIAL_MISSION_IDS = new Set(['lava_rift', 'spore_jungle', 'dragon_altar', 'gravity_crystal', 'cloud_islands']);
+const isRacialMissionRun = () => RACIAL_MISSION_IDS.has(game.stage) && game.phase !== 'hub';
+function missionRouteCount() {
+  const lay = game.activeIslandLayout;
+  if (lay && lay.routeCount) return Math.max(1, Math.min(3, lay.routeCount | 0));
+  return Math.max(1, Math.min(3, game.unlockedIslands || 1));
+}
+function spawnerActivateSchedule(routeCount) {
+  const rc = Math.max(1, Math.min(3, routeCount | 0));
+  if (rc >= 3) return [1, 8, 16];
+  if (rc === 2) return [1, 10];
+  return [1];
+}
+function spawnerActivateWave(islandId) {
+  if (!isRacialMissionRun()) return 1;
+  const sched = spawnerActivateSchedule(missionRouteCount());
+  return sched[islandId] || sched[sched.length - 1] || 1;
+}
+function spawnerLaneState(islandId) {
+  if (!isRacialMissionRun()) return null;
+  const aw = spawnerActivateWave(islandId);
+  const cur = game.endlessWave || 0;
+  if (aw <= Math.max(1, cur)) return 'active';
+  if (aw === cur + 1) return 'warning';
+  return 'dormant';
+}
+function spawnerIsAwake(islandId, wave) {
+  if (!isRacialMissionRun()) return true;
+  return spawnerActivateWave(islandId) <= Math.max(1, wave || 1);
+}
+function awakeSpawnIslandIds(wave) {
+  const ids = connectedIslandIds();
+  if (!isRacialMissionRun()) return ids;
+  const awake = ids.filter((id) => spawnerIsAwake(id, wave));
+  return awake.length ? awake : ids.slice(0, 1);
+}
+function activeSpawnerCountForWave(wave) {
+  if (!isRacialMissionRun()) return 1;
+  const sched = spawnerActivateSchedule(missionRouteCount());
+  const w = Math.max(1, wave || 1);
+  return Math.max(1, sched.filter((aw) => aw <= w).length);
+}
+function routeDropMult() {
+  if (!isRacialMissionRun()) return 1;
+  const rc = missionRouteCount();
+  if (rc >= 3) return 1.30;
+  if (rc === 2) return 1.15;
+  return 1;
+}
+function goldenDropMult() {
+  return (game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1;
+}
+function missionDropMult() {
+  return goldenDropMult() * routeDropMult();
+}
+function racialMissionHpScale(w) {
+  const wave = Math.max(1, w || 1);
+  if (wave <= 10) return endlessHpScale(wave);
+  return endlessHpScale(10) * Math.pow(1.058, wave - 10);
+}
+function laneFieldsForIsland(id) {
+  if (!isRacialMissionRun()) return {};
+  return { activateWave: spawnerActivateWave(id), laneState: spawnerLaneState(id) };
+}
+function spawnerWarningInfo() {
+  if (!isRacialMissionRun()) return { spawnerWarning: null };
+  const n = Math.max(1, game.unlockedIslands || 1);
+  for (let id = 0; id < n; id++) {
+    if (spawnerLaneState(id) === 'warning') {
+      const aw = spawnerActivateWave(id);
+      return { spawnerWarning: { islandId: id, activateWave: aw, text: '⚠️ 第 ' + aw + ' 波將開啟第 ' + (id + 1) + ' 座怪物塔，請提前佈防！' } };
+    }
+  }
+  return { spawnerWarning: null };
+}
 const pathWith = (ptiles, blocked) => findPath(ptiles, game.monsterTiles, blocked);
 function computeIslandPaths(ptiles, blocked) {
   const paths = {};
@@ -675,11 +752,13 @@ const connectedIslandIds = () => activeIslands().filter((isl) => !!game.islandPo
 const publicIslands = () => activeIslands().map((isl) => ({
   id: isl.id, dir: isl.dir, label: isl.label, gx: isl.tile.gx, gz: isl.tile.gz, x: isl.pos.x, z: isl.pos.z,
   connected: !!game.islandPaths[isl.id], path: game.islandPaths[isl.id] || null,
+  ...laneFieldsForIsland(isl.id),
 }));
 const monsterIslandLayout = () => MONSTER_ISLANDS.map((isl) => ({ id: isl.id, gx: isl.tile.gx, gz: isl.tile.gz }));
 const lightIslands = () => activeIslands().map((isl) => ({
   id: isl.id, dir: isl.dir, label: isl.label, gx: isl.tile.gx, gz: isl.tile.gz, x: isl.pos.x, z: isl.pos.z,
   connected: !!game.islandPaths[isl.id],
+  ...laneFieldsForIsland(isl.id),
 }));
 const isEndless = () => game.difficulty === 'endless';
 
@@ -1486,7 +1565,7 @@ function applyTech(p, tree) {
 function grantBossCoreDrops() {
   const coreKey = pickStageMagicCore(game.stage || 'plains');
   const coreDef = MAGIC_CORES[coreKey];
-  const eDm = endlessDropMultNow();
+  const eDm = endlessDropMultNow() * routeDropMult();
   const eCb = endlessRunActive() ? (endlessRunDiff().marketCoinBonus || 0) : 0;
   for (const op of onlinePlayers()) {
     op.marketCoins = Math.max(0, Math.round(op.marketCoins || 0)) + Math.round(5 * eDm) + eCb;
@@ -1496,7 +1575,7 @@ function grantBossCoreDrops() {
     const appBonus = techOf(op).appraiseChance || 0;
     const gotCore = Math.random() < Math.min(0.98, (0.70 + appBonus) * eDm);
     if (gotCore) op.magicCores[coreKey] = (op.magicCores[coreKey] || 0) + 1;
-    const gotLock = Math.random() < 0.22;
+    const gotLock = Math.random() < Math.min(0.85, 0.22 * routeDropMult());
     if (gotLock) op.materials.lock_seal = (op.materials.lock_seal || 0) + 1;
     scheduleSave(op, 400);
     send(op.ws, metaPayload(op));
@@ -1568,7 +1647,8 @@ function gameInfo() {
     comboStats: game.comboStats || {},
     ...seedStartInfo(), nextWavePaused: nextWavePaused(),
     ...earlyWaveInfo(), ...coopInfo(),
-    ...phaseInfo(), ...mapInfo(),
+    ...phaseInfo(), ...mapInfo(), ...spawnerWarningInfo(),
+    routeDropMult: routeDropMult(), routeCount: isRacialMissionRun() ? missionRouteCount() : undefined,
   };
 }
 
@@ -1584,7 +1664,7 @@ function lightGameInfo() {
     floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), ...endlessInfo(), ...earlyWaveInfo(), ...coopInfo(),
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed,
-    ...seedStartInfo(), nextWavePaused: nextWavePaused(),
+    ...seedStartInfo(), nextWavePaused: nextWavePaused(), ...spawnerWarningInfo(),
   };
   if (game.phase === 'launching') { out.launchLeft = launchLeftSec(); out.launchStage = game.launchStage; }
   if (game.phase === 'victory' || game.phase === 'gameover') out.resultLeft = resultLeftSec();
@@ -1829,7 +1909,8 @@ function endlessHpScale(w) {
   return (1.45 + n * 0.22) * Math.pow(1.08, n);
 }
 function pickSpawnIslandId(opts) {
-  const ids = connectedIslandIds();
+  const wave = (opts && opts.wave) || game.endlessWave || 1;
+  const ids = awakeSpawnIslandIds(wave);
   if (opts && typeof opts.islandId === 'number' && ids.includes(opts.islandId)) return opts.islandId;
   if (!ids.length) return 0;
   const chosen = ids[game.spawnIslandCursor % ids.length];
@@ -2067,14 +2148,14 @@ function tickRacialMobs(sdt) {
 
 function spawnMob(kind, wave, opts = null) {
   if (!(opts && opts.noLineage) && kind !== 'golden_slime') {
-    const iid = pickSpawnIslandId(opts);
+    const iid = pickSpawnIslandId({ ...(opts || {}), wave: wave });
     kind = lineageForIsland(iid, kind, wave || game.endlessWave || 1);
     opts = { ...(opts || {}), islandId: iid };
   }
   const t = MOB_TYPES[kind];
   const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
   const w = wave || game.endlessWave || 1;
-  const hpScale = isEndless() ? endlessHpScale(w) : diff.hpScale;
+  const hpScale = isEndless() ? (isRacialMissionRun() ? racialMissionHpScale(w) : endlessHpScale(w)) : diff.hpScale;
   const prof = currentDifficultyProfile();
   const eAff = endlessRunActive() ? endlessAffixMods() : null;
   const eDiff = endlessRunActive() ? endlessRunDiff() : null;
@@ -2087,7 +2168,7 @@ function spawnMob(kind, wave, opts = null) {
   const spd = (isEndless() ? t.speed * Math.min(1.7, 1 + (w - 1) * 0.07) : t.speed) * prof.speedMult * eliteSpdMult * frostMult * (mAffix ? (mAffix.speedMult || 1) : 1) * (eAff ? eAff.speedMult : 1) * (opts && opts.speedMult ? opts.speedMult : 1);
   const mobArmor = Math.min(eAff && eAff.armorBonus ? 0.62 : 0.50, +(((t.armor || 0) + (prof.armorBonus || 0) + (mAffix ? (mAffix.armorBonus || 0) : 0) + (isElite ? 0.04 : 0) + (eAff ? eAff.armorBonus : 0)).toFixed(3)));
   const lane = ((nextMobId % 3) - 1) * 0.55;
-  const islandId = pickSpawnIslandId(opts);
+  const islandId = pickSpawnIslandId({ ...(opts || {}), wave: (opts && opts.wave) || w });
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
   const flying = !!t.flying;
   const airPoly = flying ? (game.airPolys[islandId] || computeAirPoly(isl.pos, CORE_POS, game.pillars)) : null;
@@ -2155,7 +2236,9 @@ function spawnBoss(w, kindOverride, opts = null) {
   }
   const effectiveWave = opts && Number.isFinite(opts.hpWave) ? opts.hpWave : w;
   const hpTier = opts && Number.isFinite(opts.hpTier) ? opts.hpTier : tier; // 只影響血量，不改變 Boss 階級與速度
-  const hp = Math.max(100, Math.round(bossHpFor(effectiveWave, hpTier) * hpMult));
+  let bossBaseHp = bossHpFor(effectiveWave, hpTier);
+  if (isRacialMissionRun() && effectiveWave > 10) bossBaseHp = Math.round(bossHpFor(10, hpTier) * Math.pow(1.06, effectiveWave - 10));
+  const hp = Math.max(100, Math.round(bossBaseHp * hpMult));
   const mAffixB = game.activeMission && game.activeMission.affix ? game.activeMission.affix : null;
   if (isRacialBossKind(kindOverride)) kind = kindOverride;
   else if (sdB && sdB.bossKind && isRacialBossKind(sdB.bossKind)) kind = sdB.bossKind;
@@ -2164,7 +2247,7 @@ function spawnBoss(w, kindOverride, opts = null) {
   const bossArmor = Math.min(eAffB && eAffB.armorBonus ? 0.60 : 0.45, +(((rBossDef ? (rBossDef.armor || 0) : 0) + (profB.armorBonus || 0) + (mAffixB ? (mAffixB.armorBonus || 0) : 0) + (eAffB ? eAffB.armorBonus : 0)).toFixed(3)));
   const finalHp = Math.max(100, Math.round(hp * (mAffixB ? (mAffixB.hpMult || 1) : 1) * (eDiffB ? eDiffB.hpMult : 1) * (eAffB ? eAffB.hpMult : 1)));
   game.waveHadBoss = true;
-  const ids = connectedIslandIds();
+  const ids = awakeSpawnIslandIds(w);
   const islandOffset = opts && Number.isFinite(opts.islandOffset) ? opts.islandOffset : 0;
   const islandId = ids.length ? ids[(Math.max(0, Math.floor(w / 10 - 1)) + islandOffset) % ids.length] : 0;
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
@@ -2297,7 +2380,7 @@ function bossDeathRewards(m, by = null) {
   } else if (stBD && stBD.bossRush && stBD.bossRushDiamonds) {
     bossDiamonds = stBD.bossRushDiamonds;
   }
-  const dropMult = ((game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1) * endlessDropMultNow();
+  const dropMult = missionDropMult() * endlessDropMultNow();
   const eCoinBonus = endlessRunActive() ? (endlessRunDiff().marketCoinBonus || 0) : 0;
   const raceDef = m.race ? MONSTER_RACES[m.race] : null;
   const racialCoreDrops = {};
@@ -2319,6 +2402,23 @@ function bossDeathRewards(m, by = null) {
         p.bossCosmetics.owned[raceDef.bossCosmetic] = (p.bossCosmetics.owned[raceDef.bossCosmetic] || 0) + 1;
         cosmeticDrops.push({ playerId: p.id, cosmetic: raceDef.bossCosmetic });
       }
+    }
+    // 30 波種族關卡：第 10／20 波階段王額外掉落材料，讓中段里程碑有感
+    if (isRacialMissionRun() && (w === 10 || w === 20)) {
+      p.materials = normalizeMaterials(p.materials);
+      p.magicCores = normalizeMagicCores(p.magicCores);
+      const msMult = missionDropMult();
+      const dewMs = scaleDropAmount(w === 20 ? 3 : 2, msMult);
+      const dustMs = scaleDropAmount(w === 20 ? 2 : 1, msMult);
+      p.materials.tree_dew = (p.materials.tree_dew || 0) + dewMs;
+      p.materials.refine_dust = (p.materials.refine_dust || 0) + dustMs;
+      if (w === 20) {
+        const lordMs = scaleDropAmount(1, msMult);
+        p.materials.lord_essence = (p.materials.lord_essence || 0) + lordMs;
+      }
+      const ckMs = pickStageMagicCore(game.stage || 'lava_rift');
+      const coreMs = scaleDropAmount(1, msMult);
+      p.magicCores[ckMs] = (p.magicCores[ckMs] || 0) + coreMs;
     }
     scheduleSave(p);
     send(p.ws, metaPayload(p));
@@ -2343,12 +2443,18 @@ function endlessQueue(w) {
   const stQ = stageDef();
   if (stQ && stQ.bossRush) return []; // Boss 連戰模式：跳過雜魚，純 Boss 連續挑戰
   // 放緩成長：第 1 波 12 隻、第 5 波 20、第 10 波 30，第 18 波起封頂 45
-  const n = Math.min(MAX_WAVE_MOBS, 10 + w * 2);
+  let n = Math.min(MAX_WAVE_MOBS, 10 + w * 2);
+  if (isRacialMissionRun()) {
+    const lanes = activeSpawnerCountForWave(w);
+    const laneBonus = lanes >= 3 ? 1.15 : lanes === 2 ? 1.08 : 1;
+    n = Math.max(6, Math.round(n * laneBonus));
+    if (n > 52) n = 52;
+  }
   const biome = stQ ? stQ.biome : 'endless';
   // 五大種族生態主題地圖與無盡模式全面改用 25 隻五大種族純方塊怪（舊怪封存不上場）
   const affixId = game.activeMission && game.activeMission.affix ? game.activeMission.affix.id : null;
   if (stQ && stQ.raceId) {
-    return capWaveList(buildRacialWaveQueue(stQ.raceId, w, n, affixId));
+    return buildRacialWaveQueue(stQ.raceId, w, n, affixId).slice(0, 52);
   }
   if (biome === 'endless') {
     const endlessRace = RACE_ORDER[Math.floor((Math.max(1, w) - 1) / 5) % RACE_ORDER.length];
@@ -8681,7 +8787,8 @@ function harvestCrop(p, auto = false, remote = false) {
     p.magicCores = normalizeMagicCores(p.magicCores);
     p.materials = normalizeMaterials(p.materials);
     if (!game.defeatHarvest) {
-      const gMult = (game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1;
+      const racialClear = isRacialMissionRun();
+      const gMult = missionDropMult() * (racialClear ? 2 : 1); // 30 波關卡通關材料約為舊 10 波的 2 倍，再乘路數掉落加成與金色 2×
       const seedMult = game.seedId === 'abyss' ? 2 : 1;
       const appBonus = techOf(p).appraiseChance || 0;
       let numCores = (stageIdx >= 3 ? 2 : 1) * gMult + (seedMult > 1 ? 1 : 0);
@@ -8697,12 +8804,12 @@ function harvestCrop(p, auto = false, remote = false) {
       p.materials.refine_dust = (p.materials.refine_dust || 0) + dustGain;
       matDrops.tree_dew = dewGain;
       matDrops.refine_dust = dustGain;
-      if (stageIdx >= 2 || seedMult > 1) {
-        const lordGain = 1 * gMult;
+      if (stageIdx >= 2 || seedMult > 1 || racialClear) {
+        const lordGain = scaleDropAmount(1, gMult);
         p.materials.lord_essence = (p.materials.lord_essence || 0) + lordGain;
         matDrops.lord_essence = lordGain;
       }
-      if (Math.random() < (0.25 + appBonus * 0.5)) {
+      if (Math.random() < Math.min(0.9, (0.25 + appBonus * 0.5) * routeDropMult())) {
         p.materials.lock_seal = (p.materials.lock_seal || 0) + 1;
         matDrops.lock_seal = (matDrops.lock_seal || 0) + 1;
       }

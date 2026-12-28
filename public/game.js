@@ -1256,6 +1256,128 @@ function syncMonsterIslands(count, islandsList) {
     }
   }
   rebuildBlockCells();
+  updateSpawnerLaneVisuals();
+}
+// ---------- 20261228n 分批開啟怪物塔：3D 狀態標籤、金色預告光環、HUD 預警 ----------
+const SPAWNER_LANE_TEXT = { active: '⚔️ 出怪中', warning: '⚠️ 下波開啟' };
+function spawnerScheduleText(routes) {
+  const rc = Math.max(1, Math.min(3, routes || 1));
+  if (rc >= 3) return '分批開啟：W1 / W8 / W16';
+  if (rc === 2) return '分批開啟：W1 / W10';
+  return '分批開啟：W1';
+}
+function routeDropBadge(routes, golden) {
+  const rc = Math.max(1, Math.min(3, routes || 1));
+  const mult = rc >= 3 ? 1.30 : rc === 2 ? 1.15 : 1;
+  if (mult <= 1) return '<span class="archBadge">掉落加成 ×1.00</span>';
+  const stacked = golden ? '（金色合計 ×' + (mult * 2).toFixed(2) + '）' : '';
+  return '<span class="archBadge gold">掉落加成 ×' + mult.toFixed(2) + stacked + '</span>';
+}
+function spawnerLaneLabelText(it) {
+  if (!it || !it.laneState) return '';
+  if (it.laneState === 'dormant') return '🔒 第 ' + it.activateWave + ' 波開啟';
+  return SPAWNER_LANE_TEXT[it.laneState] || '';
+}
+function tintViewMaterials(v, dim) {
+  if (!v || !v.root) return;
+  v.root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material || obj.userData.laneFx) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    if (!obj.userData.laneOrigMats) obj.userData.laneOrigMats = mats.map((m) => m);
+    if (!dim) {
+      obj.material = Array.isArray(obj.material) ? obj.userData.laneOrigMats.slice() : obj.userData.laneOrigMats[0];
+      return;
+    }
+    const tinted = obj.userData.laneOrigMats.map((m) => {
+      if (m.userData && m.userData.laneDimClone) return m.userData.laneDimClone;
+      const c = m.clone();
+      if (c.color) c.color.multiplyScalar(0.38);
+      if (c.emissive) c.emissive.multiplyScalar(0.18);
+      if ('emissiveIntensity' in c) c.emissiveIntensity = (c.emissiveIntensity || 0) * 0.25;
+      c.userData = { ...(c.userData || {}), laneDimClone: c };
+      m.userData = m.userData || {};
+      m.userData.laneDimClone = c;
+      return c;
+    });
+    obj.material = Array.isArray(obj.material) ? tinted : tinted[0];
+  });
+}
+function ensureLaneFx(v) {
+  if (v.laneRing) return;
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(2.7, 0.09, 8, 36),
+    new THREE.MeshBasicMaterial({ color: 0xf6d27a, transparent: true, opacity: 0.55, depthWrite: false })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = (v.pos && v.pos.y ? v.pos.y : 0) + 0.35;
+  ring.userData.laneFx = true;
+  ring.visible = false;
+  v.root.add(ring);
+  v.laneRing = ring;
+}
+function setLaneLabel(v, text, color) {
+  if (!text) {
+    if (v.laneLabel) v.laneLabel.visible = false;
+    return;
+  }
+  if (!v.laneLabel || v.laneLabelText !== text) {
+    if (v.laneLabel) { v.root.remove(v.laneLabel); disposeSprite(v.laneLabel); }
+    v.laneLabel = makeCapsuleLabel(text, color);
+    v.laneLabel.userData.laneFx = true;
+    v.laneLabel.position.y = ((v.pos && v.pos.y) || 0) + 9.1;
+    v.laneLabel.scale.set(4.2, 1.2, 1);
+    v.root.add(v.laneLabel);
+    v.laneLabelText = text;
+  }
+  v.laneLabel.visible = true;
+}
+function updateSpawnerLaneVisuals() {
+  const inCombat = !hubActive() && gs.phase !== 'hub';
+  const list = Array.isArray(gs.islands) ? gs.islands : [];
+  const byId = new Map(list.map((it) => [it.id, it]));
+  for (const v of monsterCrystalViews.values()) {
+    const it = byId.get(v.id);
+    const state = inCombat && it && it.laneState ? it.laneState : null;
+    v.laneState = state;
+    ensureLaneFx(v);
+    if (!state) {
+      setLaneLabel(v, '', '#fff');
+      if (v.laneRing) v.laneRing.visible = false;
+      tintViewMaterials(v, false);
+      continue;
+    }
+    const color = state === 'warning' ? '#f6d27a' : state === 'dormant' ? '#94a3b8' : '#86efac';
+    setLaneLabel(v, spawnerLaneLabelText(it), color);
+    if (v.laneRing) v.laneRing.visible = state === 'warning';
+    tintViewMaterials(v, state === 'dormant');
+  }
+  updateSpawnerWarningBanner();
+}
+function updateSpawnerWarningBanner() {
+  let el = document.getElementById('spawnerWarnBanner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'spawnerWarnBanner';
+    el.className = 'spawnerWarnBanner hidden';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  const warn = gs.spawnerWarning;
+  const show = !hubActive() && warn && warn.text && gameEnteredNow();
+  if (!show) { el.classList.add('hidden'); el.textContent = ''; return; }
+  const text = '⚠️ 第 ' + warn.activateWave + ' 波將開啟【第 ' + (warn.islandId + 1) + ' 座怪物塔】，請提前佈防！';
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.remove('hidden');
+}
+function animateSpawnerLaneFx(elapsed) {
+  const t = Number.isFinite(elapsed) ? elapsed : 0;
+  for (const v of monsterCrystalViews.values()) {
+    if (!v.laneRing || !v.laneRing.visible) continue;
+    const pulse = 0.42 + 0.22 * (0.5 + 0.5 * Math.sin(t * 2.4));
+    v.laneRing.material.opacity = pulse;
+    const sc = 1 + 0.06 * Math.sin(t * 2.4);
+    v.laneRing.scale.set(sc, sc, sc);
+  }
 }
 // 20261224i 每幀驅動場景升級模型（核心聖殿、岩柱、山地）；dt／elapsed 非有限值時跳過，避免 NaN
 function updateVoxelSceneModels(dt, elapsed) {
@@ -6460,6 +6582,8 @@ function applyGame(m) {
   if (m.remainingMobs !== undefined) gs.remainingMobs = m.remainingMobs;
   if (m.totalMobs !== undefined) gs.totalMobs = m.totalMobs;
   if (m.endlessWave !== undefined) gs.endlessWave = m.endlessWave;
+  if (m.spawnerWarning !== undefined) gs.spawnerWarning = m.spawnerWarning;
+  if (m.spawnerWarning !== undefined || Array.isArray(m.islands)) updateSpawnerLaneVisuals();
   if (m.spawningWaves !== undefined) gs.spawningWaves = m.spawningWaves;
   updateDmgBoard(m);
   if (m.nextWaveIn !== undefined) { gs.nextWaveIn = m.nextWaveIn; gs.nextWaveSeen = performance.now(); }
@@ -10336,6 +10460,7 @@ function tick() {
     }
   }
   updateVoxelSceneModels(dt, elapsed); // 20261224i 場景升級第 1、2 批動畫與粒子
+  animateSpawnerLaneFx(elapsed);
   if (coreCrystal) { coreCrystal.rotation.y += dt * 1.2; const baseY = hubActive() ? CORE_POS.y + 1.65 : CORE_POS.y + 3.0; coreCrystal.position.y = baseY + Math.sin(elapsed * 2) * (hubActive() ? 0.08 : 0.2); coreRing.rotation.z += dt * 0.8; }
   for (const view of monsterCrystalViews.values()) {
     if (view.themeModel) { if (view.themeModel.visible && view.root.visible) animateSpawnerModel(view.themeModel, dt, elapsed, gs.crystalState === 'active'); continue; }
@@ -13240,7 +13365,9 @@ function renderMissionBoard() {
       + (race ? '<span class="archBadge">' + race.icon + ' ' + esc(race.name) + '</span>' : '')
       + (biome ? '<span class="archBadge">' + esc(biome.short || biome.name) + '</span>' : '')
       + '<span class="archBadge">' + esc((pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + ' · ' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 路出怪') + '</span>'
-      + '<span class="archBadge">🌊 ' + (sel.waves || 10) + ' 波</span>'
+      + '<span class="archBadge">🌊 ' + (sel.waves || 30) + ' 波 · 第 10/20/30 波王戰</span>'
+      + '<span class="archBadge">' + spawnerScheduleText(pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + '</span>'
+      + routeDropBadge(pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1), sel.isGolden)
       + (sel.isGolden ? '<span class="archBadge gold">👑 2× 雙倍懸賞</span>' : '')
       + '</div>'
       + (sel.affix ? '<div class="mdAffix">' + sel.affix.icon + ' <b>金色懸賞詞綴・' + esc(sel.affix.name) + '</b>：' + esc(sel.affix.desc) + '</div>' : '')

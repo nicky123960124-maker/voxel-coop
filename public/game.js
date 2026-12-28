@@ -12,6 +12,7 @@ import {
   DIFFICULTIES, TOWER_DEFS, getTowerCost, tkey, tileToWorld, worldToTile, createInitialTiles, unionTiles,
   getTileHeight, canPlaceTile, canBuildTower, isPlayerIslandTile, isMonsterIslandTile, isAnyMonsterCrystalTile, getDecorations,
   findPath, findPathFrom, canRemoveTile, isStarterPlayerTile, towerTilesOf, blockingTowerTilesOf,
+  mazeStoneCheck, NATIVE_TILE_LOCKED_MSG, STONE_TOWER_MSG,
   RARITIES, WEAPON_DEFS, sellPrice, TOWER_MAX_LEVEL, BOSS_DEFS, isBossKind,
   sellDiamondPrice, towerLevelMult, TECH_NODES, TECH_IDS, PLAYER_TECH_IDS, techLevel, techCost, techBonuses, SKINS, SKIN_IDS, validSkin,
   APPEARANCE_HAIR_STYLES, APPEARANCE_FACES, APPEARANCE_HEADWEAR, APPEARANCE_SKIN_TONES, APPEARANCE_HAIR_COLORS, APPEARANCE_SHIRT_COLORS, APPEARANCE_PANTS_COLORS, DEFAULT_APPEARANCE, normalizeAppearance,
@@ -4398,6 +4399,93 @@ ghost.add(ghostTower, ghostFloor);
 ghost.visible = false;
 scene.add(ghost);
 let ghostCell = null, ghostValid = false, ghostAutoFloor = false;
+// ---------- 20261228m 🧱 本島原生地形鎖定 ＋ 路障石頭（迷宮改道） ----------
+let nativeTiles = new Set();
+let mazeStones = new Set();
+const mazeStoneGroup = new THREE.Group();
+scene.add(mazeStoneGroup);
+const mazeStoneMeshes = new Map();
+const _stoneGeo = new THREE.BoxGeometry(1, 1, 1);
+const _stoneMats = {
+  base: new THREE.MeshLambertMaterial({ color: 0x7d848c }),
+  mid: new THREE.MeshLambertMaterial({ color: 0x8d949b }),
+  top: new THREE.MeshLambertMaterial({ color: 0x9aa1a8 }),
+  moss: new THREE.MeshLambertMaterial({ color: 0x6f9a55 }),
+  pebble: new THREE.MeshLambertMaterial({ color: 0x6b7178 }),
+};
+function stoneHash(gx, gz) { let h = (gx * 73856093) ^ (gz * 19349663); h = Math.imul(h ^ (h >>> 13), 0x5bd1e995); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; }
+function makeMazeStoneMesh(gx, gz, ghost = false) {
+  const g = new THREE.Group();
+  const r = stoneHash(gx, gz);
+  const mat = (m) => ghost ? ghostMat : m;
+  const add = (w, h, d, x, y, z, m, ry = 0) => { const mesh = new THREE.Mesh(_stoneGeo, mat(m)); mesh.scale.set(w, h, d); mesh.position.set(x, y, z); mesh.rotation.y = ry; if (!ghost) { mesh.castShadow = true; mesh.receiveShadow = true; } g.add(mesh); return mesh; };
+  add(1.62, 0.34, 1.62, 0, 0.17, 0, _stoneMats.base, (r - 0.5) * 0.12);
+  add(1.28, 0.40, 1.34, (r - 0.5) * 0.12, 0.53, (0.5 - r) * 0.1, _stoneMats.mid, (r - 0.5) * 0.3);
+  add(0.86, 0.30, 0.80, (0.5 - r) * 0.18, 0.87, (r - 0.5) * 0.16, _stoneMats.top, r * 0.5);
+  add(0.42, 0.10, 0.36, 0.48, 0.38, -0.42, _stoneMats.moss);
+  add(0.34, 0.22, 0.34, -0.62, 0.45, 0.5, _stoneMats.pebble, r);
+  g.userData.stoneHeight = 1.02;
+  return g;
+}
+function stoneBaseY(k) { return FLOOR_Y + (highlandTiles.has(k) ? HIGHLAND_BONUS_Y : 0); }
+function syncMazeStoneMeshes() {
+  for (const [k, g] of [...mazeStoneMeshes]) if (!mazeStones.has(k)) { mazeStoneGroup.remove(g); mazeStoneMeshes.delete(k); }
+  for (const k of mazeStones) {
+    if (mazeStoneMeshes.has(k)) continue;
+    const [gx, gz] = k.split(',').map(Number);
+    const g = makeMazeStoneMesh(gx, gz);
+    const c = tileToWorld(gx, gz);
+    g.position.set(c.x, stoneBaseY(k), c.z);
+    g.scale.setScalar(0.01);
+    g.userData.born = performance.now();
+    mazeStoneGroup.add(g);
+    mazeStoneMeshes.set(k, g);
+  }
+}
+function tickMazeStones(now) {
+  for (const g of mazeStoneMeshes.values()) {
+    if (g.scale.x >= 1) continue;
+    const t = Math.min(1, (now - g.userData.born) / 220);
+    const s = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
+    g.scale.setScalar(Math.max(0.01, s * (t < 1 ? 1 + 0.08 * Math.sin(t * Math.PI) : 1)));
+    if (t >= 1) g.scale.setScalar(1);
+  }
+}
+function applyMazeStoneState(m) {
+  let changed = false;
+  if (Array.isArray(m.nativeTiles)) { nativeTiles = new Set(m.nativeTiles); }
+  if (Array.isArray(m.mazeStones)) {
+    const next = new Set(m.mazeStones);
+    if (next.size !== mazeStones.size || [...next].some((k) => !mazeStones.has(k))) changed = true;
+    mazeStones = next;
+    syncMazeStoneMeshes();
+  }
+  return changed;
+}
+function isNativeTileLocal(gx, gz) { const k = tkey(gx, gz); return isStarterPlayerTile(gx, gz) || nativeTiles.has(k) || monsterTiles.has(k); }
+function localMazeStoneContext() {
+  const reserved = new Set(['0,0']);
+  const n = Math.max(1, gs.unlockedIslands || 1);
+  for (let i = 0; i < n && i < MONSTER_ISLANDS.length; i++) reserved.add(tkey(MONSTER_ISLANDS[i].tile.gx, MONSTER_ISLANDS[i].tile.gz));
+  const groundMobs = [];
+  for (const mv of mobViews.values()) {
+    if (mv.flying || mv.alive === false) continue;
+    const pos = mv.group ? mv.group.position : mv.target;
+    groundMobs.push(worldToTile(pos.x, pos.z));
+  }
+  const tList = towerList();
+  const blocked = blockingTowerTilesOf(tList);
+  for (const k of mazeStones) blocked.add(k);
+  return { walkable: unionTiles(playerTiles, monsterTiles), stones: mazeStones, towerTiles: towerTilesOf(tList), blocked, spawners: MONSTER_ISLANDS.slice(0, n).map((isl) => isl.tile), groundMobs, reserved, quota: Number(gs.floorQuota) || 0 };
+}
+const stoneGhost = makeMazeStoneMesh(0, 0, true);
+const stoneGhostOutline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(TILE_SIZE - 0.08, 0.06, TILE_SIZE - 0.08)), new THREE.LineBasicMaterial({ color: 0x39ff14, depthTest: false, transparent: true, opacity: 0.95 }));
+stoneGhostOutline.position.y = 0.06;
+stoneGhost.add(stoneGhostOutline);
+stoneGhost.visible = false;
+scene.add(stoneGhost);
+let ghostStoneMode = false;
+
 // ---------- 建造模式：防禦塔攻擊範圍圈 ----------
 const rangeRing = new THREE.Group();
 const rangeDiscMat = new THREE.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.13, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
@@ -4556,7 +4644,7 @@ function setBuildRejectHint(reason) {
 }
 function updateGhostCore() {
   ghostRejectReason = '';
-  if (!buildMode) { ghost.visible = false; hideRangeRing(); setBuildRejectHint(''); return; }
+  if (!buildMode) { ghost.visible = false; stoneGhost.visible = false; ghostStoneMode = false; hideRangeRing(); setBuildRejectHint(''); return; }
   hideRangeRing();
   // 瞄準已蓋好的砲台（任何建造工具，包括 [6] 拆砲台）：顯示該塔目前實際射程
   if (buildType !== 'removeTower') {
@@ -4570,7 +4658,7 @@ function updateGhostCore() {
   const o = raycaster.ray.origin, d = raycaster.ray.direction;
   if (buildType === 'removeTower') {
     const tgt = findDismantleTarget();
-    if (!tgt) { ghost.visible = false; ghostCell = null; ghostValid = false; return; }
+    if (!tgt) { ghost.visible = false; stoneGhost.visible = false; ghostCell = null; ghostValid = false; return; }
     ghostCell = { towerId: tgt.id };
     ghostValid = true;
     ghostTower.visible = true; ghostFloor.visible = false;
@@ -4582,6 +4670,7 @@ function updateGhostCore() {
   }
   ghostTower.visible = !['floor', 'remove'].includes(buildType);
   ghostFloor.visible = buildType === 'floor' || buildType === 'remove';
+  if (buildType !== 'floor') { stoneGhost.visible = false; ghostStoneMode = false; }
   if (buildType === 'remove') {
     let hit = null;
     if (d.y < -0.01) {
@@ -4613,6 +4702,25 @@ function updateGhostCore() {
     if (!hit) hit = me.pos.clone().addScaledVector(forwardFlat(), 8);
     const { gx, gz } = worldToTile(hit.x, hit.z);
     ghostCell = { gx, gz };
+    ghostStoneMode = false;
+    stoneGhost.visible = false;
+    if (playerTiles.has(tkey(gx, gz)) || monsterTiles.has(tkey(gx, gz))) {
+      // 既有可行走地板 → 預覽路障石頭（綠框可放／紅框不可放）
+      const sk = tkey(gx, gz);
+      const sres = mazeStoneCheck(gx, gz, localMazeStoneContext());
+      ghostStoneMode = true;
+      ghostValid = sres.ok;
+      ghostRejectReason = sres.ok ? '' : sres.reason;
+      setBuildRejectHint(ghostRejectReason);
+      ghostFloor.visible = false;
+      const sc = tileToWorld(gx, gz);
+      stoneGhost.position.set(sc.x, stoneBaseY(sk), sc.z);
+      stoneGhostOutline.material.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
+      ghostMat.opacity = 0.5;
+      stoneGhost.visible = true;
+      ghost.visible = false;
+      return;
+    }
     const floorPillarBlocked = pillarTileSetLocal.has(tkey(gx, gz));
     const hasFloorQuota = (Number(gs.floorQuota) || 0) >= 1;
     const floorHighlandBlocked = highlandTiles.has(tkey(gx, gz)) && !playerTiles.has(tkey(gx, gz));
@@ -4645,16 +4753,18 @@ function updateGhostCore() {
   const ck = tkey(cgx, cgz);
   // 自動補地板：該格沒地板但緊鄰玩家島 → 視為合法，預覽會同時顯示半透明底座地板
   const towerPillarBlocked = pillarTileSetLocal.has(ck);
+  const towerStoneBlocked = mazeStones.has(ck);
   const towerHighlandBlocked = highlandTiles.has(ck) && !playerTiles.has(ck);
   const autoFloor = !towerPillarBlocked && !towerHighlandBlocked && !canyonWalls.has(ck) && !playerTiles.has(ck) && canPlaceTile(cgx, cgz, playerTiles, monsterTiles);
   const planTiles = autoFloor ? new Set(playerTiles).add(ck) : playerTiles;
   ghostFloor.visible = autoFloor;
   const hasAutoFloorQuota = !autoFloor || (Number(gs.floorQuota) || 0) >= 1;
-  ghostValid = !towerPillarBlocked && !towerHighlandBlocked && !canyonWalls.has(ck) && (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost && hasAutoFloorQuota;
+  ghostValid = !towerStoneBlocked && !towerPillarBlocked && !towerHighlandBlocked && !canyonWalls.has(ck) && (autoFloor || canBuildTower(x, z, playerTiles, others)) && me.gold >= cost && hasAutoFloorQuota;
   // 20261224g：防禦塔可蓋在任何合法地板上（含不連通主島的孤立地板）；自動補地板只需緊鄰任一既有玩家地板
   const autoFloorTouchesFloor = !autoFloor || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => playerTiles.has(tkey(cgx + dx, cgz + dz)));
   if (!autoFloorTouchesFloor) ghostValid = false;
-  if (towerPillarBlocked) ghostRejectReason = '柱子阻擋，無法建造防禦塔';
+  if (towerStoneBlocked) ghostRejectReason = STONE_TOWER_MSG;
+  else if (towerPillarBlocked) ghostRejectReason = '柱子阻擋，無法建造防禦塔';
   else if (towerHighlandBlocked) ghostRejectReason = '這裡是高地岩盤，無法建造防禦塔';
   else if (!autoFloorTouchesFloor) ghostRejectReason = '請蓋在地板上，或緊鄰現有地板的空位';
   else if (!hasAutoFloorQuota) ghostRejectReason = '地板建材不足！請先補充建材或蓋在現有地板上';
@@ -4831,8 +4941,10 @@ function dropPendingTile(k) {
 function clearPendingTiles() { for (const k of [...pendingTiles.keys()]) dropPendingTile(k); }
 function removeCheck(gx, gz) {
   const k = tkey(gx, gz);
+  if (mazeStones.has(k)) return { ok: true, reason: '', stone: true };
+  if ((playerTiles.has(k) || monsterTiles.has(k)) && isNativeTileLocal(gx, gz)) return { ok: false, reason: NATIVE_TILE_LOCKED_MSG };
   if (!playerTiles.has(k)) return { ok: false, reason: '這裡沒有可拆的地板' };
-  if (isStarterPlayerTile(gx, gz)) return { ok: false, reason: '初始島的地板不能拆除' };
+  if (isStarterPlayerTile(gx, gz)) return { ok: false, reason: NATIVE_TILE_LOCKED_MSG };
   const tList = towerList();
   const tt = towerTilesOf(tList);
   if (tt.has(k)) return { ok: false, reason: '上面有砲台或陷阱，不能拆除' };
@@ -4863,6 +4975,7 @@ function tryPlace(quiet = false) {
   if (buildType === 'floor') {
     if (!ghostValid) { warn(ghostRejectReason || (me.gold < FLOOR_COST ? '金幣不足' : '這裡不能鋪設地板（只能鋪在地圖範圍內的空海面）')); return; }
     send({ type: 'place_tile', gx: ghostCell.gx, gz: ghostCell.gz });
+    if (ghostStoneMode) { audio.playSfx('placeTile'); return; } // 路障石頭等伺服器確認後出現
     // 0ms 本地即時回饋：先在本地長出地板並播音效，等伺服器確認
     const pk = tkey(ghostCell.gx, ghostCell.gz);
     if (!tileMeshes.has(pk)) { addExpansionTile(ghostCell.gx, ghostCell.gz, true); pendingTiles.set(pk, performance.now()); }
@@ -6325,6 +6438,7 @@ function applyGame(m) {
   if (m.activeIslandLayout !== undefined) { activeIslandLayout = m.activeIslandLayout; buildIslandLayoutProps(activeIslandLayout); }
   if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds);
   if (m.monsterTiles || m.playerTiles || m.freePathTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
+  applyMazeStoneState(m);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
   if (m.unlockedIslands !== undefined) checkIslandSpawnAnims(_prevUnlockedIslands);
   if ((m.previewPaths && typeof m.previewPaths === 'object') || (m.paths && typeof m.paths === 'object')) setIslandPathsFromMsg(m);
@@ -6647,6 +6761,24 @@ function handle(m) {
       if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; updateFloorQuotaHud(m.floorDelta || -1); }
       if (!mine) audio.playSfx('placeTile');
       if (m.by === me.id && !m.auto) showMsg('擴建地板（剩餘 ' + (gs.floorQuota ?? 0) + ' 塊）');
+      break;
+    }
+    case 'stone_placed': {
+      applyMazeStoneState(m);
+      if (m.paths) setIslandPathsFromMsg(m);
+      if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; updateFloorQuotaHud(m.floorDelta || -1); }
+      { const c = tileToWorld(m.gx, m.gz); burst(c.x, FLOOR_Y + 0.6, c.z, 0x9aa1a8, 12, 3.2); }
+      audio.playSfx('placeTile');
+      if (m.by === me.id) showMsg('🧱 放置路障石頭（剩餘 ' + (gs.floorQuota ?? 0) + ' 塊地板建材）');
+      break;
+    }
+    case 'stone_removed': {
+      { const c = tileToWorld(m.gx, m.gz); burst(c.x, FLOOR_Y + 0.6, c.z, 0x8d949b, 12, 3.2); }
+      applyMazeStoneState(m);
+      if (m.paths) setIslandPathsFromMsg(m);
+      if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; updateFloorQuotaHud(m.floorRefund || 1); }
+      audio.playSfx('quotaGain');
+      showMsg((m.by === me.id ? '拆除路障石頭' : '有人拆除了一顆路障石頭') + '（退還 +' + (m.floorRefund || 1) + ' 地板建材）');
       break;
     }
     case 'tile_rejected': clearPendingTiles(); audio.playSfx('buildReject'); showMsg(m.reason); break;
@@ -10536,6 +10668,7 @@ function tick() {
   flushDeferredIslandSpawns();
   if (me.id) updateOverheadLabels();
   animateTowerStatusBadges();
+  tickMazeStones(performance.now());
   renderer.render(scene, camera);
   if (window.__perfHook) window.__perfHook(renderer.info, { bossFx: bossFx.length, fxRings: fxRings.length, fxArcs: fxArcs.length, sniperFx: sniperFx.length, floaters: floaters.length });
 }
@@ -13819,7 +13952,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

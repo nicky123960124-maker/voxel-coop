@@ -3198,3 +3198,67 @@ export function rollWaveDraftChoices(wave = 1, isBossWave = false, opts = {}) {
   }
   return chosen.map((c) => materializeDraftCard(c, w, bountyPct, overdrivePct, rng));
 }
+
+// ---------- 20261228m 🧱 本島原生地形鎖定 ＋ 路障石頭（迷宮改道） ----------
+export const NATIVE_TILE_LOCKED_MSG = '🔒 本島原生地形不可拆除';
+export const STONE_BLOCK_MSG = '⚠️ 不能把怪物路線完全堵死！';
+export const STONE_ON_MOB_MSG = '⚠️ 怪物正站在這格上，無法放置石頭';
+export const STONE_TOWER_MSG = '⚠️ 石頭上無法建造防禦塔';
+export const STONE_QUOTA_MSG = '⚠️ 地板配額不足';
+// 純函式：檢查在 (gx,gz) 放路障石頭是否合法。ctx:
+//  walkable:Set 可行走地塊（玩家地板 ∪ 怪物島）、stones:Set、towerTiles:Set（所有塔）、
+//  blocked:Set（目前會擋路的塔／遺跡門／既有石頭）、spawners:[{gx,gz}]、groundMobs:[{gx,gz}]、
+//  reserved:Set（世界樹／出怪點）、quota:number
+export function mazeStoneCheck(gx, gz, ctx) {
+  const k = tkey(gx, gz);
+  if (!ctx.walkable || !ctx.walkable.has(k)) return { ok: false, reason: '這裡不能放置路障石頭' };
+  if (ctx.reserved && ctx.reserved.has(k)) return { ok: false, reason: '⚠️ 世界樹或出怪點上無法放置石頭' };
+  if (ctx.stones && ctx.stones.has(k)) return { ok: false, reason: '⚠️ 這格已經有路障石頭了' };
+  if (ctx.towerTiles && ctx.towerTiles.has(k)) return { ok: false, reason: '⚠️ 這格已經有防禦塔，無法放置石頭' };
+  if ((ctx.groundMobs || []).some((t) => t.gx === gx && t.gz === gz)) return { ok: false, reason: STONE_ON_MOB_MSG };
+  if (!(ctx.quota >= 1)) return { ok: false, reason: STONE_QUOTA_MSG };
+  const blocked = new Set(ctx.blocked || []);
+  blocked.add(k);
+  const reach = (start) => {
+    const sk = tkey(start.gx, start.gz), goal = tkey(CORE_TILE.gx, CORE_TILE.gz);
+    if (sk === goal) return true;
+    if (!ctx.walkable.has(sk)) return true; // 不在可行走格上的怪不列入判斷
+    const seen = new Set([sk]); const q = [sk]; let head = 0;
+    while (head < q.length) {
+      const cur = q[head++];
+      const { gx: cx, gz: cz } = parseKey(cur);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = tkey(cx + dx, cz + dz);
+        if (nk === goal) return true;
+        if (!ctx.walkable.has(nk) || seen.has(nk) || blocked.has(nk)) continue;
+        seen.add(nk); q.push(nk);
+      }
+    }
+    return false;
+  };
+  const baseBlocked = new Set(ctx.blocked || []);
+  const reachBefore = (start) => {
+    const sk = tkey(start.gx, start.gz), goal = tkey(CORE_TILE.gx, CORE_TILE.gz);
+    if (sk === goal) return true;
+    if (!ctx.walkable.has(sk)) return true;
+    const seen = new Set([sk]); const q = [sk]; let head = 0;
+    while (head < q.length) {
+      const cur = q[head++];
+      const { gx: cx, gz: cz } = parseKey(cur);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = tkey(cx + dx, cz + dz);
+        if (nk === goal) return true;
+        if (!ctx.walkable.has(nk) || seen.has(nk) || baseBlocked.has(nk)) continue;
+        seen.add(nk); q.push(nk);
+      }
+    }
+    return false;
+  };
+  for (const sp of ctx.spawners || []) {
+    if (reachBefore(sp) && !reach(sp)) return { ok: false, reason: STONE_BLOCK_MSG };
+  }
+  for (const mb of ctx.groundMobs || []) {
+    if (reachBefore(mb) && !reach(mb)) return { ok: false, reason: STONE_BLOCK_MSG };
+  }
+  return { ok: true, reason: '' };
+}

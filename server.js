@@ -10,7 +10,7 @@ import {
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
   tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
-  monsterTilesForCount, isAnyMonsterCrystalTile, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
+  monsterTilesForCount, isAnyMonsterCrystalTile, mazeStoneCheck, NATIVE_TILE_LOCKED_MSG, STONE_TOWER_MSG, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, sellPrice, normalizeItem,
   sellDiamondPrice, isWeaponItem, TECH_NODES, techLevel, techCost, techBonuses, SKINS, validSkin, normalizeOwnedSkins, normalizeAppearance,
@@ -321,6 +321,7 @@ function initWorld() {
   const t = createInitialTiles();
   game.playerTiles = t.playerTiles; game.monsterTiles = t.monsterTiles; game.freePathTiles = new Set(); game.freePathOrder = []; game.highlandTiles = new Set(); game.canyonWalls = new Set();
   game.pillars = []; game.pillarTiles = new Set(); game.airPolys = {};
+  game.mazeStones = new Set(); game.nativeTiles = new Set([...game.playerTiles, ...game.monsterTiles]);
   game.unlockedIslands = 1; game.awaitingIslandLink = false;
   game.islandPaths = {}; game.islandPolys = {}; game.spawnIslandCursor = 0;
   game.currentPath = null; game.poly = null;
@@ -369,7 +370,20 @@ function vec(v) { return v && typeof v === 'object' ? { x: num(v.x), y: num(v.y)
 function norm(v) { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }
 const allTiles = () => unionTiles(game.playerTiles, game.monsterTiles);
 const towerTileSet = () => { const s = new Set(); for (const t of towers) { const { gx, gz } = worldToTile(t.x, t.z); s.add(tkey(gx, gz)); } return s; };
-const blockingTowerTileSet = () => { const s = blockingTowerTilesOf(towers); for (const k of ruinsGateBlockedTiles()) s.add(k); return s; };
+const blockingTowerTileSet = () => { const s = blockingTowerTilesOf(towers); for (const k of ruinsGateBlockedTiles()) s.add(k); if (game.mazeStones) for (const k of game.mazeStones) s.add(k); return s; };
+// 20261228m 🧱 開局原生地形（本島、起始路徑、怪物島）鎖定不可拆；之後玩家自己鋪的地板才可拆
+function snapshotNativeTiles() { game.nativeTiles = new Set([...(game.playerTiles || []), ...(game.monsterTiles || [])]); }
+function isNativeTile(gx, gz, key) { return isStarterPlayerTile(gx, gz) || !!(game.nativeTiles && game.nativeTiles.has(key)) || game.monsterTiles.has(key); }
+function mazeStoneContext() {
+  const reserved = new Set([tkey(CORE_TILE.gx, CORE_TILE.gz)]);
+  for (const isl of activeIslands()) reserved.add(tkey(isl.tile.gx, isl.tile.gz));
+  const groundMobs = mobs.filter((m) => !m._dead && !m.flying).map((m) => worldToTile(m.x, m.z));
+  return {
+    walkable: unionTiles(game.playerTiles, game.monsterTiles), stones: game.mazeStones || new Set(), towerTiles: towerTileSet(),
+    blocked: blockingTowerTileSet(), spawners: activeIslands().map((isl) => isl.tile), groundMobs, reserved, quota: game.floorQuota || 0,
+  };
+}
+function mazeStonesInfo() { return { mazeStones: [...(game.mazeStones || [])], nativeTiles: [...(game.nativeTiles || [])] }; }
 const activeIslands = () => MONSTER_ISLANDS.slice(0, game.unlockedIslands);
 const rebuildMonsterTiles = () => { game.monsterTiles = monsterTilesForCount(game.unlockedIslands); };
 const pathWith = (ptiles, blocked) => findPath(ptiles, game.monsterTiles, blocked);
@@ -1541,6 +1555,7 @@ function damageBoard() {
 }
 function gameInfo() {
   return {
+    ...mazeStonesInfo(),
     playerTiles: [...game.playerTiles], monsterTiles: [...game.monsterTiles], freePathTiles: [...game.freePathTiles], freePathOrder: [...game.freePathOrder], highlandTiles: [...game.highlandTiles], canyonWalls: [...game.canyonWalls],
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
     allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), activeIslandLayout: game.activeIslandLayout || null, paths: game.islandPaths, previewPaths: computePreviewPaths(),
@@ -1698,6 +1713,7 @@ function pointAtProgress(p, islandId = 0) {
 }
 function remapMobsToPath() {
   for (const m of mobs) {
+    if (m.flying) continue; // 飛行怪沿空中航線，不受地面路線改變影響
     const id = m.islandId || 0;
     const P = game.islandPolys[id] || game.poly;
     if (!P) continue;
@@ -2557,6 +2573,9 @@ function endlessWaveCleared() {
     const newIsl = MONSTER_ISLANDS[game.unlockedIslands - 1];
     rebuildMonsterTiles();
     paveFreeShortestPathsForNewIslands(); // 20261223af 新怪物島解鎖時也免費鋪好最短石板路（與開局一致）
+    if (!game.nativeTiles) game.nativeTiles = new Set();
+    for (const k of game.monsterTiles) game.nativeTiles.add(k);
+    for (const k of game.freePathTiles) game.nativeTiles.add(k);
     setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
     game.awaitingIslandLink = true;
     game.nextWaveIn = 0;
@@ -2750,9 +2769,18 @@ function removeTile(p, msg) {
   if (game.gameover) return reject('遊戲已結束');
   if (!Number.isInteger(gx) || !Number.isInteger(gz)) return reject('這裡不能拆除');
   const key = tkey(gx, gz);
+  if (game.mazeStones && game.mazeStones.has(key)) {
+    // 20261228m 🧱 拆路障石頭：移除石頭、退還 1 地板建材，地面怪立即重算路線
+    game.mazeStones.delete(key);
+    const stoneRefund = grantFloorQuota(1);
+    recomputePath();
+    broadcast({ type: 'stone_removed', gx, gz, by: p.id, floorRefund: stoneRefund, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, ...mazeStonesInfo(), path: game.currentPath, paths: game.islandPaths, islands: publicIslands() });
+    return;
+  }
+  if ((game.playerTiles.has(key) || game.monsterTiles.has(key)) && isNativeTile(gx, gz, key)) return reject(NATIVE_TILE_LOCKED_MSG);
   if (!game.playerTiles.has(key)) return reject('這裡沒有可拆的地板');
   if (game.monsterTiles.has(key)) return reject('怪物島的地板不能拆除');
-  if (isStarterPlayerTile(gx, gz)) return reject('初始島的地板不能拆除');
+  if (isStarterPlayerTile(gx, gz)) return reject(NATIVE_TILE_LOCKED_MSG);
   if (game.highlandTiles.has(key)) return reject('高地岩盤不能拆除');
   const tt = towerTileSet();
   if (tt.has(key)) return reject('上面有砲台或陷阱，不能拆除');
@@ -2783,6 +2811,17 @@ function placeTile(p, msg) {
   if (game.canyonWalls.has(tkey(gx, gz))) return reject(game.stage === 'ruins' ? '這裡是遺跡岩壁，無法鋪設地板' : '這裡是天然峽谷岩壁，無法鋪設地板');
   if (game.stage === 'ruins') return reject('雙路古代遺跡的路線是固定的，不能另外鋪地板');
   if (game.pillarTiles.has(tkey(gx, gz))) return reject('柱子阻擋，無法在此鋪設地板');
+  if (Number.isInteger(gx) && Number.isInteger(gz) && (game.playerTiles.has(tkey(gx, gz)) || game.monsterTiles.has(tkey(gx, gz)))) {
+    // 20261228m 🧱 在既有可行走地板上使用地板工具 → 放置路障石頭（消耗 1 地板建材）
+    if (!game.mazeStones) game.mazeStones = new Set();
+    const chk = mazeStoneCheck(gx, gz, mazeStoneContext());
+    if (!chk.ok) return reject(chk.reason);
+    game.mazeStones.add(tkey(gx, gz));
+    game.floorQuota = Math.max(0, (game.floorQuota || 0) - 1);
+    recomputePath();
+    broadcast({ type: 'stone_placed', gx, gz, by: p.id, floorDelta: -1, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, ...mazeStonesInfo(), path: game.currentPath, paths: game.islandPaths, islands: publicIslands() });
+    return;
+  }
   if (game.highlandTiles.has(tkey(gx, gz))) return reject('這裡是高地岩盤，無法鋪設地板');
   if (!canPlaceTile(gx, gz, game.playerTiles, game.monsterTiles)) return reject('這裡不能鋪設地板（只能鋪在地圖範圍內的空海面）');
   if (p.gold < FLOOR_COST) return reject('金幣不足');
@@ -4409,6 +4448,7 @@ function placeTower(p, msg) {
   const tKey = tkey(tgx, tgz);
   if (game.canyonWalls.has(tKey)) return reject('這裡是天然峽谷岩壁，無法建造防禦塔');
   if (game.pillarTiles.has(tKey)) return reject('柱子阻擋，無法在此建造防禦塔');
+  if (game.mazeStones && game.mazeStones.has(tKey)) return reject(STONE_TOWER_MSG);
   // 自動補地板：目標格沒有地板但緊鄰玩家島（海面空位）時，先免費補上這格地板再蓋塔
   const autoFloor = !game.playerTiles.has(tKey);
   if (autoFloor && game.stage === 'ruins') return reject('雙路古代遺跡只能在路線旁的平台上建造防禦塔');
@@ -8486,6 +8526,8 @@ function beginStageCombat() {
   }
   if (!_missionPv || !allIslandsConnected()) autoPaveFreeShortestPaths();
   setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
+  game.mazeStones = new Set();
+  snapshotNativeTiles();
   if (game.currentPath) game.crystalState = 'ready';
   resetPlayersForNewRun();
   if (st.startGoldBonus > 0) for (const p of players.values()) p.gold += st.startGoldBonus;

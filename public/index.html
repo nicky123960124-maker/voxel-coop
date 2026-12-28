@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229d" />
-<link rel="stylesheet" href="/codex.css?v=20261229d" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229d" />
+<link rel="stylesheet" href="/style.css?v=20261229e" />
+<link rel="stylesheet" href="/codex.css?v=20261229e" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229e" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229d", "/audio.js": "/audio.js?v=20261229d", "/icons.js": "/icons.js?v=20261229d", "/avatar-models.js": "/avatar-models.js?v=20261229d", "/player-outfits.js": "/player-outfits.js?v=20261229d", "/shop-3d.js": "/shop-3d.js?v=20261229d", "/shared/progression.js": "/shared/progression.js?v=20261229d", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229d", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229d", "/profile-ui.js": "/profile-ui.js?v=20261229d", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229d", "/stage-intro.js": "/stage-intro.js?v=20261229d", "/soldier-models.js": "/soldier-models.js?v=20261229d", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229d", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229d", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229d", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229d", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229d", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229d", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229d", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229d" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229e", "/audio.js": "/audio.js?v=20261229e", "/icons.js": "/icons.js?v=20261229e", "/avatar-models.js": "/avatar-models.js?v=20261229e", "/player-outfits.js": "/player-outfits.js?v=20261229e", "/shop-3d.js": "/shop-3d.js?v=20261229e", "/shared/progression.js": "/shared/progression.js?v=20261229e", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229e", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229e", "/profile-ui.js": "/profile-ui.js?v=20261229e", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229e", "/stage-intro.js": "/stage-intro.js?v=20261229e", "/soldier-models.js": "/soldier-models.js?v=20261229e", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229e", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229e", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229e", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229e", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229e", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229e", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229e", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229e" } }
 </script>
 </head>
 <body>
@@ -150,26 +150,39 @@
 <div id="towerInspector" class="hidden"></div>
 
 <div id="settingsPanel" class="hidden">
-  <div class="settingsCard setV2 setV3">
+  <div class="settingsCard setV2 setV3 pxSettingsCard">
     <div class="setHead">
-      <div class="setHeadL"><span class="setHeadIco">⚙️</span><div><h2>設定</h2><small>畫面特效、音效操控與系統</small></div></div>
+      <div class="setHeadL"><span class="setHeadIco"><img class="px-ico px-ico-md" src="/ui/icons/gear.png" alt="" /></span><div><h2>設定</h2><small>介面縮放、畫面特效、音效操控與系統</small></div></div>
       <button id="setX" type="button" class="setX" title="關閉 (Esc)" aria-label="關閉">✕</button>
     </div>
 
     <div class="setTabs" id="setTabs" role="tablist" aria-label="設定分頁">
-      <button type="button" class="setTab on" role="tab" data-settab="gfx" aria-selected="true" aria-controls="setPaneGfx"><span>🖥️</span>畫面與特效</button>
-      <button type="button" class="setTab" role="tab" data-settab="audio" aria-selected="false" aria-controls="setPaneAudio"><span>🔊</span>音效與操控</button>
-      <button type="button" class="setTab" role="tab" data-settab="sys" aria-selected="false" aria-controls="setPaneSys"><span>⚙️</span>系統</button>
+      <button type="button" class="setTab on" role="tab" data-settab="gfx" aria-selected="true" aria-controls="setPaneGfx"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" /><span>畫面與特效</span></button>
+      <button type="button" class="setTab" role="tab" data-settab="audio" aria-selected="false" aria-controls="setPaneAudio"><img class="px-ico px-ico-sm" src="/ui/icons/buff_lantern.png" alt="" /><span>音效與操控</span></button>
+      <button type="button" class="setTab" role="tab" data-settab="sys" aria-selected="false" aria-controls="setPaneSys"><img class="px-ico px-ico-sm" src="/ui/icons/gear.png" alt="" /><span>系統</span></button>
     </div>
 
     <div class="setBody">
       <section class="setPane" id="setPaneGfx" data-setpane="gfx" role="tabpanel">
         <section class="setGroup">
-          <h3 class="setGroupTitle"><span>🖥️</span>畫面與戰鬥顯示</h3>
+          <h3 class="setGroupTitle"><img class="px-ico px-ico-sm" src="/ui/icons/tile.png" alt="" /><span>介面大小（HUD 縮放）</span></h3>
+          <div class="setRow setRowCol">
+            <div class="setSeg setSeg4" id="setUiScale" role="radiogroup" aria-label="介面大小">
+              <button type="button" class="setSegBtn" data-uiscale="0.85" role="radio" aria-checked="false">小 85%</button>
+              <button type="button" class="setSegBtn on" data-uiscale="1" role="radio" aria-checked="true">標準 100%</button>
+              <button type="button" class="setSegBtn" data-uiscale="1.15" role="radio" aria-checked="false">大 115%</button>
+              <button type="button" class="setSegBtn" data-uiscale="1.3" role="radio" aria-checked="false">特大 130%</button>
+            </div>
+            <p class="setDesc" id="setUiScaleDesc">自動依螢幕寬度預設（≥1920px 寬螢幕自動預設 115%）· 點選即時預覽</p>
+          </div>
+        </section>
+
+        <section class="setGroup">
+          <h3 class="setGroupTitle"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" /><span>畫面與戰鬥顯示</span></h3>
           <div class="setRow setRowCol"><span class="setLbl">畫面品質</span>
             <div class="setSeg" id="setQuality" role="radiogroup" aria-label="畫面品質">
-              <button type="button" class="setSegBtn on" data-quality="high" role="radio" aria-checked="true">✨ 標準畫質</button>
-              <button type="button" class="setSegBtn" data-quality="low" role="radio" aria-checked="false">⚡ 流暢省電</button>
+              <button type="button" class="setSegBtn on" data-quality="high" role="radio" aria-checked="true"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" /> 標準畫質</button>
+              <button type="button" class="setSegBtn" data-quality="low" role="radio" aria-checked="false"><img class="px-ico px-ico-sm" src="/ui/icons/stat_spd.png" alt="" /> 流暢省電</button>
             </div>
             <p class="setDesc" id="setQualityDesc">完整解析度、柔和陰影與完整戰鬥特效</p>
           </div>
@@ -178,12 +191,12 @@
         </section>
 
         <section class="setGroup">
-          <h3 class="setGroupTitle"><span>✨</span>戰鬥特效強度</h3>
+          <h3 class="setGroupTitle"><img class="px-ico px-ico-sm" src="/ui/icons/buff_weather.png" alt="" /><span>戰鬥特效強度</span></h3>
           <div class="setRow setRowCol">
             <div class="setSeg setSeg3" id="setVfxLevel" role="radiogroup" aria-label="戰鬥特效強度">
-              <button type="button" class="setSegBtn on" data-vfx="full" role="radio" aria-checked="true">✨ 完整特效</button>
-              <button type="button" class="setSegBtn" data-vfx="reduced" role="radio" aria-checked="false">⚡ 精簡模式</button>
-              <button type="button" class="setSegBtn" data-vfx="off" role="radio" aria-checked="false">🚫 全部關閉</button>
+              <button type="button" class="setSegBtn on" data-vfx="full" role="radio" aria-checked="true"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" /> 完整特效</button>
+              <button type="button" class="setSegBtn" data-vfx="reduced" role="radio" aria-checked="false"><img class="px-ico px-ico-sm" src="/ui/icons/stat_spd.png" alt="" /> 精簡模式</button>
+              <button type="button" class="setSegBtn" data-vfx="off" role="radio" aria-checked="false"><img class="px-ico px-ico-sm" src="/ui/icons/btn_close.png" alt="" /> 全部關閉</button>
             </div>
             <p class="setDesc" id="setVfxLevelDesc">完整顯示粒子、彈道尾焰、爆炸、光束與螢幕震動。</p>
           </div>
@@ -193,7 +206,7 @@
 
       <section class="setPane hidden" id="setPaneAudio" data-setpane="audio" role="tabpanel">
         <section class="setGroup">
-          <h3 class="setGroupTitle"><span>🔊</span>音效與操控</h3>
+          <h3 class="setGroupTitle"><img class="px-ico px-ico-sm" src="/ui/icons/buff_lantern.png" alt="" /><span>音效與操控</span></h3>
           <label class="setRow"><span class="setLbl">滑鼠靈敏度</span><input id="setSens" class="setRange" type="range" min="0.2" max="3" step="0.1" value="1" /><b id="setSensVal" class="setVal">1.0</b></label>
           <label class="setRow"><span class="setLbl">主音量</span><input id="setMaster" class="setRange" type="range" min="0" max="100" step="1" value="75" /><b id="setMasterVal" class="setVal">75%</b></label>
           <label class="setRow"><span class="setLbl">背景音樂</span><input id="setBgm" class="setRange" type="range" min="0" max="100" step="1" value="45" /><b id="setBgmVal" class="setVal">45%</b></label>
@@ -205,17 +218,17 @@
       <section class="setPane hidden" id="setPaneSys" data-setpane="sys" role="tabpanel">
         <div class="setSecTitle">系統與遊戲功能</div>
         <div class="setBtns setGrid">
-          <button id="accountInfoBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">👤</span><span>帳號資訊</span></button>
-          <button id="unstuckBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco">🧭</span><span>脫離卡死</span></button>
-          <button id="toLobbyBtn" type="button" class="lobbyBtn setTile setTileCyan"><span class="setTileIco">🏠</span><span>返回主城安全島</span></button>
-          <button id="setReset" type="button" class="setTile"><span class="setTileIco">↺</span><span>恢復預設</span></button>
-          <button id="logoutBtn" type="button" class="guestBtn setTile setLogoutTile"><span class="setTileIco">🚪</span><span>登出 / 切換帳號</span></button>
+          <button id="accountInfoBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco"><img class="px-ico px-ico-sm" src="/ui/icons/profile.png" alt="" /></span><span>帳號資訊</span></button>
+          <button id="unstuckBtn" type="button" class="lobbyBtn setTile"><span class="setTileIco"><img class="px-ico px-ico-sm" src="/ui/icons/btn_rally.png" alt="" /></span><span>脫離卡死</span></button>
+          <button id="toLobbyBtn" type="button" class="lobbyBtn setTile setTileCyan"><span class="setTileIco"><img class="px-ico px-ico-sm" src="/ui/icons/room.png" alt="" /></span><span>返回主城安全島</span></button>
+          <button id="setReset" type="button" class="setTile"><span class="setTileIco"><img class="px-ico px-ico-sm" src="/ui/icons/auto_next.png" alt="" /></span><span>恢復預設</span></button>
+          <button id="logoutBtn" type="button" class="guestBtn setTile setLogoutTile"><span class="setTileIco"><img class="px-ico px-ico-sm" src="/ui/icons/btn_close.png" alt="" /></span><span>登出 / 切換帳號</span></button>
         </div>
       </section>
     </div>
 
     <div class="setFoot">
-      <button id="setClose" type="button" class="primary setResume">▶ 繼續遊戲</button>
+      <button id="setClose" type="button" class="primary setResume"><img class="px-ico px-ico-sm" src="/ui/icons/next_wave.png" alt="" /><span>繼續遊戲</span></button>
     </div>
     <p class="setHint">設定會自動儲存 · 按 Esc 也可以關閉</p>
   </div>
@@ -805,13 +818,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229d"></script>
-<script type="module" src="/mount-models.js?v=20261229d"></script>
-<script type="module" src="/crop-models.js?v=20261229d"></script>
-<script src="/sfx-synth.js?v=20261229d"></script>
-<script type="module" src="/game.js?v=20261229d"></script>
-<script src="/ui-proto.js?v=20261229d"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229d"></script>
-<script type="module" src="/codex.js?v=20261229d"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229e"></script>
+<script type="module" src="/mount-models.js?v=20261229e"></script>
+<script type="module" src="/crop-models.js?v=20261229e"></script>
+<script src="/sfx-synth.js?v=20261229e"></script>
+<script type="module" src="/game.js?v=20261229e"></script>
+<script src="/ui-proto.js?v=20261229e"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229e"></script>
+<script type="module" src="/codex.js?v=20261229e"></script>
 </body>
 </html>

@@ -1565,3 +1565,441 @@ body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
 #hud b, #hud .px-num, #towerInspector b, #lobby .lobbyHeadRight b, .ttMatChip b, .ttStripLv, .ttCornerProg, .ttNodeRank, .ttNodeCost, .ttDrawerProg, .ttDrawerCostVal {
   font-variant-numeric: tabular-nums;
 }
+
+
+/* ============================================================================
+   8. 介面大小 4 檔縮放（--hud-scale）＋ 設定視窗像素框統一 ＋ 主城 HUD 細節美化
+   ============================================================================ */
+:root {
+  --hud-scale: 1;
+}
+
+/* ---------- HUD 邊角鎖定縮放（不漂移、不破壞 translateX/Y(-50%)） ---------- */
+#hud .panel.top-left {
+  transform-origin: top left !important;
+  transform: scale(var(--hud-scale, 1)) !important;
+}
+#hud #rightTopStack {
+  transform-origin: top right !important;
+  transform: scale(var(--hud-scale, 1)) !important;
+}
+body.uiProtoStage #hud .panel.top-center {
+  transform-origin: top center !important;
+  transform: translateX(-50%) scale(var(--hud-scale, 1)) !important;
+}
+body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
+  transform-origin: bottom left !important;
+  transform: scale(var(--hud-scale, 1)) !important;
+}
+#hud #hotbar,
+#hud #buildBar {
+  transform-origin: bottom center !important;
+  transform: translateX(-50%) scale(var(--hud-scale, 1)) !important;
+}
+#codexBtn {
+  transform-origin: bottom right !important;
+  transform: scale(var(--hud-scale, 1)) !important;
+}
+#codexBtn:hover {
+  transform: scale(var(--hud-scale, 1)) !important;
+  filter: brightness(1.12);
+}
+
+/* ---------- 右上六顆鈕下方玩家資訊列 (#recordHud) 清晰底條 ---------- */
+#hud .top-right #recordHud {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-top: 2px !important;
+  padding: 4px 10px !important;
+  background: rgba(18, 23, 34, 0.88) !important;
+  border: 1px solid #334155 !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+  border-radius: 0 !important;
+  font-family: var(--px-font-zh) !important;
+  font-size: 12.5px !important;
+  line-height: 1.25 !important;
+  color: #f1f5f9 !important;
+  opacity: 1 !important;
+  white-space: nowrap !important;
+  text-shadow: 0 1px 0 #090c12 !important;
+}
+#hud .top-right #recordHud.hidden {
+  display: none !important;
+}
+#hud .top-right #recordHud .recName {
+  color: #ffffff !important;
+  font-weight: 700 !important;
+}
+#hud .top-right #recordHud .recItem {
+  color: #cbd5e1 !important;
+  font-weight: 500 !important;
+}
+#hud .top-right #recordHud b {
+  color: #ffd45c !important;
+  font-weight: 800 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#hud .top-right #recordHud .recSep {
+  width: 1px;
+  height: 12px;
+  background: #475569;
+  display: inline-block;
+}
+#hud .top-right #recordHud .recDot {
+  color: #64748b;
+}
+
+/* ---------- 最右側操作說明鈕 (#hint / #helpBtn) 統一改為深藍灰像素方鈕 ---------- */
+#hud #hint.helpWrap {
+  position: fixed !important;
+  right: 12px !important;
+  top: 50% !important;
+  bottom: auto !important;
+  transform-origin: center right !important;
+  transform: translateY(-50%) scale(var(--hud-scale, 1)) !important;
+  z-index: 25 !important;
+}
+#hud #hint .helpBtn {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 0 !important;
+  background: #1d2638 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1.5px #8c6d3b, inset 0 2px 0 rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.55) !important;
+  color: #ffe57a !important;
+  font-family: var(--px-font-zh) !important;
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-shadow: 0 2px 0 #090c12 !important;
+  transition: filter 0.1s ease, background 0.1s ease !important;
+}
+#hud #hint .helpBtn:hover,
+#hud #hint .helpBtn.on {
+  background: #27344d !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 0 0 1.5px #c89b3c, inset 0 2px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.6) !important;
+  filter: brightness(1.08);
+}
+#hud #hint .helpPop {
+  right: 48px !important;
+  top: 50% !important;
+  bottom: auto !important;
+  transform: translateY(-50%) !important;
+  border-radius: 0 !important;
+  background: #1a2232 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1.5px #8c6d3b, 0 8px 24px rgba(0, 0, 0, 0.68) !important;
+  color: #eef4ff !important;
+  font-family: var(--px-font-zh) !important;
+}
+#hud #hint .helpPop span {
+  border-radius: 2px !important;
+  background: #111827 !important;
+  border: 1px solid #334155 !important;
+}
+#hud #hint .helpPop kbd {
+  border-radius: 2px !important;
+  background: #0d111a !important;
+  border: 1px solid #8c6d3b !important;
+  color: #ffd45c !important;
+}
+
+/* ---------- 設定視窗 (#settingsPanel) 全面換裝深藍灰像素框 ---------- */
+#settingsPanel {
+  background: rgba(5, 9, 18, 0.66) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#settingsPanel .settingsCard.setV2.setV3 {
+  position: relative !important;
+  width: min(740px, calc(100vw - 32px)) !important;
+  height: auto !important;
+  max-height: min(88vh, calc(100vh - 28px)) !important;
+  padding: 16px 20px 12px !important;
+  border-radius: 0 !important;
+  background-color: #1a2232 !important;
+  /* 四角暗金鉚釘 */
+  background-image:
+    linear-gradient(#c89b3c, #c89b3c),
+    linear-gradient(#c89b3c, #c89b3c),
+    linear-gradient(#c89b3c, #c89b3c),
+    linear-gradient(#c89b3c, #c89b3c) !important;
+  background-size: 6px 6px !important;
+  background-repeat: no-repeat !important;
+  background-position: 6px 6px, calc(100% - 6px) 6px, 6px calc(100% - 6px), calc(100% - 6px) calc(100% - 6px) !important;
+  border: 2px solid #0d111a !important;
+  box-shadow:
+    inset 0 0 0 2px #8c6d3b,
+    inset 0 0 0 4px #243047,
+    0 14px 36px rgba(0, 0, 0, 0.75) !important;
+  color: #eef4ff !important;
+  font-family: var(--px-font-zh) !important;
+}
+
+#settingsPanel .setHead {
+  padding-bottom: 12px !important;
+  border-bottom: 2px solid #2b3852 !important;
+}
+#settingsPanel .setHeadIco {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 0 !important;
+  background: #111827 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #8c6d3b !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+#settingsPanel .setHead h2 {
+  font-family: var(--px-font-zh) !important;
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.06em !important;
+  color: #ffe57a !important;
+  text-shadow: 0 2px 0 #090c12 !important;
+  margin: 0 !important;
+}
+#settingsPanel .setHead small {
+  color: #9eb0cf !important;
+  font-size: 12px !important;
+}
+#settingsPanel .setX {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 0 !important;
+  background: #27344d !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -2px 0 #151d2d !important;
+  color: #e2ecff !important;
+  font-weight: 800 !important;
+}
+#settingsPanel .setX:hover {
+  background: #36486b !important;
+  color: #ffffff !important;
+}
+
+/* 三分頁條 */
+#settingsPanel .setTabs {
+  margin: 12px 0 0 !important;
+  padding: 4px !important;
+  border-radius: 0 !important;
+  background: #101726 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #2b3852 !important;
+  gap: 5px !important;
+}
+#settingsPanel .setTab {
+  border-radius: 0 !important;
+  min-height: 38px !important;
+  padding: 6px 8px !important;
+  background: #1c2638 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+  color: #a9bad6 !important;
+  font-family: var(--px-font-zh) !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+}
+#settingsPanel .setTab span {
+  font-size: 13.5px !important;
+}
+#settingsPanel .setTab:hover {
+  background: #25324a !important;
+  color: #eef4ff !important;
+}
+#settingsPanel .setTab.on {
+  background: #2c4061 !important;
+  border-color: #0d111a !important;
+  box-shadow: inset 0 0 0 1.5px #c89b3c, inset 0 2px 0 rgba(255, 255, 255, 0.14) !important;
+  color: #ffe57a !important;
+  text-shadow: 0 1px 0 #090c12 !important;
+}
+
+/* 內容分組卡片 */
+#settingsPanel .setGroup {
+  padding: 12px 14px !important;
+  border-radius: 0 !important;
+  background: #131b2b !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #2b3852 !important;
+}
+#settingsPanel .setGroupTitle {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  margin: 0 0 10px !important;
+  padding-bottom: 6px !important;
+  border-bottom: 1px solid #26334c !important;
+  font-family: var(--px-font-zh) !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  color: #ffe57a !important;
+  letter-spacing: 0.03em !important;
+}
+#settingsPanel .setLbl {
+  color: #e2ecff !important;
+  font-weight: 700 !important;
+  font-size: 13.5px !important;
+}
+#settingsPanel .setVal,
+#settingsPanel .setState {
+  font-variant-numeric: tabular-nums !important;
+  color: #ffd45c !important;
+  font-weight: 800 !important;
+}
+#settingsPanel .setDesc {
+  color: #94a9c9 !important;
+  font-size: 12px !important;
+  margin: 6px 0 0 !important;
+}
+
+/* 分段快選（2 / 3 / 4 檔） */
+#settingsPanel .setSeg {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+  padding: 4px !important;
+  border-radius: 0 !important;
+  background: #0d1320 !important;
+  border: 2px solid #090c12 !important;
+  box-shadow: inset 0 0 0 1px #26334c !important;
+}
+#settingsPanel .setSeg.setSeg3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+#settingsPanel .setSeg.setSeg4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+#settingsPanel .setSegBtn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  padding: 8px 6px !important;
+  border-radius: 0 !important;
+  background: #1c2638 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -2px 0 #111827 !important;
+  color: #cbd5e1 !important;
+  font-family: var(--px-font-zh) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums !important;
+  white-space: nowrap !important;
+}
+#settingsPanel .setSegBtn:hover {
+  background: #27344d !important;
+  color: #ffffff !important;
+}
+#settingsPanel .setSegBtn.on {
+  background: linear-gradient(180deg, #3b5984 0%, #2a4061 100%) !important;
+  border-color: #0d111a !important;
+  box-shadow: inset 0 0 0 1.5px #c89b3c, inset 0 2px 0 rgba(255, 255, 255, 0.16) !important;
+  color: #ffe57a !important;
+  text-shadow: 0 1px 0 #090c12 !important;
+}
+
+/* 開關與系統瓷磚按鈕 */
+#settingsPanel .setSwitch {
+  border-radius: 2px !important;
+  border: 2px solid #0d111a !important;
+  background: #1c2638 !important;
+  box-shadow: inset 0 0 0 1px #394a69 !important;
+}
+#settingsPanel .setSwitch::after {
+  border-radius: 1px !important;
+}
+#settingsPanel input.setSwitchInput:checked + .setSwitch {
+  background: #22c55e !important;
+  border-color: #0d111a !important;
+  box-shadow: inset 0 0 0 1px #86efac !important;
+}
+#settingsPanel .setSecTitle {
+  color: #ffe57a !important;
+  font-weight: 800 !important;
+  font-size: 14px !important;
+  margin-bottom: 8px !important;
+}
+#settingsPanel .setTile {
+  border-radius: 0 !important;
+  background: #1c2638 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #394a69, inset 0 -2px 0 #101726 !important;
+  color: #eef4ff !important;
+  font-family: var(--px-font-zh) !important;
+  font-weight: 700 !important;
+}
+#settingsPanel .setTile:hover {
+  background: #27344d !important;
+  box-shadow: inset 0 0 0 1px #c89b3c, inset 0 -2px 0 #101726 !important;
+}
+#settingsPanel .setTile.setLogoutTile {
+  background: #2b1820 !important;
+  box-shadow: inset 0 0 0 1px #9f2c3c, inset 0 -2px 0 #170b10 !important;
+  color: #fecaca !important;
+}
+#settingsPanel .setTile.setLogoutTile:hover {
+  background: #3d1f2a !important;
+}
+
+/* 底部亮綠立體方塊鈕（移除霓虹綠外發光） */
+#settingsPanel .setFoot {
+  margin-top: 12px !important;
+  padding-top: 12px !important;
+  border-top: 2px solid #2b3852 !important;
+}
+#settingsPanel .setFoot .setResume {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  padding: 10px 18px !important;
+  border-radius: 0 !important;
+  background: linear-gradient(180deg, #4ade80 0%, #22c55e 52%, #16a34a 100%) !important;
+  border: 2px solid #0d111a !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 0 #15803d,
+    0 4px 0 #0d111a !important;
+  color: #ffffff !important;
+  font-family: var(--px-font-zh) !important;
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.14em !important;
+  text-shadow: 0 2px 0 #0b3b1e !important;
+}
+#settingsPanel .setFoot .setResume:hover {
+  filter: brightness(1.06) !important;
+  transform: none !important;
+}
+#settingsPanel .setFoot .setResume:active {
+  transform: translateY(2px) !important;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25), 0 2px 0 #0d111a !important;
+}
+#settingsPanel .setHint {
+  color: #7d93b5 !important;
+  font-size: 12px !important;
+  margin-top: 8px !important;
+}
+
+/* ---------- 互動提示隨 --hud-scale 自動抬高，避免在 115%/130% 被底部快捷列遮擋 ---------- */
+#socketPrompt,
+#prompt,
+#hud #hubPrompt,
+#hud #towerPrompt,
+#hud #seedPrompt,
+#hud #interactHint,
+#hud .interactHint,
+#hubHint {
+  bottom: calc(22px + 94px * var(--hud-scale, 1)) !important;
+}

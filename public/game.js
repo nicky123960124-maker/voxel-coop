@@ -10647,7 +10647,14 @@ function updateRecordHud() {
   const el = $('recordHud');
   if (!accountInfo) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
-  el.textContent = '👤 ' + accountInfo.username + '　最高波數 ' + (accountInfo.bestWave || 0) + ' · 擊殺 ' + (accountInfo.bestKills || 0) + ' · 傷害 ' + Number(accountInfo.bestDamage || 0).toLocaleString();
+  el.innerHTML = '<img class="px-ico px-ico-sm" src="/ui/icons/profile.png" alt="" />'
+    + '<span class="recName">' + esc(accountInfo.username) + '</span>'
+    + '<span class="recSep" aria-hidden="true"></span>'
+    + '<span class="recItem">最高波數 <b>' + (accountInfo.bestWave || 0) + '</b></span>'
+    + '<span class="recDot" aria-hidden="true">·</span>'
+    + '<span class="recItem">擊殺 <b>' + (accountInfo.bestKills || 0) + '</b></span>'
+    + '<span class="recDot" aria-hidden="true">·</span>'
+    + '<span class="recItem">傷害 <b>' + Number(accountInfo.bestDamage || 0).toLocaleString() + '</b></span>';
 }
 updateSpeedBtn();
 
@@ -12056,7 +12063,9 @@ const VFX_LEVELS = ['full', 'reduced', 'off'];
 function vfxOff() { return settings.vfxLevel === 'off'; }
 function vfxReduced() { return settings.vfxLevel === 'reduced'; }
 const SETTINGS_KEY = 'voxel_coop_settings';
-const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true, autoTreeClaim: false, treePopupMode: 'legend', vfxLevel: 'full', vfxLastOn: 'full' };
+const UI_SCALE_PRESETS = [0.85, 1.0, 1.15, 1.3];
+function defaultUiScale() { return (typeof window !== 'undefined' && window.innerWidth >= 1920) ? 1.15 : 1.0; }
+const SETTINGS_DEF = { sensitivity: 1.0, master: 75, bgm: 45, sfx: 80, muted: false, quality: 'high', showDamage: true, autoTreeClaim: false, treePopupMode: 'legend', vfxLevel: 'full', vfxLastOn: 'full', uiScale: null };
 const TREE_POPUP_MODES = ['all', 'legend', 'silent'];
 let settings = loadSettings();
 let settingsOpen = false;
@@ -12076,9 +12085,20 @@ function loadSettings() {
       if (TREE_POPUP_MODES.includes(raw.treePopupMode)) s.treePopupMode = raw.treePopupMode;
       if (VFX_LEVELS.includes(raw.vfxLevel)) s.vfxLevel = raw.vfxLevel;
       if (raw.vfxLastOn === 'full' || raw.vfxLastOn === 'reduced') s.vfxLastOn = raw.vfxLastOn;
+      if (raw.uiScale != null && isFinite(raw.uiScale)) {
+        const matched = UI_SCALE_PRESETS.find((p) => Math.abs(p - Number(raw.uiScale)) < 0.01);
+        if (matched) s.uiScale = matched;
+      }
     }
   } catch {}
   return s;
+}
+function effectiveUiScale() {
+  return (typeof settings.uiScale === 'number' && UI_SCALE_PRESETS.includes(settings.uiScale)) ? settings.uiScale : defaultUiScale();
+}
+function applyUiScale() {
+  const sc = effectiveUiScale();
+  document.documentElement.style.setProperty('--hud-scale', String(sc));
 }
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
 function syncSettingsUI() {
@@ -12097,6 +12117,20 @@ function syncSettingsUI() {
   if ($('setQualityDesc')) $('setQualityDesc').textContent = low ? '降低解析度、關閉陰影並減少戰鬥粒子，畫面更流暢' : '完整解析度、柔和陰影與完整戰鬥特效';
   $('setDmgNum').checked = settings.showDamage !== false;
   $('setDmgNumVal').textContent = settings.showDamage !== false ? '開' : '關';
+  {
+    const sc = effectiveUiScale();
+    for (const b of document.querySelectorAll('#setUiScale .setSegBtn')) {
+      const on = Math.abs(Number(b.dataset.uiscale) - sc) < 0.01;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    if ($('setUiScaleDesc')) {
+      const pct = Math.round(sc * 100);
+      $('setUiScaleDesc').textContent = settings.uiScale == null
+        ? '自動依螢幕寬度預設（目前 ' + pct + '%；≥1920px 寬螢幕自動預設 115%）· 點選即時預覽'
+        : '目前介面縮放：' + pct + '%（已手動儲存；中央大型視窗維持安全上限不爆框）';
+    }
+    applyUiScale();
+  }
   syncVfxSettingsUI();
   applyVfxLevel();
   applyGraphicsQuality();
@@ -12113,6 +12147,14 @@ function onSettingInput() {
 }
 for (const id of ['setSens', 'setMaster', 'setBgm', 'setSfx', 'setMute', 'setDmgNum']) $(id).addEventListener('input', onSettingInput);
 $('setDmgNum').addEventListener('change', onSettingInput);
+for (const b of document.querySelectorAll('#setUiScale .setSegBtn')) b.addEventListener('click', () => {
+  const v = UI_SCALE_PRESETS.find((p) => Math.abs(p - Number(b.dataset.uiscale)) < 0.01);
+  if (!v) return;
+  settings.uiScale = v;
+  syncSettingsUI(); saveSettings();
+});
+applyUiScale();
+window.addEventListener('resize', () => { if (settings.uiScale == null) applyUiScale(); });
 for (const b of document.querySelectorAll('#setQuality .setSegBtn')) b.addEventListener('click', () => {
   settings.quality = b.dataset.quality === 'low' ? 'low' : 'high';
   syncSettingsUI(); saveSettings();

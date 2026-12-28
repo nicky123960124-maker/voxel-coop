@@ -820,6 +820,41 @@
     pluck({ f: penta(s), f2: penta(s) * 0.7, t, dur: 0.04, vol: 0.3, index: 1.2, out: v });
     nz({ t, dur: 0.012, vol: 0.1, freq: 5000, q: 3, out: v });
   } });
+  // 20261229g 魔核開獎區（中央鑑定祭壇）演出音效：全部短促，無長音／持續音
+  def('gachaCharge', { bus: 'ui', gap: 200, max: 1, dur: 0.5, label: '魔核蓄力', cat: 'UI 介面', fn(v, t, o) {
+    [2, 4, 6, 8].forEach((s, i) => pluck({ f: penta(s), t: t + i * 0.11, dur: 0.08, vol: 0.22 + i * 0.03, index: 1.4, out: v }));
+  } });
+  def('gachaBurst', { bus: 'ui', gap: 120, max: 2, dur: 0.8, label: '魔核破殼爆開', cat: 'UI 介面', fn(v, t, o) {
+    const r = (o && o.rarity) || 'rare';
+    nz({ t, dur: 0.09, vol: 0.34, freq: 2600, freq2: 500, q: 0.8, out: v });
+    sub({ t, f: 160, f2: 60, dur: 0.16, vol: 0.36, out: v });
+    if (r === 'mythic' || r === 'legendary') {
+      const seq = r === 'mythic' ? [0, 2, 4, 7, 9] : [0, 2, 4, 7];
+      seq.forEach((s, i) => chime({ f: penta(s + 2), t: t + 0.03 + i * 0.055, dur: 0.34, vol: 0.15, out: v }));
+    } else if (r === 'epic') {
+      chime({ f: penta(5), t: t + 0.03, dur: 0.26, vol: 0.16, out: v });
+      chime({ f: penta(8), t: t + 0.1, dur: 0.28, vol: 0.16, out: v });
+    } else {
+      chime({ f: penta(7), t: t + 0.03, dur: 0.22, vol: 0.16, out: v });
+    }
+  } });
+  def('gachaCrack', { bus: 'ui', gap: 80, max: 2, dur: 0.2, label: '紫卡裂紋碎裂', cat: 'UI 介面', fn(v, t, o) {
+    nz({ t, dur: 0.035, vol: 0.42, freq: 4200, freq2: 1400, q: 2.2, out: v });
+    pluck({ f: 320, f2: 140, t: t + 0.005, dur: 0.07, vol: 0.3, index: 2.2, out: v });
+    nz({ t: t + 0.06, dur: 0.03, vol: 0.26, freq: 3600, freq2: 1200, q: 2.2, out: v });
+  } });
+  def('gachaBreak', { bus: 'ui', gap: 120, max: 2, dur: 0.9, label: '破格翻金／緋紅爆發', cat: 'UI 介面', fn(v, t, o) {
+    const r = (o && o.rarity) || 'legendary';
+    nz({ t, dur: 0.12, vol: 0.36, freq: 3000, freq2: 400, q: 0.7, out: v });
+    sub({ t, f: 140, f2: 50, dur: 0.2, vol: 0.42, out: v });
+    const seq = r === 'mythic' ? [0, 3, 5, 7, 10, 12] : [0, 2, 4, 7, 9];
+    seq.forEach((s, i) => chime({ f: penta(s + (r === 'mythic' ? 1 : 2)), t: t + 0.02 + i * 0.05, dur: 0.36, vol: 0.16, bright: 1.2, out: v }));
+  } });
+  def('gachaFlip', { bus: 'ui', gap: 50, max: 3, dur: 0.25, label: '翻開秘紋卡', cat: 'UI 介面', fn(v, t, o) {
+    const r = (o && o.rarity) || 'rare';
+    pluck({ f: penta(4), f2: penta(2), t, dur: 0.05, vol: 0.26, index: 1.3, out: v });
+    chime({ f: penta(r === 'epic' ? 8 : 6), t: t + 0.04, dur: r === 'epic' ? 0.26 : 0.18, vol: 0.13, out: v });
+  } });
   def('gachaWin', { bus: 'ui', gap: 300, max: 1, dur: 1.4, label: '輪盤中獎', cat: 'UI 介面', fn(v, t, o) {
     const r = (o && o.rarity) || 'uncommon';
     if (r === 'mythic' || r === 'legendary') {

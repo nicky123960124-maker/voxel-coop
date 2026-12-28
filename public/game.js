@@ -7465,7 +7465,7 @@ function handle(m) {
       break;
     }
     case 'magic_core_identify_ok': {
-      audio.playSfx('gachaWin');
+      // 20261229g 開獎音效改由祭壇演出依階段播放（蓄力／爆開／破格），不再直接播輪盤中獎音
       if (plantCoreUI) plantCoreUI.onIdentifyResult(m);
       break;
     }
@@ -7544,6 +7544,7 @@ function handle(m) {
     case 'plant_core_error': {
       audio.playSfx('uiError');
       showToast('⚠️ ' + (m.reason || '操作失敗'), 3.0);
+      if (plantCoreUI) plantCoreUI.onError(m.reason);
       break;
     }
     case 'market_list_ok': {
@@ -14315,8 +14316,10 @@ function openMarketModal(initialTab = 'browse', presetFilter = null) {
   initMarketTowerFilter();
   if (presetFilter && typeof presetFilter === 'object') {
     if (presetFilter.kind && $('mktKindFilter')) $('mktKindFilter').value = presetFilter.kind;
+    if (presetFilter.cat || presetFilter.kind) { const c = presetFilter.cat || presetFilter.kind; if (['all', 'magic_core', 'plant_core', 'core_material', 'boss_cosmetic'].includes(c)) mktBrowseCat = c; }
     if (presetFilter.tower && $('mktTowerFilter')) $('mktTowerFilter').value = presetFilter.tower;
     if (presetFilter.search !== undefined && $('mktSearchInput')) $('mktSearchInput').value = presetFilter.search;
+    if (presetFilter.cat) { if ($('mktRarityFilter')) $('mktRarityFilter').value = 'all'; if (!presetFilter.tower && $('mktTowerFilter')) $('mktTowerFilter').value = 'all'; }
   }
   marketOpen = true;
   clearHeldButtons();

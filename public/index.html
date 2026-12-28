@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229f" />
-<link rel="stylesheet" href="/codex.css?v=20261229f" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229f" />
+<link rel="stylesheet" href="/style.css?v=20261229g" />
+<link rel="stylesheet" href="/codex.css?v=20261229g" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229g" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229f", "/audio.js": "/audio.js?v=20261229f", "/icons.js": "/icons.js?v=20261229f", "/avatar-models.js": "/avatar-models.js?v=20261229f", "/player-outfits.js": "/player-outfits.js?v=20261229f", "/shop-3d.js": "/shop-3d.js?v=20261229f", "/shared/progression.js": "/shared/progression.js?v=20261229f", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229f", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229f", "/profile-ui.js": "/profile-ui.js?v=20261229f", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229f", "/stage-intro.js": "/stage-intro.js?v=20261229f", "/soldier-models.js": "/soldier-models.js?v=20261229f", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229f", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229f", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229f", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229f", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229f", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229f", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229f", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229f" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229g", "/audio.js": "/audio.js?v=20261229g", "/icons.js": "/icons.js?v=20261229g", "/avatar-models.js": "/avatar-models.js?v=20261229g", "/player-outfits.js": "/player-outfits.js?v=20261229g", "/shop-3d.js": "/shop-3d.js?v=20261229g", "/shared/progression.js": "/shared/progression.js?v=20261229g", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229g", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229g", "/profile-ui.js": "/profile-ui.js?v=20261229g", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229g", "/stage-intro.js": "/stage-intro.js?v=20261229g", "/soldier-models.js": "/soldier-models.js?v=20261229g", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229g", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229g", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229g", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229g", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229g", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229g", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229g", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229g" } }
 </script>
 </head>
 <body>
@@ -520,16 +520,16 @@
   <div class="pcModalCard">
     <div class="pcHead">
       <div>
-        <h2 id="plantCoreModalTitle">🔨 鐵匠鋪 · 植核工坊</h2>
+        <h2 id="plantCoreModalTitle"><img class="pcPxIco" src="/ui/icons/hammer.png" alt="" />鐵匠鋪 · 植核工坊</h2>
         <div class="pcSub">同塔重複植核升星（★1→★5）・副詞條重洗・五大種族魔核開獎（10 抽保底史詩+）</div>
       </div>
-      <button id="pcCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)">✖</button>
+      <button id="pcCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)"><img src="/ui/icons/btn_close.png" alt="關閉" /></button>
     </div>
     <div id="pcMatBar" class="pcSummaryStrip"></div>
     <div id="pcBanner" class="mktBannerMsg hidden"></div>
     <div class="pcTabs" role="tablist">
-      <button type="button" class="pcTab active" data-pctab="starup" role="tab">⭐ 植核升星</button>
-      <button type="button" class="pcTab" data-pctab="identify" role="tab">🔮 魔核開獎區</button>
+      <button type="button" class="pcTab active" data-pctab="starup" role="tab"><img class="pcPxIco" src="/ui/icons/plant_core.png" alt="" />植核升星</button>
+      <button type="button" class="pcTab" data-pctab="identify" role="tab"><img class="pcPxIco" src="/ui/icons/core.png" alt="" />魔核開獎區</button>
     </div>
     <div id="pcBody" class="pcBody"></div>
   </div>
@@ -855,13 +855,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229f"></script>
-<script type="module" src="/mount-models.js?v=20261229f"></script>
-<script type="module" src="/crop-models.js?v=20261229f"></script>
-<script src="/sfx-synth.js?v=20261229f"></script>
-<script type="module" src="/game.js?v=20261229f"></script>
-<script src="/ui-proto.js?v=20261229f"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229f"></script>
-<script type="module" src="/codex.js?v=20261229f"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229g"></script>
+<script type="module" src="/mount-models.js?v=20261229g"></script>
+<script type="module" src="/crop-models.js?v=20261229g"></script>
+<script src="/sfx-synth.js?v=20261229g"></script>
+<script type="module" src="/game.js?v=20261229g"></script>
+<script src="/ui-proto.js?v=20261229g"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229g"></script>
+<script type="module" src="/codex.js?v=20261229g"></script>
 </body>
 </html>

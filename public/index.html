@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228w" />
-<link rel="stylesheet" href="/codex.css?v=20261228w" />
+<link rel="stylesheet" href="/style.css?v=20261228x" />
+<link rel="stylesheet" href="/codex.css?v=20261228x" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228w", "/audio.js": "/audio.js?v=20261228w", "/icons.js": "/icons.js?v=20261228w", "/avatar-models.js": "/avatar-models.js?v=20261228w", "/player-outfits.js": "/player-outfits.js?v=20261228w", "/shop-3d.js": "/shop-3d.js?v=20261228w", "/shared/progression.js": "/shared/progression.js?v=20261228w", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228w", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228w", "/profile-ui.js": "/profile-ui.js?v=20261228w", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228w", "/stage-intro.js": "/stage-intro.js?v=20261228w", "/soldier-models.js": "/soldier-models.js?v=20261228w", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228w", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228w", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228w", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228w", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228w", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228w", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228w", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228w" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228x", "/audio.js": "/audio.js?v=20261228x", "/icons.js": "/icons.js?v=20261228x", "/avatar-models.js": "/avatar-models.js?v=20261228x", "/player-outfits.js": "/player-outfits.js?v=20261228x", "/shop-3d.js": "/shop-3d.js?v=20261228x", "/shared/progression.js": "/shared/progression.js?v=20261228x", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228x", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228x", "/profile-ui.js": "/profile-ui.js?v=20261228x", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228x", "/stage-intro.js": "/stage-intro.js?v=20261228x", "/soldier-models.js": "/soldier-models.js?v=20261228x", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228x", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228x", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228x", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228x", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228x", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228x", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228x", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228x" } }
 </script>
 </head>
 <body>
@@ -32,6 +32,7 @@
       <button id="startEndlessBtn" type="button" class="hidden" data-diff="endless" hidden aria-hidden="true" tabindex="-1"></button>
     </div>
     <div class="waveInfo" id="crystalInfo">準備中…</div>
+    <div class="uiRemain hidden" id="uiRemain" data-ui-tip="剩餘怪物"><span>👾</span><b id="uiRemainText">0</b></div>
     <div id="endlessAffixHud" class="endlessAffixHud hidden" aria-live="polite"></div>
   <button id="nextWaveBtn" type="button" class="hidden"><span class="btnIco" data-ico="next"></span><kbd>N</kbd><span class="nwTxt">下一波</span></button>
   </div>
@@ -46,6 +47,7 @@
   </div>
 
   <div class="panel glass top-left">
+    <div class="row uiClassRow" id="uiClassRow" data-ui-tip="目前職業"><span class="uiClassIco" id="uiClassIco"></span><b id="uiClassName">—</b></div>
     <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
     <div class="row plvRow" id="plvRow" title="角色等級：戰鬥擊殺、完成波次與通關可獲得經驗（不能用鑽石購買）"><span class="plvBadge" id="plvBadge">Lv.1</span><div class="plvBar"><div id="plvFill"></div></div><span class="plvExp" id="plvExp">0/100</span></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
@@ -801,12 +803,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228w"></script>
-<script type="module" src="/mount-models.js?v=20261228w"></script>
-<script type="module" src="/crop-models.js?v=20261228w"></script>
-<script src="/sfx-synth.js?v=20261228w"></script>
-<script type="module" src="/game.js?v=20261228w"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261228w"></script>
-<script type="module" src="/codex.js?v=20261228w"></script>
+<script type="module" src="/tower-branch-models.js?v=20261228x"></script>
+<script type="module" src="/mount-models.js?v=20261228x"></script>
+<script type="module" src="/crop-models.js?v=20261228x"></script>
+<script src="/sfx-synth.js?v=20261228x"></script>
+<script type="module" src="/game.js?v=20261228x"></script>
+<script src="/ui-proto.js?v=20261228x"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261228x"></script>
+<script type="module" src="/codex.js?v=20261228x"></script>
 </body>
 </html>

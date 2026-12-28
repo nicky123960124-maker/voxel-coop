@@ -4790,7 +4790,7 @@ function updateBuildBar() {
   const fq = Math.max(0, Number(gs.floorQuota) || 0);
   const fBtn = $('buildBar').querySelector('[data-build="floor"]');
   const fb = fBtn && fBtn.querySelector('.slotStat');
-  if (fb) fb.textContent = fq + '塊';
+  if (fb) fb.textContent = String(fq);
   if (fBtn) fBtn.classList.toggle('poor', fq < 1);
   updateFloorQuotaHud();
   updateHotbar();
@@ -5190,7 +5190,8 @@ function refreshEarlyWaveBtn() {
   const bonus = gs.earlyWaveMode === 'break' ? 25 + Math.min(5, Math.ceil(earlyWaveLeft())) : (gs.earlyWaveBonus || 25);
   const txt = '⏩ 提前呼叫下一波 [' + (gs.earlyWaveNext || (gs.endlessWave + 1)) + ']（+' + bonus + 'G）';
   const t = b.querySelector('.nwTxt');
-  if (t.textContent !== txt) t.textContent = txt;
+  if (t.textContent !== '下一波') t.textContent = '下一波';
+  if (b.dataset.uiTip !== txt) b.dataset.uiTip = txt;
 }
 function canContinueIsland() { return gs.crystalState === 'active' && gs.awaitingIslandLink && gs.allIslandsConnected && !gs.over; }
 function continueAfterIsland() {
@@ -6679,7 +6680,7 @@ function updateFloorQuotaHud(delta = 0) {
   }
   const fBtn = $('buildBar') && $('buildBar').querySelector('[data-build="floor"]');
   const fb = fBtn && fBtn.querySelector('.slotStat');
-  if (fb) fb.textContent = q + '塊';
+  if (fb) fb.textContent = String(q);
   if (fBtn) fBtn.classList.toggle('poor', q < 1);
   if (delta) {
     const dEl = $('floorQuotaDelta');
@@ -6725,13 +6726,38 @@ function updateTopHud() {
   else if (gs.crystalState === 'active') { badge.textContent = '挑戰中（' + dl + '）'; info = '剩餘怪物：' + gs.remainingMobs + ' / ' + gs.totalMobs; }
   else { badge.textContent = '挑戰成功（' + dl + '）'; info = '怪物水晶已碎裂'; }
   badge.className = 'waveBadge ' + gs.crystalState;
-  if (!hubActive() && badge.textContent && spawnerHudText()) badge.textContent += spawnerHudText();
+  // 20261228x UI 樣板：波次徽章精簡為「W 1/10」，完整文字移到懸停 Tooltip
+  {
+    const rawBadge = badge.textContent;
+    let shortBadge = rawBadge;
+    let mm;
+    if ((mm = rawBadge.match(/第\s*(\d+)\s*波\s*\/\s*(\d+)/))) shortBadge = 'W ' + mm[1] + '/' + mm[2];
+    else if ((mm = rawBadge.match(/第\s*(\d+)\s*波/))) shortBadge = 'W ' + mm[1];
+    else if (/沉睡中/.test(rawBadge)) shortBadge = '💤 未連通';
+    else if (/已連通/.test(rawBadge)) shortBadge = '✅ 已連通';
+    else if (/挑戰中/.test(rawBadge)) shortBadge = '⚔️ 挑戰中';
+    else if (/挑戰成功/.test(rawBadge)) shortBadge = '🏆 成功';
+    else if (/主城安全島/.test(rawBadge)) shortBadge = '🏝️ 主城';
+    if (shortBadge !== rawBadge) {
+      const tail = rawBadge.match(/ · (\S+) [^·]*(?:怪物塔|混戰)[^·]*$/);
+      badge.textContent = shortBadge + (tail ? ' · ' + tail[1] : '');
+      badge.dataset.uiTip = rawBadge;
+    }
+    else delete badge.dataset.uiTip;
+  }
+  if (!hubActive() && badge.textContent && spawnerHudText()) {
+    // 20261228x UI 樣板：出怪塔種類只留圖示，名稱收進懸停 Tooltip
+    const spTxt = spawnerHudText();
+    const spIcons = (spTxt.match(/ · (\S+)/) || [])[1] || '';
+    badge.dataset.uiTip = (badge.dataset.uiTip || badge.textContent) + spTxt;
+    if (spIcons) badge.textContent += ' · ' + spIcons;
+  }
   updateSpawnerHud();
   $('crystalInfo').textContent = info;
   // 保持狀態面板位於畫面上方中央，避免在主城時疊在角色與底部互動提示上
   const tcPanel = badge.closest('.top-center');
   if (tcPanel) tcPanel.classList.remove('hubDock');
-  $('goldText').textContent = me.gold + 'G';
+  $('goldText').textContent = me.gold;
   const banner = $('diffBanner');
   const startBtn = $('startEndlessBtn');
   updateAutoNextToggle();
@@ -8514,7 +8540,7 @@ function updateHud() {
   const rc = (lv) => (lv >= 2 ? RARITIES[lv].color : '#ffffff');
   { const ci = classInfo(me.playerClass); $('weaponText').textContent = me.weapon === 'hammer' ? '升級錘' : ci.name + '・' + ci.weapon; }
   $('killsText').textContent = me.kills;
-  $('goldText').textContent = me.gold + 'G';
+  $('goldText').textContent = me.gold;
   updateHotbar();
 }
 
@@ -12123,11 +12149,11 @@ function findHubTarget() {
   return best;
 }
 const HUB_PROMPT = {
-  blacksmith: '🔨 開啟鐵匠鋪（植核升星・副詞條重洗・魔核開獎區）',
-  shop: '🛒 開啟商店（立體造型・捏外形・坐騎・塔飾品・補給）',
-  tactics: '📘 開啟戰術台（13 選 3 配裝・全域／防禦塔星盤科技樹）',
-  market: '⚖️ 開啟玩家市場（自由買賣魔核・植核・材料・塔飾品）',
-  core: '💎 選擇關卡出征',
+  blacksmith: '鐵匠鋪',
+  shop: '商店',
+  tactics: '戰術台',
+  market: '玩家市場',
+  core: '選關出征',
 };
 function showHubPrompt(s) {
   promptEl.innerHTML = '<div class="pRow"><span class="pItem"><kbd>E</kbd><b>' + HUB_PROMPT[s.id] + '</b></span></div>';
@@ -15912,7 +15938,7 @@ tileTipReady = true;
 
 
 // ==================== 🃏 波末 Roguelike 三選一 UI（v20261223k → v20261223u 肉鴿大字速讀卡）====================
-function updateGoldUI() { const el = $('goldText'); if (el) el.textContent = Math.floor(me.gold || 0) + 'G'; }
+function updateGoldUI() { const el = $('goldText'); if (el) el.textContent = String(Math.floor(me.gold || 0)); }
 const WAVE_DRAFT_LOCK_MS = 500; // 開啟後前 0.5 秒防誤觸（滑鼠點擊與鍵盤 1/2/3 一律忽略）
 const waveDraftState = { open: false, wave: 0, choices: [], expiresAt: 0, durationMs: 15000, timerId: null, picking: false, openedAt: -1e9, lockTimer: null, lockRaf: 0 };
 

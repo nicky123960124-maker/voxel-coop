@@ -86,6 +86,7 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
+  '/ui-proto.js': ['public/ui-proto.js', 'text/javascript; charset=utf-8'], // 20261228x UI 核心三畫面樣板
   '/shared/island-gen.js': ['shared/island-gen.js', 'text/javascript; charset=utf-8'],
   '/shared/racial-mobs.js': ['shared/racial-mobs.js', 'text/javascript; charset=utf-8'],
   '/shared/endless-config.js': ['shared/endless-config.js', 'text/javascript; charset=utf-8'],

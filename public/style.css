@@ -7741,3 +7741,222 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   border: 1px solid color-mix(in srgb, var(--tc, #94a3b8) 55%, transparent);
 }
 #playerProfileModal .ppTowerBrChip.none { color: #94a3b8; border-style: dashed; font-weight: 600; }
+
+/* ============================================================================
+   20261228x 🎯 UI 核心三畫面樣板（方案 C）：主城 HUD／戰鬥 HUD／防禦塔檢視面板
+   ============================================================================ */
+.uiTip {
+  position: fixed; z-index: 9999; max-width: 320px; pointer-events: none;
+  padding: 7px 11px; border-radius: 8px;
+  background: linear-gradient(180deg, #f6ead0, #ead7b0);
+  color: #3a2a1a; font-size: 12.5px; font-weight: 600; line-height: 1.45;
+  border: 2px solid #6c5b48;
+  box-shadow: 0 0 0 2px #2c221a, 0 6px 16px rgba(0,0,0,.45);
+  white-space: pre-line;
+}
+.uiTip.hidden { display: none; }
+
+/* ---------- 按鈕按壓微縮放 ---------- */
+#hud button:active, #towerInspector button:active, #codexBtn:active { transform: scale(.94); }
+#hud button, #towerInspector button { transition: transform .08s ease, filter .12s ease; }
+#hud button:hover, #towerInspector button:hover { filter: brightness(1.08); }
+
+/* ---------- 右上圖示快捷列（主城＋戰鬥共用） ---------- */
+#hud .top-right .uiIcoBtn {
+  display: inline-flex !important; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; width: 50px; height: 46px; padding: 3px 2px !important; margin: 0 !important;
+  border-radius: 9px !important; position: relative; vertical-align: top;
+  background: linear-gradient(180deg, #4a3a2b, #2f241b) !important;
+  border: 2px solid #8a7256 !important;
+  box-shadow: inset 0 2px 0 rgba(255,240,210,.16), 0 3px 0 rgba(14,10,7,.55) !important;
+  color: #f5efe2 !important; font-size: 11px !important; line-height: 1;
+}
+#hud .top-right .uiIcoBtn .uiBtnIco { font-size: 18px; line-height: 1; }
+#hud .top-right .uiIcoBtn .uiBtnLbl { font-size: 10.5px; font-weight: 800; letter-spacing: .5px; color: #f3e3c0; }
+#hud .top-right .settingsBtn { width: 50px; height: 46px; flex-direction: column; justify-content: center; border-radius: 9px !important; }
+#hud .top-right .uiIcoBtn .mailBadge {
+  position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: #ef4444; color: #fff; font-size: 10px; line-height: 16px;
+  border: 2px solid #2c221a; box-shadow: 0 0 6px rgba(239,68,68,.7);
+}
+#hud .top-right .statPills.sub { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
+#hud .top-right .roomBarRow { gap: 6px; }
+#hud .top-right { max-width: 360px; }
+#hud .top-right .pill { font-size: 12px; }
+
+/* ---------- 左上：職業膠囊（只在主城顯示） ---------- */
+.uiClassRow { display: none !important; }
+body.uiProtoHub .top-left .uiClassRow {
+  display: flex !important; align-items: center; gap: 8px; padding-bottom: 4px;
+  border-bottom: 1px solid rgba(169,142,106,.35); margin-bottom: 2px;
+}
+.uiClassRow .uiClassIco { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; }
+.uiClassRow .uiClassIco svg { width: 28px; height: 28px; }
+.uiClassRow b { font-size: 17px; font-weight: 900; color: #fde68a; letter-spacing: .5px; }
+
+/* 主城：隱藏戰鬥專用數值，凸顯鑽石 */
+body.uiProtoHub .top-left > .row:has(> .bar.hp),
+body.uiProtoHub .top-left .goldRow,
+body.uiProtoHub .top-left .legacyWeapon { display: none !important; }
+body.uiProtoHub .top-left { min-width: 0 !important; padding: 8px 12px !important; }
+body.uiProtoHub .top-left .diaRow b { font-size: 22px; font-weight: 900; }
+body.uiProtoHub .top-left .diaRow .diaIco { font-size: 20px; }
+body.uiProtoHub .top-left .plvRow { opacity: .92; }
+body.uiProtoHub .top-left .redDiaRow b, body.uiProtoHub .top-left .marketCoinRow b { font-size: 14px; }
+body.uiProtoHub .top-right .statPills:not(.sub) { display: none !important; }
+body.uiProtoHubIdle .top-center { display: none !important; }
+body.uiProtoHub #hubBanner.info { display: none !important; }
+
+/* ---------- 互動提示短膠囊 ---------- */
+#socketPrompt {
+  padding: 5px 14px !important; border-radius: 999px !important; font-size: 15px !important;
+  background: linear-gradient(180deg, rgba(58,45,34,.95), rgba(33,25,19,.96)) !important;
+  border: 2px solid #e6b85c !important;
+  box-shadow: 0 3px 0 rgba(14,10,7,.55), 0 8px 18px rgba(0,0,0,.35) !important;
+  color: #f5efe2 !important;
+}
+#socketPrompt kbd {
+  display: inline-block; min-width: 20px; padding: 1px 6px; margin-right: 4px; border-radius: 5px;
+  background: #fde68a; color: #2c221a; font-weight: 900; border: 1px solid #a98e6a;
+}
+
+/* ---------- 底部快捷欄：大圖示＋鍵位角標 ---------- */
+#hotbar .slotStat b { font-size: 10.5px; }
+#hotbar #slotGun .slotStat b, #hotbar #slotBlade .slotStat b { display: none; }
+#hotbar .slotIco { transform: scale(1.12); }
+#buildBar .slotStat { font-weight: 900; color: #fde68a; }
+
+/* ---------- 戰鬥 HUD 左上：血條＋資源膠囊 ---------- */
+body.uiProtoStage .top-left { min-width: 0 !important; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 250px; padding: 8px 10px !important; }
+body.uiProtoStage .top-left > .row { margin: 0 !important; }
+body.uiProtoStage .top-left > .row:has(> .bar.hp) { flex: 1 0 100%; }
+body.uiProtoStage .top-left .plvRow { flex: 1 0 100%; }
+body.uiProtoStage .top-left .diaRow,
+body.uiProtoStage .top-left .redDiaRow,
+body.uiProtoStage .top-left .marketCoinRow { display: none !important; }
+body.uiProtoStage .top-left .goldRow,
+body.uiProtoStage .top-left .floorQuotaRow,
+body.uiProtoStage .top-left .uiTowerPill {
+  display: inline-flex !important; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(20,14,10,.45); border: 1.5px solid rgba(169,142,106,.55);
+}
+body.uiProtoStage .top-left .goldRow b,
+body.uiProtoStage .top-left .floorQuotaRow b,
+body.uiProtoStage .top-left .uiTowerPill b { font-size: 18px; font-weight: 900; }
+body.uiProtoStage .top-left .floorQuotaRow .fqLbl { display: none; }
+body.uiProtoStage .top-left #hpText { font-size: 18px; font-weight: 900; }
+
+/* ---------- 戰鬥 HUD 正上方：單行波次膠囊 ---------- */
+.uiRemain { display: none; }
+body.uiProtoStage .top-center { padding: 6px 12px !important; }
+body.uiProtoStage .top-center .tcMainRow { gap: 10px; }
+body.uiProtoStage .top-center .waveBadge { font-size: 16px !important; font-weight: 900; letter-spacing: .5px; }
+body.uiProtoStage .top-center .waveInfo.uiRedundant { display: none !important; }
+body.uiProtoStage .top-center .uiRemain:not(.hidden) {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 2px;
+  padding: 2px 9px; border-radius: 999px; background: rgba(20,14,10,.45); border: 1.5px solid rgba(169,142,106,.55);
+}
+body.uiProtoStage .top-center .uiRemain b { font-size: 16px; font-weight: 900; color: #fecaca; }
+body.uiProtoStage .top-center .tcStatus { flex-wrap: nowrap; }
+body.uiProtoStage .top-center .anTxt { display: none; }
+body.uiProtoStage .top-center #nextWaveBtn { font-weight: 900; }
+
+/* ---------- 防禦塔檢視面板 ---------- */
+#towerInspector .tiCard.uiTi { width: 560px !important; height: 600px; max-height: 90vh; }
+#towerInspector .uiTi .tiTitle small { display: none; }
+#towerInspector .uiTi .tiTitle h2 { font-size: 22px; display: flex; align-items: center; gap: 8px; }
+#towerInspector .uiTi .tiTierBadge { display: none; }
+#towerInspector .uiTi .tiLvBadge { font-size: 13px; }
+#towerInspector .uiTi .uiTiHelp {
+  width: 30px; height: 30px; border-radius: 50%; margin-right: 6px;
+  border: 2px solid #a98e6a; background: linear-gradient(180deg, #4a3a2b, #2f241b); color: #fde68a;
+  font-weight: 900; font-size: 15px; cursor: help;
+}
+#towerInspector .uiTi .tiHead { align-items: center; }
+#towerInspector .uiTi .tiTierStep span { display: none; }
+#towerInspector .uiTi .tiTierStep { padding: 5px 0 !important; text-align: center; }
+#towerInspector .uiTi .tiTierStep b { font-size: 14px; }
+#towerInspector .uiTi .tiSec > h3 { display: none; }
+#towerInspector .uiTi .tiStatsGrid { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; gap: 8px; }
+#towerInspector .uiTi .tiStat {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 8px 4px !important; min-height: 70px;
+  background: linear-gradient(180deg, rgba(58,45,34,.9), rgba(36,28,22,.95)) !important;
+  border: 2px solid rgba(138,114,86,.7) !important; border-radius: 10px !important;
+}
+#towerInspector .uiTi .tiStat > span:not(.uiStatIco) { display: none; }
+#towerInspector .uiTi .uiStatIco { font-size: 20px; line-height: 1; }
+#towerInspector .uiTi .tiStat b { font-size: 22px !important; font-weight: 900; margin: 0 !important; color: #fde68a !important; }
+#towerInspector .uiTi .tiEffects { justify-content: center; }
+#towerInspector .uiTi .uiChipLine {
+  display: inline-flex !important; width: auto; max-width: 100%; overflow: hidden;
+  font-size: 0 !important; padding: 4px 8px !important; border-radius: 999px; cursor: help;
+  margin: 4px 4px 0 0 !important;
+}
+#towerInspector .uiTi .uiChipLine::before { font-size: 16px; }
+#towerInspector .uiTi .techBonusLine::before { content: '🧬'; }
+#towerInspector .uiTi .tiPersonalTech::before { content: '🌳'; }
+#towerInspector .uiTi .tiRefundNote { display: none !important; }
+#towerInspector .uiTi .auraBuffLine::before { content: '✨'; }
+#towerInspector .uiTi .warGodLine::before { content: '🔥'; }
+#towerInspector .uiTi .tiPersonalTech small, #towerInspector .uiTi .tiPtTags { display: none !important; }
+#towerInspector .uiTi .tiBranchPreview { font-size: 13px; padding: 6px 10px !important; }
+#towerInspector .uiTi .tiBrBody, #towerInspector .uiTi .tiBrDesc, #towerInspector .uiTi .tiBrPick { display: none !important; }
+#towerInspector .uiTi .tiBranchCard { padding: 10px !important; min-height: 0 !important; }
+#towerInspector .uiTi .tiPrioPerk, #towerInspector .uiTi .tiTargetNote { display: none !important; }
+#towerInspector .uiTi .tiTargetSec { margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; }
+#towerInspector .uiTi .tiTargetBtns { display: flex !important; gap: 4px; }
+#towerInspector .uiTi .tiTargetBtn { padding: 6px 8px !important; font-size: 12.5px !important; white-space: nowrap; }
+#towerInspector .uiTi .tiHint { display: none; }
+#towerInspector .uiTi .tiFoot.uiFootRow { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+#towerInspector .uiTi .tiFoot .tiActions { display: flex; gap: 6px; flex: 1; }
+#towerInspector .uiTi button.uiShort > :not(.uiBtnMain):not(.uiBtnSub) { display: none !important; }
+#towerInspector .uiTi button.uiShort { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+#towerInspector .uiTi .uiBtnMain { font-size: 15px; font-weight: 900; }
+#towerInspector .uiTi .uiBtnSub { font-size: 11px; opacity: .85; }
+#towerInspector .uiTi .tiTabs .tiTab { font-size: 13px; }
+
+
+/* 20261228x 修正：hidden 的圖示鈕不可被 display 覆寫、右上收斂、資源膠囊同一排 */
+#hud .top-right .uiIcoBtn.hidden, #hud .top-right .hidden { display: none !important; }
+#hud .top-right { max-width: none !important; width: auto !important; min-width: 0 !important; padding: 8px !important; }
+#hud .top-right .statPills, #hud .top-right .statPills.sub { width: auto !important; }
+#hud .top-right .statPills.sub { flex-wrap: nowrap !important; }
+body.uiProtoStage .top-left { width: auto !important; max-width: 330px; }
+body.uiProtoStage .top-left .uiTowerPill { order: 5; }
+body.uiProtoStage .top-left .goldRow { order: 4; }
+body.uiProtoStage .top-left .floorQuotaRow { order: 6; }
+body.uiProtoHub .top-left .uiTowerPill { display: none !important; }
+body.uiProtoStage .top-center .tcMainRow { align-items: center; }
+#towerInspector .uiTi button.uiShort { white-space: nowrap; min-width: 0; }
+#towerInspector .uiTi .tiFoot .tiActions button { flex: 1 1 0; }
+
+
+/* 20261228x 修正：底部動作列塞得下拆除鈕、面板高度貼合內容 */
+#towerInspector .tiCard.uiTi { height: auto !important; min-height: 0; }
+#towerInspector .uiTi .tiBody { flex: 0 1 auto; }
+#towerInspector .uiTi .tiFoot .tiActions { flex: 1 1 auto; min-width: 0; }
+#towerInspector .uiTi .tiFoot .tiTargetSec { flex: 0 0 auto; }
+#towerInspector .uiTi .tiTargetBtn { padding: 6px 6px !important; font-size: 12px !important; }
+#towerInspector .uiTi .tiFoot .tiActions button { padding-left: 4px !important; padding-right: 4px !important; min-width: 0; }
+#towerInspector .uiTi .tiRemoveBtn { flex: 0.8 1 0 !important; }
+#towerInspector .uiTi .uiBtnMain { font-size: 14px; }
+body.uiProtoHub .top-left .redDiaRow:has(b:is(:empty)), body.uiProtoHub .top-left .redDiaRow.uiZero, body.uiProtoHub .top-left .marketCoinRow.uiZero { display: none !important; }
+
+/* 20261228x 修正：底部按鈕文字不外溢、分支預覽縮成徽章 */
+#towerInspector .tiCard.uiTi { width: 620px !important; }
+#towerInspector .uiTi .tiFoot .tiActions button { overflow: hidden; }
+#towerInspector .uiTi .uiBtnMain { font-size: 13.5px; white-space: nowrap; }
+#towerInspector .uiTi .tiBranchPreview { display: inline-flex !important; width: auto; cursor: help; }
+#towerInspector .uiTi .tiComboArrow { font-size: 12px; }
+/* 20261228x 剩餘怪物併入波次膠囊同一行 */
+body.uiProtoStage .top-center .tcStatus .uiRemain:not(.hidden) { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: rgba(20,14,10,.45); border: 1.5px solid rgba(169,142,106,.55); }
+body.uiProtoStage .top-center .waveInfo:not(.uiRedundant) { font-size: 11.5px; }
+#towerInspector .uiTi .tiMultiUpBtn small { display: none !important; }
+#towerInspector .uiTi .tiMultiUpBtn { font-size: 13px; }
+
+/* 20261228x 追加精簡 */
+#randomEventBanner .rebDesc.uiHideDesc { display: none !important; }
+#randomEventBanner.uiEventShort { padding: 8px 16px !important; min-width: 0 !important; }
+#stageSideHud .mapPill { font-size: 13px; font-weight: 800; }

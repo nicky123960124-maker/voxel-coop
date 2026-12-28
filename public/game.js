@@ -9053,8 +9053,9 @@ function setLobbyTab(t) {
     const show = isShopTab ? p.dataset.pane === 'skins' : p.dataset.pane === t;
     p.classList.toggle('hidden', !show);
   }
+  if (typeof updateLobbyHeaderForTab === 'function') updateLobbyHeaderForTab();
   if (t === 'class') renderLobbyClassPane();
-  if (t === 'tower_tech') renderTacticalTowerTechPane();
+  if (t === 'tower_tech') { tacTechView.autoFit = true; renderTacticalTowerTechPane(); }
   if (t === 'stages') {
     missionBoardState.drawerOpen = false; // 🏝️ 20261228l 每次打開海圖先收合右側面板，顯示完整群島
     if (!missionBoardState.board) missionBoardState.board = generateMissionBoard(Date.now());
@@ -9883,19 +9884,163 @@ function pickDefaultTowerForTech() {
 }
 
 let tacTechSocketPickerOpen = false;
+let tacTechDrawerMode = null; // null | 'node' | 'core'
+let tacTechSummaryOpen = false;
 let tacTechJustSocketedTower = '';
+const tacTechView = { zoom: 1, panX: 0, panY: 0, autoFit: true };
+
+function updateLobbyHeaderForTab() {
+  if (!lobbyEl) return;
+  const isTactics = lobbyStation === 'tactics' || lobbyTab === 'loadout' || lobbyTab === 'tech' || lobbyTab === 'tower_tech';
+  lobbyEl.classList.toggle('tacticsStation', isTactics);
+  const isTowerTech = isTactics && lobbyTab === 'tower_tech';
+  const matsBox = $('lobbyTechMats');
+  if (matsBox) {
+    matsBox.classList.toggle('hidden', !isTowerTech);
+    if (isTowerTech) {
+      const mats = meta.materials || {};
+      matsBox.innerHTML = ''
+        + '<span class="ttMatChip" title="生命樹露：點選內圈基礎分枝">💧 <b>' + (mats.tree_dew || 0) + '</b></span>'
+        + '<span class="ttMatChip" title="精煉微塵：點選植核專屬外圈分枝">✨ <b>' + (mats.refine_dust || 0) + '</b></span>'
+        + '<span class="ttMatChip" title="領主精魄：點選 ★3 終極大節點">👑 <b>' + (mats.lord_essence || 0) + '</b></span>';
+    }
+  }
+  const diaEl = lobbyEl.querySelector('.lobbyDia');
+  const redEl = $('lobbyRedDiaBox');
+  const goldEl = $('lobbyGoldBox');
+  if (diaEl) diaEl.classList.toggle('tactHideCur', isTowerTech);
+  if (redEl) redEl.classList.toggle('tactHideCur', isTowerTech);
+  if (goldEl) goldEl.classList.toggle('tactHideCur', isTowerTech);
+}
+
+function applyStarViewTransform(recalcAutoFit = false) {
+  const stage = $('ttPlanBStage');
+  const world = $('ttStarWorld');
+  if (!stage || !world) return;
+  if (recalcAutoFit || tacTechView.autoFit) {
+    const sw = stage.clientWidth || 960;
+    const sh = stage.clientHeight || 520;
+    const fit = Math.min((sw - 24) / 860, (sh - 20) / 520);
+    tacTechView.zoom = Math.max(0.75, Math.min(1.38, Number(fit.toFixed(3))));
+    tacTechView.panX = 0;
+    tacTechView.panY = 0;
+    tacTechView.autoFit = false;
+  }
+  world.style.transform = 'translate(-50%, -50%) translate(' + tacTechView.panX.toFixed(1) + 'px, ' + tacTechView.panY.toFixed(1) + 'px) scale(' + tacTechView.zoom.toFixed(3) + ')';
+}
+
+function bindTacticalStarInteractions() {
+  const root = $('tacticalTowerTechRoot');
+  if (!root || root.dataset.starBound === '1') return;
+  root.dataset.starBound = '1';
+
+  // 滾輪縮放 (0.75x ~ 1.6x)
+  root.addEventListener('wheel', (e) => {
+    const stage = e.target.closest('#ttPlanBStage');
+    if (!stage || e.target.closest('.ttFloatDrawer') || e.target.closest('.ttSummaryPopover')) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    tacTechView.zoom = Math.max(0.75, Math.min(1.6, Number((tacTechView.zoom * factor).toFixed(3))));
+    tacTechView.autoFit = false;
+    applyStarViewTransform(false);
+  }, { passive: false });
+
+  // 滑鼠拖曳平移 ＋ 點擊空白處收起抽屜
+  let dragging = false;
+  let moved = false;
+  let startX = 0, startY = 0, origPanX = 0, origPanY = 0;
+  root.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    const stage = e.target.closest('#ttPlanBStage');
+    if (!stage) return;
+    if (e.target.closest('button, .ttFloatDrawer, .ttSummaryPopover')) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    origPanX = tacTechView.panX;
+    origPanY = tacTechView.panY;
+    stage.classList.add('isDragging');
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+    tacTechView.panX = Math.max(-360, Math.min(360, origPanX + dx));
+    tacTechView.panY = Math.max(-240, Math.min(240, origPanY + dy));
+    tacTechView.autoFit = false;
+    applyStarViewTransform(false);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    const stage = $('ttPlanBStage');
+    if (stage) stage.classList.remove('isDragging');
+    if (!moved && (tacTechDrawerMode || tacTechSummaryOpen)) {
+      tacTechDrawerMode = null;
+      tacTechSummaryOpen = false;
+      renderTacticalTowerTechPane();
+    }
+  });
+
+  // Hover 預覽浮動提示框
+  root.addEventListener('mouseover', (e) => {
+    const nodeBtn = e.target.closest('.ttPlanBNode');
+    const tip = $('ttHoverTip');
+    const stage = $('ttPlanBStage');
+    if (!nodeBtn || !tip || !stage) return;
+    const nm = nodeBtn.dataset.tipName || '';
+    const rk = nodeBtn.dataset.tipRank || '';
+    const ef = nodeBtn.dataset.tipEff || '';
+    tip.innerHTML = '<div class="ttTipTop"><b>' + esc(nm) + '</b><span>' + esc(rk) + '</span></div>'
+      + '<div class="ttTipEff">' + esc(ef) + '</div>'
+      + '<div class="ttTipHint">點擊於右側檢視並升級</div>';
+    tip.classList.remove('hidden');
+    const sr = stage.getBoundingClientRect();
+    const nr = nodeBtn.getBoundingClientRect();
+    const cx = nr.left - sr.left + nr.width / 2;
+    const topY = nr.top - sr.top;
+    const tipW = tip.offsetWidth || 220;
+    const tipH = tip.offsetHeight || 64;
+    const left = Math.max(10, Math.min(sr.width - tipW - 10, cx - tipW / 2));
+    const top = topY - tipH - 10 > 8 ? (topY - tipH - 10) : (nr.bottom - sr.top + 10);
+    tip.style.left = left.toFixed(0) + 'px';
+    tip.style.top = top.toFixed(0) + 'px';
+  });
+  root.addEventListener('mouseout', (e) => {
+    const nodeBtn = e.target.closest('.ttPlanBNode');
+    if (!nodeBtn) return;
+    if (e.relatedTarget && nodeBtn.contains(e.relatedTarget)) return;
+    const tip = $('ttHoverTip');
+    if (tip) tip.classList.add('hidden');
+  });
+
+  window.addEventListener('resize', () => {
+    if (lobbyOpen && lobbyTab === 'tower_tech') applyStarViewTransform(true);
+  });
+}
+
 function renderTacticalTowerTechPane() {
   const root = $('tacticalTowerTechRoot');
   if (!root) return;
+  bindTacticalStarInteractions();
+  updateLobbyHeaderForTab();
+
   if (!tacTechViewTower || !LOADOUT_TOWERS.includes(tacTechViewTower)) {
     tacTechViewTower = pickDefaultTowerForTech();
   }
-  const filteredTowers = tacTechCatFilter === 'all'
-    ? LOADOUT_TOWERS
-    : LOADOUT_TOWERS.filter((tk) => getTowerCategory(tk) === tacTechCatFilter);
+  const matchCat = (tk, f) => {
+    if (f === 'all') return true;
+    const c = getTowerCategory(tk);
+    if (f === 'sup') return c === 'support' || c === 'economy';
+    return c === f;
+  };
+  const filteredTowers = LOADOUT_TOWERS.filter((tk) => matchCat(tk, tacTechCatFilter));
   if (filteredTowers.length && !filteredTowers.includes(tacTechViewTower)) {
     tacTechViewTower = filteredTowers[0];
     tacTechSelNode = null;
+    tacTechDrawerMode = null;
   }
 
   const tk = tacTechViewTower;
@@ -9903,44 +10048,48 @@ function renderTacticalTowerTechPane() {
   const tr = _TTT[tk];
   if (!tr) return;
   const m = getTowerMetaEntry(tk);
-  const ids = [...tr.a, ...tr.b.nodes, ...tr.c.nodes, ...tr.d.nodes].map((n) => n.id);
-  if (!ids.includes(tacTechSelNode)) {
-    tacTechSelNode = (ids.find((id) => (m.techNodes[id] || 0) > 0) || ids[0]);
-  }
 
-  // 4-category filter pills
-  const catPills = ['all', ...TOWER_CATEGORY_ORDER].map((cid) => {
-    const isAll = cid === 'all';
-    const c = isAll ? { icon: '🌌', name: '全部', color: '#94a3b8' } : TOWER_CATEGORIES[cid];
-    const cnt = isAll ? LOADOUT_TOWERS.length : LOADOUT_TOWERS.filter((t) => getTowerCategory(t) === cid).length;
-    const on = tacTechCatFilter === cid;
-    return '<button type="button" class="ttCatPill' + (on ? ' active' : '') + '" data-tactt="cat" data-cat="' + cid + '" style="--cc:' + c.color + '">'
-      + c.icon + ' ' + esc(c.name) + ' <small>' + cnt + '</small></button>';
+  // 4 顆精簡篩選小鈕：全／攻／防／輔
+  const filterDefs = [
+    { id: 'all', label: '全', color: '#94a3b8' },
+    { id: 'offense', label: '攻', color: '#f87171' },
+    { id: 'defense', label: '防', color: '#60a5fa' },
+    { id: 'sup', label: '輔', color: '#34d399' },
+  ];
+  const catPills = filterDefs.map((fd) => {
+    const on = tacTechCatFilter === fd.id;
+    return '<button type="button" class="ttCompactCatBtn' + (on ? ' active' : '') + '" data-tactt="cat" data-cat="' + fd.id + '" style="--cc:' + fd.color + '">'
+      + fd.label + '</button>';
   }).join('');
 
-  const coresStrip = Array.isArray(meta.plantCores) ? meta.plantCores : [];
-  const tpcStrip = normalizeTowerPlantCores(meta.towerPlantCores, coresStrip, meta.equippedPlantCoreId || '');
-  // Horizontal 13-tower icon selector strip
+  const cores = Array.isArray(meta.plantCores) ? meta.plantCores : [];
+  const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId || '');
+  const aceCoreId = meta.equippedPlantCoreId || '';
+
+  // 單行 13 塔小方格列（使用 /ui/towers/<tk>.png 3D 縮圖）
   const towerStrip = filteredTowers.map((tId) => {
     const tDef = TOWER_DEFS[tId] || { name: tId };
     const tm = getTowerMetaEntry(tId);
-    const tCat = TOWER_CATEGORIES[getTowerCategory(tId)] || { color: '#94a3b8', icon: '⚔️', name: '主攻' };
+    const tCat = TOWER_CATEGORIES[getTowerCategory(tId)] || { color: '#94a3b8', name: '主攻' };
     const active = tId === tk;
     const unlN = getUnlockedFeatureBranches(tId, tm.techNodes).length;
-    return '<button type="button" class="ttStripBtn' + (active ? ' active' : '') + '" data-tactt="open" data-tower="' + tId + '" style="--tc:' + towerThemeColor(tId) + ';--catc:' + tCat.color + '" title="' + esc(tDef.name + '（' + tCat.name + ' · 特色分支 ' + unlN + '/2）') + '">'
-      + renderTowerIconSvg(tId, { cls: 'ttStripIco' })
-      + '<span class="ttStripLv">' + (tpcStrip[tId] ? '★' + ((coresStrip.find((c) => c.id === tpcStrip[tId]) || {}).stars || 1) : (unlN + '/2')) + '</span>'
-      + '<span class="ttStripCatDot" style="background:' + tCat.color + '"></span>'
+    const cid = tpc[tId] || '';
+    const cObj = cid ? cores.find((c) => c.id === cid) : null;
+    const isAce = !!(cObj && aceCoreId && cObj.id === aceCoreId);
+    const badgeTxt = cObj ? ('★' + (cObj.stars || 1)) : (unlN + '/2');
+    return '<button type="button" class="ttCompactTile' + (active ? ' active' : '') + (cObj ? ' hasCore' : '') + '" data-tactt="open" data-tower="' + tId + '"'
+      + ' title="' + esc(tDef.name + '（' + tCat.name + ' · 分支 ' + unlN + '/2' + (cObj ? ' · ' + cObj.name + ' ★' + (cObj.stars || 1) : '') + '）') + '">'
+      + '<img class="ttCompactTileImg" src="/ui/towers/' + encodeURIComponent(tId) + '.png" alt="' + esc(tDef.name) + '" />'
+      + '<span class="ttCompactTileBadge' + (cObj ? ' star' : '') + '">' + badgeTxt + '</span>'
+      + (isAce ? '<span class="ttCompactAceDot" title="本場出戰王牌塔">👑</span>' : '')
       + '</button>';
   }).join('');
 
   const curCat = TOWER_CATEGORIES[getTowerCategory(tk)] || { icon: '⚔️', name: '主攻', color: '#f87171' };
-  const cores = Array.isArray(meta.plantCores) ? meta.plantCores : [];
-  const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId || '');
   const socketedId = tpc[tk] || '';
   const socketedCore = socketedId ? (cores.find((c) => c.id === socketedId) || null) : null;
   const ownedCoresForTower = cores.filter((c) => c.towerType === tk);
-  const isAceTower = !!(socketedCore && meta.equippedPlantCoreId === socketedCore.id);
+  const isAceTower = !!(socketedCore && aceCoreId === socketedCore.id);
   const smithDiscount = computeTechBonuses(meta.techTree).smithDiscount || 0;
   const mats = meta.materials || {};
   const refundMats = towerTechRefundMaterials(tk, m.techNodes, m.spentMaterials);
@@ -9952,34 +10101,15 @@ function renderTacticalTowerTechPane() {
     refundMats.lord_essence ? '👑' + refundMats.lord_essence : '',
   ].filter(Boolean).join(' ');
 
-  root.innerHTML = '<div class="ocWorkspace" data-tt-tower="' + tk + '">'
-    + '<div class="ttTopBar">'
-    + '<div class="ttCatRow">' + catPills + '</div>'
-    + '<div class="ttStripRow">' + towerStrip + '</div>'
+  root.innerHTML = '<div class="ocWorkspace ttPlanBWorkspace" data-tt-tower="' + tk + '">'
+    + '<div class="ttCompactStrip">'
+    + '<div class="ttCompactCats">' + catPills + '</div>'
+    + '<div class="ttCompactTiles">' + towerStrip + '</div>'
     + '</div>'
-    + '<div class="ttHeadBar">'
-    + '<div class="ttHeadLeft">'
-    + renderTowerIconSvg(tk, { cls: 'ttHeadIco' })
-    + '<div class="ttHeadTitle">'
-    + '<b>' + esc(def.name) + '</b>'
-    + '<span class="ttCatBadge" style="--catc:' + curCat.color + '">' + curCat.icon + ' ' + esc(curCat.name) + '</span>'
-    + (socketedCore
-      ? '<button type="button" class="ttAceBtn' + (isAceTower ? ' active' : '') + '" data-tactt="set-ace" ' + (isAceTower ? 'disabled' : '') + '>' + (isAceTower ? '👑 本場出戰王牌塔' : '👑 設為出戰王牌塔') + '</button>'
-      : '<span class="ttNoCorePill">🌱 尚未嵌入植核</span>')
-    + '</div></div>'
-    + '<div class="ttHeadRight">'
-    + '<div class="ttMatStrip">'
-    + '<span class="ttMatChip" title="生命樹露：點選內圈基礎分枝">💧 <b>' + (mats.tree_dew || 0) + '</b></span>'
-    + '<span class="ttMatChip" title="精煉微塵：點選植核專屬外圈分枝">✨ <b>' + (mats.refine_dust || 0) + '</b></span>'
-    + '<span class="ttMatChip" title="領主精魄：點選 ★3 終極大節點">👑 <b>' + (mats.lord_essence || 0) + '</b></span>'
-    + '</div>'
-    + '<button type="button" class="techResetBtn gtbReset' + (armed ? ' armed' : '') + '" data-tactt="reset"' + (totalRefundMat > 0 ? '' : ' disabled') + '>'
-    + (armed ? '⚠ 再點確認重置（100% 返還 ' + refundText + '）' : '↺ 重置天賦' + (totalRefundMat > 0 ? '（退還素材）' : ''))
-    + '</button>'
-    + '</div></div>'
     + renderTowerTechTreeHtml({
       towerId: tk,
       towerName: def.name,
+      towerCat: curCat,
       techNodes: m.techNodes,
       materials: mats,
       socketedCore,
@@ -9987,10 +10117,16 @@ function renderTacticalTowerTechPane() {
       isAceTower,
       smithDiscount,
       selectedNodeId: tacTechSelNode,
-      socketPickerOpen: tacTechSocketPickerOpen,
+      drawerMode: tacTechDrawerMode,
+      summaryOpen: tacTechSummaryOpen,
+      resetArmed: armed,
+      totalRefundMat,
+      refundText,
       justSocketed: tacTechJustSocketedTower === tk,
     })
     + '</div>';
+
+  requestAnimationFrame(() => applyStarViewTransform(false));
 }
 
 function openLobby(opts = {}) {
@@ -9998,6 +10134,9 @@ function openLobby(opts = {}) {
   loadoutDraft = null; // 每次打開大廳都以已儲存的 3 座配裝為準
   tacTechViewTower = null;
   tacTechSelNode = null;
+  tacTechDrawerMode = null;
+  tacTechSummaryOpen = false;
+  tacTechView.autoFit = true;
   lobbyFromGame = !!opts.fromGame;
   lobbyPostGame = !!opts.postGame;
   lobbyBannerText = opts.banner || '';
@@ -10006,6 +10145,7 @@ function openLobby(opts = {}) {
   joinEl.classList.add('hidden');
   if (lobbyFromGame) { hudEl.classList.add('hidden'); clearHeldButtons(); keysClear(); if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } if (invOpen) toggleInventory(false); closeSettings(); }
   if (opts.tab === 'skins' || opts.tab === 'shop') lobbyStation = 'shop';
+  else if (opts.tab === 'loadout' || opts.tab === 'tech' || opts.tab === 'tower_tech') lobbyStation = 'tactics';
   setLobbyTab(opts.tab || 'home');
   renderLobby();
   refreshLobbyProfile();
@@ -10086,10 +10226,12 @@ async function lobbyAction(kind, payload) {
 lobbyEl.addEventListener('click', (e) => {
   const tblBtn = e.target.closest('[data-tblopen]');
   if (tblBtn) { e.preventDefault(); e.stopPropagation(); openTblDrawer(tblBtn.dataset.tblopen); return; }
-  // 嚴格互動規則：點擊任何科技樹節點僅選取檢視，絕不發送升級封包
+  // 嚴格互動規則：點擊任何科技樹節點僅選取檢視（開啟右側抽屜），絕不發送升級封包
   const ttSelEl = e.target.closest('[data-tt-sel]');
   if (ttSelEl) {
     tacTechSelNode = ttSelEl.dataset.ttSel;
+    tacTechDrawerMode = 'node';
+    tacTechSummaryOpen = false;
     audio.playSfx('starInspect'); renderTacticalTowerTechPane(); return;
   }
   const ttUpEl = e.target.closest('[data-tt-up]');
@@ -10103,19 +10245,36 @@ lobbyEl.addEventListener('click', (e) => {
     if (act === 'cat') {
       tacTechCatFilter = tactt.dataset.cat || 'all';
       tacTechResetArmedUntil = 0;
-      tacTechSocketPickerOpen = false;
+      tacTechDrawerMode = null;
+      tacTechSummaryOpen = false;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
     if (act === 'open') {
       tacTechViewTower = tactt.dataset.tower;
       tacTechSelNode = null;
       tacTechResetArmedUntil = 0;
-      tacTechSocketPickerOpen = false;
+      tacTechDrawerMode = null;
+      tacTechSummaryOpen = false;
+      tacTechView.autoFit = true;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
-    if (act === 'toggle-socket') {
-      tacTechSocketPickerOpen = !tacTechSocketPickerOpen;
+    if (act === 'open-core-drawer' || act === 'toggle-socket') {
+      tacTechDrawerMode = tacTechDrawerMode === 'core' ? null : 'core';
+      tacTechSummaryOpen = false;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    }
+    if (act === 'close-drawer') {
+      tacTechDrawerMode = null;
+      audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    }
+    if (act === 'toggle-summary') {
+      tacTechSummaryOpen = !tacTechSummaryOpen;
+      audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    }
+    if (act === 'recenter') {
+      tacTechView.autoFit = true;
+      applyStarViewTransform(true);
+      audio.playSfx('uiClick'); return;
     }
     if (act === 'do-socket') {
       if (tacTechViewTower) {
@@ -12491,6 +12650,7 @@ function openStation(station) {
   openLobby({ fromGame: true, tab: (STATION_TABS[station] && STATION_TABS[station][0]) || 'home' });
 }
 function applyStationTabs() {
+  if (lobbyTab === 'loadout' || lobbyTab === 'tech' || lobbyTab === 'tower_tech') lobbyStation = 'tactics';
   const tabs = STATION_TABS[lobbyStation] || STATION_TABS.account;
   for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.classList.toggle('hidden', !tabs.includes(b.dataset.tab));
   const h1 = lobbyEl.querySelector('.lobbyTitle h1');
@@ -12498,6 +12658,7 @@ function applyStationTabs() {
   $('lobbyEnterBtn').classList.add('hidden');
   $('lobbySwitchBtn').classList.toggle('hidden', lobbyStation !== 'account');
   $('lobbyCloseBtn').classList.remove('hidden');
+  if (typeof updateLobbyHeaderForTab === 'function') updateLobbyHeaderForTab();
 }
 $('lobbyCloseBtn').addEventListener('click', () => closeLobbyToGame());
 

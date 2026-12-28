@@ -7741,3 +7741,1032 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   border: 1px solid color-mix(in srgb, var(--tc, #94a3b8) 55%, transparent);
 }
 #playerProfileModal .ppTowerBrChip.none { color: #94a3b8; border-style: dashed; font-weight: 600; }
+
+
+/* ============================================================================
+   🌌 20261229a 方案 B：戰術與科技單一頂列 ＋ 防禦塔科技樹極致大星盤 ＋ 右側深藍灰浮動抽屜
+   ============================================================================ */
+#lobby.tacticsStation button, .ttPlanBWorkspace button { font-family: inherit; }
+#lobby.tacticsStation .lobbyCard,
+#lobby.tacticsStation .lobbyCard:has(> .lobbyBody > .lobbyPane:not(.hidden)) {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  grid-template-rows: 48px auto minmax(0, 1fr) auto auto !important;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 6px;
+  padding: 10px 16px 10px !important;
+  background: #121722 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 2px #5c4b30, 0 20px 56px rgba(0, 0, 0, 0.72) !important;
+  border-radius: 6px !important;
+}
+#lobby.tacticsStation .lobbyHead {
+  display: contents !important;
+}
+#lobby.tacticsStation .lobbyTitle {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#lobby.tacticsStation .lobbyTitle .loginEmblem { display: none; }
+#lobby.tacticsStation .lobbyTitle h1 {
+  font-size: 18px !important;
+  line-height: 1.1;
+  margin: 0;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+#lobby.tacticsStation #lobbyWho { display: none !important; }
+#lobby.tacticsStation .lobbyTabs {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0 !important;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  min-width: 0;
+}
+#lobby.tacticsStation .lobbyTab {
+  padding: 6px 12px !important;
+  font-size: 13.5px !important;
+  font-weight: 700;
+  border-radius: 4px !important;
+  background: #1a2232 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 #090c12;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+#lobby.tacticsStation .lobbyTab:hover { color: #f8fafc; background: #232f45 !important; }
+#lobby.tacticsStation .lobbyTab.active {
+  background: #283652 !important;
+  border-color: #0d111a !important;
+  box-shadow: inset 0 0 0 1.5px #d4a448, 0 2px 0 #090c12;
+  color: #fef08a !important;
+}
+#lobby.tacticsStation .lobbyHeadRight {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+#lobby.tacticsStation .lobbyHeadRight .tactHideCur { display: none !important; }
+#lobby.tacticsStation .lobbyDia,
+#lobby.tacticsStation .lobbyRedDia,
+#lobby.tacticsStation .lobbyGold {
+  padding: 4px 10px;
+  font-size: 13.5px;
+  border-radius: 4px;
+  background: #1a2232;
+  border: 2px solid #0d111a;
+  font-variant-numeric: tabular-nums;
+}
+#lobby.tacticsStation .lobbyTechMats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#lobby.tacticsStation .lobbyTechMats.hidden { display: none !important; }
+#lobby.tacticsStation .lobbyTechMats .ttMatChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 4px;
+  background: #1a2232;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px rgba(140, 109, 59, 0.45);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#lobby.tacticsStation .lobbyTechMats .ttMatChip b { color: #f8fafc; font-weight: 800; }
+#lobby.tacticsStation .lobbyHeadClose {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 4px;
+  background: #3b2329;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 0 #090c12;
+  color: #fecaca;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+#lobby.tacticsStation .lobbyHeadClose:hover {
+  background: #991b1b;
+  color: #fff;
+}
+#lobby.tacticsStation .lobbyHeadClose:active { transform: translateY(2px); box-shadow: none; }
+#lobby.tacticsStation #lobbyBanner { grid-column: 1 / -1; grid-row: 2; }
+#lobby.tacticsStation > .lobbyCard > .lobbyBody {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  align-self: stretch;
+  padding: 0 !important;
+}
+#lobby.tacticsStation #lobbyPostBar { grid-column: 1 / -1; grid-row: 4; }
+#lobby.tacticsStation .lobbyFoot { display: none !important; }
+#lobby.tacticsStation #lobbyErr { grid-column: 1 / -1; grid-row: 5; margin: 0; min-height: 0; }
+#lobby.tacticsStation #lobbyErr:empty { display: none !important; }
+
+/* ---------- 防禦塔科技樹 方案 B 工作區 ---------- */
+.ttPlanBWorkspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px !important;
+}
+
+/* 頂部極簡單行 13 塔小方格列 (~48px) */
+.ttCompactStrip {
+  flex: 0 0 auto;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: #1a2232;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px rgba(140, 109, 59, 0.45);
+  border-radius: 4px;
+}
+.ttCompactCats {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+  border-right: 1px solid rgba(148, 163, 184, 0.18);
+}
+.ttCompactCatBtn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 4px;
+  background: #111827;
+  border: 2px solid #0d111a;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ttCompactCatBtn:hover { background: #223047; color: #f8fafc; }
+.ttCompactCatBtn.active {
+  background: #273754;
+  color: #fef08a;
+  box-shadow: inset 0 0 0 1.5px var(--cc, #f2c14e);
+}
+.ttCompactTiles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ttCompactTiles::-webkit-scrollbar { display: none; }
+.ttCompactTile {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 2px;
+  border-radius: 4px;
+  background: #111726;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s, box-shadow 0.12s;
+}
+.ttCompactTile:hover {
+  background: #1e293b;
+  box-shadow: inset 0 0 0 1px rgba(242, 193, 78, 0.6);
+}
+.ttCompactTile.active {
+  background: #25334d;
+  box-shadow: inset 0 0 0 2px #f2c14e, 0 0 10px rgba(242, 193, 78, 0.32);
+}
+.ttCompactTileImg {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.ttCompactTileBadge {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(13, 17, 26, 0.88);
+  color: #cbd5e1;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ttCompactTileBadge.star { color: #fbbf24; }
+.ttCompactAceDot {
+  position: absolute;
+  right: -2px;
+  top: -3px;
+  font-size: 10px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px #000);
+  pointer-events: none;
+}
+
+/* ---------- 中央 80%+ 超大四向星盤主舞台 ---------- */
+.ttPlanBWrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ttPlanBStage {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 400px;
+  aspect-ratio: auto !important;
+  background: radial-gradient(circle at 50% 50%, #162035 0%, #0f1522 65%, #0b101b 100%) !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px rgba(140, 109, 59, 0.45) !important;
+  border-radius: 4px !important;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+}
+.ttPlanBStage.isDragging { cursor: grabbing; }
+
+/* 虛擬 800×500 星盤世界（平移／縮放容器） */
+.ttStarWorld {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 860px;
+  height: 520px;
+  transform-origin: center center;
+  will-change: transform;
+}
+.ttStarSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ttBgRings circle,
+.ttBgRings line {
+  fill: none;
+  stroke: #cbd5e1;
+  stroke-width: 1;
+  opacity: 0.08;
+}
+.ttBgTicks line {
+  stroke: #cbd5e1;
+  stroke-width: 1;
+  opacity: 0.1;
+}
+.ttPbEdge {
+  stroke: #2c364c;
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke 0.2s, stroke-width 0.2s;
+}
+.ttPbEdge.ready {
+  stroke: color-mix(in srgb, var(--lc, #fbbf24) 48%, #2c364c);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.ttPbEdge.active {
+  stroke: var(--lc, #34d399);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--lc, #34d399) 55%, transparent));
+}
+
+.ttStarNodes {
+  position: absolute;
+  inset: 0;
+}
+
+/* 中央植核核心節點 */
+.ttPlanBCore {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 112px;
+  height: 112px;
+  padding: 6px 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, #24304a 0%, #141c2d 72%, #0d121f 100%);
+  border: 3px solid var(--corec, #64748b);
+  box-shadow: 0 0 0 3px #0d111a, 0 0 22px color-mix(in srgb, var(--corec, #64748b) 35%, transparent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  color: #f8fafc;
+  transition: transform 0.14s, box-shadow 0.14s;
+  z-index: 4;
+}
+.ttPlanBCore:hover {
+  transform: translate(-50%, -50%) scale(1.05);
+  box-shadow: 0 0 0 3px #0d111a, 0 0 26px color-mix(in srgb, var(--corec, #f2c14e) 55%, transparent);
+}
+.ttPlanBCore.selected {
+  border-color: #f2c14e;
+  box-shadow: 0 0 0 3px #0d111a, 0 0 0 5px rgba(242, 193, 78, 0.45), 0 0 26px rgba(242, 193, 78, 0.45);
+}
+.ttCoreOuterRing {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--corec, #94a3b8) 45%, transparent);
+  pointer-events: none;
+}
+.ttCoreArtRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.ttCoreTowerImg {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.ttCorePixelImg {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
+}
+.ttCorePixelImg.ghost {
+  opacity: 0.42;
+  filter: grayscale(1);
+}
+.ttPlanBCore .ttCoreStars {
+  font-size: 10px;
+  line-height: 1;
+  color: #fbbf24;
+  letter-spacing: 0.5px;
+}
+.ttCoreShortName {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ttCoreEmptyTag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+.ttCoreBranchDots {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 1px;
+}
+.ttCoreBranchDots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #334155;
+  border: 1px solid #0d111a;
+}
+.ttCoreBranchDots i.on {
+  background: var(--lc, #fbbf24);
+  box-shadow: 0 0 6px var(--lc, #fbbf24);
+}
+
+/* 四向技能節點 */
+.ttPlanBNode {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 92px;
+  min-height: 70px;
+  padding: 6px 6px 5px;
+  border-radius: 6px;
+  background: #1a2232;
+  border: 2px solid #2c364c;
+  box-shadow: 0 0 0 2px #0d111a, 0 4px 12px rgba(0, 0, 0, 0.45);
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.12s, border-color 0.14s, box-shadow 0.14s;
+}
+.ttPlanBNode.isKeystone {
+  width: 102px;
+  min-height: 76px;
+  border-width: 2.5px;
+}
+.ttPlanBNode:hover {
+  transform: translate(-50%, -50%) scale(1.06);
+  border-color: var(--lc, #f2c14e);
+  z-index: 6;
+}
+.ttPlanBNode.canLearn {
+  border-color: color-mix(in srgb, var(--lc, #4ade80) 72%, #ffffff);
+  box-shadow: 0 0 0 2px #0d111a, 0 0 12px color-mix(in srgb, var(--lc, #4ade80) 32%, transparent);
+}
+.ttPlanBNode.invested {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lc, #34d399) 22%, #1a2232) 0%, #141c2c 100%);
+  border-color: var(--lc, #34d399);
+  box-shadow: 0 0 0 2px #0d111a, 0 0 14px color-mix(in srgb, var(--lc, #34d399) 35%, transparent);
+}
+.ttPlanBNode.selected {
+  border-color: #f2c14e !important;
+  box-shadow: 0 0 0 2px #0d111a, 0 0 0 4px rgba(242, 193, 78, 0.45), 0 0 18px rgba(242, 193, 78, 0.4) !important;
+  z-index: 7;
+}
+.ttPlanBNode.fogged {
+  opacity: 0.62;
+  border-color: #334155;
+}
+.ttPlanBNode.fogged:hover { opacity: 0.92; }
+.ttPbBody {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+.ttPbIco { font-size: 18px; line-height: 1.05; }
+.ttPbName {
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #f1f5f9;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ttPbPips {
+  display: inline-flex;
+  gap: 3px;
+  margin-top: 2px;
+}
+.ttPbPips i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #334155;
+  border: 1px solid #0d111a;
+}
+.ttPbPips i.on {
+  background: var(--lc, #4ade80);
+  box-shadow: 0 0 5px var(--lc, #4ade80);
+}
+.ttPbRank {
+  position: absolute;
+  left: 4px;
+  top: 2px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.ttPlanBNode.invested .ttPbRank { color: #e2e8f0; }
+.ttPbCost {
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--mc, #fde047);
+  font-variant-numeric: tabular-nums;
+}
+.ttPbCost.isMax { color: #4ade80; }
+
+/* 左上浮動塔名標籤 */
+.ttStageTowerBadge {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: rgba(26, 34, 50, 0.92);
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px rgba(140, 109, 59, 0.45), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.ttStageTowerImg {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.ttStageTowerInfo { display: flex; flex-direction: column; gap: 2px; }
+.ttStageTowerRow { display: flex; align-items: center; gap: 6px; }
+.ttStageTowerRow b { font-size: 14.5px; color: #f8fafc; }
+.ttStageCatPill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(15, 21, 34, 0.85);
+  border: 1px solid var(--catc, #94a3b8);
+  color: var(--catc, #cbd5e1);
+}
+.ttStageSubRow { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+.ttStageAceBtn {
+  padding: 1px 7px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  background: #2b2416;
+  border: 1px solid #d4a448;
+  color: #fde68a;
+  cursor: pointer;
+}
+.ttStageAceBtn.active {
+  background: #854d0e;
+  color: #fef08a;
+  cursor: default;
+}
+
+/* 右上 3 顆浮動小按鈕 */
+.ttStageControls {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ttCtrlBtn {
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: rgba(26, 34, 50, 0.94);
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 0 #090c12;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ttCtrlBtn:hover:not(:disabled) { background: #26334d; color: #fff; }
+.ttCtrlBtn:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
+.ttCtrlBtn.active { box-shadow: inset 0 0 0 1.5px #f2c14e, 0 2px 0 #090c12; color: #fef08a; }
+.ttCtrlBtn.danger { color: #fca5a5; }
+.ttCtrlBtn.danger.armed { background: #991b1b; color: #fff; border-color: #0d111a; }
+.ttCtrlBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* 累計加成 Popover */
+.ttSummaryPopover {
+  position: absolute;
+  right: 10px;
+  top: 48px;
+  width: 300px;
+  z-index: 18;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: #1a2232;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px #8c6d3b, 0 10px 28px rgba(0, 0, 0, 0.65);
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ttSumPopHead { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 800; color: #f8fafc; }
+.ttSumPopClose { background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; font-weight: 800; }
+.ttSumPopTags { display: flex; flex-wrap: wrap; gap: 5px; }
+.ttSumPopTags span {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: #111827;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  color: #4ade80;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.ttSumPopEmpty { font-size: 12px; color: #94a3b8; }
+.ttSumPopNote { font-size: 11px; color: #94a3b8; border-top: 1px solid rgba(148, 163, 184, 0.16); padding-top: 6px; line-height: 1.4; }
+
+/* 四象限角落輕量徽章 */
+.ttQuadBadge {
+  position: absolute;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 4px;
+  background: rgba(20, 27, 42, 0.88);
+  border: 1.5px solid color-mix(in srgb, var(--lc, #94a3b8) 55%, #0d111a);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.ttQuadBadge:hover, .ttQuadBadge.focused {
+  background: rgba(30, 41, 64, 0.96);
+  border-color: var(--lc, #f2c14e);
+}
+.ttQuadBadge.quad-a { left: 10px; top: 68px; }
+.ttQuadBadge.quad-b { right: 10px; top: 52px; }
+.ttQuadBadge.quad-c { right: 10px; bottom: 10px; }
+.ttQuadBadge.quad-d { left: 10px; bottom: 10px; }
+.ttQuadLetter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--lc, #34d399);
+  color: #090c12;
+  font-size: 11px;
+  font-weight: 900;
+}
+.ttQuadName { color: #f1f5f9; }
+.ttQuadProg { font-style: normal; font-size: 11px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+
+/* Hover 預覽浮動提示框 */
+.ttHoverTip {
+  position: absolute;
+  z-index: 20;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  background: rgba(18, 23, 34, 0.96);
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px #8c6d3b, 0 8px 20px rgba(0, 0, 0, 0.6);
+  color: #e2e8f0;
+  pointer-events: none;
+}
+.ttHoverTip.hidden { display: none; }
+.ttTipTop { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; margin-bottom: 3px; }
+.ttTipTop b { color: #f8fafc; }
+.ttTipTop span { color: #fbbf24; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ttTipEff { font-size: 11.5px; color: #4ade80; line-height: 1.35; }
+.ttTipHint { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
+
+/* ---------- 右側滑出浮動抽屜（深藍灰石板底 #1a2232，零米白） ---------- */
+.ttFloatDrawer {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 332px;
+  max-width: calc(100% - 16px);
+  z-index: 25;
+  background: #1a2232;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1.5px #8c6d3b, -10px 0 32px rgba(0, 0, 0, 0.62);
+  border-radius: 4px;
+  transform: translateX(calc(100% + 16px));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.2, 0.85, 0.3, 1), opacity 0.16s ease;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ttFloatDrawer.open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.ttDrawerContent {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #e2e8f0;
+  overflow-y: auto;
+}
+.ttDrawerHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+.ttDrawerIco {
+  width: 42px;
+  height: 42px;
+  border-radius: 4px;
+  background: #111827;
+  border: 2px solid var(--lc, #f2c14e);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex: 0 0 auto;
+}
+.ttDrawerIco.isCore img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.ttDrawerTitleBox { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ttDrawerName { font-size: 16px; font-weight: 800; color: #f8fafc; line-height: 1.2; }
+.ttDrawerBranchTag {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(15, 21, 34, 0.85);
+  border: 1px solid var(--lc, #8c6d3b);
+  color: var(--lc, #f2c14e);
+}
+.ttDrawerClose {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: #243047;
+  border: 2px solid #0d111a;
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.ttDrawerClose:hover { background: #991b1b; color: #fff; }
+
+/* 進度點 */
+.ttDrawerProgRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: #121826;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.ttDrawerDots { display: inline-flex; gap: 6px; }
+.ttDrawerDots i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #2c364c;
+  border: 1.5px solid #0d111a;
+}
+.ttDrawerDots i.on {
+  background: var(--lc, #4ade80);
+  box-shadow: 0 0 8px var(--lc, #4ade80);
+}
+.ttDrawerDots i.next {
+  background: rgba(74, 222, 128, 0.3);
+  border-color: #4ade80;
+}
+.ttDrawerProg { font-size: 14px; font-weight: 800; color: #f8fafc; font-variant-numeric: tabular-nums; }
+
+/* 單行數值對比 */
+.ttDrawerStatBox {
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: #121826;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ttDrawerStatLabel { font-size: 11.5px; font-weight: 700; color: #94a3b8; }
+.ttDrawerStatLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.ttStatCur { color: #cbd5e1; }
+.ttStatArrow { color: #94a3b8; font-weight: 800; }
+.ttStatGreen { color: #4ade80 !important; font-weight: 800; }
+.ttDrawerDesc { font-size: 12px; color: #94a3b8; line-height: 1.45; }
+
+/* 升級消耗 */
+.ttDrawerCostBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 4px;
+  background: #121826;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 13px;
+}
+.ttDrawerCostLbl { color: #94a3b8; font-weight: 700; }
+.ttDrawerCostVal { font-weight: 700; color: #f8fafc; font-variant-numeric: tabular-nums; }
+.ttDrawerCostVal.lack { color: #fca5a5; }
+.ttDrawerCostVal small { color: #94a3b8; font-weight: 500; margin-left: 2px; }
+.ttDrawerNote {
+  padding: 7px 10px;
+  border-radius: 4px;
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  color: #fde047;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ttDrawerNote.cap {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+/* 亮綠立體升級按鈕 */
+.ttDrawerUpBtn {
+  margin-top: auto;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 4px;
+  background: #334155;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 3px 0 #090c12;
+  color: #94a3b8;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: not-allowed;
+}
+.ttDrawerUpBtn.can {
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 0 #090c12;
+  cursor: pointer;
+}
+.ttDrawerUpBtn.can:hover { filter: brightness(1.08); }
+.ttDrawerUpBtn.can:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12); }
+.ttDrawerUpBtn.maxed {
+  background: #1e293b;
+  color: #4ade80;
+  border-color: #166534;
+}
+
+/* 中央植核抽屜清單 */
+.ttCoreDrawerList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ttCoreDrawerCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: #121826;
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc, #64748b) 65%, transparent);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.ttCoreDrawerCard:hover { background: #1e2a40; }
+.ttCoreDrawerCard.equipped {
+  background: #1c2c3f;
+  box-shadow: inset 0 0 0 2px #4ade80;
+}
+.ttCoreCardFrame {
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  background: #0d121f;
+  border: 2px solid var(--rc, #64748b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.ttCoreCardImg {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.ttCoreCardBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ttCoreCardTop { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.ttCoreCardTop b { color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ttCoreCardStars { font-style: normal; color: #fbbf24; font-weight: 800; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ttCoreCardMeta { font-size: 11.5px; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+.ttCoreCardMeta i { font-style: normal; font-weight: 800; }
+.ttCoreCardSum {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ttCoreCardAction {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: #24324a;
+  border: 1px solid #475569;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+.ttCoreDrawerCard.equipped .ttCoreCardAction {
+  background: #14532d;
+  border-color: #4ade80;
+  color: #4ade80;
+}
+.ttCoreDrawerEmpty {
+  padding: 24px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+.ttCoreEmptyImg {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+.ttCoreGoForgeBtn {
+  padding: 8px 14px;
+  border-radius: 4px;
+  background: #854d0e;
+  border: 2px solid #0d111a;
+  box-shadow: 0 2px 0 #090c12;
+  color: #fef08a;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ttDrawerUnmountBtn {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+  border: 2px solid #0d111a;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.16), 0 3px 0 #090c12;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ttDrawerUnmountBtn:hover:not(:disabled) { filter: brightness(1.08); }
+.ttDrawerUnmountBtn:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
+.ttDrawerUnmountBtn:disabled {
+  background: #273040;
+  color: #64748b;
+  cursor: not-allowed;
+  box-shadow: none;
+}

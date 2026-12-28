@@ -1,21 +1,13 @@
 /* ============================================================================
    方塊小島 · Pixel UI 9-Slice 元件層 (v20261228y)
-   - 字體：Cubic 11 (繁中主力，11px 整數倍) + Silkscreen (英數／波數／金幣／數值)
+   - 字體：清晰系統無襯線黑體（Noto Sans TC / PingFang TC / Microsoft JhengHei）＋ tabular-nums 數字等寬對齊
    - 9-slice PNG 框層：日後可直接抽換 Crusenho / RUNEWARD 完整版 PNG 無痛升級
    - 涵蓋核心三畫面：主城 HUD / 戰鬥 HUD / 防禦塔檢視強化面板
    ============================================================================ */
 
-@font-face {
-  font-family: 'Cubic 11';
-  src: url('/fonts/cubic.woff2') format('woff2');
-  font-weight: 400 900;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
-  --px-font-zh: 'Cubic 11', 'Microsoft JhengHei', sans-serif;
-  --px-font-num: 'Silkscreen', 'Cubic 11', monospace;
+  --px-font-zh: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
+  --px-font-num: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif;
 
   /* 9-slice 圖檔路徑（抽換 PNG 即可切換 Crusenho / RUNEWARD） */
   --px-frame-panel: url('/ui/frames/panel.png');
@@ -57,10 +49,12 @@
 .px-ico-xl { width: 32px; height: 32px; }
 
 .px-num {
+  font-variant-numeric: tabular-nums;
   font-family: var(--px-font-num) !important;
   letter-spacing: 0.02em;
 }
 .px-up-delta {
+  font-variant-numeric: tabular-nums;
   color: var(--px-up-green) !important;
   font-family: var(--px-font-num);
   font-weight: 700;
@@ -1565,4 +1559,9 @@ body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
   color: #9cb0d4;
   text-align: center;
   padding: 8px 4px;
+}
+
+/* 數字等寬對齊（波數／金幣／屬性／資源） */
+#hud b, #hud .px-num, #towerInspector b, #lobby .lobbyHeadRight b, .ttMatChip b, .ttStripLv, .ttCornerProg, .ttNodeRank, .ttNodeCost, .ttDrawerProg, .ttDrawerCostVal {
+  font-variant-numeric: tabular-nums;
 }

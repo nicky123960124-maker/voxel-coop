@@ -246,14 +246,60 @@ export function branchRoleTags(role) {
   return out;
 }
 
-// 4 向十字星盤幾何（640 × 480，中心 (320, 240)，A 上 / B 右 / C 下 / D 左，各 3 格）
+// 🌌 斜向星座折線星盤幾何（640 × 480，中心 (320, 240)）
+// A 左上 / B 右上 / C 右下 / D 左下四象限斜向放射，每條分支 1→2→3 各自帶不同的折角姿態（不再是 90° 直十字）
 const FOUR_WAY_POS = {
   center: { x: 320, y: 240 },
-  a: [{ x: 320, y: 164 }, { x: 320, y: 100 }, { x: 320, y: 36 }],
-  b: [{ x: 414, y: 240 }, { x: 496, y: 240 }, { x: 578, y: 240 }],
-  c: [{ x: 320, y: 316 }, { x: 320, y: 380 }, { x: 320, y: 444 }],
-  d: [{ x: 226, y: 240 }, { x: 144, y: 240 }, { x: 62,  y: 240 }],
+  a: [{ x: 238, y: 150 }, { x: 164, y: 128 }, { x: 88,  y: 74 }],
+  b: [{ x: 404, y: 148 }, { x: 474, y: 104 }, { x: 548, y: 92 }],
+  c: [{ x: 396, y: 326 }, { x: 466, y: 362 }, { x: 548, y: 414 }],
+  d: [{ x: 242, y: 330 }, { x: 170, y: 376 }, { x: 92,  y: 414 }],
 };
+
+// 裝飾性星網細脈：從主節點岔出的低調支脈＋末端微星點（純裝飾、不可互動、不代表任何節點）
+// [起點分支, 起點格(0=中心), 折點或 null, 末端, 末端是否畫小菱形]
+const DECOR_VEINS = [
+  ['a', 1, null,        { x: 214, y: 214 }, false],
+  ['a', 2, { x: 150, y: 96 }, { x: 128, y: 52 }, true],
+  ['a', 2, null,        { x: 146, y: 196 }, false],
+  ['a', 3, null,        { x: 40,  y: 112 }, false],
+  ['a', 3, { x: 70, y: 40 }, { x: 44, y: 22 }, true],
+  ['b', 1, null,        { x: 432, y: 214 }, false],
+  ['b', 2, { x: 470, y: 84 }, { x: 500, y: 44 }, true],
+  ['b', 2, null,        { x: 492, y: 184 }, false],
+  ['b', 3, null,        { x: 604, y: 122 }, false],
+  ['b', 3, { x: 574, y: 46 }, { x: 604, y: 26 }, true],
+  ['c', 1, null,        { x: 436, y: 266 }, false],
+  ['c', 2, { x: 500, y: 402 }, { x: 520, y: 446 }, true],
+  ['c', 2, null,        { x: 500, y: 300 }, false],
+  ['c', 3, null,        { x: 604, y: 380 }, false],
+  ['c', 3, { x: 572, y: 446 }, { x: 604, y: 462 }, true],
+  ['d', 1, null,        { x: 206, y: 266 }, false],
+  ['d', 2, { x: 140, y: 408 }, { x: 118, y: 452 }, true],
+  ['d', 2, null,        { x: 140, y: 306 }, false],
+  ['d', 3, null,        { x: 36,  y: 384 }, false],
+  ['d', 3, { x: 66, y: 452 }, { x: 36, y: 466 }, true],
+];
+// 背景零散微星點
+const DECOR_STARS = [[300, 60], [340, 420], [30, 240], [610, 240], [262, 40], [380, 440], [150, 250], [490, 236], [320, 120], [320, 366], [236, 440], [404, 40], [60, 170], [580, 310], [60, 320], [580, 170]];
+
+function decorConstellationSvg() {
+  const anchor = (lk, i) => (i === 0 ? FOUR_WAY_POS.center : FOUR_WAY_POS[lk][i - 1]);
+  let out = '';
+  for (const [lk, i, mid, end, diamond] of DECOR_VEINS) {
+    const a = anchor(lk, i);
+    const d = mid
+      ? 'M' + a.x + ' ' + a.y + ' L' + mid.x + ' ' + mid.y + ' L' + end.x + ' ' + end.y
+      : 'M' + a.x + ' ' + a.y + ' L' + end.x + ' ' + end.y;
+    out += '<path d="' + d + '" class="ttDecorVein"/>';
+    if (mid) out += '<circle cx="' + mid.x + '" cy="' + mid.y + '" r="2.2" class="ttDecorDot"/>';
+    out += diamond
+      ? '<path d="M' + end.x + ' ' + (end.y - 5) + ' L' + (end.x + 4) + ' ' + end.y + ' L' + end.x + ' ' + (end.y + 5) + ' L' + (end.x - 4) + ' ' + end.y + ' Z" class="ttDecorDiamond"/>'
+      : '<circle cx="' + end.x + '" cy="' + end.y + '" r="3" class="ttDecorDot end"/>';
+  }
+  for (const [x, y] of DECOR_STARS) out += '<circle cx="' + x + '" cy="' + y + '" r="1.5" class="ttDecorStar"/>';
+  return '<g class="ttDecorNet" aria-hidden="true">' + out + '</g>';
+}
 
 // ---------- 解鎖脈衝：按下 ⬆ 學習／升級 後，等伺服器確認節點等級真的上升才播放 ----------
 let ttPulsePending = null; // { id, rank, at }
@@ -370,7 +416,7 @@ export function renderTowerTechTreeHtml(opts) {
   const lineNodes = (lk) => (lk === 'a' ? tr.a : tr[lk]?.nodes) || [];
 
   // ---------- 四向流光能量導管（古銅雙軌＋已學習色帶＋流動光點） ----------
-  const conduit = (p1, p2, active, lit, lk, idx) => {
+  const conduit = (p1, p2, active, lit, lk, idx, fog) => {
     const dx = p2.x - p1.x, dy = p2.y - p1.y;
     const len = Math.hypot(dx, dy) || 1;
     const nx = (-dy / len) * 3.4, ny = (dx / len) * 3.4;
@@ -379,7 +425,7 @@ export function renderTowerTechTreeHtml(opts) {
     const flow = active
       ? '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y + '" class="ttConduitFlow" style="animation-delay:-' + (idx * 0.45).toFixed(2) + 's"/>'
       : '';
-    return '<g class="ttConduit line-' + lk + ' ' + (active ? 'active' : '') + '" style="--lc:' + LINE_META[lk].color + '">' + rail(1) + rail(-1) + core + flow + '</g>';
+    return '<g class="ttConduit line-' + lk + ' ' + (active ? 'active' : '') + (fog ? ' fog' : '') + '" style="--lc:' + LINE_META[lk].color + '">' + rail(1) + rail(-1) + core + flow + '</g>';
   };
 
   let svgEdges = '';
@@ -401,6 +447,8 @@ export function renderTowerTechTreeHtml(opts) {
       isUlt ? 'isKeystone' : '',
       isUnlock ? 'isUnlockNode' : '',
       st.state === 'ready' ? 'canLearn' : '',
+      (!invested && (st.state === 'locked' || st.state === 'caplock')) ? 'fogged' : '',
+      (!invested && n.step === 3 && st.state !== 'ready') ? 'fogFar' : '',
       pulseId === n.id ? 'ttPulse' : '',
     ].filter(Boolean).join(' ');
     let pips = '';
@@ -424,28 +472,24 @@ export function renderTowerTechTreeHtml(opts) {
     const arr = lineNodes(lk);
     const pts = FOUR_WAY_POS[lk];
     const lineOn = lk === 'a' ? arr.some((n) => (states[n.id]?.rank || 0) > 0) : unlockedBranches.includes(lk);
-    const end = pts[pts.length - 1];
-    const gx = lk === 'b' ? end.x - 60 : lk === 'd' ? end.x + 60 : 320;
-    const gy = lk === 'a' ? end.y + 60 : lk === 'c' ? end.y - 60 : 240;
-    const vert = lk === 'a' || lk === 'c';
-    zoneGlow += '<ellipse cx="' + gx + '" cy="' + gy + '" rx="' + (vert ? 64 : 150) + '" ry="' + (vert ? 118 : 52) + '" class="ttZoneGlow ' + (lineOn ? 'on' : '') + '" style="--lc:' + LINE_META[lk].color + '"/>';
+    // 區域柔光沿著該分支斜向星座的中段
+    const mid = pts[1];
+    zoneGlow += '<ellipse cx="' + mid.x + '" cy="' + mid.y + '" rx="120" ry="78" class="ttZoneGlow ' + (lineOn ? 'on' : '') + '" style="--lc:' + LINE_META[lk].color + '"/>';
     arr.forEach((n, idx) => {
       const prevPt = idx === 0 ? FOUR_WAY_POS.center : pts[idx - 1];
       const st = states[n.id];
       const active = !!(st && st.rank > 0);
       const lit = lk === 'a' || unlockedBranches.includes(lk);
-      svgEdges += conduit(prevPt, pts[idx], active, lit, lk, idx);
+      // 迷霧：這段導管通往的節點尚未學習、且目前也還不能學（前置未完成／名額滿）→ 外段暗霧
+      const fog = !active && !!st && (st.state === 'locked' || st.state === 'caplock');
+      svgEdges += conduit(prevPt, pts[idx], active, lit, lk, idx, fog);
       nodesMarkup += nodeHtml(n, pts[idx]);
     });
   }
+  svgEdges = decorConstellationSvg() + svgEdges;
 
   // ---------- 四角流派角卡（點擊只聚焦該分支第 1 格） ----------
-  const cornerPos = {
-    a: 'left:10px;top:10px',
-    b: 'right:10px;top:10px',
-    d: 'left:10px;bottom:10px',
-    c: 'right:10px;bottom:10px',
-  };
+  // 斜向四象限展開後，四張流派標籤卡改貼在上下左右四條軸線的留白處（上 A／右 B／下 C／左 D）
   const branchCard = (lk) => {
     const lm = LINE_META[lk];
     const br = brDefs[lk];
@@ -460,7 +504,7 @@ export function renderTowerTechTreeHtml(opts) {
     const focused = selSt && selSt.node.line === lk;
     const ranks = lineNodes(lk).reduce((s, n) => s + (states[n.id]?.rank || 0), 0);
     const maxRanks = lineNodes(lk).reduce((s, n) => s + n.maxRank, 0);
-    return '<button type="button" class="ttAxisBadge ttCornerCard line-' + lk + ' ' + stCls + (focused ? ' focused' : '') + '" style="' + cornerPos[lk] + ';--lc:' + lm.color + '"'
+    return '<button type="button" class="ttAxisBadge ttCornerCard ttEdge-' + lk + ' line-' + lk + ' ' + stCls + (focused ? ' focused' : '') + '" style="--lc:' + lm.color + '"'
       + (first ? ' data-tt-sel="' + first.id + '" data-tt="node" data-node="' + first.id + '"' : '')
       + ' title="點擊聚焦 ' + esc(lm.short) + ' 線第 1 格（只選取檢視，不會直接升級）">'
       + '<span class="ttCornerHead"><b class="ttCornerLetter">' + lm.short + '</b><b class="ttCornerName">' + esc(name) + '</b><em class="ttCornerProg">' + ranks + '/' + maxRanks + '</em></span>'

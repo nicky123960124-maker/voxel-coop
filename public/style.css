@@ -7489,3 +7489,50 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   .ttForge .ttRuneEff { padding: 4px 6px; }
   .ttForge .ttRuneCard .ttSummaryBox { padding: 5px 6px; }
 }
+
+
+/* ============================================================================
+   🌌 斜向星座折線星盤 (20261228s)：四象限斜向放射＋星座折角＋裝飾星網細脈＋迷霧開圖
+   流派標籤卡改貼上下左右軸線留白（上 A／右 B／下 C／左 D）
+   ========================================================================== */
+.ttForge .ttCornerCard.ttEdge-a { left: 50%; top: 8px; transform: translateX(-50%); }
+.ttForge .ttCornerCard.ttEdge-c { left: 50%; bottom: 8px; transform: translateX(-50%); }
+.ttForge .ttCornerCard.ttEdge-d { left: 8px; top: 50%; transform: translateY(-50%); }
+.ttForge .ttCornerCard.ttEdge-b { right: 8px; top: 50%; transform: translateY(-50%); }
+.ttForge .ttCornerCard.ttEdge-a:hover, .ttForge .ttCornerCard.ttEdge-c:hover { transform: translateX(-50%) translateY(-1px); }
+.ttForge .ttCornerCard.ttEdge-b:hover, .ttForge .ttCornerCard.ttEdge-d:hover { transform: translateY(calc(-50% - 1px)); }
+
+/* 上下軸線的 A／C 標籤卡改成單列橫式，壓低高度避免碰到斜向節點 */
+.ttForge .ttCornerCard.ttEdge-a, .ttForge .ttCornerCard.ttEdge-c {
+  width: auto; max-width: 300px; flex-direction: row; align-items: center; gap: 7px; padding: 4px 9px;
+}
+.ttForge .ttCornerCard.ttEdge-a .ttCornerTags, .ttForge .ttCornerCard.ttEdge-c .ttCornerTags { flex-wrap: nowrap; }
+.ttForge .ttCornerCard.ttEdge-a .ttCornerName, .ttForge .ttCornerCard.ttEdge-c .ttCornerName { flex: none; max-width: 110px; }
+.ttForge .ttCornerCard.ttEdge-a .ttCornerState, .ttForge .ttCornerCard.ttEdge-c .ttCornerState,
+.ttForge .ttCornerCard.ttEdge-a .ttCornerHead, .ttForge .ttCornerCard.ttEdge-c .ttCornerHead { white-space: nowrap; flex: none; }
+
+/* 左右軸線的 B／D 標籤卡縮窄，讓出斜向星枝空間 */
+.ttForge .ttCornerCard.ttEdge-b, .ttForge .ttCornerCard.ttEdge-d { width: 124px; max-width: 124px; }
+
+/* 裝飾星網細脈 */
+.ttDecorNet { pointer-events: none; }
+.ttDecorVein { fill: none; stroke: rgba(206, 184, 150, 0.20); stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
+.ttDecorDot { fill: rgba(214, 196, 164, 0.30); }
+.ttDecorDot.end { fill: rgba(226, 206, 170, 0.34); stroke: rgba(226, 206, 170, 0.22); stroke-width: 1; }
+.ttDecorDiamond { fill: rgba(40, 32, 24, 0.6); stroke: rgba(214, 190, 150, 0.32); stroke-width: 1; }
+.ttDecorStar { fill: rgba(236, 220, 190, 0.28); }
+
+/* 迷霧開圖：尚未能學習的節點沉入暗霧（仍可點擊檢視，選取時恢復清晰） */
+.ttRadNode.is4w.forge.fogged:not(.selected) { opacity: 0.46; filter: saturate(0.35) brightness(0.78); }
+.ttRadNode.is4w.forge.fogFar:not(.selected) { opacity: 0.38; filter: saturate(0.25) brightness(0.7); }
+.ttRadNode.is4w.forge.fogged:not(.selected):hover, .ttRadNode.is4w.forge.fogFar:not(.selected):hover { opacity: 0.8; filter: saturate(0.7) brightness(0.95); }
+.ttConduit.fog .ttConduitRail { stroke: rgba(120, 96, 66, 0.28); }
+.ttConduit.fog .ttConduitCore { stroke: rgba(70, 56, 42, 0.55); stroke-width: 2.6; }
+.ttConduit.fog .ttConduitCore.lit { stroke: rgba(96, 76, 54, 0.6); }
+
+@media (max-height: 680px) {
+  .ttForge .ttCornerCard.ttEdge-b, .ttForge .ttCornerCard.ttEdge-d { width: 92px; max-width: 92px; padding: 2px 4px; }
+  .ttForge .ttCornerCard.ttEdge-a, .ttForge .ttCornerCard.ttEdge-c { padding: 2px 6px; gap: 4px; top: 4px; }
+  .ttForge .ttCornerCard.ttEdge-c { top: auto; bottom: 4px; }
+  .ttForge .ttCornerCard.ttEdge-b .ttCornerTags, .ttForge .ttCornerCard.ttEdge-d .ttCornerTags { display: none; }
+}

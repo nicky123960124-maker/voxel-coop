@@ -1335,13 +1335,41 @@ export const TECH_NODES = {
   e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '🔮', max: 5, base: 25, step: 25, per: 0.05, desc: '種族魔核掉落率與史詩以上植核鑑定機率 +5% / 級' },
   e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '植核工匠', icon: '🌱', max: 5, base: 25, step: 25, per: 0.04, desc: '防禦塔科技樹與植核重洗材料消耗 -4% / 級' },
   k_hunter: { tier: 3, id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '豐收結算時 35% 機率額外獲得 1 顆種族魔核與核心素材包' },
+  // 🗺️ 地形勘探（多人房自動取全隊最高等級）
+  terrain_overclock: { tier: 1, id: 'terrain_overclock', group: 'terrain', branch: 'terrain', name: '金色超頻格', icon: '⚡', max: 3, base: 20, step: 20, per: 1, desc: '開局生成 1 / 2 / 3 格金色超頻格，蓋在上面的防禦塔攻速 +20% / +35% / +50%（多人取全隊最高）' },
+  terrain_gold_ore:  { tier: 1, id: 'terrain_gold_ore',  group: 'terrain', branch: 'terrain', name: '發光金礦石', icon: '💎', max: 3, base: 20, step: 20, per: 1, desc: '開局生成 1 / 2 / 3 座金礦石，鄰近挖礦塔產金 ×1.6 / ×2.0 / ×2.5，擊破獲更多金幣與建材（多人取全隊最高）' },
+  terrain_highland:  { tier: 1, id: 'terrain_highland',  group: 'terrain', branch: 'terrain', name: '天然高地',   icon: '⛰️', max: 3, base: 20, step: 20, per: 1, desc: '開局生成 1 / 2 / 3 格隨機高地，高地防禦塔射程 +25% / +30% / +35% 且傷害 +6% / +12% / +18%（多人取全隊最高）' },
+  terrain_curse:     { tier: 1, id: 'terrain_curse',     group: 'terrain', branch: 'terrain', name: '詛咒地格',   icon: '🟣', max: 3, base: 20, step: 20, per: 1, desc: '開局生成 1 / 2 / 3 格詛咒沼澤，經過怪物緩速並易傷 +15% / +25% / +35%（多人取全隊最高）' },
+  terrain_power:     { tier: 1, id: 'terrain_power',     group: 'terrain', branch: 'terrain', name: '聚能增幅格', icon: '🔥', max: 3, base: 20, step: 20, per: 1, desc: '開局生成 1 / 2 / 3 格聚能增幅格，蓋在上面的防禦塔傷害 +18% / +30% / +42%（多人取全隊最高）' },
+  terrain_heal:      { tier: 1, id: 'terrain_heal',      group: 'terrain', branch: 'terrain', name: '翠綠治癒泉', icon: '💚', max: 3, base: 20, step: 20, per: 1, desc: '開局生成 1 / 2 / 3 格翠綠治癒泉，玩家站上去每秒回復 6% / 10% / 15% 最大生命（多人取全隊最高）' },
 };
 export const TECH_BRANCHES = {
   combat: { id: 'combat', name: '角色戰鬥', icon: '⚔️' },
   tower: { id: 'tower', name: '防禦塔工學', icon: '🏰' },
   econ: { id: 'econ', name: '經濟與刷寶', icon: '💰' },
+  terrain: { id: 'terrain', name: '地形勘探', icon: '🗺️' },
 };
-export const TECH_BRANCH_IDS = ['combat', 'tower', 'econ'];
+export const TECH_BRANCH_IDS = ['combat', 'tower', 'econ', 'terrain'];
+export const TERRAIN_TECH_IDS = [
+  'terrain_overclock', 'terrain_gold_ore', 'terrain_highland',
+  'terrain_curse', 'terrain_power', 'terrain_heal',
+];
+export const TERRAIN_TECH_TABLE = {
+  terrain_overclock: { count: [0, 1, 2, 3], haste: [0, 0.20, 0.35, 0.50] },
+  terrain_gold_ore:  { count: [0, 1, 2, 3], oreBoostMult: [1.0, 1.6, 2.0, 2.5], goldBonusMult: [1.0, 1.0, 1.3, 1.65], floorBonus: [0, 2, 3, 4] },
+  terrain_highland:  { count: [0, 1, 2, 3], rangeBonus: [HIGHLAND_RANGE_BONUS, 0.25, 0.30, 0.35], dmgBonus: [0, 0.06, 0.12, 0.18] },
+  terrain_curse:     { count: [0, 1, 2, 3], slow: [0, 0.30, 0.30, 0.35], vuln: [0, 0.15, 0.25, 0.35] },
+  terrain_power:     { count: [0, 1, 2, 3], dmgBonus: [0, 0.18, 0.30, 0.42] },
+  terrain_heal:      { count: [0, 1, 2, 3], healPctPerSec: [0, 0.06, 0.10, 0.15] },
+};
+export function terrainTechValues(id, lv) {
+  const t = TERRAIN_TECH_TABLE[id];
+  const k = Math.max(0, Math.min(3, Math.floor(Number(lv) || 0)));
+  if (!t) return null;
+  const out = { level: k };
+  for (const [key, arr] of Object.entries(t)) out[key] = arr[k];
+  return out;
+}
 export const PLAYER_TECH_IDS = ['atk', 'hp', 'spd', 'gold', 'luck'];
 export const TECH_IDS = Object.keys(TECH_NODES);
 export function techLevel(tree, id) {
@@ -1411,7 +1439,7 @@ export function techRequirementError(tree, id) {
 // ---------- 全域科技樹綁定玩家等級（20261223d）：不再消耗鑽石，每升 1 級 +2 點，每升 1 級節點消耗 1 點 ----------
 export const GLOBAL_TECH_POINTS_PER_LEVEL = 2;
 export const GLOBAL_TECH_MAX_LEVEL = 50;
-export const GLOBAL_TECH_POINT_CAP = 50; // 方案 A：有限天賦點上限（總節點 98 級，上限 50 點促使流派取捨）
+export const GLOBAL_TECH_POINT_CAP = 60; // 方案 A：有限天賦點上限（含地形勘探總節點 116 級，上限 60 點促使流派取捨且不溢位）
 export function globalTechTotalPointsForLevel(level) {
   const lv = Math.max(1, Math.min(GLOBAL_TECH_MAX_LEVEL, Math.floor(Number(level) || 1)));
   return Math.min(GLOBAL_TECH_POINT_CAP, Math.max(0, (lv - 1) * GLOBAL_TECH_POINTS_PER_LEVEL));
@@ -1496,6 +1524,14 @@ export function computeTechBonuses(tree) {
     appraiseChance: +(TECH_NODES.e_appraise.per * L('e_appraise')).toFixed(3),
     smithDiscount: +(TECH_NODES.e_smith.per * L('e_smith')).toFixed(3),
     hunter: L('k_hunter') > 0,
+    terrain: {
+      overclock: L('terrain_overclock'),
+      goldOre: L('terrain_gold_ore'),
+      highland: L('terrain_highland'),
+      curse: L('terrain_curse'),
+      power: L('terrain_power'),
+      heal: L('terrain_heal'),
+    },
     branchPts,
     keystones: Object.values(TECH_NODES).filter((n) => n.keystone && L(n.id) > 0).map((n) => n.id),
   };

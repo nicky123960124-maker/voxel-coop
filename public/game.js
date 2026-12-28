@@ -24,6 +24,7 @@ import {
   computeTechBonuses, getBranchPoints, techRequirementError,
   checkGlobalTechUpgrade, globalTechTotalPointsForLevel, globalTechSpentPoints, globalTechAvailablePoints, globalTechTier, getBranchTier1Points, GLOBAL_TECH_POINT_CAP, GLOBAL_TECH_MAX_POINTS, GLOBAL_TECH_TIER_REQ_LV, GLOBAL_TECH_TIER_NAMES, GLOBAL_TECH_TIER2_BRANCH_PTS, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
   PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, chestTenCost, chestTenPityRarity, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  TERRAIN_TECH_IDS, TERRAIN_TECH_TABLE, terrainTechValues,
   TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCH_SLOT_COLORS, TOWER_BRANCH_SLOT_LABELS, TOWER_BRANCH_MILESTONES, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, effectiveTowerBranchUnlocked, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES, getTowerBranchMilestoneProgress, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_MAX_LEVEL, CLASS_DEFS, validClass, classSkillStats, classUpgradeCost, SOCKET_RANGE,
@@ -2979,6 +2980,8 @@ function applyTowerLook(tv, t) {
   const targetPriority = normalizeTargetPriority(t.targetPriority);
   tv.targetPriority = targetPriority;
   tv.onHighland = !!t.onHighland;
+  tv.onPowerTile = !!t.onPowerTile;
+  tv.onOverclockTile = !!t.onOverclockTile;
   updateTowerStatusBadges(tv);
   const topR = topGearRarityOf(gears);
   const bDef = getTowerBranchDef(tv.type, branch);
@@ -5183,8 +5186,20 @@ function updateBuildBonusPreview() {
   const { gx, gz } = worldToTile(ghostCell.x, ghostCell.z);
   const k = tkey(gx, gz);
   const tags = [];
-  if ((mapState.overclockTiles || []).includes(k)) tags.push(['oc', '⚡ 超頻格：攻速 +30%']);
-  if ((mapState.randomHighlands || []).includes(k) || highlandTiles.has(k)) tags.push(['hl', '⛰️ 天然高地：射程 +25%']);
+  const tb = mapState.terrainBuffs || {};
+  if ((mapState.overclockTiles || []).includes(k)) {
+    const ocPct = Math.round(((tb.overclockHaste || OVERCLOCK_TILE_HASTE) * 100));
+    tags.push(['oc', '⚡ 超頻格：攻速 +' + ocPct + '%']);
+  }
+  if ((mapState.powerTiles || []).includes(k)) {
+    const pwPct = Math.round(((tb.powerDmgBonus || 0.18) * 100));
+    tags.push(['pw', '🔥 聚能格：塔傷害 +' + pwPct + '%']);
+  }
+  if ((mapState.randomHighlands || []).includes(k) || highlandTiles.has(k)) {
+    const hlRng = Math.round(((tb.highlandRangeBonus || HIGHLAND_RANGE_BONUS) * 100));
+    const hlDmg = Math.round(((tb.highlandDmgBonus || 0) * 100));
+    tags.push(['hl', '⛰️ 天然高地：射程 +' + hlRng + '%' + (hlDmg > 0 ? '・傷害 +' + hlDmg + '%' : '')]);
+  }
   let ore = null;
   if (buildType === 'miner') {
     const rad = (TOWER_DEFS.miner.oreRadius || 6.0);
@@ -5194,7 +5209,10 @@ function updateBuildBonusPreview() {
       const d = Math.hypot(o.x - ghostCell.x, o.z - ghostCell.z);
       if (d <= rad && d < bd) { bd = d; ore = o; }
     }
-    if (ore) tags.push(['ore', '⛏️ 金礦鄰近：每波結算產金 ×2']);
+    if (ore) {
+      const oMult = tb.goldOreLv > 0 && tb.oreBoostMult ? tb.oreBoostMult : 2;
+      tags.push(['ore', '⛏️ 金礦鄰近：每波結算產金 ×' + oMult]);
+    }
   }
   if (ore) {
     const y = FLOOR_Y + 0.9;
@@ -7667,6 +7685,7 @@ function handle(m) {
     case 'stage_started': {
       clearIslandSpawnAnims(); islandSpawnBaselining = true;
       applyGame(m);
+      if (m.terrainSummary) showToast(m.terrainSummary, 5.5);
       islandSpawnBaselining = false;
       syncMonsterIslands(gs.unlockedIslands, gs.islands);
       for (const v of monsterCrystalViews.values()) v.root.visible = true;
@@ -9220,6 +9239,7 @@ function techBonusSummaryHtml() {
     + col('⚔️ 角色', [['技能傷害', pc(b.dmgMult - 1)], ['最大生命', String(b.maxHp)], ['移動速度', pc(b.speedMult - 1)], ['暴擊率', pc(b.critChance)], ['擊殺回血', '+' + b.leechHp + ' HP']])
     + col('🏰 防禦塔', [['塔傷害', pc(b.towerDmgPct)], ['塔攻速', pc(b.towerRatePct)], ['塔射程', pc(b.towerRangePct)], ['核心血量', '+' + b.coreHpBonus + '（上限 ' + (20 + b.coreHpBonus) + '）']])
     + col('💰 經濟與刷寶', [['開局金幣', b.startGold + 'G'], ['掉寶幸運', pc(b.luckMult - 1)], ['殺怪賞金', pc(b.bountyPct)], ['拆塔退費', Math.round(b.refundRate * 100) + '%'], ['裝備升階', pc(b.appraiseChance)], ['鐵匠折扣', '-' + Math.round(b.smithDiscount * 100) + '%']])
+    + col('🗺️ 地形勘探', [['⚡超頻格', 'Lv.' + (b.terrain?.overclock || 0)], ['💎金礦石', 'Lv.' + (b.terrain?.goldOre || 0)], ['⛰️天然高地', 'Lv.' + (b.terrain?.highland || 0)], ['🟣詛咒格', 'Lv.' + (b.terrain?.curse || 0)], ['🔥聚能格', 'Lv.' + (b.terrain?.power || 0)], ['💚治癒泉', 'Lv.' + (b.terrain?.heal || 0)]])
     + '</div><div class="tbsKeys"><span class="tbsKeysLbl">🏆 已啟用終極天賦</span>' + ks + '</div>';
 }
 function myGlobalTechLevel() {
@@ -9245,7 +9265,7 @@ function renderGlobalTechBar() {
   const overCap = spent > GLOBAL_TECH_POINT_CAP;
   const armed = any && Date.now() < playerTechResetArmedUntil;
   el.innerHTML = '<div class="ptBarLeft">'
-    + '<div class="ptBarTitle">🧬 玩家科技樹 <span>三大作戰流派自由混點 · 有限天賦點制</span></div>'
+    + '<div class="ptBarTitle">🧬 玩家科技樹 <span>四大作戰流派自由混點 · 有限天賦點制</span></div>'
     + '<div class="ptBarSub">角色 Lv.' + plv + ' / 50 · 每升 1 級 +2 點（上限 ' + GLOBAL_TECH_POINT_CAP + ' 點）'
     + (overCap ? ' · <b class="ptOverWarn">已超出新版上限，可一鍵免費重置重配</b>' : '')
     + '</div></div>'
@@ -9309,19 +9329,24 @@ function renderMountShop() {
 }
 // ---------- 🧬 新版玩家科技樹：由上往下三分支發光圖示樹（Top-Down 3-Branch Glowing Icon Tree） ----------
 const RADIAL_BRANCH_STYLE = {
-  combat: { color: '#f87171', glow: 'rgba(248,113,113,0.55)', icon: '⚔️', name: '角色戰鬥', x: 185 },
-  tower:  { color: '#38bdf8', glow: 'rgba(56,189,248,0.55)',  icon: '🏰', name: '防禦塔工學', x: 500 },
-  econ:   { color: '#34d399', glow: 'rgba(52,211,153,0.55)',  icon: '💰', name: '經濟與刷寶', x: 815 },
+  combat:  { color: '#f87171', glow: 'rgba(248,113,113,0.55)', icon: '⚔️', name: '角色戰鬥', x: 128 },
+  tower:   { color: '#38bdf8', glow: 'rgba(56,189,248,0.55)',  icon: '🏰', name: '防禦塔工學', x: 374 },
+  econ:    { color: '#34d399', glow: 'rgba(52,211,153,0.55)',  icon: '💰', name: '經濟與刷寶', x: 622 },
+  terrain: { color: '#fbbf24', glow: 'rgba(251,191,36,0.55)',  icon: '🗺️', name: '地形勘探', x: 870 },
 };
-// 由上往下三分支座標（viewBox 1000 × 620）
+// 由上往下四分支座標（viewBox 1000 × 620）
 const PLAYER_TREE_POS = {
-  core: [500, 56],
-  // ⚔️ 角色戰鬥（左支）
-  atk: [185, 214], hp: [115, 312], spd: [255, 312], p_crit: [115, 422], p_leech: [255, 422], k_wargod: [185, 536],
-  // 🏰 防禦塔工學（中支）
-  t_dmg: [500, 214], t_spd: [500, 312], t_rng: [425, 422], t_core: [575, 422], k_artisan: [500, 536],
-  // 💰 經濟與刷寶（右支）
-  gold: [745, 214], luck: [885, 214], e_bounty: [745, 312], e_refund: [885, 312], e_appraise: [745, 422], e_smith: [885, 422], k_hunter: [815, 536],
+  core: [500, 50],
+  // ⚔️ 角色戰鬥（第 1 支）
+  atk: [128, 212], hp: [74, 312], spd: [182, 312], p_crit: [74, 422], p_leech: [182, 422], k_wargod: [128, 536],
+  // 🏰 防禦塔工學（第 2 支）
+  t_dmg: [374, 212], t_spd: [374, 312], t_rng: [320, 422], t_core: [428, 422], k_artisan: [374, 536],
+  // 💰 經濟與刷寶（第 3 支）
+  gold: [568, 212], luck: [676, 212], e_bounty: [568, 312], e_refund: [676, 312], e_appraise: [568, 422], e_smith: [676, 422], k_hunter: [622, 536],
+  // 🗺️ 地形勘探（第 4 支：6 種特殊增益地形，多人取全隊最高等級）
+  terrain_overclock: [816, 212], terrain_gold_ore: [924, 212],
+  terrain_highland:  [816, 336], terrain_curse:    [924, 336],
+  terrain_power:     [816, 460], terrain_heal:     [924, 460],
 };
 const PLAYER_TREE_LINKS = {
   combat: [
@@ -9339,6 +9364,11 @@ const PLAYER_TREE_LINKS = {
     ['gold', 'e_bounty'], ['luck', 'e_refund'],
     ['e_bounty', 'e_appraise'], ['e_refund', 'e_smith'],
     ['e_appraise', 'k_hunter'], ['e_smith', 'k_hunter'],
+  ],
+  terrain: [
+    ['core', 'terrain_overclock'], ['core', 'terrain_gold_ore'],
+    ['terrain_overclock', 'terrain_highland'], ['terrain_gold_ore', 'terrain_curse'],
+    ['terrain_highland', 'terrain_power'], ['terrain_curse', 'terrain_heal'],
   ],
 };
 let selectedTechNode = 'atk';
@@ -9363,6 +9393,30 @@ function techEffectText(id, lv) {
     case 'e_refund': return '拆塔退費比例 ' + Math.round((0.70 + v) * 100) + '%';
     case 'e_appraise': return '魔核掉落與史詩+植核機率 +' + pc(v);
     case 'e_smith': return '塔科技與植核洗鍊消耗 -' + pc(v);
+    case 'terrain_overclock': {
+      const tv = terrainTechValues(id, lv);
+      return lv <= 0 ? '未解鎖（開局不生成金色超頻格）' : '開局生成 ' + tv.count + ' 格，防禦塔攻速 +' + pc(tv.haste);
+    }
+    case 'terrain_gold_ore': {
+      const tv = terrainTechValues(id, lv);
+      return lv <= 0 ? '未解鎖（開局不生成金礦石）' : '開局生成 ' + tv.count + ' 座，挖礦塔產金 ×' + tv.oreBoostMult + '・擊破建材 +' + tv.floorBonus;
+    }
+    case 'terrain_highland': {
+      const tv = terrainTechValues(id, lv);
+      return lv <= 0 ? '未解鎖（開局不生成隨機高地）' : '開局生成 ' + tv.count + ' 格，高地塔射程 +' + pc(tv.rangeBonus) + '・傷害 +' + pc(tv.dmgBonus);
+    }
+    case 'terrain_curse': {
+      const tv = terrainTechValues(id, lv);
+      return lv <= 0 ? '未解鎖（開局不生成詛咒地格）' : '開局生成 ' + tv.count + ' 格，怪物緩速 ' + pc(tv.slow) + '・易傷 +' + pc(tv.vuln);
+    }
+    case 'terrain_power': {
+      const tv = terrainTechValues(id, lv);
+      return lv <= 0 ? '未解鎖（開局不生成聚能增幅格）' : '開局生成 ' + tv.count + ' 格，蓋在上面的防禦塔傷害 +' + pc(tv.dmgBonus);
+    }
+    case 'terrain_heal': {
+      const tv = terrainTechValues(id, lv);
+      return lv <= 0 ? '未解鎖（開局不生成翠綠治癒泉）' : '開局生成 ' + tv.count + ' 格，玩家站立每秒回復 +' + pc(tv.healPctPerSec) + ' 最大生命';
+    }
   }
   return n.desc;
 }
@@ -9404,9 +9458,10 @@ function playerTreeBranchPillsHtml() {
     const bs = RADIAL_BRANCH_STYLE[bid];
     const k = TECH_IDS.map((i) => TECH_NODES[i]).find((n) => n.branch === bid && n.keystone);
     const pts = getBranchPoints(tree, bid);
-    return '<div class="ptBranchPill' + (pts > 0 ? ' lit' : '') + '" style="left:' + (bs.x / 10) + '%;top:' + (136 / 6.2) + '%;--bc:' + bs.color + '">'
+    const capTxt = k ? k.reqBranchPts : 18;
+    return '<div class="ptBranchPill' + (pts > 0 ? ' lit' : '') + '" style="left:' + (bs.x / 10) + '%;top:' + (134 / 6.2) + '%;--bc:' + bs.color + '">'
       + '<span>' + bs.icon + ' ' + bs.name + '</span>'
-      + '<b>' + pts + '<small>/' + k.reqBranchPts + '</small></b></div>';
+      + '<b>' + pts + '<small>/' + capTxt + '</small></b></div>';
   }).join('');
 }
 function playerTreeNodeHtml(id) {
@@ -11500,7 +11555,19 @@ function renderTowerInspector() {
     return '';
   };
 
-  const stM = withMeta(st), nextStM = nextSt ? withMeta(nextSt) : null;
+  const tbInsp = mapState.terrainBuffs || {};
+  const withTerrainDmg = (x) => {
+    if (!x) return x;
+    let dMult = 1;
+    if (tv.onPowerTile && tbInsp.powerDmgBonus > 0) dMult *= (1 + tbInsp.powerDmgBonus);
+    if (tv.onHighland && tbInsp.highlandDmgBonus > 0) dMult *= (1 + tbInsp.highlandDmgBonus);
+    if (dMult === 1) return x;
+    const o = { ...x };
+    if (typeof o.damage === 'number') o.damage = +(o.damage * dMult).toFixed(2);
+    if (o.soldierDmg) o.soldierDmg = +(o.soldierDmg * dMult).toFixed(2);
+    return o;
+  };
+  const stM = withTerrainDmg(withMeta(st)), nextStM = nextSt ? withTerrainDmg(withMeta(nextSt)) : null;
   const tierLabel = st.allyTier === 'paladin' ? '聖騎士' : st.allyTier === 'blademaster' ? '雙持劍士' : '盾衛';
 
   // 6 格屬性（每格保證不重複像素圖示 src，完整說明收進 Hover data-ui-tip）
@@ -11573,6 +11640,19 @@ function renderTowerInspector() {
   if (tv.isAce) tagParts.push('<span class="pxTiTag ace" data-ui-tip="本場王牌塔效果生效中"><img class="px-ico px-ico-sm" src="/ui/icons/plant_core.png" alt="" />王牌・' + esc(stripEm(tv.aceCoreName || '植核')) + '</span>');
   if (warGodOn) tagParts.push('<span class="pxTiTag buff" data-ui-tip="戰神鼓舞：攻速 +15%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_spd.png" alt="" />戰神 +15%</span>');
   if (auraBuff) tagParts.push('<span class="pxTiTag buff" data-ui-tip="光環輔助：攻速 +' + Math.round(auraBuff.rate * 100) + '% / 暴率 +' + Math.round(auraBuff.crit * 100) + '% / 暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" />光環輔助</span>');
+  if (tv.onPowerTile) {
+    const pwPct = Math.round(((tbInsp.powerDmgBonus || 0.18) * 100));
+    tagParts.push('<span class="pxTiTag buff" data-ui-tip="聚能增幅格：本塔傷害 +' + pwPct + '%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_atk.png" alt="" />聚能 +' + pwPct + '%</span>');
+  }
+  if (tv.onOverclockTile) {
+    const ocPct = Math.round(((tbInsp.overclockHaste || OVERCLOCK_TILE_HASTE) * 100));
+    tagParts.push('<span class="pxTiTag buff" data-ui-tip="金色超頻格：本塔攻速 +' + ocPct + '%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_spd.png" alt="" />超頻 +' + ocPct + '%</span>');
+  }
+  if (tv.onHighland) {
+    const hlRng = Math.round(((tbInsp.highlandRangeBonus || HIGHLAND_RANGE_BONUS) * 100));
+    const hlDmg = Math.round(((tbInsp.highlandDmgBonus || 0) * 100));
+    tagParts.push('<span class="pxTiTag buff" data-ui-tip="天然高地：射程 +' + hlRng + '%' + (hlDmg > 0 ? '・傷害 +' + hlDmg + '%' : '') + '"><img class="px-ico px-ico-sm" src="/ui/icons/buff_highland.png" alt="" />高地' + (hlDmg > 0 ? ' +' + hlDmg + '%' : '') + '</span>');
+  }
   if (st.combatEffects && st.combatEffects.length) {
     for (const ef of st.combatEffects.slice(0, 3)) {
       const cleanEf = stripEm(ef);
@@ -15377,6 +15457,7 @@ window.__cropReady = true;
 let mapState = {
   ruinsGate: 'none', ruinsGateCd: 0, stormRods: [], stormActive: false, lanterns: [],
   overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
+  powerTiles: [], healTiles: [], terrainBuffs: null,
   airdrops: [], activeWeather: null, teamBuff: null,
 };
 let mapMechGroup = null;
@@ -15384,6 +15465,8 @@ let ruinsGateMeshes = [];
 let stormRodGlows = [];
 let overclockFx = [];
 let curseFx = [];
+let powerFx = [];
+let healFx = [];
 let goldOreViews = [];
 let airdropViews = [];
 let weatherBolts = [];
@@ -15404,7 +15487,7 @@ function clearMechGroup() {
   scene.remove(mapMechGroup);
   mapMechGroup.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm) => mm.dispose()); });
   mapMechGroup = null; ruinsGateMeshes = []; stormRodGlows = [];
-  overclockFx = []; curseFx = []; goldOreViews = []; airdropViews = [];
+  overclockFx = []; curseFx = []; powerFx = []; healFx = []; goldOreViews = []; airdropViews = [];
 }
 function nearGoldOreClient() {
   if (!mapState.goldOres || !mapState.goldOres.length) return null;
@@ -15563,6 +15646,52 @@ function rebuildMapMechanics() {
     curseFx.push({ pool, ring, bubbles });
   }
 
+  // 🔥 3b. 聚能增幅格（柔和暖橘紅方塊符文框＋微浮動小晶塊）
+  for (const k of mapState.powerTiles || []) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const g = new THREE.Group();
+    g.position.set(p.x, 0, p.z);
+    mapMechGroup.add(g);
+    const pad = mapBox(g, TILE_SIZE - 0.16, 0.13, TILE_SIZE - 0.16, 0x9a3412, 0, FLOOR_Y + 0.065, 0, 0x7c2d12, 0.94);
+    pad.castShadow = false;
+    const inner = mapBox(g, TILE_SIZE - 0.78, 0.16, TILE_SIZE - 0.78, 0xfb923c, 0, FLOOR_Y + 0.09, 0, 0xea580c, 0.88);
+    inner.castShadow = false;
+    for (const [cx, cz] of [[-0.92, -0.92], [0.92, -0.92], [-0.92, 0.92], [0.92, 0.92]]) {
+      const corner = mapBox(g, 0.28, 0.28, 0.28, 0xfdba74, cx, FLOOR_Y + 0.19, cz, 0xf97316, 0.92);
+      corner.castShadow = false;
+    }
+    const crystal = mapBox(g, 0.30, 0.38, 0.30, 0xfed7aa, 0, FLOOR_Y + 0.68, 0, 0xfb923c, 0.86);
+    crystal.rotation.set(Math.PI / 5, Math.PI / 4, 0);
+    crystal.castShadow = false;
+    powerFx.push({ crystal, baseY: FLOOR_Y + 0.68, phase: gx * 1.9 + gz * 1.4 });
+  }
+
+  // 💚 3c. 翠綠治癒泉（柔和翠綠方塊水池＋微升起小光點）
+  for (const k of mapState.healTiles || []) {
+    const [gx, gz] = k.split(',').map(Number);
+    const p = tileToWorld(gx, gz);
+    const g = new THREE.Group();
+    g.position.set(p.x, 0, p.z);
+    mapMechGroup.add(g);
+    const rim = mapBox(g, TILE_SIZE - 0.14, 0.13, TILE_SIZE - 0.14, 0x065f46, 0, FLOOR_Y + 0.065, 0, 0x047857, 0.94);
+    rim.castShadow = false;
+    const pool = mapBox(g, TILE_SIZE - 0.66, 0.16, TILE_SIZE - 0.66, 0x34d399, 0, FLOOR_Y + 0.09, 0, 0x10b981, 0.82);
+    pool.castShadow = false;
+    for (const [cx, cz] of [[-0.90, -0.90], [0.90, -0.90], [-0.90, 0.90], [0.90, 0.90]]) {
+      const moss = mapBox(g, 0.26, 0.22, 0.26, 0x6ee7b7, cx, FLOOR_Y + 0.16, cz, 0x10b981, 0.85);
+      moss.castShadow = false;
+    }
+    const motes = [];
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2 + 0.4;
+      const m = mapBox(g, 0.18, 0.18, 0.18, 0xa7f3d0, Math.cos(ang) * 0.52, FLOOR_Y + 0.28, Math.sin(ang) * 0.52, 0x34d399, 0.82);
+      m.castShadow = false;
+      motes.push({ mesh: m, phase: i * 0.33 + gx * 0.17 });
+    }
+    healFx.push({ pool, motes, phase: gx * 1.3 + gz * 2.1 });
+  }
+
   // 💎 4. 可擊破立體金礦石
   for (const ore of mapState.goldOres || []) {
     const g = new THREE.Group();
@@ -15639,6 +15768,18 @@ function animateRandomMapFx(dt, t) {
   for (const oc of overclockFx) {
     oc.mote.position.y = oc.baseY + Math.sin(nowS * 3.2 + oc.phase) * 0.16;
     oc.mote.rotation.y += dt * 1.9;
+  }
+  for (const pf of powerFx) {
+    pf.crystal.position.y = pf.baseY + Math.sin(nowS * 2.6 + pf.phase) * 0.13;
+    pf.crystal.rotation.y += dt * 1.4;
+  }
+  for (const hf of healFx) {
+    for (const m of hf.motes) {
+      const cyc = ((nowS * 0.65 + m.phase) % 1);
+      m.mesh.position.y = FLOOR_Y + 0.22 + cyc * 0.68;
+      const s = 0.65 + Math.sin(cyc * Math.PI) * 0.45;
+      m.mesh.scale.set(0.18 * s, 0.18 * s, 0.18 * s);
+    }
   }
   for (const cf of curseFx) {
     cf.ring.rotation.z += dt * 0.65;
@@ -15790,6 +15931,7 @@ function applyMapState(m) {
   const prev = JSON.stringify([
     mapState.stormRods, mapState.lanterns, mapState.overclockTiles,
     mapState.randomHighlands, mapState.curseTiles, mapState.goldOres,
+    mapState.powerTiles, mapState.healTiles,
     mapState.airdrops, hub.stage, hub.phase,
   ]);
   mapState = { ...mapState, ...m.map };
@@ -15799,10 +15941,13 @@ function applyMapState(m) {
   if (!m.map.randomHighlands) mapState.randomHighlands = [];
   if (!m.map.curseTiles) mapState.curseTiles = [];
   if (!m.map.goldOres) mapState.goldOres = [];
+  if (!m.map.powerTiles) mapState.powerTiles = [];
+  if (!m.map.healTiles) mapState.healTiles = [];
   if (!m.map.airdrops) mapState.airdrops = [];
   const now = JSON.stringify([
     mapState.stormRods, mapState.lanterns, mapState.overclockTiles,
     mapState.randomHighlands, mapState.curseTiles, mapState.goldOres,
+    mapState.powerTiles, mapState.healTiles,
     mapState.airdrops, hub.stage, hub.phase,
   ]);
   if (prev !== now) rebuildMapMechanics();
@@ -15858,8 +16003,17 @@ function updateMapHud() {
   const hlN = (mapState.randomHighlands || []).length;
   const cuN = (mapState.curseTiles || []).length;
   const oreN = (mapState.goldOres || []).length;
-  if (ocN + hlN + cuN + oreN > 0) {
-    side += '<div class="mapPill randTerrainPill" id="randomTerrainHud" title="本場隨機特殊地形格">⚡超頻×' + ocN + ' · ⛰️高地×' + hlN + ' · 🔮沼澤×' + cuN + ' · 💎金礦×' + oreN + '</div>';
+  const pwN = (mapState.powerTiles || []).length;
+  const heN = (mapState.healTiles || []).length;
+  const tParts = [];
+  if (ocN > 0) tParts.push('⚡超頻×' + ocN);
+  if (oreN > 0) tParts.push('💎金礦×' + oreN);
+  if (hlN > 0) tParts.push('⛰️高地×' + hlN);
+  if (cuN > 0) tParts.push('🟣詛咒×' + cuN);
+  if (pwN > 0) tParts.push('🔥聚能×' + pwN);
+  if (heN > 0) tParts.push('💚治癒×' + heN);
+  if (tParts.length > 0) {
+    side += '<div class="mapPill randTerrainPill" id="randomTerrainHud" title="本場地形科技加成生成的特殊地格">' + tParts.join(' · ') + '</div>';
   }
 
   // 🌩️ 當前突發天氣
@@ -16214,29 +16368,55 @@ function tileTipInfo(hit) {
     return { icon: '🚪', name: '遺跡引流閘門（' + side + '）', tag: '路徑機關', color: '#22d3ee',
       desc: '花 ' + RUINS_GATE_COST + 'G 切換閘門，把怪物引導到左／右路線（冷卻 ' + Math.round(RUINS_GATE_COOLDOWN_MS / 1000) + ' 秒）。' };
   }
+  const tb = mapState.terrainBuffs || {};
   // 金礦石
   for (const o of mapState.goldOres || []) {
     if (!o || o.broken) continue;
     if (o.gx === hit.gx && o.gz === hit.gz) {
       const radTiles = (TOWER_DEFS.miner.oreRadius || 6.0) / TILE_SIZE;
-      return { icon: '💎', name: '發光金礦石', tag: '資源', color: '#fde047',
-        desc: '附近 ' + radTiles + ' 格內蓋挖礦塔：每波結束結算產金 ×2。戰鬥中用技能或靠近按 [E] 敲 ' + (o.maxHp || 3) + ' 下可擊破，全隊得金幣與地板建材。' };
+      const lv = tb.goldOreLv || 0;
+      const mult = lv > 0 && tb.oreBoostMult ? tb.oreBoostMult : 2;
+      const flr = lv > 0 && tb.oreFloorBonus ? tb.oreFloorBonus : 2;
+      return { icon: '💎', name: '發光金礦石' + (lv > 0 ? '（Lv.' + lv + '）' : ''), tag: '資源', color: '#fde047',
+        desc: '附近 ' + radTiles + ' 格內挖礦塔產金 ×' + mult + '。戰鬥中用技能或靠近按 [E] 敲 ' + (o.maxHp || 3) + ' 下可擊破，全隊得金幣與 +' + flr + ' 地板建材。' };
     }
   }
   // 詛咒沼澤
   if ((mapState.curseTiles || []).includes(k)) {
-    return { icon: '🔮', name: '詛咒沼澤', tag: '特殊符文格', color: '#c084fc',
-      desc: '怪物經過時移速 -' + pct(CURSE_TILE_SLOW) + '，且受到的傷害 +' + pct(CURSE_TILE_VULN) + '。' };
+    const lv = tb.curseLv || 0;
+    const slow = (lv > 0 && tb.curseSlow) ? tb.curseSlow : CURSE_TILE_SLOW;
+    const vuln = (lv > 0 && tb.curseVuln) ? tb.curseVuln : CURSE_TILE_VULN;
+    return { icon: '🟣', name: '詛咒地格' + (lv > 0 ? '（Lv.' + lv + '）' : ''), tag: '特殊符文格', color: '#c084fc',
+      desc: '怪物經過時移速 -' + pct(slow) + '，且受到的傷害 +' + pct(vuln) + '。' };
   }
   // 超頻格
   if ((mapState.overclockTiles || []).includes(k)) {
-    return { icon: '⚡', name: '金色超頻格', tag: '特殊地形', color: '#facc15',
-      desc: '蓋在上面的防禦塔攻速 +' + pct(OVERCLOCK_TILE_HASTE) + '。' };
+    const lv = tb.overclockLv || 0;
+    const haste = (lv > 0 && tb.overclockHaste) ? tb.overclockHaste : OVERCLOCK_TILE_HASTE;
+    return { icon: '⚡', name: '金色超頻格' + (lv > 0 ? '（Lv.' + lv + '）' : ''), tag: '特殊地形', color: '#facc15',
+      desc: '蓋在上面的防禦塔攻速 +' + pct(haste) + '。' };
+  }
+  // 聚能增幅格
+  if ((mapState.powerTiles || []).includes(k)) {
+    const lv = tb.powerLv || 0;
+    const dmg = (lv > 0 && tb.powerDmgBonus) ? tb.powerDmgBonus : 0.18;
+    return { icon: '🔥', name: '聚能增幅格' + (lv > 0 ? '（Lv.' + lv + '）' : ''), tag: '特殊地形', color: '#fb923c',
+      desc: '蓋在上面的防禦塔傷害 +' + pct(dmg) + '。' };
+  }
+  // 翠綠治癒泉
+  if ((mapState.healTiles || []).includes(k)) {
+    const lv = tb.healLv || 0;
+    const heal = (lv > 0 && tb.healPctPerSec) ? tb.healPctPerSec : 0.06;
+    return { icon: '💚', name: '翠綠治癒泉' + (lv > 0 ? '（Lv.' + lv + '）' : ''), tag: '回復地形', color: '#34d399',
+      desc: '玩家站立其上每秒持續回復 +' + pct(heal) + ' 最大生命。' };
   }
   // 高地
   if (highlandTiles.has(k) || (mapState.randomHighlands || []).includes(k)) {
-    return { icon: '⛰️', name: '天然高地', tag: '高台', color: '#34d399',
-      desc: '蓋在上面的防禦塔射程 +' + pct(HIGHLAND_RANGE_BONUS) + '，站得更高視野更廣。' };
+    const lv = tb.highlandLv || 0;
+    const rng = (lv > 0 && tb.highlandRangeBonus) ? tb.highlandRangeBonus : HIGHLAND_RANGE_BONUS;
+    const dmg = (lv > 0 && tb.highlandDmgBonus) ? tb.highlandDmgBonus : 0;
+    return { icon: '⛰️', name: '天然高地' + (lv > 0 ? '（Lv.' + lv + '）' : ''), tag: '高台', color: '#34d399',
+      desc: '蓋在上面的防禦塔射程 +' + pct(rng) + (dmg > 0 ? '、傷害 +' + pct(dmg) : '') + '，站得更高視野更廣。' };
   }
   // 避雷柱
   for (const r of mapState.stormRods || []) {

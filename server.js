@@ -34,6 +34,7 @@ import {
   createRuinsLayout, createStormLayout, createGraveyardLayout, isStormWave, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS,
   STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, featuredDropText,
   OVERCLOCK_TILE_HASTE, CURSE_TILE_SLOW, CURSE_TILE_VULN, GOLD_ORE_MAX_HP, RANDOM_WEATHER_DEFS, RANDOM_WEATHER_IDS, RANDOM_EVENT_DEFS, RANDOM_EVENT_IDS,
+  TERRAIN_TECH_IDS, TERRAIN_TECH_TABLE, terrainTechValues,
   BUILD_BOUNDS, CORE_TILE, TOWER_IGNORES_PILLAR_LOS, pillarBounds, pillarTileSet, isTileOccupiedByPillar, isBlockedByPillar, rayHitPillar, resolvePillarCollision,
   CLASS_IDS, DEFAULT_CLASS, CLASS_DEFS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
@@ -198,7 +199,7 @@ function createInitialGame() {
     harvestClaims: new Map(), harvestReturnVotes: new Set(), autoClaimDeadline: 0,
     ruinsGate: 'none', ruinsGateCdUntil: 0, ruinsLeftGate: [], ruinsRightGate: [],
     stormRods: [], stormActive: false, lanterns: [],
-    overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
+    overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [], powerTiles: [], healTiles: [], terrainBuffs: null,
     airdrops: [], activeWeather: null, teamBuff: null,
     randomEventCount: 0, goldOresBroken: 0, goldenRunnersKilled: 0,
     endlessDifficulty: 'normal', endlessDifficultyPick: 'normal', endlessAffixes: [], endlessAffixWave: 0,
@@ -229,7 +230,7 @@ const _UNUSED_OLD_GAME_SCHEMA = {
   // 🗺️ 新機制地圖、🎲 每局隨機特殊地形格與戰鬥突發隨機事件
   ruinsGate: 'none', ruinsGateCdUntil: 0, ruinsLeftGate: [], ruinsRightGate: [],
   stormRods: [], stormActive: false, lanterns: [],
-  overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [],
+  overclockTiles: [], randomHighlands: [], curseTiles: [], goldOres: [], powerTiles: [], healTiles: [], terrainBuffs: null,
   airdrops: [], activeWeather: null, teamBuff: null,
   randomEventCount: 0, goldOresBroken: 0, goldenRunnersKilled: 0,
   lastRandomEventType: null, randomEventCd: 0, waveEventTriggered: false,
@@ -1087,7 +1088,7 @@ function publicTower(t) {
   const gears = Array.isArray(t.gears) ? t.gears : [];
   return {
     id: t.id, type: t.type, x: t.x, y: t.y, z: t.z,
-    ownerId: t.ownerId, ownerName: t.ownerName || '玩家', ownerColor: t.ownerColor || '', onHighland: !!t.onHighland,
+    ownerId: t.ownerId, ownerName: t.ownerName || '玩家', ownerColor: t.ownerColor || '', onHighland: !!t.onHighland, onPowerTile: onPowerTile(t) || undefined, onOverclockTile: onOverclockTile(t) || undefined,
     yaw: r2(t.yaw), level: t.level || 1,
     branch: t.branch || null,
     branchChoices: Array.isArray(t.branchChoices) && t.branchChoices.length >= 1 ? t.branchChoices : ['a'],
@@ -1228,6 +1229,26 @@ function towerStatsOf(t) {
     }
     if (t.type === 'miner' && out.mineGold) {
       out.mineGold = +(out.mineGold * (1 + 0.30 * aceMechMult) * pcBonus.goldMult).toFixed(2);
+    }
+  }
+  // 🗺️ 地形勘探科技加成：聚能增幅格（塔傷害）＆ 天然高地（額外射程與傷害）
+  if (t && onPowerTile(t)) {
+    const pDmg = (game.terrainBuffs && game.terrainBuffs.powerDmgBonus) || 0;
+    if (pDmg > 0) {
+      out = { ...out, damage: +(out.damage * (1 + pDmg)).toFixed(2) };
+      if (out.soldierDmg) out.soldierDmg = +(out.soldierDmg * (1 + pDmg)).toFixed(2);
+    }
+  }
+  if (t && t.onHighland && game.terrainBuffs) {
+    const hlRange = game.terrainBuffs.highlandRangeBonus || HIGHLAND_RANGE_BONUS;
+    const hlDmg = game.terrainBuffs.highlandDmgBonus || 0;
+    if (hlRange > HIGHLAND_RANGE_BONUS + 1e-6 && !TOWER_DEFS[t.type]?.globalRange) {
+      const rScale = (1 + hlRange) / (1 + HIGHLAND_RANGE_BONUS);
+      out = { ...out, range: +(out.range * rScale).toFixed(2) };
+    }
+    if (hlDmg > 0) {
+      out = { ...out, damage: +(out.damage * (1 + hlDmg)).toFixed(2) };
+      if (out.soldierDmg) out.soldierDmg = +(out.soldierDmg * (1 + hlDmg)).toFixed(2);
     }
   }
   return out;
@@ -3151,7 +3172,7 @@ function ccSlowMult(m) {
 // 完整移速係數：控場減速 → 詛咒地塊 → 新怪物陣營（免疫減速／加速）→ 尾段衝刺，最後套用最低移速下限
 function mobMoveSlowMult(m) {
   let slow = ccSlowMult(m);
-  if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z) && !NEW_MOB_TYPES[m.kind]?.curseImmune) slow *= (1 - CURSE_TILE_SLOW);
+  if (slow > 0 && game.curseTiles.length && inCurseTile(m.x, m.z) && !NEW_MOB_TYPES[m.kind]?.curseImmune) slow *= (1 - ((game.terrainBuffs && game.terrainBuffs.curseSlow) || CURSE_TILE_SLOW));
   if (m.faction) { if (NEW_MOB_TYPES[m.kind]?.slowImmune && m.slowLeft > 0 && !(m.freezeLeft > 0) && !(m.rootLeft > 0)) slow = 1; slow *= newMobSpeedMult(m); }
   if (m.tailRush && slow > 0) slow = Math.max(slow, 1);
   if (slow < 1) slow = Math.max(slow, m.boss ? MIN_BOSS_SPEED_MULT : MIN_MOB_SPEED_MULT);
@@ -3242,7 +3263,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   // 🌙 暗影墓園：走進提燈照明光圈的怪物受到的傷害 +25%
   if (game.lanterns.length && inLanternLight(m.x, m.z)) dmg = dmg * (1 + LANTERN_VULN);
   // 🔮 詛咒沼澤：怪物經過詛咒地格時受到傷害 +20%
-  if (game.curseTiles.length && inCurseTile(m.x, m.z)) dmg = dmg * (1 + CURSE_TILE_VULN);
+  if (game.curseTiles.length && inCurseTile(m.x, m.z)) dmg = dmg * (1 + ((game.terrainBuffs && game.terrainBuffs.curseVuln) || CURSE_TILE_VULN));
   // 📦 空投補給全隊強化：全場傷害提高
   if (game.teamBuff && Date.now() < game.teamBuff.expiresAt && game.teamBuff.dmgBonus > 0) dmg = dmg * (1 + game.teamBuff.dmgBonus);
   // ⚡ 工程師「廣域矩陣」：被超頻的防禦塔攻擊力提高
@@ -3577,7 +3598,7 @@ function upgradeClassSkill(p, msg) {
   send(p.ws, { type: 'class_skill_upgraded', cls, level: lv + 1, cost });
 }
 // ⚡ 雷暴避雷柱超頻 +35%、⚡ 金色超頻格 +30%、💨 順風疾行 +20%、📦 空投全隊強化（攻速倍率）
-const mapHasteFactor = (t) => (nearAnyRod(t) ? 1 + STORM_ROD_HASTE : 1) * (onOverclockTile(t) ? 1 + OVERCLOCK_TILE_HASTE : 1) * (activeWeatherDef()?.hasteBonus ? 1 + activeWeatherDef().hasteBonus : 1) * (game.teamBuff && Date.now() < game.teamBuff.expiresAt && game.teamBuff.hasteBonus ? 1 + game.teamBuff.hasteBonus : 1);
+const mapHasteFactor = (t) => (nearAnyRod(t) ? 1 + STORM_ROD_HASTE : 1) * (onOverclockTile(t) ? 1 + ((game.terrainBuffs && game.terrainBuffs.overclockHaste) || OVERCLOCK_TILE_HASTE) : 1) * (activeWeatherDef()?.hasteBonus ? 1 + activeWeatherDef().hasteBonus : 1) * (game.teamBuff && Date.now() < game.teamBuff.expiresAt && game.teamBuff.hasteBonus ? 1 + game.teamBuff.hasteBonus : 1);
 const overclockFactor = (t) => ((t.overclockLeft || 0) > 0 ? 1 + (t.overclockHaste || 0.5) : 1);
 function useClassSkill(p, dir) {
   if (game.phase !== 'combat' || game.gameover) return;
@@ -7169,7 +7190,7 @@ function settleMinersForWave(wave) {
     const st = towerStatsOf(t);
     const baseGold = Math.max(10, Math.round(st.mineGold || TOWER_DEFS.miner.mineGold || 45));
     const boosted = !!t.mineBoosted;
-    const boostMult = st.minerOreBoostMult || TOWER_DEFS.miner.oreBoostMult || 2.0;
+    const boostMult = (game.terrainBuffs && game.terrainBuffs.goldOreLv > 0 ? game.terrainBuffs.oreBoostMult : 0) || st.minerOreBoostMult || TOWER_DEFS.miner.oreBoostMult || 2.0;
     const owner = players.get(t.ownerId) || null;
     const overdrive = owner ? (runBuffsOf(owner).goldOverdriveNext || 0) : 0;
     const rawGold = (boosted ? Math.round(baseGold * boostMult) : baseGold) + (st.minerFlatGold || 0);
@@ -9077,8 +9098,12 @@ function beginStageCombat() {
     send(p.ws, metaPayload(p));
     savePlayer(p);
   }
-  generateRandomTerrain();
-  broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, ...gameInfo() });
+  const terrainRes = generateRandomTerrain();
+  const terrainSummary = buildTerrainStartAnnouncement(terrainRes);
+  broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, terrainSummary: terrainSummary || undefined, ...gameInfo() });
+  if (terrainSummary) {
+    broadcast({ type: 'chat', system: true, name: '地形科技', color: '#34d399', text: terrainSummary, at: Date.now() });
+  }
 }
 
 
@@ -10850,7 +10875,7 @@ wss.on('connection', (ws, req) => {
   if (msg.type === 'wave_draft_pick') { applyWaveDraftCard(me, Number(msg.wave) || 0, String(msg.cardId || ''), false); return; }
   if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
   if (DEBUG && msg.type === 'debug_set_floor_quota') { game.floorQuota = Math.max(0, Math.min(FLOOR_MAX_QUOTA, Math.round(Number(msg.amount) || 0))); broadcast({ type: 'path_updated', ...lightGameInfo() }); return; }
-  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, freePathTiles: [...game.freePathTiles], freePathOrder: [...game.freePathOrder], overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
+  if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, freePathTiles: [...game.freePathTiles], freePathOrder: [...game.freePathOrder], overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, powerTiles: game.powerTiles, healTiles: game.healTiles, terrainBuffs: game.terrainBuffs, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, onPowerTile: onPowerTile(t), onOverclockTile: onOverclockTile(t), damage: towerStatsOf(t).damage, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
   if (DEBUG && msg.type === 'debug_trigger_event') { triggerRandomEvent(msg.kind, msg.weather || null); return; }
   if (DEBUG && msg.type === 'debug_force_storm') { game.stormActive = !!msg.active; broadcast({ type: 'storm_event', active: game.stormActive, wave: game.endlessWave, ...mapInfo() }); return; }
     if (msg.type === 'cancel_launch') { cancelLaunch(me); return; }
@@ -11160,7 +11185,7 @@ function runRoomTick() {
     if (game.activeSpawners.some((sp) => !sp.queue.length)) game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   }
 
-  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); tickBranchEntities(sdt); waveDraftTick(); }
+  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); healTileTick(sdt, Date.now()); tickBranchEntities(sdt); waveDraftTick(); }
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   tickNewMobs(sdt);
@@ -11571,7 +11596,7 @@ let nextAirdropId = 1;
 function resetMapMechanics() {
   game.ruinsGate = 'none'; game.ruinsGateCdUntil = 0; game.ruinsLeftGate = []; game.ruinsRightGate = [];
   game.stormRods = []; game.stormActive = false; game.lanterns = [];
-  game.overclockTiles = []; game.randomHighlands = []; game.curseTiles = []; game.goldOres = [];
+  game.overclockTiles = []; game.randomHighlands = []; game.curseTiles = []; game.goldOres = []; game.powerTiles = []; game.healTiles = []; game.terrainBuffs = defaultTerrainBuffs(); game.terrainProviders = {};
   game.airdrops = []; game.activeWeather = null; game.teamBuff = null;
   game.randomEventCount = 0; game.goldOresBroken = 0; game.goldenRunnersKilled = 0;
   game.lastRandomEventType = null; game.randomEventCd = 0; game.waveEventTriggered = false;
@@ -11625,6 +11650,9 @@ function mapInfo() {
       overclockTiles: game.overclockTiles,
       randomHighlands: game.randomHighlands,
       curseTiles: game.curseTiles,
+      powerTiles: game.powerTiles || [],
+      healTiles: game.healTiles || [],
+      terrainBuffs: game.terrainBuffs || defaultTerrainBuffs(),
       goldOres: game.goldOres.filter((o) => !o.broken).map((o) => ({ id: o.id, gx: o.gx, gz: o.gz, x: r2(o.x), z: r2(o.z), hp: o.hp, maxHp: o.maxHp })),
       airdrops: game.airdrops.map((a) => ({ id: a.id, gx: a.gx, gz: a.gz, x: r2(a.x), z: r2(a.z), endsAt: a.expiresAt })),
       activeWeather: publicWeather(),
@@ -11676,19 +11704,121 @@ function inLanternLight(x, z) {
   const { gx, gz } = worldToTile(x, z);
   return game.lanterns.some((l) => tileDist(gx, gz, l.gx, l.gz) <= LANTERN_RADIUS + 1e-6);
 }
+function defaultTerrainBuffs() {
+  return {
+    overclockLv: 0, overclockHaste: 0,
+    goldOreLv: 0, oreBoostMult: 1.0, oreGoldMult: 1.0, oreFloorBonus: FLOOR_ORE_BONUS,
+    highlandLv: 0, highlandRangeBonus: HIGHLAND_RANGE_BONUS, highlandDmgBonus: 0,
+    curseLv: 0, curseSlow: 0, curseVuln: 0,
+    powerLv: 0, powerDmgBonus: 0,
+    healLv: 0, healPctPerSec: 0,
+  };
+}
+function computeTeamTerrainTech() {
+  const levels = {};
+  const providers = {};
+  for (const id of TERRAIN_TECH_IDS) {
+    let bestLv = 0;
+    let bestProvider = null;
+    for (const p of players.values()) {
+      const lv = techLevel(p.techTree, id);
+      if (lv > bestLv) {
+        bestLv = lv;
+        bestProvider = { id: p.id, name: p.name || '玩家', lv };
+      }
+    }
+    levels[id] = bestLv;
+    providers[id] = bestProvider;
+  }
+  const oc = terrainTechValues('terrain_overclock', levels.terrain_overclock);
+  const ore = terrainTechValues('terrain_gold_ore', levels.terrain_gold_ore);
+  const hl = terrainTechValues('terrain_highland', levels.terrain_highland);
+  const cu = terrainTechValues('terrain_curse', levels.terrain_curse);
+  const pw = terrainTechValues('terrain_power', levels.terrain_power);
+  const he = terrainTechValues('terrain_heal', levels.terrain_heal);
+  const buffs = {
+    overclockLv: oc.level, overclockHaste: oc.haste,
+    goldOreLv: ore.level, oreBoostMult: ore.oreBoostMult, oreGoldMult: ore.goldBonusMult, oreFloorBonus: ore.floorBonus || FLOOR_ORE_BONUS,
+    highlandLv: hl.level, highlandRangeBonus: hl.rangeBonus, highlandDmgBonus: hl.dmgBonus,
+    curseLv: cu.level, curseSlow: cu.slow, curseVuln: cu.vuln,
+    powerLv: pw.level, powerDmgBonus: pw.dmgBonus,
+    healLv: he.level, healPctPerSec: he.healPctPerSec,
+  };
+  const anyActive = TERRAIN_TECH_IDS.some((id) => levels[id] > 0);
+  return { levels, providers, buffs, anyActive };
+}
+function buildTerrainStartAnnouncement(res) {
+  if (!res || !res.teamTech || !res.teamTech.anyActive) return '';
+  const parts = [];
+  const ocN = (game.overclockTiles || []).length;
+  const oreN = (game.goldOres || []).length;
+  const hlN = (game.randomHighlands || []).length;
+  const cuN = (game.curseTiles || []).length;
+  const pwN = (game.powerTiles || []).length;
+  const heN = (game.healTiles || []).length;
+  if (ocN > 0) parts.push('⚡超頻格×' + ocN);
+  if (oreN > 0) parts.push('💎金礦石×' + oreN);
+  if (hlN > 0) parts.push('⛰️高地×' + hlN);
+  if (cuN > 0) parts.push('🟣詛咒格×' + cuN);
+  if (pwN > 0) parts.push('🔥聚能格×' + pwN);
+  if (heN > 0) parts.push('💚治癒泉×' + heN);
+  if (!parts.length) return '';
+  const provMap = new Map();
+  for (const id of TERRAIN_TECH_IDS) {
+    const pr = res.teamTech.providers[id];
+    if (pr && pr.lv > 0) provMap.set(pr.name, (provMap.get(pr.name) || 0) + pr.lv);
+  }
+  const names = [...provMap.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  const byTxt = names.length > 1
+    ? '由 ' + names.join('、') + ' 協力提供最高加成'
+    : (names.length === 1 ? '由 ' + names[0] + ' 提供最高加成' : '全隊地形科技生效');
+  return '🗺️ 地形科技啟動（' + byTxt + '）：本局生成 ' + parts.join('、');
+}
 function onOverclockTile(t) {
-  if (!game.overclockTiles.length) return false;
+  if (!game.overclockTiles || !game.overclockTiles.length) return false;
   const { gx, gz } = worldToTile(t.x, t.z);
   return game.overclockTiles.includes(tkey(gx, gz));
 }
+function onPowerTile(t) {
+  if (!game.powerTiles || !game.powerTiles.length) return false;
+  const { gx, gz } = worldToTile(t.x, t.z);
+  return game.powerTiles.includes(tkey(gx, gz));
+}
 function inCurseTile(x, z) {
-  if (!game.curseTiles.length) return false;
+  if (!game.curseTiles || !game.curseTiles.length) return false;
   for (const k of game.curseTiles) {
     const [gx, gz] = k.split(',').map(Number);
     const wx = gx * TILE_SIZE, wz = gz * TILE_SIZE;
     if (Math.hypot(x - wx, z - wz) <= TILE_SIZE * 0.78) return true;
   }
   return false;
+}
+function onHealTile(x, z) {
+  if (!game.healTiles || !game.healTiles.length) return false;
+  for (const k of game.healTiles) {
+    const [gx, gz] = k.split(',').map(Number);
+    const wx = gx * TILE_SIZE, wz = gz * TILE_SIZE;
+    if (Math.hypot(x - wx, z - wz) <= TILE_SIZE * 0.72) return true;
+  }
+  return false;
+}
+function healTileTick(sdt, now) {
+  if (game.phase !== 'combat' || game.gameover || !game.healTiles || !game.healTiles.length) return;
+  const pct = (game.terrainBuffs && game.terrainBuffs.healPctPerSec) || 0;
+  if (!(pct > 0)) return;
+  for (const p of players.values()) {
+    if (!p || p.hp <= 0) { if (p) p._healTileAcc = 0; continue; }
+    const maxHp = p.maxHp || 100;
+    if (p.hp >= maxHp) { p._healTileAcc = 0; continue; }
+    if (!onHealTile(p.x, p.z)) { p._healTileAcc = 0; continue; }
+    p._healTileAcc = (p._healTileAcc || 0) + maxHp * pct * sdt;
+    if (p._healTileAcc >= 1 && now - (p._healTileLast || 0) >= 500) {
+      const amt = Math.min(maxHp - p.hp, Math.round(p._healTileAcc * 10) / 10);
+      p._healTileAcc = 0;
+      p._healTileLast = now;
+      if (amt > 0) techHeal(p, amt, 'heal_spring');
+    }
+  }
 }
 
 // ---- 🎲 每局隨機特殊地形格生成（進圖自動隨地形升起，不阻擋路徑） ----
@@ -11715,10 +11845,15 @@ function pathTileKeySet() {
   return s;
 }
 function generateRandomTerrain() {
+  const teamTech = computeTeamTerrainTech();
+  game.terrainBuffs = teamTech.buffs;
+  game.terrainProviders = teamTech.providers;
   game.overclockTiles = [];
   game.randomHighlands = [];
   game.curseTiles = [];
   game.goldOres = [];
+  game.powerTiles = [];
+  game.healTiles = [];
 
   const pathSet = pathTileKeySet();
   const used = new Set();
@@ -11763,7 +11898,7 @@ function generateRandomTerrain() {
     }
   }
   shuffleArr(pathCands);
-  const curseCount = Math.min(pathCands.length, 1 + (Math.random() < 0.7 ? 1 : 0));
+  const curseCount = Math.min(pathCands.length, TERRAIN_TECH_TABLE.terrain_curse.count[teamTech.levels.terrain_curse] || 0);
   for (const k of pathCands) {
     if (game.curseTiles.length >= curseCount) break;
     const [gx, gz] = k.split(',').map(Number);
@@ -11795,14 +11930,14 @@ function generateRandomTerrain() {
     return out;
   };
 
-  // 2. ⚡ 金色超頻格（2～3 格）
-  const ocCount = 2 + (Math.random() < 0.6 ? 1 : 0);
-  game.overclockTiles = pickSpaced(buildable, ocCount, 2.2);
+  // 2. ⚡ 金色超頻格（依科技等級生成 0 / 1 / 2 / 3 格）
+  const ocCount = TERRAIN_TECH_TABLE.terrain_overclock.count[teamTech.levels.terrain_overclock] || 0;
+  game.overclockTiles = ocCount > 0 ? pickSpaced(buildable, ocCount, 2.2) : [];
 
-  // 3. ⛰️ 天然高地（2～3 格）：不堵死路徑且加入 game.highlandTiles（含路徑安全檢查）
-  const hlCount = 2 + (Math.random() < 0.6 ? 1 : 0);
+  // 3. ⛰️ 天然高地（依科技等級生成 0 / 1 / 2 / 3 格）：不堵死路徑且加入 game.highlandTiles
+  const hlCount = TERRAIN_TECH_TABLE.terrain_highland.count[teamTech.levels.terrain_highland] || 0;
   const hadPath = !!game.currentPath;
-  const hlPicked = pickSpaced(buildable, hlCount, 2.2);
+  const hlPicked = hlCount > 0 ? pickSpaced(buildable, hlCount, 2.2) : [];
   for (const k of hlPicked) {
     game.highlandTiles.add(k);
     if (hadPath && !computeIslandPaths(game.playerTiles, blockingTowerTileSet())[0]) {
@@ -11812,9 +11947,9 @@ function generateRandomTerrain() {
     game.randomHighlands.push(k);
   }
 
-  // 4. 💎 可擊破金礦石（2～3 座）：散落於島上合法空地
-  const oreCount = 2 + (Math.random() < 0.65 ? 1 : 0);
-  const orePicked = pickSpaced(buildable, oreCount, 2.4);
+  // 4. 💎 可擊破金礦石（依科技等級生成 0 / 1 / 2 / 3 座）
+  const oreCount = TERRAIN_TECH_TABLE.terrain_gold_ore.count[teamTech.levels.terrain_gold_ore] || 0;
+  const orePicked = oreCount > 0 ? pickSpaced(buildable, oreCount, 2.4) : [];
   for (const k of orePicked) {
     const [gx, gz] = k.split(',').map(Number);
     game.goldOres.push({
@@ -11827,6 +11962,16 @@ function generateRandomTerrain() {
       broken: false,
     });
   }
+
+  // 5. 🔥 聚能增幅格（新增：依科技等級生成 0 / 1 / 2 / 3 格，塔傷害加成）
+  const pwCount = TERRAIN_TECH_TABLE.terrain_power.count[teamTech.levels.terrain_power] || 0;
+  game.powerTiles = pwCount > 0 ? pickSpaced(buildable, pwCount, 2.2) : [];
+
+  // 6. 💚 翠綠治癒泉（新增：依科技等級生成 0 / 1 / 2 / 3 格，玩家站立回血）
+  const heCount = TERRAIN_TECH_TABLE.terrain_heal.count[teamTech.levels.terrain_heal] || 0;
+  game.healTiles = heCount > 0 ? pickSpaced(buildable, heCount, 2.2) : [];
+
+  return { teamTech };
 }
 
 // ---- 💎 擊破金礦石 ----
@@ -11840,7 +11985,8 @@ function damageGoldOre(p, ore, dmg = 1) {
   ore.broken = true;
   game.goldOresBroken = (game.goldOresBroken || 0) + 1;
   const w = Math.max(1, game.endlessWave || 1);
-  const goldGain = 80 + w * 12;
+  const oreGoldMult = (game.terrainBuffs && game.terrainBuffs.oreGoldMult) || 1.0;
+  const goldGain = Math.round((80 + w * 12) * oreGoldMult);
   const diaRoll = Math.random() < 0.45 ? 2 : 0;
   for (const q of players.values()) {
     q.gold = (q.gold || 0) + goldGain;
@@ -11848,7 +11994,8 @@ function damageGoldOre(p, ore, dmg = 1) {
     send(q.ws, invPayload(q));
     if (diaRoll > 0) { send(q.ws, metaPayload(q)); scheduleSave(q, 200); }
   }
-  const floorBonus = grantFloorQuota(FLOOR_ORE_BONUS);
+  const oreFloorAmt = (game.terrainBuffs && game.terrainBuffs.oreFloorBonus) || FLOOR_ORE_BONUS;
+  const floorBonus = grantFloorQuota(oreFloorAmt);
   if (refreshAllMinerTargets()) broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
   broadcast({ type: 'gold_ore_broken', id: ore.id, x: r2(ore.x), z: r2(ore.z), gold: goldGain, diamonds: diaRoll, floorBonus, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, by: p.id, byName: p.name, ...mapInfo() });
   return true;

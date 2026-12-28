@@ -11167,6 +11167,7 @@ function closeTowerInspector() {
   if (inspectorEl) inspectorEl.classList.add('hidden');
 }
 
+if (promptEl) promptEl.addEventListener('click', (e) => { if (inspectTarget) { e.stopPropagation(); openTowerInspector(inspectTarget); } });
 function toggleTowerInspector() {
   if (inspectTowerId) { closeTowerInspector(); return; }
   const tv = inspectTarget || findInspectTarget();
@@ -11187,7 +11188,6 @@ function renderTowerInspector() {
   const maxed = tv.level >= TOWER_MAX_LEVEL;
   const nextSt0 = maxed ? null : computeTowerCombatStats(tv.type, tv.level + 1, gears, tvTech, !!tv.onHighland, tv.branch || null, tv.personalTech || null);
   const nextSt = withWg(nextSt0 && auraBuff ? applyAuraToStats(nextSt0, auraBuff) : nextSt0);
-  // 🗼 [E] 面板同步伺服器的場外等級加成（每級 +1.5%：傷害／士兵與盟友能力／挖礦產金）
   const metaK = 1 + (metaLvOf(tv) - 1) * 0.015;
   const withMeta = (x) => {
     if (!x || metaK <= 1) return x;
@@ -11201,245 +11201,205 @@ function renderTowerInspector() {
   const hc = hammerCount();
   const refundRate = computeTechBonuses(meta.techTree).refundRate;
   const refundGold = Math.round((tv.paidCost || def.cost || 0) * refundRate);
+  const stripEm = (s) => String(s || '').replace(/[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
+  const fmtN = (n) => (typeof n === 'number' ? (+n.toFixed(2)).toString() : String(n ?? ''));
+  const upDelta = (cur, nxt, suffix = '', lowerIsBetter = false) => {
+    if (nxt == null || cur == null || typeof cur !== 'number' || typeof nxt !== 'number') return '';
+    const diff = nxt - cur;
+    if (Math.abs(diff) < 0.005) return '';
+    if (lowerIsBetter ? diff < 0 : diff > 0) return '<span class="px-up-delta">→' + fmtN(nxt) + suffix + '</span>';
+    return '';
+  };
 
-  const tierLabel = st.allyTier === 'paladin' ? '👑 聖騎士' : st.allyTier === 'blademaster' ? '⚔️ 雙持劍士' : '🛡️ 盾衛';
   const stM = withMeta(st), nextStM = nextSt ? withMeta(nextSt) : null;
-  const statCards = tv.type === 'miner'
-    ? [
-        ['每波結算', Math.round(stM.mineGold || 45) + 'G / 波'],
-        ['結算時機', '每波結束固定發放'],
-        ['金礦加成', tv.mineBoosted ? '✅ ×2 生效中' : '鎖定金礦 ×2'],
-        ['金礦偵測', ((stM.oreRadius || 6) / 2).toFixed(1) + ' 格'],
-      ]
-    : tv.type === 'summoner'
-    ? [
-        ['當前兵種', tierLabel],
-        ['盟友上限', (stM.soldierCount || 3) + ' 名（逆推）'],
-        ['盟友血量', stM.soldierHp],
-        ['盟友傷害', stM.soldierDmg],
-      ]
-    : tv.type === 'barracks'
-    ? [
-        ['英雄', '1 位（可插旗移動集結點）'],
-        ['英雄血量', (() => { const hs = [...soldierViews.values()].find((sv) => sv.kind !== 'summoner' && sv.towerId === tv.id); return hs ? (hs.hpNow + ' / ' + hs.hpMax + (hs.skillCdNow !== undefined ? '　大招 ' + (hs.skillCdNow > 0 ? hs.skillCdNow.toFixed(1) + 's' : '就緒') : '')) : '重生中'; })()],
-        ['英雄傷害', stM.soldierDmg],
-        ['攻擊速度', (1 / stM.soldierAtkCd).toFixed(2) + '/秒'],
-        ['暴擊率 / 暴傷', Math.round(stM.critChance * 100) + '% / ×' + stM.critMult],
-        ['近戰反傷', Math.round(stM.thornsPct * 100) + '%'],
-      ]
-    : tv.type === 'aura'
-    ? (() => { const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech, tv.branch || null, tv.personalTech || null); return [
-        ['光環範圍', au.radius],
-        ['友方攻速', '+' + Math.round(au.rate * 100) + '%'],
-        ['友方暴擊率', '+' + Math.round(au.crit * 100) + '%'],
-        ['友方暴擊傷害', '+' + Math.round(au.critDmg * 100) + '%'],
-        ['輔助塔數', [...towerViews.values()].filter((o) => o.id !== tv.id && o.type !== 'aura' && Math.hypot(o.group.position.x - tv.group.position.x, o.group.position.z - tv.group.position.z) <= au.radius + 0.01).length + ' 座'],
-        ['塔等級', 'Lv.' + tv.level],
-      ]; })()
-    : [
-        ['攻擊傷害', stM.damage],
-        ['攻擊速度', stM.aps + '/秒'],
-        ['攻擊射程', stM.globalRange ? '全圖' : stM.range],
-        ['暴擊率', Math.round(stM.critChance * 100) + '%'],
-        ['暴擊傷害', '×' + stM.critMult],
-        tv.type === 'cannon' || stM.splash > 0 ? ['濺射半徑', stM.splash] : (tv.type === 'ice' ? ['冰霜緩速', Math.round(stM.slow * 100) + '%'] : tv.type === 'tesla' ? ['電弧連鎖', (3 + (stM.synergies.includes('storm_chain') ? 2 : 0)) + ' 名'] : ['攻擊間隔', stM.cooldown + 's']),
-      ];
+  const tierLabel = st.allyTier === 'paladin' ? '聖騎士' : st.allyTier === 'blademaster' ? '雙持劍士' : '盾衛';
 
-  let gearHtml = '';
-  for (let i = 0; i < TOWER_GEAR_SLOTS; i++) {
-    const g = gears[i];
-    if (g) {
-      const r = GEAR_RARITIES[g.rarity] || GEAR_RARITIES.uncommon;
-      const tpl = GEAR_TEMPLATES[g.templateId] || {};
-      const gs = computeGearStats(g, tv.type);
-      const traitText = tpl.trait && GEAR_TRAIT_DESC[tpl.trait] ? GEAR_TRAIT_DESC[tpl.trait] : (tpl.desc || '');
-      gearHtml += '<div class="tiGear" style="border-color:' + r.color + '">'
-        + '<b style="color:' + r.color + '">' + (tpl.icon || '⚙') + ' ' + esc(g.name || (GEAR_TEMPLATES[g.templateId] && GEAR_TEMPLATES[g.templateId].name) || g.templateId) + (g.level ? ' +' + g.level : '') + '</b>'
-        + (traitText ? '<div class="tiGearTrait">✨ ' + esc(traitText) + '</div>' : '')
-        + (gs.tags.length ? '<div class="tiGearNums">' + gs.tags.map(esc).join(' · ') + '</div>' : '')
-        + '</div>';
-    } else {
-      gearHtml += '<div class="tiGear empty">空槽位 ' + (i + 1) + '<br><small>可於大廳配置</small></div>';
+  // 6 格屬性（每格保證不重複像素圖示 src，完整說明收進 Hover data-ui-tip）
+  let statCells;
+  if (tv.type === 'miner') {
+    statCells = [
+      { ico: 'coin', name: '每波產金', val: Math.round(stM.mineGold || 45) + 'G', delta: nextStM ? upDelta(Math.round(stM.mineGold || 45), Math.round(nextStM.mineGold || 45), 'G') : '', tip: '每波結束固定發放金幣' },
+      { ico: 'stat_cd', name: '結算時機', val: '波末', delta: '', tip: '每波清完自動結算入帳' },
+      { ico: 'buff_ore', name: '金礦加成', val: tv.mineBoosted ? '×2' : '×1', delta: '', tip: tv.mineBoosted ? '已鎖定金礦，產量 ×2 生效中' : '靠近金礦格可獲得 ×2 產金' },
+      { ico: 'stat_rng', name: '金礦偵測', val: ((stM.oreRadius || 6) / 2).toFixed(1), delta: '', tip: '自動偵測周圍金礦的格數半徑' },
+      { ico: 'stat_star', name: '塔等級', val: 'Lv.' + tv.level, delta: '', tip: '目前防禦塔階級（上限 Lv.' + TOWER_MAX_LEVEL + '）' },
+      { ico: 'btn_remove', name: '拆塔退費', val: Math.round(refundRate * 100) + '%', delta: '', tip: '拆除後退還已花費金幣比例' },
+    ];
+  } else if (tv.type === 'summoner') {
+    statCells = [
+      { ico: 'stat_ally', name: '當前兵種', val: tierLabel, delta: '', tip: '召喚傳送門派出的盟友兵種' },
+      { ico: 'players', name: '盟友上限', val: String(stM.soldierCount || 3), delta: nextStM ? upDelta(stM.soldierCount || 3, nextStM.soldierCount || 3) : '', tip: '同時在場逆推敵軍的盟友人數上限' },
+      { ico: 'heart', name: '盟友血量', val: fmtN(stM.soldierHp), delta: nextStM ? upDelta(stM.soldierHp, nextStM.soldierHp) : '', tip: '每位召喚盟友的最大生命值' },
+      { ico: 'stat_atk', name: '盟友傷害', val: fmtN(stM.soldierDmg), delta: nextStM ? upDelta(stM.soldierDmg, nextStM.soldierDmg) : '', tip: '召喚盟友每次攻擊造成的傷害' },
+      { ico: 'stat_star', name: '塔等級', val: 'Lv.' + tv.level, delta: '', tip: '目前防禦塔階級' },
+      { ico: 'coin', name: '拆塔退費', val: '+' + refundGold + 'G', delta: '', tip: '拆除本塔可退還的金幣' },
+    ];
+  } else if (tv.type === 'barracks') {
+    const hs = [...soldierViews.values()].find((sv) => sv.kind !== 'summoner' && sv.towerId === tv.id);
+    statCells = [
+      { ico: 'heart', name: '英雄血量', val: hs ? (hs.hpNow + '/' + hs.hpMax) : fmtN(stM.soldierHp), delta: nextStM ? upDelta(stM.soldierHp, nextStM.soldierHp) : '', tip: '兵營英雄目前與最大生命值' },
+      { ico: 'stat_atk', name: '英雄傷害', val: fmtN(stM.soldierDmg), delta: nextStM ? upDelta(stM.soldierDmg, nextStM.soldierDmg) : '', tip: '英雄每次近戰攻擊傷害' },
+      { ico: 'stat_spd', name: '攻擊速度', val: (1 / stM.soldierAtkCd).toFixed(2) + '/s', delta: '', tip: '英雄每秒攻擊次數' },
+      { ico: 'stat_crit', name: '暴擊率', val: Math.round(stM.critChance * 100) + '%', delta: '', tip: '英雄攻擊觸發暴擊的機率' },
+      { ico: 'stat_cdmg', name: '暴擊傷害', val: '×' + fmtN(stM.critMult), delta: '', tip: '暴擊時的傷害倍率' },
+      { ico: 'stat_thorns', name: '近戰反傷', val: Math.round(stM.thornsPct * 100) + '%', delta: '', tip: '英雄承受近戰傷害時反彈比例' },
+    ];
+  } else if (tv.type === 'aura') {
+    const au = tv.auraStats || computeAuraStats(tv.level, gears, tvTech, tv.branch || null, tv.personalTech || null);
+    const cov = [...towerViews.values()].filter((o) => o.id !== tv.id && o.type !== 'aura' && Math.hypot(o.group.position.x - tv.group.position.x, o.group.position.z - tv.group.position.z) <= au.radius + 0.01).length;
+    statCells = [
+      { ico: 'stat_rng', name: '光環範圍', val: fmtN(au.radius), delta: '', tip: '光環可覆蓋並強化友方防禦塔的半徑' },
+      { ico: 'stat_spd', name: '友方攻速', val: '+' + Math.round(au.rate * 100) + '%', delta: '', tip: '光環範圍內友方防禦塔攻速加成' },
+      { ico: 'stat_crit', name: '友方暴率', val: '+' + Math.round(au.crit * 100) + '%', delta: '', tip: '光環範圍內友方防禦塔暴擊率加成' },
+      { ico: 'stat_cdmg', name: '友方暴傷', val: '+' + Math.round(au.critDmg * 100) + '%', delta: '', tip: '光環範圍內友方防禦塔暴擊傷害加成' },
+      { ico: 'turret', name: '輔助塔數', val: cov + '座', delta: '', tip: '目前正受到本光環加成的友方防禦塔數' },
+      { ico: 'stat_star', name: '塔等級', val: 'Lv.' + tv.level, delta: '', tip: '目前防禦塔階級' },
+    ];
+  } else {
+    const sixth = (tv.type === 'cannon' || stM.splash > 0)
+      ? { ico: 'stat_splash', name: '濺射半徑', val: fmtN(stM.splash), delta: nextStM ? upDelta(stM.splash, nextStM.splash) : '', tip: '砲彈爆炸造成的範圍濺射半徑' }
+      : (tv.type === 'ice'
+        ? { ico: 'stat_slow', name: '冰霜緩速', val: Math.round(stM.slow * 100) + '%', delta: nextStM ? upDelta(Math.round(stM.slow * 100), Math.round((nextStM.slow || 0) * 100), '%') : '', tip: '命中敵人時降低的移動速度比例' }
+        : (tv.type === 'tesla'
+          ? { ico: 'stat_chain', name: '電弧連鎖', val: (3 + (stM.synergies.includes('storm_chain') ? 2 : 0)) + '名', delta: '', tip: '每次電擊可彈跳命中的敵人數量' }
+          : { ico: 'stat_cd', name: '攻擊間隔', val: fmtN(stM.cooldown) + 's', delta: nextStM ? upDelta(stM.cooldown, nextStM.cooldown, 's', true) : '', tip: '兩次攻擊之間的冷卻秒數' }));
+    statCells = [
+      { ico: 'stat_atk', name: '攻擊傷害', val: fmtN(stM.damage), delta: nextStM ? upDelta(stM.damage, nextStM.damage) : '', tip: '單次命中的實戰攻擊傷害（含光環與科技加成）' },
+      { ico: 'stat_spd', name: '攻擊速度', val: fmtN(stM.aps) + '/s', delta: nextStM ? upDelta(stM.aps, nextStM.aps) : '', tip: '每秒攻擊次數' },
+      { ico: 'stat_rng', name: '攻擊射程', val: stM.globalRange ? '全圖' : fmtN(stM.range), delta: (!stM.globalRange && nextStM) ? upDelta(stM.range, nextStM.range) : '', tip: '可鎖定與攻擊敵人的最大射程距離' },
+      { ico: 'stat_crit', name: '暴擊率', val: Math.round(stM.critChance * 100) + '%', delta: nextStM ? upDelta(Math.round(stM.critChance * 100), Math.round(nextStM.critChance * 100), '%') : '', tip: '攻擊觸發暴擊的機率' },
+      { ico: 'stat_cdmg', name: '暴擊傷害', val: '×' + fmtN(stM.critMult), delta: nextStM ? upDelta(stM.critMult, nextStM.critMult) : '', tip: '觸發暴擊時的最終傷害倍率' },
+      sixth,
+    ];
+  }
+
+  const brPair = TOWER_BRANCHES[tv.type];
+  const branchLocked = !maxed && tv.level === TOWER_BRANCH_LEVEL && !tv.branch && !!brPair && !!brPair.a && !!brPair.b;
+  const stepCost = maxed ? 0 : getTowerUpgradeGoldCost(tv.level || 1, towerUpgradeDiscountFor(tv));
+  const isMine = tv.ownerId === me.id;
+  const chosenDef = getTowerBranchDef(tv.type, tv.branch);
+
+  // 狀態小標籤（無系統 Emoji，純像素圖示＋精簡字）
+  const tagParts = [];
+  if (tv.isAce) tagParts.push('<span class="pxTiTag ace" data-ui-tip="本場王牌塔效果生效中"><img class="px-ico px-ico-sm" src="/ui/icons/plant_core.png" alt="" />王牌・' + esc(stripEm(tv.aceCoreName || '植核')) + '</span>');
+  if (warGodOn) tagParts.push('<span class="pxTiTag buff" data-ui-tip="戰神鼓舞：攻速 +15%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_spd.png" alt="" />戰神 +15%</span>');
+  if (auraBuff) tagParts.push('<span class="pxTiTag buff" data-ui-tip="光環輔助：攻速 +' + Math.round(auraBuff.rate * 100) + '% / 暴率 +' + Math.round(auraBuff.crit * 100) + '% / 暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" />光環輔助</span>');
+  if (st.combatEffects && st.combatEffects.length) {
+    for (const ef of st.combatEffects.slice(0, 3)) {
+      const cleanEf = stripEm(ef);
+      if (cleanEf) tagParts.push('<span class="pxTiTag">' + esc(cleanEf) + '</span>');
     }
   }
+  const eqPc = (meta.plantCores || []).find((c) => c.id === meta.equippedPlantCoreId);
+  const aceBtnHtml = (!tv.isAce && isMine && eqPc && eqPc.towerType === tv.type)
+    ? '<button type="button" class="px-btn px-btn-gold" style="height:32px;font-size:12px" data-ti="set_ace" data-ui-tip="將此塔設為本場王牌塔，啟用植核特效"><img class="px-ico px-ico-sm" src="/ui/icons/plant_core.png" alt="" />設為王牌塔</button>'
+    : '';
 
-  // Lv5 有分支的塔：未選五級分支前鎖定升級到 Lv6
-  const brPairUp = TOWER_BRANCHES[tv.type];
-  const branchLocked = !maxed && tv.level === TOWER_BRANCH_LEVEL && !tv.branch && !!brPairUp && !!brPairUp.a && !!brPairUp.b;
-  let upSub = '';
-  if (branchLocked) { const cUp = (Array.isArray(tv.branchChoices) && tv.branchChoices.length === 2 ? tv.branchChoices : ['a', 'b']).map((k) => brPairUp[k]).filter(Boolean); upSub = '⭐ 請先在「⚔️ 戰鬥設定」分頁選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 升級分支（' + cUp.map((b) => b.icon + ' ' + b.name).join(' ／ ') + '），選好後即可升級'; }
-  const stepCost = maxed ? 0 : getTowerUpgradeGoldCost(tv.level || 1, towerUpgradeDiscountFor(tv));
-  if (branchLocked) {}
-  else if (maxed) upSub = '已達終極滿階 Lv.' + TOWER_MAX_LEVEL;
-  else if (!hc) upSub = '沒有強化鎚：升至 Lv.' + (tv.level + 1) + ' ' + (TOWER_TIER_NAMES[tv.level + 1] || '') + ' 需 💰' + stepCost + 'G（目前 ' + Math.floor(me.gold || 0) + 'G）' + ((me.gold || 0) < stepCost ? '，金幣不足' : '');
-  else {
-    const previews = tv.type === 'miner'
-      ? ['每波產金 ' + Math.round(stM.mineGold) + '→' + Math.round(nextStM.mineGold) + 'G']
-      : tv.type === 'summoner'
-      ? ['盟友血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '盟友傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
-      : tv.type === 'barracks'
-      ? ['英雄血 ' + stM.soldierHp + '→' + nextStM.soldierHp, '英雄傷 ' + stM.soldierDmg + '→' + nextStM.soldierDmg]
-      : ['傷害 ' + stM.damage + '→' + nextStM.damage, '攻速 ' + stM.aps + '→' + nextStM.aps + '/秒', '射程 ' + (stM.globalRange ? '全圖' : stM.range + '→' + nextStM.range)];
-    upSub = '使用強化鎚 ×1（持有 ×' + hc + '） · ' + previews.join(' · ');
+  // 分支區塊（僅在 Lv.3 可選分支或已選分支時顯示精簡像素卡）
+  let brHtml = '';
+  const brChoices = brPair ? (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a', 'b']).map((k) => [k, brPair[k]]).filter(([, v]) => !!v) : [];
+  if (brPair && chosenDef) {
+    brHtml = '<div class="pxTiBranchSec" data-ui-tip="' + esc(stripEm(chosenDef.desc || '')) + '">'
+      + '<div class="pxTiBranchHead"><img class="px-ico px-ico-sm" src="/ui/icons/btn_branch.png" alt="" /><span>已選分支：' + esc(stripEm(chosenDef.name)) + '</span><span class="pxTiBrTag">' + esc(stripEm(chosenDef.tag || '')) + '</span></div>'
+      + '</div>';
+  } else if (brPair && tv.level >= TOWER_BRANCH_LEVEL) {
+    brHtml = '<div class="pxTiBranchSec tiBranchPick">'
+      + '<div class="pxTiBranchHead"><img class="px-ico px-ico-sm" src="/ui/icons/btn_branch.png" alt="" /><span>Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒（二選一・永久保留）</span></div>'
+      + '<div class="pxTiBranchGrid">'
+      + brChoices.map(([k, bd]) => '<button type="button" class="pxTiBranchCard tiBranchCard" data-ti="branch" data-branch="' + k + '"' + (isMine ? '' : ' disabled') + ' data-ui-tip="' + esc(stripEm(bd.desc || '')) + '">'
+        + '<span class="pxTiBrName">' + esc(stripEm(bd.name)) + '</span>'
+        + '<span class="pxTiBrTag">' + esc(stripEm(bd.tag || '')) + '</span>'
+        + '</button>').join('')
+      + '</div>'
+      + (() => {
+          const pend = pendingBranchPick && pendingBranchPick.towerId === tv.id ? brPair[pendingBranchPick.branch] : null;
+          if (!pend || !isMine) return '';
+          return '<div class="pxTiBranchConfirm">'
+            + '<span>確定進化為 <b>' + esc(stripEm(pend.name)) + '</b>？</span>'
+            + '<div class="pxTiBranchConfirmBtns">'
+            + '<button type="button" class="px-btn px-btn-green" style="height:30px;padding:0 8px;font-size:11px" data-ti="branch_confirm" data-branch="' + pendingBranchPick.branch + '">確認</button>'
+            + '<button type="button" class="px-btn px-btn-slate" style="height:30px;padding:0 8px;font-size:11px" data-ti="branch_cancel">取消</button>'
+            + '</div></div>';
+        })()
+      + '</div>';
   }
 
-  const prevBody = inspectorEl.querySelector('.tiBody');
-  const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
-  inspectorEl.innerHTML = '<div class="tiCard">'
-    + '<div class="tiHead"><div class="tiIco">' + icon(def.icon) + '</div>'
-    + '<div class="tiTitle"><h2>' + esc(def.name) + '<span class="tiLvBadge">Lv.' + tv.level + ' / ' + TOWER_MAX_LEVEL + '</span><span class="tiTierBadge">' + esc(TOWER_TIER_NAMES[tv.level] || '建造') + '</span></h2>'
-    + '<small>建造者：' + esc(tv.ownerName || '玩家') + ' · ' + esc(def.desc || '') + '</small></div>'
-    + '<button type="button" class="tiClose" data-ti="close">✕</button></div>'
-    + '<div class="tiBody">'
-    + '<div class="tiTierBar">' + [1, 2, 3, 4].map((tLv) => '<div class="tiTierStep' + (tv.level > tLv ? ' done' : (tv.level === tLv ? ' cur' : '')) + '"><b>Lv.' + tLv + '</b><span>' + esc(TOWER_TIER_NAMES[tLv]) + '</span></div>').join('') + '</div>'
-    + '<div class="tiSec"><h3>📊 即時實戰數值</h3><div class="tiStatsGrid">'
-    + statCards.map(([k, v]) => '<div class="tiStat"><span>' + k + '</span><b>' + v + '</b></div>').join('')
-    + '</div>'
-    + ((st.combatEffects && st.combatEffects.length) ? '<div class="tiEffects">' + st.combatEffects.map((e) => '<span class="tiEffTag">' + esc(e) + '</span>').join('') + '</div>' : '')
-    + '</div>'
-    + personalTechLineHtml(tv)
-    + techBonusLineHtml(tvTech)
-    + (warGodOn ? '<div class="warGodLine">🔥 戰神鼓舞中（攻速 +15%）</div>' : '')
-    + (() => {
-      const synInfo = computeGearSynergies(gears || [], tv.type);
-      const synCnt = synInfo.active.length;
-      const tabBar = '<div class="tiTabs">'
-        + '<button type="button" class="tiTab' + (inspectorTab === 'combat' ? ' on' : '') + '" data-ti="tab" data-tab="combat">⚔️ 戰鬥設定</button>'
-        + '<button type="button" class="tiTab' + (inspectorTab === 'gear' ? ' on' : '') + '" data-ti="tab" data-tab="gear">⚙️ 裝備共鳴（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）' + (synCnt ? '<span class="tiTabBadge">✨' + synCnt + '</span>' : '') + '</button>'
-        + '</div>';
-      const metaLines = '<div class="tiRefundNote small">♻️ 拆塔退費 ' + Math.round(refundRate * 100) + '%' + (refundRate > 0.7 ? '（含精準拆解）' : '') + '</div>'
-        + (auraBuff ? '<div class="auraBuffLine">✨ 受到光環輔助（攻速 +' + Math.round(auraBuff.rate * 100) + '%／暴擊 +' + Math.round(auraBuff.crit * 100) + '%／暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%' + (auraBuff.rangePct ? '／射程 +' + Math.round(auraBuff.rangePct * 100) + '%' : '') + '）' + (auraBuff.count > 1 ? ' · ' + auraBuff.count + ' 座覆蓋' : '') + '</div>' : '');
-      if (inspectorTab === 'gear') {
-        const pairList = EXCLUSIVE_PAIR_SYNERGIES[tv.type] || [];
-        const actIds = new Set(synInfo.ids || []);
-        const eqIds = new Set((gears || []).map((x) => x.templateId));
-        const setVars = TOWER_EXCLUSIVE_SET_VARIANTS[tv.type];
-        const activeVarKey = synInfo.exclusiveSetVariant ? synInfo.exclusiveSetVariant.variant : null;
-        const setVarGuide = setVars
-          ? '<div class="tiSec tiSetVarGuide"><h3>👑 專屬三件套變化（依所裝 3 件組合決定效果）</h3>'
-            + ['classic', 'varA', 'varB', 'hybrid'].map((vk) => {
-                const sv = setVars[vk];
-                if (!sv) return '';
-                const on = activeVarKey === vk;
-                return '<div class="tiPairRow' + (on ? ' on' : '') + '">'
-                  + '<div class="tiPairTop"><b>' + sv.icon + ' ' + esc(sv.title) + '</b><span class="tiPairReq">' + esc(sv.tag) + '</span>'
-                  + (on ? '<span class="tiPairOn">✓ 生效中</span>' : '') + '</div>'
-                  + '<div class="tiPairDesc">' + esc(sv.desc) + '</div></div>';
-              }).join('')
-            + '</div>'
-          : '';
-        const pairGuide = pairList.length
-          ? '<div class="tiSec tiPairGuide"><h3>🔗 本塔專屬兩件配合（指定 2 件同時裝備即觸發）</h3>'
-            + pairList.map((pr) => {
-                const on = actIds.has(pr.id);
-                const n0 = (GEAR_TEMPLATES[pr.items[0]]?.icon || '') + (GEAR_TEMPLATES[pr.items[0]]?.name || pr.items[0]);
-                const n1 = (GEAR_TEMPLATES[pr.items[1]]?.icon || '') + (GEAR_TEMPLATES[pr.items[1]]?.name || pr.items[1]);
-                const has0 = eqIds.has(pr.items[0]), has1 = eqIds.has(pr.items[1]);
-                return '<div class="tiPairRow' + (on ? ' on' : '') + '">'
-                  + '<div class="tiPairTop"><b>' + pr.icon + ' ' + esc(pr.name) + '</b><span class="tiPairReq">'
-                  + '<span class="' + (has0 ? 'have' : '') + '">' + esc(n0) + '</span> ＋ <span class="' + (has1 ? 'have' : '') + '">' + esc(n1) + '</span></span>'
-                  + (on ? '<span class="tiPairOn">✓ 已觸發</span>' : '') + '</div>'
-                  + '<div class="tiPairDesc">' + esc(pr.desc) + '</div></div>';
-              }).join('')
-            + '</div>'
-          : '';
-        return tabBar
-          + synergyHtml(gears, tv.type)
-          + '<div class="tiSec"><h3>⚙️ 生效中的防禦塔裝備（' + gears.length + '/' + TOWER_GEAR_SLOTS + '）</h3><div class="tiGearSlots">' + gearHtml + '</div></div>'
-          + setVarGuide
-          + pairGuide;
-      }
-      const isMine = tv.ownerId === me.id;
-      const eqPc = (meta.plantCores || []).find((c) => c.id === meta.equippedPlantCoreId);
-      let aceBarHtml = '';
-      if (tv.isAce) {
-        aceBarHtml = '<div class="tiSec" style="border:1px solid rgba(52,211,153,0.55);background:rgba(16,185,129,0.12)"><b style="color:#6ee7b7">👑 王牌塔生效中：' + esc(tv.aceCoreName || '植核') + '</b></div>';
-      } else if (isMine && eqPc && eqPc.towerType === tv.type) {
-        aceBarHtml = '<div class="tiSec"><button type="button" class="pc-btn primary" data-ti="set_ace">⭐ 設為本場王牌塔（' + esc(eqPc.name) + '）</button></div>';
-      }
-      const brPair = TOWER_BRANCHES[tv.type];
-      const chosenDef = getTowerBranchDef(tv.type, tv.branch);
-      let brHtml = '';
-      if (brPair) {
-        if (chosenDef) {
-          brHtml = '<div class="tiSec tiBranchChosen" style="border-color:' + chosenDef.color + '">'
-            + '<h3>' + chosenDef.icon + ' 已選升級分支：' + esc(chosenDef.name) + ' <span class="tiBrTag" style="color:' + chosenDef.color + '">' + esc(chosenDef.tag) + '</span></h3>'
-            + '<p class="tiBrDesc">' + esc(chosenDef.desc) + '</p></div>';
-        } else if (tv.level >= TOWER_BRANCH_LEVEL) {
-          brHtml = '<div class="tiSec tiBranchPick">'
-            + '<h3>⭐ Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒（二選一 · 選定後永久保留）</h3>'
-            + '<div class="tiBranchGrid">'
-            + (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a']).map((k) => {
-                const bd = brPair[k];
-                if (!bd) return '';
-                return '<button type="button" class="tiBranchCard" data-ti="branch" data-branch="' + k + '"' + (isMine ? '' : ' disabled title="只能為自己的塔選擇分支"') + ' style="--bc:' + (bd.slotColor || bd.color) + '">'
-                  + '<div class="tiBrHead"><span>' + bd.icon + ' ' + esc(bd.name) + '</span><span class="tiBrTag">' + esc(bd.tag) + '</span></div>'
-                  + '<div class="tiBrBody">' + esc(bd.desc) + '</div>'
-                  + '<div class="tiBrPick">' + (isMine ? '點擊選擇此分支' : '限建塔者選擇') + '</div>'
-                  + '</button>';
-              }).join('')
-            + '</div>'
-            + (() => {
-                const pend = pendingBranchPick && pendingBranchPick.towerId === tv.id ? brPair[pendingBranchPick.branch] : null;
-                if (!pend || !isMine) return '';
-                return '<div class="tiBranchConfirm" style="--bc:' + pend.color + '">'
-                  + '<div class="tiBrConfirmText">確定要進化為 <b>' + pend.icon + ' ' + esc(pend.name) + '</b> 嗎？<small>選定後永久保留，無法更換。</small></div>'
-                  + '<div class="tiBrConfirmBtns"><button type="button" class="tiBrConfirmYes" data-ti="branch_confirm" data-branch="' + pendingBranchPick.branch + '">✓ 確認選擇</button>'
-                  + '<button type="button" class="tiBrConfirmNo" data-ti="branch_cancel">取消</button></div></div>';
-              })()
-            + '</div>';
-        } else {
-          const c2 = (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a']).map((k) => brPair[k]).filter(Boolean);
-          brHtml = '<div class="tiSec tiBranchPreview"><span>⭐ 升至 <b>Lv' + TOWER_BRANCH_LEVEL + '</b> 解鎖攜帶分支：' + c2.map((b) => b.icon + ' ' + esc(b.name)).join(' ／ ') + '</span></div>';
-        }
-      }
-      let tgtHtml = '';
-      if (tv.type !== 'aura' && tv.type !== 'miner') {
-        const noAir = TOWER_NO_ANTI_AIR.has(tv.type);
-        let curP = normalizeTargetPriority(tv.targetPriority);
-        if (noAir && curP === 'air') curP = 'first';
-        const tpList = noAir ? TARGET_PRIORITIES.filter((tp) => tp.id !== 'air') : TARGET_PRIORITIES;
-        const perkInfo = TARGET_PRIORITY_PERKS[curP] || TARGET_PRIORITY_PERKS.first;
-        tgtHtml = '<div class="tiSec tiTargetSec"><h3>🎯 鎖定目標' + (tv.type === 'summoner' ? '（盟友迎擊優先）' : '') + '</h3><div class="tiTargetBtns' + (noAir ? ' cols3' : '') + '">'
-          + tpList.map((tp) => '<button type="button" class="tiTargetBtn' + (curP === tp.id ? ' on' : '') + '" data-ti="target" data-tp="' + tp.id + '"' + (isMine ? '' : ' disabled') + ' title="' + esc((TARGET_PRIORITY_PERKS[tp.id]?.perk) || tp.desc) + '">' + tp.icon + ' ' + esc(tp.label) + '</button>').join('')
-          + '</div>'
-          + '<div class="tiPrioPerk">💡 <b>' + esc(perkInfo.label) + '</b>：' + esc(perkInfo.perk) + '</div>'
-          + (noAir ? '<div class="tiTargetNote tiTargetNoteMuted">🚫 此塔無法攻擊空中飛行怪，不提供「空軍優先」</div>' : '')
-          + '</div>';
-      }
-      const combos = getCombosForTower(tv.type);
-      const builtTypes = new Set([...towerViews.values()].map((o) => o.type));
-      const comboHtml = combos.length
-        ? '<div class="tiSec tiComboSec"><button type="button" class="tiComboToggle" data-ti="combo_toggle" aria-expanded="' + comboSecOpen + '"><span>🔗 相關防禦塔組合效果（' + combos.length + '）</span>'
-          + (() => { const ready = combos.filter((c) => c.auraBoost ? [...builtTypes].some((tk) => tk !== 'aura') : c.towers.some((tk) => tk !== tv.type && builtTypes.has(tk))).length; return ready ? '<span class="tiComboReady">✓ ' + ready + ' 組已就緒</span>' : ''; })()
-          + '<span class="tiComboArrow">' + (comboSecOpen ? '▲ 收合' : '▼ 點開看說明') + '</span></button>'
-          + (comboSecOpen ? '<div class="tiComboList">'
-          + combos.map((c) => {
-              const partnerBuilt = c.auraBoost
-                ? [...builtTypes].some((tk) => tk !== 'aura')
-                : c.towers.some((tk) => tk !== tv.type && builtTypes.has(tk));
-              const partnerNames = c.auraBoost ? '光環輔助塔 ＋ 光環範圍內觸發組合的防禦塔' : c.towers.map((tk) => TOWER_DEFS[tk]?.name || tk).join(' ＋ ');
-              return '<div class="tiComboItem' + (partnerBuilt ? ' active' : '') + '">'
-                + '<div class="tiComboHead"><b>' + c.icon + ' ' + esc(c.name) + '</b><span class="tiComboPair">' + esc(partnerNames) + '</span>' + (partnerBuilt ? '<span class="tiComboOn">✓ 場上已就緒</span>' : '') + '</div>'
-                + '<div class="tiComboDesc">' + esc(c.desc) + '</div></div>';
-            }).join('')
-          + '</div>' : '') + '</div>'
-        : '';
-      return tabBar + aceBarHtml + metaLines + brHtml + tgtHtml + comboHtml;
-    })()
-    + '</div>'
-    + '<div class="tiFoot"><div class="tiActions">'
-    + (tv.type === 'barracks' ? '<button type="button" class="tiUpgradeBtn tiRallyBtn" data-ti="rally"' + (tv.ownerId === me.id || (gs.hostId != null && gs.hostId === me.id) ? '' : ' disabled') + '>🚩 移動集結點<small>點擊後在金色範圍圈內點地板插旗，英雄會前往新集結點</small></button>' : '')
-    + (branchLocked
-      ? '<button type="button" class="tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" aria-disabled="true">🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支<small>' + esc(upSub) + '</small></button>'
-      : '<button type="button" class="tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < stepCost) ? ' disabled' : '') + '>' + (hc || maxed ? '🔨 ' : '💰 ') + (maxed ? '已達終極滿階' : (!hc ? '花 ' + stepCost + 'G 升階' : '強化鎚升階') + '（Lv.' + tv.level + ' → Lv.' + (tv.level + 1) + ' ' + esc(TOWER_TIER_NAMES[tv.level + 1] || '') + '）') + '<small>' + esc(upSub) + '</small></button>')
+  // 底部上排：4 顆目標優先鈕（最先 / 最強 / 空軍 / Boss）
+  const TP_ICO = { first: 'tp_first', strong: 'tp_strong', air: 'tp_air', boss: 'tp_boss', close: 'tp_first', near: 'tp_first', weak: 'tp_strong' };
+  const TP_SHORT = { first: '最先', strong: '最強', air: '空軍', boss: 'Boss', close: '最近', near: '最近', weak: '最弱', last: '最後' };
+  let tgtRowHtml = '';
+  if (tv.type !== 'aura' && tv.type !== 'miner') {
+    const curP = normalizeTargetPriority(tv.targetPriority);
+    const noAir = (tv.type === 'barracks' || tv.type === 'spikes' || tv.type === 'summoner');
+    const tpList = TARGET_PRIORITIES.filter((tp) => !(noAir && tp.id === 'air'));
+    tgtRowHtml = '<div class="pxTiTargetRow' + (noAir ? ' cols3' : '') + '">'
+      + tpList.map((tp) => {
+          const tip = stripEm((TARGET_PRIORITY_PERKS[tp.id]?.perk) || tp.desc || tp.label);
+          const icoName = TP_ICO[tp.id] || 'tp_first';
+          const lbl = TP_SHORT[tp.id] || stripEm(tp.label);
+          return '<button type="button" class="px-btn px-btn-slate pxTiTargetBtn tiTargetBtn' + (curP === tp.id ? ' on' : '') + '" data-ti="target" data-tp="' + tp.id + '"' + (isMine ? '' : ' disabled') + ' data-ui-tip="' + esc(lbl + '：' + tip) + '"><img class="px-ico px-ico-sm" src="/ui/icons/' + icoName + '.png" alt="" /><span>' + esc(lbl) + '</span></button>';
+        }).join('')
+      + '</div>';
+  }
 
-    + multiUpgradeBtnHtml(tv, tv.ownerId === me.id)
-    + towerRemoveBtnHtml(tv, refundGold)
+  // 底部下排：3 顆四色立體行動鈕（綠 強化 / 金 分支 / 紅 拆除）
+  const upTip = branchLocked
+    ? '請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 分支後即可繼續強化'
+    : (maxed ? '已達終極滿階 Lv.' + TOWER_MAX_LEVEL : (hc ? '消耗強化鎚 ×1 升階（持有 ×' + hc + '）' : '花費 ' + stepCost + 'G 升至 Lv.' + (tv.level + 1) + '（目前 ' + Math.floor(me.gold || 0) + 'G）'));
+  const upBtnHtml = branchLocked
+    ? '<button type="button" class="px-btn px-btn-green pxTiActionBtn tiUpgradeBtn tiUpgradeLocked" data-ti="upgrade_locked" data-ui-tip="' + esc(upTip) + '"><img class="px-ico px-ico-sm" src="/ui/icons/btn_lock.png" alt="" /><span>先選分支</span></button>'
+    : '<button type="button" class="px-btn px-btn-green pxTiActionBtn tiUpgradeBtn" data-ti="upgrade"' + (maxed || (!hc && (me.gold || 0) < stepCost) ? ' disabled' : '') + ' data-ui-tip="' + esc(upTip) + '">'
+      + '<img class="px-ico px-ico-sm" src="/ui/icons/' + (hc ? 'hammer' : 'btn_upgrade') + '.png" alt="" />'
+      + '<span>' + (maxed ? '已滿階' : '強化') + '</span>'
+      + (maxed ? '' : '<span class="pxActNum">' + (hc ? '鎚×1' : stepCost) + '</span>')
+      + '</button>';
+
+  const brPreviewTip = brChoices.length
+    ? 'Lv.' + TOWER_BRANCH_LEVEL + ' 可選分支：' + brChoices.map(([, b]) => stripEm(b.name) + '（' + stripEm(b.tag || '') + '）').join(' / ')
+    : '此防禦塔無額外分支';
+  const brBtnHtml = (tv.type === 'barracks')
+    ? '<button type="button" class="px-btn px-btn-gold pxTiActionBtn tiRallyBtn" data-ti="rally"' + (isMine || (gs.hostId != null && gs.hostId === me.id) ? '' : ' disabled') + ' data-ui-tip="點擊後在金色範圍圈內點地板插旗，移動英雄集結點"><img class="px-ico px-ico-sm" src="/ui/icons/btn_rally.png" alt="" /><span>集結點</span></button>'
+    : '<button type="button" class="px-btn px-btn-gold pxTiActionBtn" data-ti="' + (branchLocked ? 'upgrade_locked' : 'branch_focus') + '"' + (!brPair ? ' disabled' : '') + ' data-ui-tip="' + esc(chosenDef ? ('已選：' + stripEm(chosenDef.name) + ' — ' + stripEm(chosenDef.desc || '')) : brPreviewTip) + '">'
+      + '<img class="px-ico px-ico-sm" src="/ui/icons/btn_branch.png" alt="" />'
+      + '<span>' + (chosenDef ? esc(stripEm(chosenDef.name).slice(0, 4)) : (branchLocked ? '選分支' : '分支')) + '</span>'
+      + '</button>';
+
+  const remRight = towerRemoveRight(tv);
+  const remBtnHtml = remRight.ok
+    ? '<button type="button" class="px-btn px-btn-red pxTiActionBtn tiRemoveBtn" data-ti="remove" data-ui-tip="拆除防禦塔並退還 ' + refundGold + 'G（' + Math.round(refundRate * 100) + '%）"><img class="px-ico px-ico-sm" src="/ui/icons/btn_remove.png" alt="" /><span>拆除</span><span class="pxActNum">+' + refundGold + '</span></button>'
+    : '<button type="button" class="px-btn px-btn-red pxTiActionBtn tiRemoveBtn" data-ti="remove_denied" disabled data-ui-tip="' + esc(remRight.reason || '無法拆除隊友防禦塔') + '"><img class="px-ico px-ico-sm" src="/ui/icons/btn_lock.png" alt="" /><span>拆除</span></button>';
+
+  const prevBody = inspectorEl.querySelector('.pxTiBody');
+  const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+  inspectorEl.innerHTML = '<div class="tiCard pxTiCard">'
+    + '<div class="pxTiHead">'
+      + '<div class="pxTiThumbBox"><img class="pxTiThumb3d" src="/ui/towers/' + esc(tv.type) + '.png" alt="' + esc(def.name) + '" /></div>'
+      + '<div class="pxTiTitleWrap">'
+        + '<div class="pxTiTitleRow"><h2>' + esc(stripEm(def.name)) + '</h2><span class="pxTiLvBadge">Lv.' + tv.level + '/' + TOWER_MAX_LEVEL + '</span></div>'
+        + '<div class="pxTiOwnerRow" data-ui-tip="' + esc(stripEm(def.desc || '')) + '">'
+          + '<div class="pxTiTierDots">' + [1, 2, 3, 4].map((tLv) => '<span class="pxTiDot' + (tv.level > tLv ? ' done' : (tv.level === tLv ? ' cur' : '')) + '"></span>').join('') + '</div>'
+          + '<span class="pxTiOwnerTag">' + esc(stripEm(TOWER_TIER_NAMES[tv.level] || '建造')) + ' · ' + esc(tv.ownerName || '玩家') + '</span>'
+        + '</div>'
+      + '</div>'
+      + '<button type="button" class="px-btn px-btn-slate pxTiClose tiClose" data-ti="close" data-ui-tip="關閉 (E / Esc)"><img class="px-ico px-ico-sm" src="/ui/icons/btn_close.png" alt="✕" /></button>'
     + '</div>'
-    + '<p class="tiHint">按 <kbd>E</kbd> 或 <kbd>Esc</kbd> 關閉介面返回戰鬥</p></div>'
-    + '</div>';
-  const nextBody = inspectorEl.querySelector('.tiBody');
+    + '<div class="pxTiBody">'
+      + '<div class="pxTiStatsGrid">'
+      + statCells.map((c) => '<div class="pxTiStat" data-ui-tip="' + esc(c.name + '：' + c.tip) + '">'
+          + '<img class="px-ico px-ico-md" src="/ui/icons/' + c.ico + '.png" alt="" />'
+          + '<div class="pxTiStatValWrap"><div class="pxTiStatNum">' + esc(c.val) + c.delta + '</div><div class="pxTiStatSub">' + esc(c.name) + '</div></div>'
+        + '</div>').join('')
+      + '</div>'
+      + (tagParts.length ? '<div class="pxTiTagsRow">' + tagParts.join('') + '</div>' : '')
+      + aceBtnHtml
+      + brHtml
+    + '</div>'
+    + '<div class="pxTiFoot">'
+      + tgtRowHtml
+      + '<div class="pxTiActionRow">' + upBtnHtml + brBtnHtml + remBtnHtml + '</div>'
+    + '</div>'
+  + '</div>';
+  const nextBody = inspectorEl.querySelector('.pxTiBody');
   if (nextBody && prevScrollTop > 0) nextBody.scrollTop = prevScrollTop;
 }
 
@@ -11459,6 +11419,11 @@ if (inspectorEl) {
       const pick = inspectorEl.querySelector('.tiBranchPick');
       if (pick) { pick.scrollIntoView({ block: 'center', behavior: 'smooth' }); pick.classList.remove('tiBranchNudge'); void pick.offsetWidth; pick.classList.add('tiBranchNudge'); }
       showMsg('🔒 請先選擇 Lv.' + TOWER_BRANCH_LEVEL + ' 進階分支，才能繼續升級到 Lv.' + (TOWER_BRANCH_LEVEL + 1));
+    }
+    else if (b.dataset.ti === 'branch_focus') {
+      const pick = inspectorEl.querySelector('.tiBranchPick');
+      if (pick) pick.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      else showMsg('升至 Lv.' + TOWER_BRANCH_LEVEL + ' 解鎖防禦塔進階分支');
     }
     else if (b.dataset.ti === 'branch' && b.dataset.branch) { pendingBranchPick = { towerId: inspectTowerId, branch: b.dataset.branch }; renderTowerInspector(); }
     else if (b.dataset.ti === 'branch_confirm' && b.dataset.branch) {

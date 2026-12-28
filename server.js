@@ -86,7 +86,8 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
-  '/ui-proto.js': ['public/ui-proto.js', 'text/javascript; charset=utf-8'], // 20261228x UI 核心三畫面樣板
+  '/ui-proto.js': ['public/ui-proto.js', 'text/javascript; charset=utf-8'], // 20261228y UI 核心三畫面像素樣板
+  '/ui-pixel.css': ['public/ui-pixel.css', 'text/css; charset=utf-8'], // 20261228y 9-slice 像素 UI 元件層
   '/shared/island-gen.js': ['shared/island-gen.js', 'text/javascript; charset=utf-8'],
   '/shared/racial-mobs.js': ['shared/racial-mobs.js', 'text/javascript; charset=utf-8'],
   '/shared/endless-config.js': ['shared/endless-config.js', 'text/javascript; charset=utf-8'],
@@ -9955,10 +9956,14 @@ const server = http.createServer(async (req, res) => {
   const sfxm = /^\/sfx\/([a-z0-9_]+\.mp3)$/.exec(url);
   // 20261223aa /models/turrets/<安全檔名>.glb 3D 塔模型，只允許小寫英數與底線；不存在回 404
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
-  const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : ROUTES[url];
+  // 20261228y /fonts/* 與 /ui/(frames|icons|towers)/*.png 像素 UI 靜態資源
+  const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
+  const uim = /^\/ui\/(frames|icons|towers)\/([a-z0-9_-]+\.png)$/.exec(url);
+  const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
+  const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], 'image/png'] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
   fs.readFile(path.join(ROOT, route[0]), (err, data) => {
-    if (err) { if (sfxm || mdlm || bgmm) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; } res.writeHead(500); res.end('Read error'); return; }
+    if (err) { if (sfxm || mdlm || bgmm || fontm || uim) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; } res.writeHead(500); res.end('Read error'); return; }
     res.writeHead(200, { 'Content-Type': route[1], 'Cache-Control': 'no-cache' });
     res.end(data);
   });

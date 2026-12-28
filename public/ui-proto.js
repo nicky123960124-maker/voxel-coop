@@ -1,424 +1,391 @@
-/* 20261228x UI 核心三畫面樣板：主城 HUD／戰鬥 HUD／防禦塔檢視面板 精簡化 + 共用懸停 Tooltip */
+// 20261228y 方塊小島 Pixel UI v2 核心三畫面樣板控制器
+// - 統一像素 Hover Tooltip
+// - 主城 / 戰鬥狀態切換（主城隱藏傷害榜與重複職業膠囊）
+// - 右上頂條（房號 + Ping）＋固定格距像素圖示鈕（與傷害榜共處垂直 Flex 容器絕不重疊）
+// - 底部快捷列三段式排版 + 13 座 3D 塔縮圖 + 零系統 Emoji
 (function () {
-  'use strict';
   const $ = (id) => document.getElementById(id);
-  const body = document.body;
+  const ico = (name, cls = 'px-ico') => '<img class="' + cls + '" src="/ui/icons/' + name + '.png" alt="" />';
+  const stripEm = (s) => String(s || '').replace(/[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F]/gu, '').replace(/\s+/g, ' ').trim();
 
-  // ---------- 共用 Tooltip ----------
+  // ---------- 1. 像素 Hover Tooltip ----------
   const tip = document.createElement('div');
-  tip.id = 'uiTip';
   tip.className = 'uiTip hidden';
   tip.setAttribute('role', 'tooltip');
-  body.appendChild(tip);
+  document.body.appendChild(tip);
+
   let tipTarget = null;
-  function tipTextOf(el) {
-    if (!el) return '';
-    if (el.hasAttribute('title')) {
-      const t = el.getAttribute('title');
-      if (t) el.setAttribute('data-ui-tip', t);
-      el.removeAttribute('title');
-    }
-    return el.getAttribute('data-ui-tip') || '';
-  }
-  function placeTip(el) {
-    const r = el.getBoundingClientRect();
-    const tw = tip.offsetWidth, th = tip.offsetHeight;
-    let x = r.left + r.width / 2 - tw / 2;
-    let y = r.bottom + 8;
-    if (y + th > window.innerHeight - 6) y = r.top - th - 8;
-    x = Math.max(6, Math.min(window.innerWidth - tw - 6, x));
-    y = Math.max(6, y);
-    tip.style.left = Math.round(x) + 'px';
-    tip.style.top = Math.round(y) + 'px';
-  }
-  function showTip(el) {
-    const txt = tipTextOf(el);
-    if (!txt || el.classList.contains('hidden')) { hideTip(); return; }
+  function showTip(el, x, y) {
+    const txt = el.getAttribute('data-ui-tip');
+    if (!txt) { hideTip(); return; }
     tipTarget = el;
     tip.textContent = txt;
     tip.classList.remove('hidden');
-    placeTip(el);
+    moveTip(x, y);
+  }
+  function moveTip(x, y) {
+    if (tip.classList.contains('hidden')) return;
+    const pad = 12, w = tip.offsetWidth || 200, h = tip.offsetHeight || 40;
+    let lx = x + 14, ly = y + 16;
+    if (lx + w + pad > window.innerWidth) lx = Math.max(pad, x - w - 14);
+    if (ly + h + pad > window.innerHeight) ly = Math.max(pad, y - h - 14);
+    tip.style.left = lx + 'px';
+    tip.style.top = ly + 'px';
   }
   function hideTip() { tipTarget = null; tip.classList.add('hidden'); }
-  document.addEventListener('pointerover', (e) => {
-    const el = e.target && e.target.closest ? e.target.closest('[data-ui-tip],[title]') : null;
-    if (el) showTip(el); else if (tipTarget) hideTip();
-  }, true);
-  document.addEventListener('pointerout', (e) => {
-    if (!tipTarget) return;
-    const to = e.relatedTarget;
-    if (!to || !tipTarget.contains(to)) hideTip();
-  }, true);
-  document.addEventListener('pointerdown', hideTip, true);
-  window.addEventListener('blur', hideTip);
 
-  // ---------- 階段判斷 ----------
-  function phaseFlags() {
-    const hud = $('hud');
-    const hudOn = hud && !hud.classList.contains('hidden');
-    const fq = $('floorQuotaRow');
-    const hubLike = !!(fq && fq.classList.contains('hidden'));
-    const hb = $('hubClassBtn');
-    const inHub = !!(hb && !hb.classList.contains('hidden'));
-    body.classList.toggle('uiProtoHub', !!(hudOn && hubLike));
-    body.classList.toggle('uiProtoHubIdle', !!(hudOn && inHub));
-    body.classList.toggle('uiProtoStage', !!(hudOn && !hubLike));
+  document.addEventListener('pointermove', (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[data-ui-tip]') : null;
+    if (el) {
+      if (el !== tipTarget) showTip(el, e.clientX, e.clientY);
+      else moveTip(e.clientX, e.clientY);
+    } else if (tipTarget) hideTip();
+  }, { passive: true });
+  document.addEventListener('pointerdown', hideTip, { passive: true });
+  document.addEventListener('scroll', hideTip, { passive: true, capture: true });
+
+  function promoteTitleToTip(el, fallback) {
+    if (!el) return;
+    const t = el.getAttribute('title');
+    if (t) { el.setAttribute('data-ui-tip', stripEm(t)); el.removeAttribute('title'); }
+    else if (fallback && !el.getAttribute('data-ui-tip')) el.setAttribute('data-ui-tip', fallback);
   }
 
-  // ---------- 文字精簡 ----------
-  function setText(el, t) { if (el && el.textContent !== t) el.textContent = t; }
-  function setTip(el, t) { if (el && t && el.getAttribute('data-ui-tip') !== t) el.setAttribute('data-ui-tip', t); }
+  // ---------- 2. 一次性結構整理：右上頂條 + 像素按鈕列 ----------
+  let topRightBuilt = false;
+  function setupTopRight() {
+    if (topRightBuilt) return;
+    const tr = document.querySelector('#hud .panel.top-right');
+    if (!tr) return;
+    topRightBuilt = true;
 
-  function compactWave() {
-    const badge = $('crystalText');
-    if (!badge) return;
-    const raw = badge.dataset.uiRaw && badge.textContent === badge.dataset.uiShown ? badge.dataset.uiRaw : badge.textContent;
-    let out = raw;
-    let m;
-    if ((m = raw.match(/第\s*(\d+)\s*波\s*\/\s*(\d+)/))) out = 'W ' + m[1] + '/' + m[2];
-    else if ((m = raw.match(/第\s*(\d+)\s*波/))) out = 'W ' + m[1];
-    else if (/沉睡中/.test(raw)) out = '💤 未連通';
-    else if (/已連通/.test(raw)) out = '✅ 已連通';
-    else if (/挑戰中/.test(raw)) out = '⚔️ 挑戰中';
-    else if (/挑戰成功/.test(raw)) out = '🏆 成功';
-    else if (/主城安全島/.test(raw)) out = '🏝️ 主城';
-    if (out !== raw) {
-      setTip(badge, raw);
-      setText(badge, out);
-      badge.dataset.uiRaw = raw;
-      badge.dataset.uiShown = out;
-    }
-    // 剩餘怪物
-    const info = $('crystalInfo');
-    const rem = $('uiRemain');
-    const status = document.querySelector('.top-center .tcStatus');
-    if (rem && status && rem.parentElement !== status) status.appendChild(rem);
-    const rm = info && info.textContent.match(/剩餘怪物：\s*(\d+)\s*\/\s*(\d+)/);
-    if (rem) {
-      rem.classList.toggle('hidden', !rm || !body.classList.contains('uiProtoStage'));
-      if (rm) { setText($('uiRemainText'), rm[1]); setTip(rem, '剩餘怪物 ' + rm[1] + ' / ' + rm[2]); }
-    }
-    if (info) {
-      const t = info.textContent;
-      info.classList.toggle('uiRedundant', !!rm);
-      setTip(info, t);
-    }
-  }
+    const infoBar = document.createElement('div');
+    infoBar.className = 'pxTopInfoBar';
 
-  function compactClass() {
-    const src = $('slotGunLv');
-    const ico = $('slotGunIco');
-    if (src) {
-      const nm = src.textContent.replace(/\s*Lv\s*\d+\s*$/, '').trim();
-      setText($('uiClassName'), nm || '—');
-      const lv = (src.textContent.match(/Lv\s*\d+/) || [''])[0];
-      setTip($('uiClassRow'), '職業：' + nm + (lv ? ' · ' + lv : ''));
-    }
-    const dst = $('uiClassIco');
-    if (ico && dst && dst.dataset.sig !== ico.innerHTML) { dst.innerHTML = ico.innerHTML; dst.dataset.sig = ico.innerHTML; }
-    // 快捷欄職業槽：只留圖示，名稱收進 Tooltip
-    const g = $('slotGun');
-    if (g && src) setTip(g, (g.getAttribute('title') || (src.textContent + ' [1]')));
-  }
+    const btnRow = document.createElement('div');
+    btnRow.className = 'pxBtnRow';
 
-  const RIGHT_LABELS = {
-    hudProfileBtn: ['👤', '資料', '個人資料／成就 (P)'],
-    hudMailBtn: ['📬', '郵件', '郵件箱'],
-    hudPlantCoreBtn: ['💎', '魔核', '魔核鑑定・植核・核心材料・塔飾品（限主城）'],
-    hudMarketBtn: ['🏪', '市場', '玩家市場（限主城）'],
-    roomHallBtn: ['🚪', '大廳', '房間大廳（建房／配對／加入）'],
-    hudCopyRoomLinkBtn: ['📋', '邀請', '複製房間邀請連結'],
-    settingsBtn: ['', '', '設定 (Esc)'],
-  };
-  function compactRight() {
-    for (const id of Object.keys(RIGHT_LABELS)) {
-      const b = $(id);
+    const killsPill = $('killsText')?.closest('.pill');
+    const onlinePill = $('onlineText')?.closest('.pill');
+    const towerPill = $('towerCountText')?.closest('.pill');
+    const pingPill = $('pingBadge')?.closest('.pill');
+    const roomCodePill = $('hudRoomCodePill');
+    const copyBtn = $('hudCopyRoomLinkBtn');
+
+    if (killsPill) {
+      killsPill.classList.add('pxBattleStat');
+      promoteTitleToTip(killsPill, '擊殺怪物數');
+      const hi = killsPill.querySelector('.hudIco');
+      if (hi) hi.innerHTML = ico('skull', 'px-ico px-ico-sm');
+      infoBar.appendChild(killsPill);
+    }
+    if (towerPill) {
+      towerPill.classList.add('pxBattleStat');
+      promoteTitleToTip(towerPill, '防禦塔數量 / 上限');
+      const hi = towerPill.querySelector('.hudIco');
+      if (hi) hi.innerHTML = ico('turret', 'px-ico px-ico-sm');
+      infoBar.appendChild(towerPill);
+    }
+    if (onlinePill) {
+      promoteTitleToTip(onlinePill, '目前在線人數');
+      const hi = onlinePill.querySelector('.hudIco');
+      if (hi) hi.innerHTML = ico('players', 'px-ico px-ico-sm');
+      infoBar.appendChild(onlinePill);
+    }
+    if (roomCodePill) {
+      promoteTitleToTip(roomCodePill, '目前房間代碼');
+      infoBar.appendChild(roomCodePill);
+    }
+    if (copyBtn) {
+      promoteTitleToTip(copyBtn, '複製房間邀請連結');
+      copyBtn.innerHTML = ico('copy', 'px-ico px-ico-sm');
+      infoBar.appendChild(copyBtn);
+    }
+    if (pingPill) {
+      promoteTitleToTip(pingPill, '伺服器連線延遲');
+      infoBar.appendChild(pingPill);
+    }
+
+    const btnSpecs = [
+      { id: 'roomHallBtn', ico: 'room', lbl: '大廳', tip: '房間大廳（建房 / 配對 / 加入）' },
+      { id: 'hudProfileBtn', ico: 'profile', lbl: '資料', tip: '個人資料 / 成就 / 熟練度 (P)' },
+      { id: 'hudPlantCoreBtn', ico: 'plant_core', lbl: '植核', tip: '魔核鑑定 / 王牌植核（限主城）' },
+      { id: 'hudMarketBtn', ico: 'market', lbl: '市場', tip: '玩家市場（限主城）' },
+      { id: 'hudMailBtn', ico: 'mail', lbl: '郵件', tip: '開啟郵件箱' },
+      { id: 'settingsBtn', ico: 'gear', lbl: '設定', tip: '系統設定 (Esc)' },
+    ];
+    for (const sp of btnSpecs) {
+      const b = $(sp.id);
       if (!b) continue;
-      b.classList.add('uiIcoBtn');
-      const [ico, lbl, t] = RIGHT_LABELS[id];
-      if (!b.dataset.uiTip && !b.getAttribute('data-ui-tip')) setTip(b, b.getAttribute('title') || t);
-      if (b.hasAttribute('title')) { setTip(b, b.getAttribute('title')); b.removeAttribute('title'); }
-      if (ico && !b.querySelector('.uiBtnIco')) {
-        const badge = b.querySelector('.mailBadge');
-        b.textContent = '';
-        const i = document.createElement('span'); i.className = 'uiBtnIco'; i.textContent = ico;
-        const l = document.createElement('span'); l.className = 'uiBtnLbl'; l.textContent = lbl;
-        b.appendChild(i); b.appendChild(l);
-        if (badge) b.appendChild(badge);
+      b.classList.add('pxIcoBtn');
+      promoteTitleToTip(b, sp.tip);
+      const badge = b.querySelector('.mailBadge');
+      b.innerHTML = ico(sp.ico, 'px-ico') + '<span class="pxBtnLbl">' + sp.lbl + '</span>';
+      if (badge) b.appendChild(badge);
+      btnRow.appendChild(b);
+    }
+
+    tr.querySelectorAll('.statPills').forEach((s) => s.classList.add('pxMovedEmpty'));
+    tr.prepend(btnRow);
+    tr.prepend(infoBar);
+  }
+
+  // ---------- 3. 左上狀態欄 + 職業列可點擊 ----------
+  let leftSetupDone = false;
+  function setupTopLeft() {
+    if (leftSetupDone) return;
+    const tl = document.querySelector('#hud .panel.top-left');
+    if (!tl) return;
+    leftSetupDone = true;
+
+    const map = [
+      ['[data-ico="heart"]', 'heart'],
+      ['[data-ico="coin"]', 'coin'],
+      ['[data-ico="red_diamond"]', 'red_diamond'],
+      ['[data-ico="tile_add"]', 'tile'],
+    ];
+    for (const [sel, name] of map) {
+      const el = tl.querySelector(sel);
+      if (el) el.innerHTML = ico(name, 'px-ico');
+    }
+    tl.querySelectorAll('[title]').forEach((el) => promoteTitleToTip(el));
+
+    const classRow = $('uiClassRow');
+    if (classRow) {
+      classRow.setAttribute('data-ui-tip', '目前職業（在主城點擊可切換職業）');
+      classRow.addEventListener('click', (e) => {
+        if (!document.body.classList.contains('uiProtoHub')) return;
+        e.stopPropagation();
+        const hb = $('hubClassBtn');
+        if (hb) hb.click();
+      });
+    }
+
+    const cIco = document.querySelector('#hud .top-center [data-ico="crystal"]');
+    if (cIco) cIco.innerHTML = ico('core', 'px-ico');
+    const tIco = document.querySelector('#hud #dmgBoard [data-ico="trophy"]');
+    if (tIco) tIco.innerHTML = ico('trophy', 'px-ico px-ico-sm');
+    const dBar = $('dmgTitleBar');
+    if (dBar) promoteTitleToTip(dBar, '按 Tab 或點擊切換：玩家總傷 / 我的砲台');
+  }
+
+  // ---------- 4. 動態同步 HUD（無系統 Emoji） ----------
+  let lastClassText = '';
+  let lastSpeedText = '';
+  let lastCrystalRaw = '';
+
+  function syncHud() {
+    setupTopRight();
+    setupTopLeft();
+
+    const hud = $('hud');
+    if (!hud || hud.classList.contains('hidden')) return;
+
+    const fq = $('floorQuotaRow');
+    const autoN = $('autoNextToggle');
+    const crystalTxt = ($('crystalText')?.textContent || '').trim();
+    const isStage = (fq && !fq.classList.contains('hidden'))
+      || (autoN && !autoN.classList.contains('hidden'))
+      || /W\s*\d+|第\s*\d+\s*波|怪物進攻|波次|休整/.test(crystalTxt);
+    document.body.classList.toggle('uiProtoHub', !isStage);
+    document.body.classList.toggle('uiProtoStage', isStage);
+
+    const rdVal = Number(($('redDiamondText')?.textContent || '0').replace(/[^0-9.-]/g, ''));
+    $('redDiaRow')?.classList.toggle('uiZero', !rdVal);
+    const mcVal = Number(($('marketCoinText')?.textContent || '0').replace(/[^0-9.-]/g, ''));
+    $('marketCoinRow')?.classList.toggle('uiZero', !mcVal);
+
+    const wTxt = stripEm($('weaponText')?.textContent || $('slotGunLv')?.textContent || '劍士');
+    const shortClass = wTxt.replace(/\s*Lv\.?\d+.*$/i, '').trim() || '劍士';
+    if (shortClass !== lastClassText) {
+      lastClassText = shortClass;
+      const clsIcoName = /盾/.test(shortClass) ? 'shield_class' : (/工|扳/.test(shortClass) ? 'wrench_class' : 'sword_class');
+      const ucIco = $('uiClassIco');
+      if (ucIco) ucIco.innerHTML = ico(clsIcoName, 'px-ico');
+      const ucName = $('uiClassName');
+      if (ucName && ucName.textContent !== shortClass) ucName.textContent = shortClass;
+      const gunIco = $('slotGunIco');
+      if (gunIco) gunIco.innerHTML = ico(clsIcoName, 'px-ico px-ico-lg');
+    }
+
+    const pb = $('pingBadge');
+    if (pb && /^Ping\s+/i.test(pb.textContent || '')) {
+      pb.textContent = pb.textContent.replace(/^Ping\s+/i, '');
+    }
+
+    const ct = $('crystalText');
+    if (ct && isStage) {
+      const raw = stripEm(ct.textContent || '');
+      if (raw && (raw !== lastCrystalRaw || !ct.querySelector('img.px-ico'))) {
+        let shortW = raw;
+        const m = raw.match(/第\s*(\d+)\s*(?:\/\s*(\d+))?\s*波/) || raw.match(/(?:W\s*)?(\d+)\s*\/\s*(\d+)/i);
+        if (m) shortW = 'W ' + m[1] + (m[2] ? '/' + m[2] : '');
+        else if (/沉睡|準備|已連通/.test(raw)) shortW = '備戰待命';
+        else if (/無盡/.test(raw)) shortW = raw.slice(0, 10);
+        lastCrystalRaw = shortW;
+        ct.innerHTML = ico('wave', 'px-ico px-ico-sm') + '<span>' + shortW + '</span>';
+      }
+      const rem = $('uiRemain');
+      const tcStatus = document.querySelector('#hud .top-center .tcStatus');
+      if (rem && tcStatus && rem.parentElement !== tcStatus) {
+        tcStatus.insertBefore(rem, tcStatus.querySelector('.coreRow') || null);
       }
     }
-    const ping = $('pingBadge');
-    if (ping) {
-      const m = ping.textContent.match(/(\d+)/);
-      if (m) { const pill = ping.closest('.pill'); setTip(pill, '連線延遲 ' + m[1] + ' ms'); setText(ping, m[1] + 'ms'); }
+
+    if (autoN && !autoN.dataset.pxIco) {
+      autoN.dataset.pxIco = '1';
+      promoteTitleToTip(autoN, '[G] 自動下一波開關');
+      const img = document.createElement('img');
+      img.className = 'px-ico px-ico-sm';
+      img.src = '/ui/icons/auto_next.png';
+      img.alt = '';
+      autoN.prepend(img);
     }
-    const rc = $('hudRoomCodePill');
-    if (rc && !rc.dataset.uiShort) { rc.dataset.uiShort = '1'; setTip(rc, '目前房號'); }
-    const dt = $('dmgTitleBar');
-    if (dt) { const s = dt.querySelector('span:not(.hudIco)'); if (s) setText(s, '傷害'); }
-  }
 
-  function moveTowerPill() {
-    const ct = $('towerCountText');
-    const pill = ct && ct.closest('.pill');
-    const left = document.querySelector('#hud .top-left');
-    if (pill && left && pill.parentElement !== left) { pill.classList.add('uiTowerPill'); left.appendChild(pill); }
-    if (pill) setTip(pill, pill.getAttribute('title') || '防禦塔數量／上限');
-  }
-
-  function hideZeroCurrencies() {
-    for (const id of ['redDiamondText', 'marketCoinText']) {
-      const b = $(id); if (!b) continue;
-      const row = b.closest('.row'); if (!row) continue;
-      row.classList.toggle('uiZero', !(parseFloat(String(b.textContent).replace(/[^\d.]/g, '')) > 0));
+    const dt = $('dmgTotal');
+    if (dt && dt.textContent && dt.textContent.includes('全隊總傷害：')) {
+      dt.textContent = dt.textContent.replace('全隊總傷害：', '');
     }
-  }
 
-  function compactHotbar() {
-    const bl = $('slotBladeLv'); if (bl) setText(bl, '升級錘');
-    const cu = $('slotClassUp'); if (cu) { const b = cu.querySelector('.slotStat b'); if (b) setText(b, '技能'); }
-    document.querySelectorAll('#buildBar .slotStat.price').forEach((p) => {
-      const t = p.textContent.replace(/[$G]/g, '').trim();
-      setText(p, t);
-    });
-    const rm = document.querySelector('#buildBar [data-build="remove"] .slotStat'); if (rm) setText(rm, '+1');
-    const rt = document.querySelector('#buildBar [data-build="removeTower"] .slotStat'); if (rt) setText(rt, '拆塔');
-  }
-
-  function comboOpenArrow(t) { return /收合/.test(t) ? '▲' : '▼'; }
-
-  // ---------- 防禦塔面板 ----------
-  const STAT_ICO = [
-    [/傷害/, '⚔️'], [/攻速|速度/, '⚡'], [/射程|範圍/, '🎯'], [/暴擊傷害|暴傷/, '💥'], [/暴擊/, '✨'],
-    [/間隔/, '⏱️'], [/濺射/, '💫'], [/緩速/, '❄️'], [/連鎖/, '🔗'], [/產金|結算/, '🪙'], [/血/, '❤️'],
-    [/上限|數量|塔數/, '👥'], [/兵種|英雄/, '🛡️'], [/反傷/, '🌵'], [/偵測/, '📡'], [/加成/, '⛏️'], [/時機/, '⏳'], [/等級/, '⭐'],
-  ];
-  function icoFor(label) { for (const [re, ic] of STAT_ICO) if (re.test(label)) return ic; return '📊'; }
-
-  function compactInspector() {
-    const root = $('towerInspector');
-    if (!root || root.classList.contains('hidden')) return;
-    const card = root.querySelector('.tiCard');
-    if (!card || card.dataset.uiProto === '1') return;
-    card.dataset.uiProto = '1';
-    card.classList.add('uiTi');
-
-    // 標頭
-    const head = card.querySelector('.tiHead');
-    const title = card.querySelector('.tiTitle');
-    if (title) {
-      const small = title.querySelector('small');
-      if (small) setTip(title, small.textContent.trim());
-    }
-    const close = card.querySelector('.tiClose');
-    if (head && close && !head.querySelector('.uiTiHelp')) {
-      const h = document.createElement('button');
-      h.type = 'button'; h.className = 'uiTiHelp'; h.textContent = '?';
-      const tier = card.querySelector('.tiTierBadge');
-      const lv = card.querySelector('.tiLvBadge');
-      const desc = title && title.querySelector('small') ? title.querySelector('small').textContent.trim() : '';
-      h.setAttribute('data-ui-tip', [lv ? lv.textContent : '', tier ? tier.textContent : '', desc].filter(Boolean).join(' · '));
-      head.insertBefore(h, close);
-    }
-    // 數值格
-    card.querySelectorAll('.tiStat').forEach((st) => {
-      const lab = st.querySelector('span');
-      const val = st.querySelector('b');
-      if (!lab || !val || st.querySelector('.uiStatIco')) return;
-      const label = lab.textContent.trim();
-      const ic = document.createElement('span');
-      ic.className = 'uiStatIco'; ic.textContent = icoFor(label);
-      st.insertBefore(ic, lab);
-      st.setAttribute('data-ui-tip', label + '：' + val.textContent.trim());
-    });
-    // 科技／星盤加成行 → 小徽章 + Tooltip
-    card.querySelectorAll('.techBonusLine, .tiPersonalTech, .tiRefundNote, .auraBuffLine, .warGodLine').forEach((el) => {
-      el.setAttribute('data-ui-tip', el.textContent.trim().replace(/\s+/g, ' '));
-      el.classList.add('uiChipLine');
-    });
-    // 分支
-    card.querySelectorAll('.tiBranchCard').forEach((bc) => {
-      const d = bc.querySelector('.tiBrBody');
-      if (d) bc.setAttribute('data-ui-tip', d.textContent.trim());
-    });
-    card.querySelectorAll('.tiBranchChosen').forEach((bc) => {
-      const d = bc.querySelector('.tiBrDesc');
-      if (d) bc.setAttribute('data-ui-tip', d.textContent.trim());
-    });
-    card.querySelectorAll('.tiBranchPreview').forEach((bp) => {
-      if (!bp.dataset.uiShort) { bp.dataset.uiShort = '1'; bp.setAttribute('data-ui-tip', bp.textContent.trim().replace(/\s+/g, ' ')); bp.dataset.uiOrig = bp.innerHTML; }
-      if (!bp.querySelector('.uiBrPrevShort')) {
-        const icons = (bp.dataset.uiOrig.match(/[\p{Extended_Pictographic}⭐]/gu) || []).filter((x) => x !== '⭐').join(' ');
-        bp.innerHTML = '<span class="uiBrPrevShort">⭐ Lv.' + ((bp.dataset.uiOrig.match(/Lv\s*(\d+)/) || [0, 3])[1]) + ' 分支 ' + icons + '</span>';
+    syncHotbar();
+    syncBuildBar();
+    syncStageSideHud();
+    syncCodexBtn();
+    for (const pid of ['seedPrompt', 'hubPrompt', 'towerPrompt']) {
+      const pe = $(pid);
+      if (pe && !pe.classList.contains('hidden')) {
+        const w = document.createTreeWalker(pe, NodeFilter.SHOW_TEXT); let n;
+        while ((n = w.nextNode())) { const c = stripEm(n.nodeValue); if (c !== n.nodeValue) n.nodeValue = c; }
       }
-    });
-    card.querySelectorAll('.tiComboToggle').forEach((ct) => {
-      const arr = ct.querySelector('.tiComboArrow');
-      if (arr) setText(arr, comboOpenArrow(arr.textContent));
-      ct.setAttribute('data-ui-tip', '相關防禦塔組合效果');
-    });
-    // 目標優先：2 字
-    const shortTp = { first: '最先', last: '最後', strong: '最強', weak: '最弱', close: '最近', near: '最近', air: '空軍', boss: 'Boss' };
-    card.querySelectorAll('.tiTargetBtn').forEach((b) => {
-      const raw = b.textContent.trim();
-      b.setAttribute('data-ui-tip', (b.getAttribute('title') || raw) + '');
-      b.removeAttribute('title');
-      const s = shortTp[b.dataset.tp];
-      const icon = (raw.match(/^\S+/) || [''])[0];
-      if (s) b.textContent = icon + ' ' + s;
-    });
-    const perk = card.querySelector('.tiPrioPerk');
-    const tgt = card.querySelector('.tiTargetSec');
-    if (perk && tgt) tgt.setAttribute('data-ui-tip', perk.textContent.trim());
-    // 升級按鈕
-    card.querySelectorAll('.tiUpgradeBtn, .tiMultiUpBtn, .tiRemoveBtn').forEach((b) => {
-      const small = b.querySelector('small');
-      const full = b.textContent.trim().replace(/\s+/g, ' ');
-      b.setAttribute('data-ui-tip', full);
-      if (b.dataset.ti === 'upgrade') {
-        const m = full.match(/花\s*(\d+)G/);
-        const lv = full.match(/Lv\.(\d+)\s*→\s*Lv\.(\d+)/);
-        let label;
-        if (/已達終極滿階/.test(full)) label = '★ 已滿階';
-        else if (m) label = '⬆ 強化 · 🪙 ' + m[1];
-        else label = '⬆ 強化鎚升階';
-        b.dataset.uiLabel = label;
-        const span = document.createElement('span'); span.className = 'uiBtnMain'; span.textContent = label;
-        while (b.firstChild) b.removeChild(b.firstChild);
-        b.appendChild(span);
-        if (lv) { const s2 = document.createElement('span'); s2.className = 'uiBtnSub'; s2.textContent = 'Lv.' + lv[1] + '→' + lv[2]; b.appendChild(s2); }
-        b.classList.add('uiShort');
-      } else if (b.dataset.ti === 'upgrade_multi') {
-        const m = full.match(/直上\s*(Lv\.\d+[^🔨💰]*)/);
-        const span = document.createElement('span'); span.className = 'uiBtnMain';
-        span.textContent = '⏫ ' + (m ? m[1].trim() : '直上');
-        while (b.firstChild) b.removeChild(b.firstChild);
-        b.appendChild(span);
-        b.classList.add('uiShort');
-      } else if (b.dataset.ti === 'upgrade_locked') {
-        const span = document.createElement('span'); span.className = 'uiBtnMain';
-        span.textContent = '🔒 先選分支';
-        while (b.firstChild) b.removeChild(b.firstChild);
-        b.appendChild(span);
-        b.classList.add('uiShort');
-      } else if (b.dataset.ti === 'remove' || b.dataset.ti === 'remove_denied') {
-        const m = full.match(/退還\s*\$?(\d+)G/);
-        const span = document.createElement('span'); span.className = 'uiBtnMain';
-        span.textContent = b.dataset.ti === 'remove_denied' ? '🔒 不可拆' : ('🗑️ ' + (m ? '+🪙 ' + m[1] : '拆除'));
-        while (b.firstChild) b.removeChild(b.firstChild);
-        b.appendChild(span);
-        b.classList.add('uiShort');
-      }
-    });
-    // 底部：把目標優先搬到底部動作列
-    const foot = card.querySelector('.tiFoot');
-    if (tgt && foot && !foot.querySelector('.tiTargetSec')) {
-      foot.insertBefore(tgt, foot.firstChild);
-      foot.classList.add('uiFootRow');
     }
   }
 
-
-  // ---------- 20261228x 追加精簡：戰鬥左側地形／掉落膠囊、突發事件橫幅、互動提示、主城職業鈕、塔面板分頁 ----------
-  function compactSideHud() {
-    const sd = $('stageSideHud');
-    if (!sd) return;
-    sd.querySelectorAll('.mapPill').forEach((p) => {
-      const cur = p.textContent.trim().replace(/\s+/g, ' ');
-      if (p.dataset.uiShown === cur) return;
-      const raw = cur;
-      let out = raw;
-      if (p.classList.contains('randTerrainPill')) {
-        out = (raw.match(/[^\s·]+×\d+/g) || []).join('  ');
-      } else if (p.classList.contains('dropPill')) {
-        out = '🎯 掉落';
-      }
-      if (out && out !== raw) { p.textContent = out; p.setAttribute('data-ui-tip', raw); p.dataset.uiShown = out; }
-      else p.dataset.uiShown = raw;
-    });
-  }
-  function compactEventBanner() {
-    const el = $('randomEventBanner');
-    if (!el || el.classList.contains('hidden')) return;
-    const desc = el.querySelector('.rebDesc');
-    const title = el.querySelector('.rebTitle');
-    if (desc && title) {
-      const full = title.textContent.trim() + '：' + desc.textContent.trim();
-      if (el.getAttribute('data-ui-tip') !== full) el.setAttribute('data-ui-tip', full);
-      desc.classList.add('uiHideDesc');
-      el.classList.add('uiEventShort');
-    }
-  }
-  const PROMPT_SHORT = [
-    [/敲碎發光金礦石（剩餘\s*(\d+)\/(\d+)）/, (m) => '💎 [E] 金礦 ' + m[1] + '/' + m[2]],
-    [/開啟空投補給箱/, () => '📦 [E] 空投'],
-    [/種下難度種子/, () => '🌱 [E] 種子'],
-  ];
-  function compactPrompt() {
-    const el = $('cropPrompt');
-    if (!el || el.classList.contains('hidden')) return;
-    const cur = el.textContent.trim();
-    if (el.dataset.uiShown === cur) return;
-    for (const [re, fn] of PROMPT_SHORT) {
-      const m = cur.match(re);
-      if (m) { const out = fn(m); el.setAttribute('data-ui-tip', cur); el.textContent = out; el.dataset.uiShown = out; return; }
-    }
-    el.dataset.uiShown = cur;
-  }
-  function compactHubClass() {
-    const hb = $('hubClassBtn');
+  function syncHotbar() {
+    const hb = $('hotbar');
     if (!hb) return;
-    const cur = hb.textContent.trim();
-    if (hb.dataset.uiShown === cur) return;
-    const m = cur.match(/^🎭\s*職業：\s*(.+)$/);
-    if (m) { hb.setAttribute('data-ui-tip', '目前職業：' + m[1] + '（點擊更換）'); hb.textContent = '🎭 ' + m[1]; hb.dataset.uiShown = hb.textContent.trim(); }
-    else hb.dataset.uiShown = cur;
+    hb.querySelectorAll('.slot[title]').forEach((s) => promoteTitleToTip(s));
+
+    const bladeIco = $('slotBladeIco');
+    if (bladeIco && !bladeIco.querySelector('img')) bladeIco.innerHTML = ico('hammer', 'px-ico px-ico-lg');
+
+    const clsUpIco = document.querySelector('#slotClassUp .slotIco');
+    if (clsUpIco && !clsUpIco.querySelector('img')) clsUpIco.innerHTML = ico('skill_up', 'px-ico px-ico-lg');
+
+    const buildIco = document.querySelector('#slotBuild .slotIco');
+    if (buildIco && !buildIco.querySelector('img')) buildIco.innerHTML = ico('build', 'px-ico px-ico-lg');
+
+    const invIco = document.querySelector('#slotInv .slotIco');
+    if (invIco && !invIco.querySelector('img')) invIco.innerHTML = ico('backpack', 'px-ico px-ico-lg');
+    const slotInv = $('slotInv');
+    if (slotInv && !slotInv.querySelector('.slotStat')) {
+      const st = document.createElement('span');
+      st.className = 'slotStat';
+      st.innerHTML = '<b>背包</b>';
+      slotInv.appendChild(st);
+    }
+
+    const gunLv = $('slotGunLv');
+    if (gunLv && gunLv.textContent) {
+      const clean = stripEm(gunLv.textContent).replace(/\s*Lv\.?\d+.*$/i, '').trim();
+      if (clean && gunLv.textContent !== clean) gunLv.textContent = clean;
+    }
+
+    const spdTxt = ($('speedText')?.textContent || '1x').trim();
+    const spdIco = $('slotSpeedIco');
+    if (spdIco && (spdTxt !== lastSpeedText || !spdIco.querySelector('img'))) {
+      lastSpeedText = spdTxt;
+      const isFast = /2|3|4/.test(spdTxt);
+      spdIco.innerHTML = ico(isFast ? 'speed_2x' : 'speed_1x', 'px-ico px-ico-lg');
+    }
   }
-  function compactInspectorTabs() {
-    const root = $('towerInspector');
-    if (!root || root.classList.contains('hidden')) return;
-    root.querySelectorAll('.tiTab').forEach((b) => {
-      const cur = b.textContent.trim().replace(/\s+/g, ' ');
-      if (b.dataset.uiShown === cur) return;
-      let out = cur;
-      if (/戰鬥設定/.test(cur)) out = '⚔️ 戰鬥';
-      else if (/裝備共鳴/.test(cur)) out = cur.replace('裝備共鳴', '裝備');
-      if (out !== cur) { b.setAttribute('data-ui-tip', cur); b.textContent = out; }
-      b.dataset.uiShown = b.textContent.trim().replace(/\s+/g, ' ');
-    });
-    root.querySelectorAll('.tiComboToggle').forEach((ct) => {
-      const lab = [...ct.childNodes].find((n) => n.nodeType === 3 && /相關防禦塔組合效果/.test(n.textContent));
-      if (lab) lab.textContent = lab.textContent.replace(/🔗?\s*相關防禦塔組合效果/, '🔗 組合');
-      ct.querySelectorAll('span').forEach((sp) => { if (/相關防禦塔組合效果/.test(sp.textContent)) sp.textContent = sp.textContent.replace(/🔗?\s*相關防禦塔組合效果/, '🔗 組合'); });
-    });
-    root.querySelectorAll('.tiMultiUpBtn, button').forEach((b) => {
-      const sp = b.querySelector('.uiBtnMain');
-      if (sp && /分支覺醒/.test(sp.textContent)) sp.textContent = '⭐ 分支';
+
+  function syncBuildBar() {
+    const bb = $('buildBar');
+    if (!bb || bb.classList.contains('hidden')) return;
+    bb.querySelectorAll('.bslot').forEach((btn) => {
+      promoteTitleToTip(btn);
+      const bKey = btn.dataset.build;
+      const slotIco = btn.querySelector('.slotIco');
+      if (!slotIco || !bKey) return;
+      if (['mg','ice','cannon','barracks','spikes','sniper','aura','tesla','sky_cannon','flamethrower','charm','miner','summoner'].includes(bKey)) {
+        const want = '/ui/towers/' + bKey + '.png';
+        const curImg = slotIco.querySelector('img.pxTowerThumb');
+        if (!curImg || curImg.getAttribute('src') !== want) {
+          slotIco.innerHTML = '<img class="pxTowerThumb" src="' + want + '" alt="" />';
+        }
+      } else if (bKey === 'tile' || bKey === 'floor') {
+        if (!slotIco.querySelector('img')) slotIco.innerHTML = ico('tile', 'px-ico');
+      } else if (bKey === 'removeTower' || bKey === 'remove') {
+        if (!slotIco.querySelector('img')) slotIco.innerHTML = ico('btn_remove', 'px-ico');
+      }
     });
   }
 
-  let queued = false;
-  function run() {
-    queued = false;
-    try {
-      phaseFlags();
-      compactWave();
-      compactClass();
-      compactRight();
-      moveTowerPill();
-      hideZeroCurrencies();
-      compactHotbar();
-      compactInspector();
-      compactSideHud();
-      compactEventBanner();
-      compactPrompt();
-      compactHubClass();
-      compactInspectorTabs();
-    } catch (e) { console.warn('ui-proto', e); }
+  function syncStageSideHud() {
+    const sd = $('stageSideHud');
+    if (!sd || sd.classList.contains('hidden')) return;
+    sd.querySelectorAll('.mapPill').forEach((p) => {
+      const raw = p.textContent || '';
+      if (p.dataset.pxRaw === raw && p.querySelector('img.px-ico')) return;
+      promoteTitleToTip(p, stripEm(raw));
+
+      if (p.id === 'stageDropPill' || p.classList.contains('dropPill')) {
+        const txt = stripEm(raw).replace(/^主打掉落[:：]?\s*/, '');
+        const shortTxt = txt.length > 10 ? ('掉落：' + txt.split('/').length + '塔專屬') : txt;
+        p.innerHTML = ico('drop_target', 'px-ico px-ico-sm') + '<span>' + shortTxt + '</span>';
+        p.dataset.pxRaw = p.textContent || '';
+        return;
+      }
+      if (p.id === 'randomTerrainHud' || p.classList.contains('randTerrainPill')) {
+        const pairs = [
+          { re: /超頻\s*[×x]?\s*(\d+)/, ico: 'stat_spd', tip: '超頻格' },
+          { re: /高地\s*[×x]?\s*(\d+)/, ico: 'buff_highland', tip: '高地格' },
+          { re: /沼澤\s*[×x]?\s*(\d+)/, ico: 'buff_curse', tip: '沼澤格' },
+          { re: /金礦\s*[×x]?\s*(\d+)/, ico: 'buff_ore', tip: '金礦格' },
+        ];
+        const chips = [];
+        for (const pr of pairs) {
+          const m = raw.match(pr.re);
+          if (m && Number(m[1]) > 0) {
+            chips.push('<span class="pxBuffChip" data-ui-tip="' + pr.tip + ' ×' + m[1] + '">' + ico(pr.ico, 'px-ico px-ico-sm') + '<span class="pxMulBadge">×' + m[1] + '</span></span>');
+          }
+        }
+        if (chips.length) {
+          p.innerHTML = chips.join('');
+          p.dataset.pxRaw = p.textContent || '';
+          return;
+        }
+      }
+      const clean = stripEm(raw);
+      let icName = 'stat_star';
+      if (p.classList.contains('weatherPill')) icName = 'buff_weather';
+      else if (p.classList.contains('stormPill')) icName = 'stat_spd';
+      else if (p.classList.contains('lanternPill')) icName = 'buff_lantern';
+      else if (p.classList.contains('buffPill')) icName = 'drop_target';
+      p.innerHTML = ico(icName, 'px-ico px-ico-sm') + '<span>' + clean + '</span>';
+      p.dataset.pxRaw = p.textContent || '';
+    });
   }
-  function schedule() { if (!queued) { queued = true; requestAnimationFrame(run); } }
-  const mo = new MutationObserver(schedule);
-  mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
-  schedule();
-  setInterval(schedule, 500);
+
+  function syncCodexBtn() {
+    const cb = $('codexBtn');
+    if (!cb || cb.dataset.pxDone === '1') return;
+    cb.dataset.pxDone = '1';
+    promoteTitleToTip(cb, '開啟怪物 / 防禦塔圖鑑 (K)');
+    cb.innerHTML = ico('codex', 'px-ico px-ico-sm') + '<span>圖鑑</span><kbd>K</kbd>';
+  }
+
+  setInterval(syncHud, 200);
+  // Instant MutationObserver for #crystalText & #stageSideHud so game.js ticks never flash Emoji
+  const obs = new MutationObserver(() => { syncHud(); });
+  function attachObs() {
+    const ct = $('crystalText');
+    if (ct && !ct.dataset.pxObs) { ct.dataset.pxObs = '1'; obs.observe(ct, { childList: true, characterData: true, subtree: true }); }
+    const sd = $('stageSideHud');
+    if (sd && !sd.dataset.pxObs) { sd.dataset.pxObs = '1'; obs.observe(sd, { childList: true, subtree: true }); }
+  }
+  setInterval(attachObs, 500);
+  attachObs();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncHud);
+  else syncHud();
 })();

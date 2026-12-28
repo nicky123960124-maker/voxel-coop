@@ -48,7 +48,7 @@ import {
   BOSS_COSMETICS, BOSS_COSMETIC_KEYS, normalizeBossCosmetics,
   PLANT_CORE_DEFS, PLANT_CORE_MAX_BAG, PLANT_CORE_RARITIES,
   normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, evaluatePlantCoreBonuses,
-  plantCoreAceMechanicMult, starUpPlantCore,
+  plantCoreEffectivePower, plantCoreAceMechanicMult, starUpPlantCore,
   identifyMagicCore, upgradePlantCore, rerollPlantCore, inheritPlantCore,
 } from './shared/plant-cores.js';
 import {
@@ -1106,10 +1106,24 @@ function publicTower(t) {
     mineTarget: t.type === 'miner' && t.mineTarget ? { id: t.mineTarget.id, x: r2(t.mineTarget.x), z: r2(t.mineTarget.z) } : undefined,
     mineBoosted: t.type === 'miner' ? !!t.mineBoosted : undefined,
     isAce: !!t.aceCore || undefined,
+    aceCoreId: t.aceCore ? t.aceCore.id : undefined,
     aceCoreName: t.aceCore ? t.aceCore.name : undefined,
     aceCoreRarity: t.aceCore ? t.aceCore.rarity : undefined,
     aceCoreLevel: t.aceCore ? t.aceCore.level : undefined,
     aceCoreStars: t.aceCore ? Math.max(1, Math.round(Number(t.aceCore.stars) || 1)) : undefined,
+    aceCore: t.aceCore ? {
+      id: t.aceCore.id,
+      towerType: t.aceCore.towerType,
+      name: t.aceCore.name,
+      rarity: t.aceCore.rarity || 'rare',
+      level: t.aceCore.level || 1,
+      stars: Math.max(1, Math.round(Number(t.aceCore.stars) || 1)),
+      basePower: t.aceCore.basePower || 1,
+      mult: plantCoreEffectivePower(t.aceCore),
+      traits: Array.isArray(t.aceCore.traits) ? t.aceCore.traits : [],
+      substats: Array.isArray(t.aceCore.traits) ? t.aceCore.traits : [],
+      mechanicKey: PLANT_CORE_DEFS[t.aceCore.towerType]?.mechanicKey || '',
+    } : undefined,
     cosmetic: t.cosmetic || undefined,
   };
 }
@@ -8487,6 +8501,47 @@ function handleSetAceTower(me, msg) {
   send(me.ws, { type: 'set_ace_tower_ok', towerId: t.id, aceCoreName: eqCore.name });
 }
 
+function handleTowerSocketCore(me, msg) {
+  if (game.phase !== 'combat') return send(me.ws, { type: 'plant_core_error', reason: '戰鬥關卡中才能在防禦塔上裝配植核' });
+  const tid = Number(msg.towerId);
+  const t = towerById.get(tid);
+  if (!t || t.ownerId !== me.id) return send(me.ws, { type: 'plant_core_error', reason: '只能操作自己建造的防禦塔' });
+  const rawCoreId = msg.coreId === null || msg.coreId === undefined ? '' : String(msg.coreId).trim();
+  if (!rawCoreId) {
+    t.aceCore = null;
+    recomputeAuras();
+    if (t.type === 'barracks') syncBarracksSoldiers(t);
+    broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+    send(me.ws, { type: 'tower_socket_core_ok', towerId: t.id, prevTowerId: null, core: null });
+    return;
+  }
+  const bag = Array.isArray(me.plantCores) ? me.plantCores : [];
+  const core = bag.find((c) => c && c.id === rawCoreId);
+  if (!core) return send(me.ws, { type: 'plant_core_error', reason: '背包中找不到指定的植核' });
+  if (core.towerType !== t.type) {
+    return send(me.ws, { type: 'plant_core_error', reason: `「${core.name}」僅能裝配在${TOWER_DEFS[core.towerType]?.name || core.towerType}上` });
+  }
+  let prevTowerId = null;
+  for (const oldT of towers) {
+    if (oldT.id !== t.id && oldT.ownerId === me.id && oldT.aceCore && oldT.aceCore.id === core.id) {
+      oldT.aceCore = null;
+      prevTowerId = oldT.id;
+      if (oldT.type === 'barracks') syncBarracksSoldiers(oldT);
+    }
+  }
+  t.aceCore = {
+    ...core,
+    stars: Math.max(1, Math.round(Number(core.stars) || 1)),
+    mult: plantCoreEffectivePower(core),
+    substats: Array.isArray(core.traits) ? core.traits : [],
+    mechanicKey: PLANT_CORE_DEFS[core.towerType]?.mechanicKey || '',
+  };
+  recomputeAuras();
+  if (t.type === 'barracks') syncBarracksSoldiers(t);
+  broadcast({ type: 'towers_sync', towers: towers.map(publicTower) });
+  send(me.ws, { type: 'tower_socket_core_ok', towerId: t.id, prevTowerId, core: publicTower(t).aceCore });
+}
+
 function handleLegacyDirectTradeReject(me) {
   send(me.ws, {
     type: 'trade_error',
@@ -9958,7 +10013,7 @@ const server = http.createServer(async (req, res) => {
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
   // 20261228y /fonts/* 與 /ui/(frames|icons|towers)/*.png 像素 UI 靜態資源
   const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
-  const uim = /^\/ui\/(frames|icons|towers)\/([a-z0-9_-]+\.png)$/.exec(url);
+  const uim = /^\/ui\/(frames|icons|towers|cores)\/([a-z0-9_-]+\.png)$/.exec(url);
   const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
   const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], 'image/png'] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
@@ -10795,6 +10850,7 @@ wss.on('connection', (ws, req) => {
   if (msg.type === 'plant_core_star_up') { handlePlantCoreStarUp(me, msg); return; }
           if (msg.type === 'boss_cosmetic_equip') { handleBossCosmeticEquip(me, msg); return; }
           if (msg.type === 'set_ace_tower') { handleSetAceTower(me, msg); return; }
+    if (msg.type === 'tower_socket_core') { handleTowerSocketCore(me, msg); return; }
     if (msg.type === 'fuse_tower_gear') {
       const fu = fuseTowerGear(me, msg);
       if (!fu.ok) return send(me.ws, { type: 'meta_rejected', reason: fu.error });

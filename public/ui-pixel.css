@@ -1300,3 +1300,269 @@ body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
   font-family: var(--px-font-zh) !important;
   image-rendering: pixelated;
 }
+
+
+/* =====================================================================
+   20261228z 植核專屬像素小插圖 + 防禦塔面板「植核插槽條」
+   ===================================================================== */
+.corePxWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--csz, 36px);
+  height: var(--csz, 36px);
+  flex: 0 0 auto;
+  background: #101727;
+  border: 2px solid var(--rc, #60a5fa);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 6px color-mix(in srgb, var(--rc, #60a5fa) 32%, transparent);
+  padding: 2px;
+  box-sizing: border-box;
+}
+.corePxWrap.rar-rare { --rc: #60a5fa; }
+.corePxWrap.rar-epic { --rc: #c084fc; }
+.corePxWrap.rar-legendary { --rc: #facc15; }
+.corePxWrap.rar-mythic { --rc: #fb7185; }
+.corePxIcon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  display: block;
+}
+.corePxSilhouette {
+  filter: grayscale(1) brightness(0.68);
+  opacity: 0.45;
+}
+
+/* 鐵匠鋪・植核工坊卡片與詳情標題圖示排列 */
+.pcBagBodyRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.pcBagInfoCol {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pcDetHeadLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.pcResHeadRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* #towerInspector 植核插槽條（位於 6 格屬性正下方） */
+#towerInspector .pxTiCoreSlot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-style: solid;
+  border-width: 6px;
+  border-image-source: var(--px-frame-slot);
+  border-image-slice: 6 fill;
+  background: transparent;
+}
+#towerInspector .pxTiCoreSlot.filled {
+  border-image-source: var(--px-frame-slot-active);
+}
+#towerInspector .pxTiCoreBox {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d1322;
+  border: 2px solid var(--rc, #3b4b6b);
+  padding: 2px;
+  box-sizing: border-box;
+}
+#towerInspector .pxTiCoreBox.empty {
+  border-color: #354666;
+  border-style: dashed;
+}
+#towerInspector .pxTiCoreBox.rar-rare { --rc: #60a5fa; }
+#towerInspector .pxTiCoreBox.rar-epic { --rc: #c084fc; }
+#towerInspector .pxTiCoreBox.rar-legendary { --rc: #facc15; }
+#towerInspector .pxTiCoreBox.rar-mythic { --rc: #fb7185; }
+#towerInspector .pxTiCoreStar {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  padding: 0 3px;
+  background: #0b101c;
+  border: 1px solid #c89b3c;
+  color: #fde047;
+  font-family: var(--px-font-num);
+  font-size: 9px;
+  line-height: 1.25;
+}
+#towerInspector .pxTiCoreInfo {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#towerInspector .pxTiCoreRow1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#towerInspector .pxTiCoreRar {
+  font-weight: 700;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+#towerInspector .pxTiCoreName {
+  color: #eef4ff;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#towerInspector .pxTiCoreEmptyTitle {
+  color: #9cb0d4;
+  font-weight: 700;
+}
+#towerInspector .pxTiCoreRow2 {
+  font-size: 11px;
+  color: #9cb0d4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#towerInspector .pxTiCoreBtns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+#towerInspector .pxTiCoreBtn {
+  height: 30px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  white-space: nowrap !important;
+}
+
+/* 展開式植核選擇清單 */
+#towerInspector .pxTiCorePicker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  background: rgba(11, 16, 28, 0.94);
+  border: 2px solid #c89b3c;
+}
+#towerInspector .pxTiCorePickerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #ffe57a;
+}
+#towerInspector .pxTiCorePickClose {
+  height: 24px !important;
+  padding: 0 7px !important;
+  font-size: 11px !important;
+}
+#towerInspector .pxTiCorePickerList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 156px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+#towerInspector .pxTiCorePickItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 7px;
+  background: #162035;
+  border: 2px solid #354666;
+  color: #eef4ff;
+  cursor: pointer;
+  font-family: var(--px-font-zh);
+}
+#towerInspector .pxTiCorePickItem:hover:not(:disabled) {
+  background: #1e2c48;
+  border-color: #c89b3c;
+}
+#towerInspector .pxTiCorePickItem.current,
+#towerInspector .pxTiCorePickItem:disabled {
+  opacity: 0.7;
+  border-color: #5ef27c;
+  cursor: default;
+}
+#towerInspector .pxTiCorePickIcon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d1322;
+  border: 2px solid var(--rc, #60a5fa);
+  padding: 2px;
+  box-sizing: border-box;
+}
+#towerInspector .pxTiCorePickIcon.rar-rare { --rc: #60a5fa; }
+#towerInspector .pxTiCorePickIcon.rar-epic { --rc: #c084fc; }
+#towerInspector .pxTiCorePickIcon.rar-legendary { --rc: #facc15; }
+#towerInspector .pxTiCorePickIcon.rar-mythic { --rc: #fb7185; }
+#towerInspector .pxTiCorePickMeta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#towerInspector .pxTiCorePickHead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+#towerInspector .pxTiCorePickStar {
+  color: #fde047;
+  font-family: var(--px-font-num);
+  font-size: 10px;
+}
+#towerInspector .pxTiCorePickBadge {
+  font-size: 10px;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+}
+#towerInspector .pxTiCorePickBadge.cur { color: #5ef27c; background: rgba(94, 242, 124, 0.12); }
+#towerInspector .pxTiCorePickBadge.move { color: #facc15; background: rgba(250, 204, 21, 0.14); }
+#towerInspector .pxTiCorePickDesc {
+  font-size: 11px;
+  color: #9cb0d4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#towerInspector .pxTiCorePickEmpty {
+  font-size: 11px;
+  color: #9cb0d4;
+  text-align: center;
+  padding: 8px 4px;
+}

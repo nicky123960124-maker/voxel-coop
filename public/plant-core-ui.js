@@ -14,6 +14,13 @@ function esc(str) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+function corePxImgHtml(towerType, rarity, size = 36) {
+  const rDef = PLANT_CORE_RARITIES[rarity] || PLANT_CORE_RARITIES.rare;
+  const rk = rDef.key || 'rare';
+  const tk = PLANT_CORE_DEFS[towerType] ? towerType : 'mg';
+  return `<span class="corePxWrap rar-${esc(rk)}" style="--rc:${rDef.color};--csz:${size}px"><img class="corePxIcon" src="/ui/cores/${esc(tk)}.png" alt="" /></span>`;
+}
+
 function starIcons(stars) {
   const s = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(stars) || 1)));
   return '★'.repeat(s) + '☆'.repeat(PLANT_CORE_MAX_STARS - s);
@@ -122,7 +129,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
           return `
             <div class="pcResItem" style="--rc:${rDef.color}">
               <div class="pcResBadge" style="background:${rDef.color}22;color:${rDef.color}">${r.pityTriggered ? '✨ 保底 ' : ''}${esc(rDef.name)}植核</div>
-              <div class="pcResName">🌱 ${esc(c.name)} <small>★${c.stars || 1}</small></div>
+              <div class="pcResHeadRow">${corePxImgHtml(c.towerType, c.rarity, 36)}<div class="pcResName">${esc(c.name)} <small>★${c.stars || 1}</small></div></div>
               <div class="pcResSub">${esc(tName)} · 基礎倍率 ×${c.basePower}</div>
               <div class="pcResTraits">${(c.traits || []).map((t) => `<span>• ${esc(t.desc)}</span>`).join('')}</div>
               <button type="button" class="pcBtnPri pcQuickSocketBtn" data-pc-jump-socket="${esc(c.id)}" data-pc-jump-tower="${esc(c.towerType)}">🌱 立刻嵌入該塔星盤</button>
@@ -236,8 +243,13 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
             <span class="pcBagRar" style="color:${rDef.color}">${esc(rDef.name)}</span>
             <span class="pcBagStars">${starIcons(c.stars || 1)}</span>
           </div>
-          <div class="pcBagName">🌱 ${esc(c.name)}</div>
-          <div class="pcBagSub">${esc(tName)} · 倍率 ×${plantCoreEffectivePower(c)}</div>
+          <div class="pcBagBodyRow">
+            ${corePxImgHtml(c.towerType, c.rarity, 36)}
+            <div class="pcBagInfoCol">
+              <div class="pcBagName">${esc(c.name)}</div>
+              <div class="pcBagSub">${esc(tName)} · 倍率 ×${plantCoreEffectivePower(c)}</div>
+            </div>
+          </div>
           <div class="pcBagTags">
             ${isAce ? '<span class="pcEqTag">👑 出戰王牌</span>' : ''}
             ${isSock ? '<span class="pcSockTag">🌿 已嵌星盤</span>' : ''}
@@ -293,9 +305,12 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
         <div class="pcBagGrid">${listHtml}</div>
         <div class="pcDetailPanel" style="--rc:${rDef.color}">
           <div class="pcDetHead">
-            <div>
-              <div class="pcDetName">🌱 ${esc(sel.name)} <span class="pcDetStars">${starIcons(selStars)}</span></div>
-              <div class="pcDetSub">${esc(tName)} · <span style="color:${rDef.color}">${esc(rDef.name)}</span> · 綜合倍率 <b>×${plantCoreEffectivePower(sel)}</b></div>
+            <div class="pcDetHeadLeft">
+              ${corePxImgHtml(sel.towerType, sel.rarity, 48)}
+              <div>
+                <div class="pcDetName">${esc(sel.name)} <span class="pcDetStars">${starIcons(selStars)}</span></div>
+                <div class="pcDetSub">${esc(tName)} · <span style="color:${rDef.color}">${esc(rDef.name)}</span> · 綜合倍率 <b>×${plantCoreEffectivePower(sel)}</b></div>
+              </div>
             </div>
             <div class="pcDetBtns">
               <button type="button" class="pcBtnSec" data-pc-jump-socket="${esc(sel.id)}" data-pc-jump-tower="${esc(sel.towerType)}">${isSock ? '🌿 查看該塔星盤' : '🌱 嵌入該塔星盤'}</button>
@@ -304,8 +319,8 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
           </div>
 
           <div class="pcDetMech">
-            <div class="pcMechTitle">⚡ ${esc(tDef.mechanicTitle || '改寫機制')}${selStars >= 5 ? ' <span class="pcStar5Tag">★5 效果 +35%</span>' : ''}</div>
-            <div class="pcMechDesc">${esc(tDef.mechanicDesc || '')}</div>
+            <div class="pcMechTitle">⚡ ${esc(tDef.mechanicTitle || '改寫機制')}${selStars >= 5 ? ' <span class="pcStar5Tag">★5 王牌機制倍率 +35%</span>' : ''}</div>
+            <div class="pcMechDesc">${esc(tDef.summary || tDef.mechanicDesc || '裝配於對應防禦塔後啟動此植核的專屬戰鬥改寫機制。')}</div>
           </div>
 
           <div class="pcStarBox">

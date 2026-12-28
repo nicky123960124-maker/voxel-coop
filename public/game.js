@@ -35,7 +35,7 @@ import { buildAceEmblem3D, buildBossCosmetic3D } from '/tower-cosmetics-3d.js';
 import { createPlantCoreUI } from '/plant-core-ui.js';
 import {
   CORE_MATERIALS, MAGIC_CORES, BOSS_COSMETICS, BOSS_COSMETIC_KEYS,
-  PLANT_CORE_RARITIES, TOWER_SHORT_NAMES, normalizeTowerPlantCores,
+  PLANT_CORE_DEFS, PLANT_CORE_RARITIES, TOWER_SHORT_NAMES, normalizeTowerPlantCores, plantCoreEffectivePower,
 } from '/shared/plant-cores.js';
 import { CLASS_WEAPON_SKINS, CLASS_WEAPON_SKIN_MAP, defaultWeaponSkinId, weaponSkinDef, milestoneMet, CLASS_META_TECH_TREES, classMetaTechNodes, classMetaTechSpent, checkClassMetaTechUpgrade, computeClassMetaBonus, normalizeClassProgress, classMetaEntryInfo, CLASS_META_MAX_LEVEL } from '/shared/class-meta.js';
 import audio from '/audio.js';
@@ -3098,6 +3098,108 @@ function countMinerBeams() {
 }
 const minerLockAllowed = () => hub.phase === 'combat' && !gs.over;
 
+const CORE_RARITY_HEX = { rare: 0x60a5fa, epic: 0xc084fc, legendary: 0xfacc15, mythic: 0xfb7185 };
+const activeCoreSocketBursts = [];
+
+function buildTowerCore3D(towerType, rarity, stars) {
+  const hex = CORE_RARITY_HEX[rarity] || CORE_RARITY_HEX.rare;
+  const g = new THREE.Group();
+  g.name = 'tower_core_fx_3d';
+  const topY = towerType === 'spikes' ? 0.55 : towerType === 'aura' ? 2.05 : 2.35;
+  const baseY = topY + 0.45;
+
+  // 塔頂懸浮核心晶體（0.18 格柔和微發光八面體方塊晶體）
+  const crystal = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.14, 0),
+    new THREE.MeshLambertMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.45 })
+  );
+  crystal.position.set(0, baseY, 0);
+  crystal.scale.set(0.95, 1.25, 0.95);
+  g.add(crystal);
+
+  // ★5 滿星附加一圈極細柔和金環
+  if (stars >= 5) {
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.022, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.48, depthWrite: false })
+    );
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, baseY, 0);
+    g.add(halo);
+    g.userData.halo = halo;
+  }
+
+  // 底座稀有度像素細框（低透明度 0.32，不刺眼）
+  const frameMat = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.32, depthWrite: false });
+  const half = 0.72, barLen = 1.52, barThick = 0.075, barH = 0.04;
+  const barXGeo = new THREE.BoxGeometry(barLen, barH, barThick);
+  const barZGeo = new THREE.BoxGeometry(barThick, barH, barLen);
+  const bN = new THREE.Mesh(barXGeo, frameMat); bN.position.set(0, 0.05, -half);
+  const bS = new THREE.Mesh(barXGeo, frameMat); bS.position.set(0, 0.05,  half);
+  const bW = new THREE.Mesh(barZGeo, frameMat); bW.position.set(-half, 0.05, 0);
+  const bE = new THREE.Mesh(barZGeo, frameMat); bE.position.set( half, 0.05, 0);
+  g.add(bN, bS, bW, bE);
+
+  g.userData.crystal = crystal;
+  g.userData.baseY = baseY;
+  return g;
+}
+
+function disposeTowerCore3D(tv) {
+  if (!tv || !tv.coreFx) return;
+  if (tv.coreFx.parent) tv.coreFx.parent.remove(tv.coreFx);
+  disposeObject3D(tv.coreFx);
+  tv.coreFx = null;
+}
+
+function spawnCoreSocketBurst(towerId, rarity) {
+  const tv = towerViews.get(Number(towerId));
+  if (!tv || !tv.group) return;
+  const hex = CORE_RARITY_HEX[rarity] || CORE_RARITY_HEX.rare;
+  const topY = tv.type === 'spikes' ? 0.55 : tv.type === 'aura' ? 2.05 : 2.35;
+  const targetY = tv.group.position.y + topY + 0.45;
+  const cx = tv.group.position.x, cz = tv.group.position.z;
+  const geo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+  const mat = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.9, depthWrite: false });
+  const grp = new THREE.Group();
+  const dots = [];
+  for (let i = 0; i < 10; i++) {
+    const ang = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+    const rad = 0.78 + Math.random() * 0.25;
+    const sy = targetY - 0.55 + Math.random() * 0.9;
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(cx + Math.cos(ang) * rad, sy, cz + Math.sin(ang) * rad);
+    grp.add(m);
+    dots.push({ mesh: m, sx: m.position.x, sy, sz: m.position.z });
+  }
+  scene.add(grp);
+  activeCoreSocketBursts.push({ grp, geo, mat, dots, tx: cx, ty: targetY, tz: cz, age: 0, dur: 0.35 });
+}
+
+function updateCoreSocketBursts(dt) {
+  for (let i = activeCoreSocketBursts.length - 1; i >= 0; i--) {
+    const b = activeCoreSocketBursts[i];
+    b.age += dt;
+    const t = Math.min(1, b.age / b.dur);
+    const ease = 1 - Math.pow(1 - t, 3);
+    for (const d of b.dots) {
+      d.mesh.position.set(
+        d.sx + (b.tx - d.sx) * ease,
+        d.sy + (b.ty - d.sy) * ease,
+        d.sz + (b.tz - d.sz) * ease
+      );
+      d.mesh.scale.setScalar(Math.max(0.2, 1 - t * 0.75));
+    }
+    b.mat.opacity = Math.max(0, (1 - t) * 0.9);
+    if (t >= 1) {
+      scene.remove(b.grp);
+      b.geo.dispose();
+      b.mat.dispose();
+      activeCoreSocketBursts.splice(i, 1);
+    }
+  }
+}
+
 function syncTowers(list) {
   if (!list) return;
   const seen = new Set();
@@ -3140,25 +3242,25 @@ function syncTowers(list) {
     }
     if (tv.ocRing) tv.ocRing.visible = tv.overclock;
     tv.isAce = !!t.isAce;
-    tv.aceCoreName = t.aceCoreName || '';
-    tv.aceCoreRarity = t.aceCoreRarity || 'epic';
-    const nextAceStars = Math.max(1, Math.round(Number(t.aceCoreStars) || 1));
-    if (tv.isAce && (!tv.aceEmblem || tv.aceCoreStars !== nextAceStars)) {
-      if (tv.aceEmblem) tv.group.remove(tv.aceEmblem);
-      tv.aceCoreStars = nextAceStars;
-      tv.aceEmblem = buildAceEmblem3D(tv.aceCoreRarity);
-      if (nextAceStars >= 5) {
-        const softHalo = new THREE.Mesh(VFX_GEO.torus, sharedGlow(0xfde68a, 0.42));
-        softHalo.rotation.x = Math.PI / 2;
-        softHalo.scale.setScalar(0.62);
-        softHalo.position.y = 0.05;
-        tv.aceEmblem.add(softHalo);
-      }
-      tv.group.add(tv.aceEmblem);
-    } else if (!tv.isAce && tv.aceEmblem) {
+    tv.aceCore = t.aceCore || null;
+    tv.aceCoreId = t.aceCoreId || (t.aceCore ? t.aceCore.id : '');
+    tv.aceCoreName = t.aceCoreName || (t.aceCore ? t.aceCore.name : '');
+    tv.aceCoreRarity = t.aceCoreRarity || (t.aceCore ? t.aceCore.rarity : 'rare');
+    const nextAceStars = t.isAce ? Math.max(1, Math.round(Number(t.aceCoreStars || (t.aceCore && t.aceCore.stars)) || 1)) : 0;
+    const nextCoreFxKey = tv.isAce ? (tv.aceCoreId + '|' + tv.aceCoreRarity + '|' + nextAceStars) : '';
+    if (tv.aceEmblem) {
       tv.group.remove(tv.aceEmblem);
+      disposeObject3D(tv.aceEmblem);
       tv.aceEmblem = null;
-      tv.aceCoreStars = 0;
+    }
+    if (tv.coreFxKey !== nextCoreFxKey) {
+      disposeTowerCore3D(tv);
+      tv.coreFxKey = nextCoreFxKey;
+      tv.aceCoreStars = nextAceStars;
+      if (tv.isAce) {
+        tv.coreFx = buildTowerCore3D(tv.type, tv.aceCoreRarity, nextAceStars);
+        tv.group.add(tv.coreFx);
+      }
     }
     const nextCos = t.cosmetic || '';
     if (tv.cosmeticKey !== nextCos) {
@@ -3175,7 +3277,7 @@ function syncTowers(list) {
     }
     applyTowerLook(tv, t);
   }
-  for (const [id, tv] of towerViews) if (!seen.has(id)) { disposeMinerBeam(tv); scene.remove(tv.group); disposeSprite(tv.badge); disposeSprite(tv.statusBadge); disposeSprite(tv.prioBadge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
+  for (const [id, tv] of towerViews) if (!seen.has(id)) { disposeMinerBeam(tv); disposeTowerCore3D(tv); scene.remove(tv.group); disposeSprite(tv.badge); disposeSprite(tv.statusBadge); disposeSprite(tv.prioBadge); disposeObject3D(tv.group); towerViews.delete(id); if (inspectTowerId === id) closeTowerInspector(); }
   _pathDirty = true;
   rebuildBlockCells();
   $('towerCountText').textContent = towerViews.size;
@@ -7408,6 +7510,19 @@ function handle(m) {
       if (inspectTowerId) renderTowerInspector();
       break;
     }
+    case 'tower_socket_core_ok': {
+      tiCorePickerOpen = false;
+      if (m.core) {
+        audio.playSfx('levelUp');
+        spawnCoreSocketBurst(m.towerId, m.core.rarity || 'rare');
+        showToast(m.prevTowerId ? ('已將「' + (m.core.name || '植核') + '」轉移至此防禦塔') : ('已裝配植核：' + (m.core.name || '植核')), 2.4);
+      } else {
+        audio.playSfx('uiClick');
+        showToast('已卸下此防禦塔的植核', 2.0);
+      }
+      if (inspectTowerId) renderTowerInspector();
+      break;
+    }
     case 'plant_core_error': {
       audio.playSfx('uiError');
       showToast('⚠️ ' + (m.reason || '操作失敗'), 3.0);
@@ -10549,6 +10664,14 @@ function tick() {
   updateEngineerBuffCircles(dt);
   updateJuiceCoins(dt);
   hotSigTick();
+  for (const tv of towerViews.values()) if (tv.coreFx && tv.coreFx.userData && tv.coreFx.userData.crystal) {
+    const ud = tv.coreFx.userData;
+    ud.crystal.rotation.y += dt * 0.8;
+    const fy = ud.baseY + Math.sin(elapsed * 2.2 + (tv.id || 0)) * 0.06;
+    ud.crystal.position.y = fy;
+    if (ud.halo) { ud.halo.position.y = fy; ud.halo.rotation.z -= dt * 0.7; }
+  }
+  if (activeCoreSocketBursts.length) updateCoreSocketBursts(dt);
   for (const tv of towerViews.values()) if (tv.ocRing && tv.ocRing.visible) {
     const ud = tv.ocRing.userData;
     if (ud && ud.outer) {
@@ -11148,10 +11271,13 @@ function updateTowerPrompt() {
   promptEl.classList.remove('hidden');
 }
 
+let tiCorePickerOpen = false;
+
 function openTowerInspector(tv) {
   if (!tv || !inspectorEl) return;
   inspectTowerId = tv.id;
   pendingBranchPick = null;
+  tiCorePickerOpen = false;
   clearHeldButtons();
   keysClear();
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
@@ -11164,6 +11290,7 @@ function closeTowerInspector() {
   if (!inspectTowerId) return;
   inspectTowerId = null;
   pendingBranchPick = null;
+  tiCorePickerOpen = false;
   if (inspectorEl) inspectorEl.classList.add('hidden');
 }
 
@@ -11290,10 +11417,85 @@ function renderTowerInspector() {
       if (cleanEf) tagParts.push('<span class="pxTiTag">' + esc(cleanEf) + '</span>');
     }
   }
-  const eqPc = (meta.plantCores || []).find((c) => c.id === meta.equippedPlantCoreId);
-  const aceBtnHtml = (!tv.isAce && isMine && eqPc && eqPc.towerType === tv.type)
-    ? '<button type="button" class="px-btn px-btn-gold" style="height:32px;font-size:12px" data-ti="set_ace" data-ui-tip="將此塔設為本場王牌塔，啟用植核特效"><img class="px-ico px-ico-sm" src="/ui/icons/plant_core.png" alt="" />設為王牌塔</button>'
-    : '';
+  // 20261228z 像素風「植核插槽條」：直接於屬性 6 格正下方提供裝配／轉移／卸下
+  const myTypeCores = (meta.plantCores || []).filter((c) => c && c.towerType === tv.type);
+  const fieldCoreTowerMap = new Map();
+  for (const [fid, ftv] of towerViews) {
+    if (ftv.ownerId === me.id && ftv.aceCoreId) fieldCoreTowerMap.set(ftv.aceCoreId, fid);
+  }
+  const coreDef = PLANT_CORE_DEFS[tv.type] || {};
+  const coreImgUrl = '/ui/cores/' + esc(PLANT_CORE_DEFS[tv.type] ? tv.type : 'mg') + '.png';
+  let coreSlotHtml = '';
+  if (tv.isAce && tv.aceCore) {
+    const sc = tv.aceCore;
+    const scRar = PLANT_CORE_RARITIES[sc.rarity] || PLANT_CORE_RARITIES.rare;
+    const scStars = Math.max(1, Math.round(Number(sc.stars || tv.aceCoreStars) || 1));
+    const scMech = coreDef.summary || '改寫此防禦塔的核心戰鬥機制';
+    const scTraitsTxt = (Array.isArray(sc.traits) ? sc.traits : []).map((tr) => '・' + stripEm(tr.desc || '')).join(' ');
+    const scTip = scRar.name + '植核「' + stripEm(sc.name || coreDef.name || '植核') + '」★' + scStars
+      + '（倍率 ×' + plantCoreEffectivePower(sc) + (scStars >= 5 ? '，★5 機制 +35%' : '') + '）｜改寫機制：' + scMech
+      + (scTraitsTxt ? '｜副詞條：' + scTraitsTxt : '');
+    coreSlotHtml = '<div class="pxTiCoreSlot filled" data-ui-tip="' + esc(scTip) + '">'
+      + '<div class="pxTiCoreBox rar-' + esc(scRar.key || 'rare') + '" style="--rc:' + scRar.color + '">'
+        + '<img class="corePxIcon" src="' + coreImgUrl + '" alt="" />'
+        + '<span class="pxTiCoreStar">★' + scStars + '</span>'
+      + '</div>'
+      + '<div class="pxTiCoreInfo">'
+        + '<div class="pxTiCoreRow1"><span class="pxTiCoreRar" style="color:' + scRar.color + '">' + esc(scRar.name) + '</span><span class="pxTiCoreName">' + esc(stripEm(sc.name || coreDef.name || '植核')) + '</span></div>'
+        + '<div class="pxTiCoreRow2">' + esc(scMech) + '</div>'
+      + '</div>'
+      + (isMine
+        ? '<div class="pxTiCoreBtns">'
+          + '<button type="button" class="px-btn px-btn-gold pxTiCoreBtn" data-ti="core_picker_toggle" data-ui-tip="更換裝配於此防禦塔的植核">更換</button>'
+          + '<button type="button" class="px-btn px-btn-slate pxTiCoreBtn" data-ti="core_unsocket" data-ui-tip="從此防禦塔卸下植核">卸下</button>'
+          + '</div>'
+        : '')
+      + '</div>';
+  } else {
+    const emptySub = isMine
+      ? (myTypeCores.length ? ('背包可用同塔植核：' + myTypeCores.length + ' 顆') : '背包尚無此塔專屬植核')
+      : '尚未裝配植核';
+    coreSlotHtml = '<div class="pxTiCoreSlot empty" data-ui-tip="為此防禦塔裝配專屬植核，啟用改寫機制與屬性加成">'
+      + '<div class="pxTiCoreBox empty">'
+        + '<img class="corePxIcon corePxSilhouette" src="' + coreImgUrl + '" alt="" />'
+      + '</div>'
+      + '<div class="pxTiCoreInfo">'
+        + '<div class="pxTiCoreRow1"><span class="pxTiCoreEmptyTitle">尚未裝配植核</span></div>'
+        + '<div class="pxTiCoreRow2">' + esc(emptySub) + '</div>'
+      + '</div>'
+      + (isMine
+        ? '<div class="pxTiCoreBtns">'
+          + '<button type="button" class="px-btn px-btn-green pxTiCoreBtn" data-ti="core_picker_toggle"' + (myTypeCores.length ? '' : ' disabled') + ' data-ui-tip="' + (myTypeCores.length ? '選擇一顆同塔植核直接裝配至此防禦塔' : '可至主城鐵匠鋪開魔核取得同塔植核') + '">' + (myTypeCores.length ? '裝配' : '無同塔植核') + '</button>'
+          + '</div>'
+        : '')
+      + '</div>';
+  }
+  if (tiCorePickerOpen && isMine) {
+    const pickItemsHtml = myTypeCores.length
+      ? myTypeCores.map((c) => {
+          const rDef = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
+          const stN = Math.max(1, Math.round(Number(c.stars) || 1));
+          const hostTid = fieldCoreTowerMap.get(c.id);
+          const onThis = hostTid === tv.id;
+          const onOther = hostTid !== undefined && hostTid !== tv.id;
+          const mechLine = coreDef.summary || '';
+          const tip = rDef.name + '「' + stripEm(c.name) + '」★' + stN + '（×' + plantCoreEffectivePower(c) + '）｜' + mechLine + (onOther ? '｜點擊可直接從另一座塔轉移至此塔' : '');
+          return '<button type="button" class="pxTiCorePickItem' + (onThis ? ' current' : '') + '" data-ti="core_socket" data-core-id="' + esc(c.id) + '"' + (onThis ? ' disabled' : '') + ' data-ui-tip="' + esc(tip) + '">'
+            + '<span class="pxTiCorePickIcon rar-' + esc(rDef.key || 'rare') + '" style="--rc:' + rDef.color + '"><img class="corePxIcon" src="' + coreImgUrl + '" alt="" /></span>'
+            + '<span class="pxTiCorePickMeta">'
+              + '<span class="pxTiCorePickHead"><span style="color:' + rDef.color + '">' + esc(rDef.name) + '</span> <b>' + esc(stripEm(c.name)) + '</b> <span class="pxTiCorePickStar">★' + stN + '</span>'
+              + (onThis ? '<span class="pxTiCorePickBadge cur">已裝於此塔</span>' : (onOther ? '<span class="pxTiCorePickBadge move">已裝於另一座</span>' : ''))
+              + '</span>'
+              + '<span class="pxTiCorePickDesc">' + esc(mechLine) + '</span>'
+            + '</span>'
+            + '</button>';
+        }).join('')
+      : '<div class="pxTiCorePickEmpty">目前背包中沒有此防禦塔的專屬植核</div>';
+    coreSlotHtml += '<div class="pxTiCorePicker">'
+      + '<div class="pxTiCorePickerHead"><span>選擇要裝配的「' + esc(stripEm(def.name)) + '」植核</span><button type="button" class="px-btn px-btn-slate pxTiCorePickClose" data-ti="core_picker_toggle">收合</button></div>'
+      + '<div class="pxTiCorePickerList">' + pickItemsHtml + '</div>'
+      + '</div>';
+  }
 
   // 分支區塊（僅在 Lv.3 可選分支或已選分支時顯示精簡像素卡）
   let brHtml = '';
@@ -11390,8 +11592,8 @@ function renderTowerInspector() {
           + '<div class="pxTiStatValWrap"><div class="pxTiStatNum">' + esc(c.val) + c.delta + '</div><div class="pxTiStatSub">' + esc(c.name) + '</div></div>'
         + '</div>').join('')
       + '</div>'
+      + coreSlotHtml
       + (tagParts.length ? '<div class="pxTiTagsRow">' + tagParts.join('') + '</div>' : '')
-      + aceBtnHtml
       + brHtml
     + '</div>'
     + '<div class="pxTiFoot">'
@@ -11411,6 +11613,9 @@ if (inspectorEl) {
     if (!b || !inspectTowerId) return;
     if (b.dataset.ti === 'close') closeTowerInspector();
     else if (b.dataset.ti === 'set_ace') send({ type: 'set_ace_tower', towerId: inspectTowerId });
+    else if (b.dataset.ti === 'core_picker_toggle') { audio.playSfx('uiClick'); tiCorePickerOpen = !tiCorePickerOpen; renderTowerInspector(); }
+    else if (b.dataset.ti === 'core_socket' && b.dataset.coreId) { audio.playSfx('uiClick'); tiCorePickerOpen = false; send({ type: 'tower_socket_core', towerId: inspectTowerId, coreId: b.dataset.coreId }); }
+    else if (b.dataset.ti === 'core_unsocket') { audio.playSfx('uiClick'); tiCorePickerOpen = false; send({ type: 'tower_socket_core', towerId: inspectTowerId, coreId: null }); }
     else if (b.dataset.ti === 'rally') beginRallyPlacement(inspectTowerId);
     else if (b.dataset.ti === 'upgrade') send({ type: 'upgrade_tower', towerId: inspectTowerId });
     else if (b.dataset.ti === 'upgrade_multi') send({ type: 'upgrade_tower_multi', towerId: inspectTowerId });
@@ -13900,8 +14105,11 @@ function renderMarketBrowse() {
     const actionHtml = l.isMine
       ? '<span class="mktCountPill">📌 我的商品</span>'
       : '<button type="button" class="mktBtnPrimary" data-mktbuy="' + esc(l.id) + '"' + (myCoins < l.price ? ' disabled title="市場幣不足"' : '') + '>購買</button>';
+    const coreIcoHtml = (l.itemKind === 'plant_core' && d.towerType && PLANT_CORE_DEFS[d.towerType])
+      ? '<span class="corePxWrap rar-' + esc(d.rarity || 'rare') + '" style="--rc:' + rar.color + ';--csz:32px"><img class="corePxIcon" src="/ui/cores/' + esc(d.towerType) + '.png" alt="" /></span>'
+      : '';
     return '<div class="mktItemCard">'
-      + '<div class="mktItemTop"><span class="mktItemName" style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</span><span class="mktRarityTag" style="color:' + rar.color + '">' + esc(rar.name) + '</span></div>'
+      + '<div class="mktItemTop"><span class="mktItemName" style="color:' + rar.color + ';display:inline-flex;align-items:center;gap:6px">' + coreIcoHtml + esc(d.name || '商品') + lvTxt + '</span><span class="mktRarityTag" style="color:' + rar.color + '">' + esc(rar.name) + '</span></div>'
       + '<div class="mktItemMeta">適用防禦塔：' + esc(tName) + ' · 匿名掛單</div>'
       + '<div class="mktItemStats">' + esc(mktFormatGearSummary(d)) + '</div>'
       + avgHtml
@@ -13944,8 +14152,11 @@ function renderMarketSell() {
         const uid = it.itemKind + '::' + it.itemId;
         const kindLabel = it.itemKind === 'magic_core' ? '🔮魔核' : it.itemKind === 'core_material' ? '🎒材料' : it.itemKind === 'plant_core' ? '🌱植核' : it.itemKind === 'boss_cosmetic' ? '👑飾品' : '🛡️裝備';
         const selCls = (uid === mktSelectedItemId || it.itemId === mktSelectedItemId) ? ' selected' : '';
+        const sCoreIco = (it.itemKind === 'plant_core' && d.towerType && PLANT_CORE_DEFS[d.towerType])
+          ? '<span class="corePxWrap rar-' + esc(d.rarity || 'rare') + '" style="--rc:' + rar.color + ';--csz:28px"><img class="corePxIcon" src="/ui/cores/' + esc(d.towerType) + '.png" alt="" /></span>'
+          : '';
         return '<button type="button" class="mktBagItem' + selCls + '" data-mktsellid="' + esc(uid) + '">' + '<span style="font-size:10.5px;color:#34d399">' + kindLabel + (it.ownedQty > 1 ? (' ×' + it.ownedQty) : '') + '</span>'
-          + '<b style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</b>'
+          + '<b style="color:' + rar.color + ';display:inline-flex;align-items:center;gap:6px">' + sCoreIco + esc(d.name || '商品') + lvTxt + '</b>'
           + '<span style="font-size:11.5px;color:#94a3b8">' + esc(rar.name) + ' · ' + esc(tName) + '</span>'
           + '<span style="font-size:11px;color:#cbd5e1">區間 ' + it.priceBand.min + '～' + it.priceBand.max + ' 💰</span>'
           + '</button>';
@@ -14004,8 +14215,11 @@ function renderMarketMine() {
         const stHtml = l.isVisible
           ? '<span class="mktStatusLive">✅ 公開販售中（剩約 ' + leftHrs + 'h）</span>'
           : '<span class="mktStatusWait">⏳ 上架驗證中（剩 ' + Math.max(1, l.visibleInSec || 0) + 's）</span>';
+        const mCoreIco = (l.itemKind === 'plant_core' && d.towerType && PLANT_CORE_DEFS[d.towerType])
+          ? '<span class="corePxWrap rar-' + esc(d.rarity || 'rare') + '" style="--rc:' + rar.color + ';--csz:28px"><img class="corePxIcon" src="/ui/cores/' + esc(d.towerType) + '.png" alt="" /></span>'
+          : '';
         return '<div class="mktMyRow">'
-          + '<div><b style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</b><div style="margin-top:2px">' + stHtml + '</div></div>'
+          + '<div style="display:flex;align-items:center;gap:8px">' + mCoreIco + '<div><b style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</b><div style="margin-top:2px">' + stHtml + '</div></div></div>'
           + '<div style="display:flex;align-items:center;gap:8px"><b style="color:#fde047">💰 ' + l.price.toLocaleString() + '</b><button type="button" class="mktBtnDanger" data-mktcancel="' + esc(l.id) + '">下架取回</button></div>'
           + '</div>';
       }).join('');

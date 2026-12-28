@@ -31,7 +31,7 @@ export const ENDLESS_AFFIXES = {
   berserk_raid:   { id: 'berserk_raid', icon: '😡', name: '狂暴突襲', desc: '怪物攻擊 +20%', dmgMult: 1.20 },
   astral_ward:    { id: 'astral_ward', icon: '🔮', name: '一次性星界護罩', desc: '怪物進場附帶 20% 血量的一次性護盾（打破後永不恢復）', shieldPct: 0.20 },
   elite_tide:     { id: 'elite_tide', icon: '⭐', name: '菁英潮', desc: '菁英怪出現比例提高 +20%', eliteBonus: 0.20 },
-  heavy_armor:    { id: 'heavy_armor', icon: '🪨', name: '重甲行進', desc: '怪物額外減傷 12%', armorBonus: 0.12 },
+  heavy_armor:    { id: 'heavy_armor', icon: '🛡️', name: '重甲行進', desc: '怪物額外減傷 12%', armorBonus: 0.12 },
   elemental_haste:{ id: 'elemental_haste', icon: '⚡', name: '元素加速', desc: '怪物技能冷卻縮短 25%', cdMult: 0.75 },
 };
 export const ENDLESS_AFFIX_IDS = Object.keys(ENDLESS_AFFIXES);

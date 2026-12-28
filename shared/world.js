@@ -5,11 +5,13 @@ import {
   RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
   isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
   pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, MISSION_AFFIX_IDS, generateMissionBoard,
+  generateIslandLayout, ISLAND_ARCHETYPES, ISLAND_ARCHETYPE_IDS,
 } from './racial-mobs.js';
 export {
   RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
   isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
   pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, MISSION_AFFIX_IDS, generateMissionBoard,
+  generateIslandLayout, ISLAND_ARCHETYPES, ISLAND_ARCHETYPE_IDS,
 };
 export const WORLD_SEED = 20261218;
 export const TILE_SIZE = 2;       // 每塊地塊 = 3×3 方塊平台
@@ -1274,7 +1276,7 @@ export function getTowerCost(type, towers) {
 export const BOSS_DEFS = {
   // 五大種族領主 Boss（正式實裝）
   demon_boss:  { kind: 'demon_boss',  race: 'demon',  name: '魔族領主・燼心君主', icon: '🔥', color: '#ef4444', hex: 0xef4444, skill: '焦土衝擊', skillTag: '灼燒砲塔・半血狂暴' },
-  insect_boss: { kind: 'insect_boss', race: 'insect', name: '蟲族領主・孢母女皇', icon: '🪲', color: '#22c55e', hex: 0x22c55e, skill: '寄生孵化', skillTag: '灑出工蟲・潛地突襲' },
+  insect_boss: { kind: 'insect_boss', race: 'insect', name: '蟲族領主・孢母女皇', icon: '🐛', color: '#22c55e', hex: 0x22c55e, skill: '寄生孵化', skillTag: '灑出工蟲・潛地突襲' },
   dragon_boss: { kind: 'dragon_boss', race: 'dragon', name: '龍族領主・古鱗霸龍', icon: '🐉', color: '#f59e0b', hex: 0xf59e0b, skill: '龍威咆哮', skillTag: '黑金重甲・震懾砲塔' },
   alien_boss:  { kind: 'alien_boss',  race: 'alien',  name: '外星領主・收割矩陣零號', icon: '👽', color: '#38bdf8', hex: 0x38bdf8, skill: '超載折躍', skillTag: '一次厚盾・干擾折躍' },
   sky_boss:    { kind: 'sky_boss',    race: 'sky',    name: '天空領主・嵐翼聖隼', icon: '☁️', color: '#a78bfa', hex: 0xa78bfa, skill: '風暴俯衝', skillTag: '高低循環・低空破綻' },
@@ -1714,10 +1716,10 @@ export const STAGES = {
     normalWeights: [25, 42, 25, 8, 0], bossWeights: [0, 22, 46, 26, 6],
   },
   spore_jungle: {
-    id: 'spore_jungle', raceId: 'insect', icon: '🪲', name: '孢子叢林・蟲族巢域', short: '孢子叢林', waves: 10, requires: null, biome: 'spore_jungle',
+    id: 'spore_jungle', raceId: 'insect', icon: '🐛', name: '孢子叢林・蟲族巢域', short: '孢子叢林', waves: 10, requires: null, biome: 'spore_jungle',
     hpMult: 1.15, dmgMult: 1.08, speedMult: 1.05, bossHpMult: 1.30, armorBonus: 0.02, eliteChance: 0.09,
     clearDiamonds: 110, expMult: 1.35, clearGearMin: 2, twoSidesAtWave: 0,
-    recommend: '🪲 蟲族生態圖 · 產出蟲群魔核',
+    recommend: '🐛 蟲族生態圖 · 產出蟲群魔核',
     featuredTowers: ['flamethrower', 'spikes', 'cannon', 'charm'],
     dropText: '蟲群魔核・生命樹露・孢母甲冠 3D 塔飾品', bossName: '蟲族領主・孢母女皇', bossKind: 'insect_boss',
     normalWeights: [25, 42, 25, 8, 0], bossWeights: [0, 22, 46, 26, 6],
@@ -2888,9 +2890,12 @@ export const SEED_DEFS = {
   hard:      { id: 'hard', icon: '🎃', name: '琥珀金瓜種子', crop: '發光巨型黃金南瓜王', diff: '困難', stars: 2, hpMult: 1.75, dmgMult: 1.25, speedMult: 1.05, armorBonus: 0.08, eliteBonus: 0.08, rewardMult: 1.6, expMult: 1.4, gearCount: [2, 2], rarityShift: 0, color: '#fb923c', recommend: '👥 建議 1～2 人 · 稀有～史詩裝', desc: '怪物血量與護甲明顯增強，收成的黃金南瓜更豐碩' },
   nightmare: { id: 'nightmare', icon: '🍇', name: '星光晶樹種子', crop: '璀璨紫水晶魔果寶樹', diff: '噩夢', stars: 3, hpMult: 3.1, dmgMult: 1.55, speedMult: 1.10, armorBonus: 0.15, eliteBonus: 0.16, rewardMult: 2.4, expMult: 2.0, gearCount: [2, 3], rarityShift: 1, minRarity: 3, color: '#c084fc', recommend: '👥 建議 2～3 人 · 史詩～傳說裝', desc: '菁英成群、自帶護甲減傷，建議組隊挑戰並保底史詩起跳' },
   hell:      { id: 'hell', icon: '🌸', name: '黃金聖樹種子', crop: '虹光黃金世界樹', diff: '地獄', stars: 4, hpMult: 5.5, dmgMult: 2.0, speedMult: 1.15, armorBonus: 0.22, eliteBonus: 0.24, rewardMult: 3.6, expMult: 3.0, gearCount: [3, 4], rarityShift: 2, minRarity: 4, color: '#f472b6', recommend: '👥 建議 3 人組隊 · 傳說／神話頂配', desc: '終極試煉！怪物超高血量與重甲，3 人頂配協力通關必出傳說／高機率神話' },
-  beanstalk: { id: 'beanstalk', icon: '🌿', name: '無盡魔豆種子', crop: '星空通天魔豆樹', diff: '無盡', stars: 0, hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, armorBonus: 0, eliteBonus: 0, rewardMult: 1.0, expMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', recommend: '👤👥 1～3 人 · 隨波數成長', desc: '每撐過 5 波長大一階，每 5 波里程碑開花可收成一次' },
+  beanstalk:           { id: 'beanstalk',           icon: '🌱', name: '普通無盡種子', crop: '星空通天魔豆樹', diff: '普通無盡', endlessDiff: 'normal',    stars: 1, hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, armorBonus: 0, eliteBonus: 0, rewardMult: 1.0, expMult: 1.0, gearCount: [1, 2], rarityShift: 0, color: '#34d399', recommend: '👤👥 1～3 人 · 無詞綴基準挑戰', desc: '標準無盡難度（無額外詞綴），每撐過 5 波長大一階並開花收成一次' },
+  beanstalk_nightmare: { id: 'beanstalk_nightmare', icon: '👹', name: '噩夢無盡種子', crop: '熾焰通天魔豆樹', diff: '噩夢無盡', endlessDiff: 'nightmare', stars: 2, hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, armorBonus: 0, eliteBonus: 0, rewardMult: 1.5, expMult: 1.35, gearCount: [2, 2], rarityShift: 1, color: '#f97316', recommend: '👥 建議 1～3 人 · 每 5 波 1 詞綴', desc: '每 5 波隨機啟用 1 個戰鬥詞綴，魔核與核心素材掉落 ×1.5，計入噩夢無盡榜' },
+  beanstalk_abyss:     { id: 'beanstalk_abyss',     icon: '🕳️', name: '深淵無盡種子', crop: '虛空通天魔豆樹', diff: '深淵無盡', endlessDiff: 'abyss',     stars: 3, hpMult: 1.0, dmgMult: 1.0, speedMult: 1.0, armorBonus: 0, eliteBonus: 0, rewardMult: 2.2, expMult: 1.75, gearCount: [2, 3], rarityShift: 2, color: '#c084fc', recommend: '👥 建議組隊頂配 · 每 5 波 2 詞綴', desc: '每 5 波隨機啟用 2 個不重複詞綴，魔核與核心素材掉落 ×2.2，計入深淵無盡榜' },
 };
 export const SEED_IDS_STAGE = ['normal', 'hard', 'nightmare', 'hell'];
+export const SEED_IDS_ENDLESS = ['beanstalk', 'beanstalk_nightmare', 'beanstalk_abyss'];
 export const BEAN_MILESTONE = 5;
 export function seedGearCount(seedId) {
   const s = SEED_DEFS[seedId] || SEED_DEFS.normal;
@@ -2902,7 +2907,7 @@ export function rollHarvestGear(stageId, seedId, preferredTowers = null, wave = 
   const s = SEED_DEFS[seedId] || SEED_DEFS.normal;
   let weights;
   const st = STAGES[stageId];
-  if (seedId === 'beanstalk' || !st || !st.bossWeights) {
+  if (String(seedId || '').startsWith('beanstalk') || !st || !st.bossWeights) {
     const w = Math.max(1, wave || 1);
     weights = w >= 30 ? [0, 12, 34, 34, 20] : w >= 20 ? [0, 22, 40, 28, 10] : w >= 10 ? [4, 36, 40, 18, 2] : [18, 46, 28, 8, 0];
   } else weights = st.bossWeights.slice();
@@ -3049,7 +3054,7 @@ export const WAVE_DRAFT_CARDS = [
   { id: 'gold_legendary', rarity: 'legendary', cat: 'econ',    icon: '👑', name: '黃金寶庫',   baseGold: 360, perWave: 0, weight: 12, desc: (v) => '立即獲得 +' + v.gold + 'G 鉅額金幣' },
   // 🧱 地板建材類
   { id: 'floor_common',    rarity: 'common',    cat: 'floor',   icon: '🧱', name: '基礎建材',   floor: 4,  weight: 22, desc: () => '全隊地板建材 +4 塊，輕鬆擴建迷宮' },
-  { id: 'floor_rare',      rarity: 'rare',      cat: 'floor',   icon: '🪨', name: '工程補給',   floor: 7,  weight: 16, desc: () => '全隊地板建材 +7 塊，加速拉長怪物路線' },
+  { id: 'floor_rare',      rarity: 'rare',      cat: 'floor',   icon: '🧱', name: '工程補給',   floor: 7,  weight: 16, desc: () => '全隊地板建材 +7 塊，加速拉長怪物路線' },
   { id: 'floor_legendary', rarity: 'legendary', cat: 'floor',   icon: '🏗️', name: '巨型浮島擴建', floor: 12, weight: 13, desc: () => '全隊地板建材 +12 塊，大幅拓展戰場版圖' },
   // 🗼 塔位上限類
   { id: 'cap_common',    rarity: 'common',    cat: 'cap',     icon: '🗼', name: '哨塔擴編',   towerCap: 1, weight: 10, desc: () => '本局個人防禦塔上限 +1 座' },

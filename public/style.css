@@ -6344,3 +6344,42 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
 #marketModal .mktHead, #marketModal .mktTabs, #marketModal .mktBannerMsg { flex: 0 0 auto; }
 #marketModal .mktPane { min-height: 0; overflow-y: auto; }
 #plantCoreModal .pcModalCard { max-height: min(88vh, calc(100vh - 24px)); overflow: hidden; }
+
+
+/* ===== 📱 矮螢幕／高縮放視窗（1280×600、1366×640、1024×540）HUD 與快捷列防擠出畫面 ===== */
+#missionPreviewCanvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  border-radius: 10px;
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 228px;
+}
+@media (max-height: 700px) {
+  .top-left, .top-right { transform: scale(0.92); }
+  .top-left { transform-origin: top left; }
+  .top-right { transform-origin: top right; }
+  #rightTopStack { transform: scale(0.90); transform-origin: top right; }
+  .hotbar, .buildbar {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 5px;
+    gap: 5px;
+    transform: translateX(-50%) scale(0.90);
+    transform-origin: bottom center;
+  }
+}
+@media (max-height: 620px), (max-width: 1080px) {
+  .top-left, .top-right { transform: scale(0.84); }
+  .top-left { transform-origin: top left; }
+  .top-right { transform-origin: top right; }
+  #rightTopStack { transform: scale(0.82); transform-origin: top right; }
+  .hotbar, .buildbar {
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 4px;
+    gap: 4px;
+    transform: translateX(-50%) scale(0.82);
+    transform-origin: bottom center;
+    max-width: calc(100vw - 12px);
+  }
+}

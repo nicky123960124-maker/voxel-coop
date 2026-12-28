@@ -1,3 +1,5 @@
+import { generateIslandLayout, ISLAND_ARCHETYPES, ISLAND_ARCHETYPE_IDS } from './island-gen.js';
+export { generateIslandLayout, ISLAND_ARCHETYPES, ISLAND_ARCHETYPE_IDS };
 // 五大種族純方塊怪物（25 隻）＋ 五大種族生態主題地圖 ＋ 限時關卡任務板共用定義
 // 舊怪已封存於 server.js / shared/new-mobs.js，不再出現在正式關卡與怪物圖鑑中。
 
@@ -22,7 +24,7 @@ export const MONSTER_RACES = {
   insect: {
     id: 'insect',
     name: '蟲族',
-    icon: '🪲',
+    icon: '🐛',
     color: '#22c55e',
     hex: 0x22c55e,
     biomeId: 'spore_jungle',
@@ -102,7 +104,7 @@ export const RACIAL_BIOMES = {
   spore_jungle: {
     id: 'spore_jungle',
     raceId: 'insect',
-    icon: '🪲',
+    icon: '🐛',
     name: '孢子叢林・蟲族巢域',
     short: '孢子叢林',
     biome: 'spore_jungle',
@@ -206,7 +208,7 @@ export const RACIAL_MOBS = {
     desc: '魔族遠征軍統帥，每一步都在地面留下灼熱餘燼，擊敗掉落魔焰魔核與燼心魔角 3D 塔飾品。',
   },
 
-  // ===== 🪲 蟲族 (insect) =====
+  // ===== 🐛 蟲族 (insect) =====
   insect_larva: {
     kind: 'insect_larva', race: 'insect', role: '前鋒', name: '孢子工蟲',
     hp: 44, speed: 2.55, armor: 0, gold: 0, coreDmg: 1,
@@ -469,61 +471,9 @@ function seededRng(seed) {
   };
 }
 
-// 依據決定性種子產生怪物水晶方位與預覽路徑（供伺服器開局與前端俯視預覽共用）
-function buildPreviewBlueprint(seed, biomeId, isGolden) {
-  const rng = seededRng(seed);
-  const gridRadius = 15; // 預覽網格 -15..15
-  // 4 個象限候選，確保安全距離 13~14 格
-  const candidates = [
-    { gx: 14, gz: 0, dir: '東' },
-    { gx: 13, gz: -5, dir: '東北' },
-    { gx: 13, gz: 5, dir: '東南' },
-    { gx: 0, gz: -14, dir: '北' },
-    { gx: -14, gz: 0, dir: '西' },
-    { gx: 0, gz: 14, dir: '南' },
-    { gx: -13, gz: -5, dir: '西北' },
-    { gx: -13, gz: 5, dir: '西南' },
-  ];
-  const primaryIdx = Math.floor(rng() * candidates.length);
-  const primary = candidates[primaryIdx];
-  const spawnTowers = [
-    {
-      id: 0,
-      gx: primary.gx,
-      gz: primary.gz,
-      dir: primary.dir,
-      element: biomeId,
-    },
-  ];
-  // 計算最短路徑格（L 形或微折線直達核心 0,0）
-  const pathTiles = [];
-  let cx = primary.gx;
-  let cz = primary.gz;
-  const xFirst = rng() < 0.5;
-  const stepTo = (tx, tz) => {
-    while (cx !== tx || cz !== tz) {
-      if (cx !== tx) cx += cx < tx ? 1 : -1;
-      else if (cz !== tz) cz += cz < tz ? 1 : -1;
-      if (Math.abs(cx) <= 2 && Math.abs(cz) <= 2) break;
-      pathTiles.push({ gx: cx, gz: cz });
-    }
-  };
-  if (xFirst) {
-    stepTo(0, cz);
-    stepTo(0, 0);
-  } else {
-    stepTo(cx, 0);
-    stepTo(0, 0);
-  }
-  return {
-    gridW: gridRadius * 2 + 1,
-    gridH: gridRadius * 2 + 1,
-    gridRadius,
-    treePos: { gx: 0, gz: 0 },
-    spawnTowers,
-    pathTiles,
-    waveCount: isGolden ? 10 : 10,
-  };
+// 依據決定性種子產生隨機有機海島、1～3 座怪物出怪島、彎曲路線與生態地標（伺服器 3D ＆ 前端 2.5D 預覽 100% 共用）
+function buildPreviewBlueprint(seed, biomeId, isGolden, extraOpts = {}) {
+  return generateIslandLayout(seed, biomeId, { isGolden, ...extraOpts });
 }
 
 export function generateMissionBoard(nowMs = Date.now()) {
@@ -533,13 +483,27 @@ export function generateMissionBoard(nowMs = Date.now()) {
   const rng = seededRng(slot * 2654435761 + 20261228);
 
   const missions = [];
+  // 決定性洗牌 5 種島型與 1～3 條路線配比，確保同批任務板張張地形不同、不單調
+  const archPool = [...ISLAND_ARCHETYPE_IDS];
+  for (let k = archPool.length - 1; k > 0; k--) {
+    const j = Math.floor(rng() * (k + 1));
+    [archPool[k], archPool[j]] = [archPool[j], archPool[k]];
+  }
+  const routePool = [1, 2, 2, 3, 1];
+  for (let k = routePool.length - 1; k > 0; k--) {
+    const j = Math.floor(rng() * (k + 1));
+    [routePool[k], routePool[j]] = [routePool[j], routePool[k]];
+  }
   // 5 張一般種族懸賞（涵蓋全部 5 個種族生態地圖）
   for (let i = 0; i < RACE_ORDER.length; i++) {
     const raceId = RACE_ORDER[i];
     const race = MONSTER_RACES[raceId];
     const biome = RACIAL_BIOMES[race.biomeId];
     const seed = (slot * 9973 + (i + 1) * 7919) >>> 0;
-    const preview = buildPreviewBlueprint(seed, biome.id, false);
+    const preview = buildPreviewBlueprint(seed, biome.id, false, {
+      forceArchetype: archPool[i % archPool.length],
+      forceRouteCount: routePool[i % routePool.length],
+    });
     missions.push({
       id: `m_${slot}_${raceId}`,
       slot,

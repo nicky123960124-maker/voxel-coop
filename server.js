@@ -25,7 +25,7 @@ import {
   RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
   isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
   pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, generateMissionBoard, normalizeClearedStages, stageUnlocked, nextStageOf,
-  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, chestTenCost, rollChestTen, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
+  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, chestTenCost, rollChestTen, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, SEED_IDS_ENDLESS, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
   GEAR_TEMPLATE_IDS, EXCLUSIVE_GEAR_IDS, TOWER_EXCLUSIVE_GEARS, isGearAllowedOnTower, GEAR_RARITY_IDS,
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
@@ -86,6 +86,7 @@ const ROUTES = {
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
   '/codex.js': ['public/codex.js', 'text/javascript; charset=utf-8'],
+  '/shared/island-gen.js': ['shared/island-gen.js', 'text/javascript; charset=utf-8'],
   '/shared/racial-mobs.js': ['shared/racial-mobs.js', 'text/javascript; charset=utf-8'],
   '/shared/endless-config.js': ['shared/endless-config.js', 'text/javascript; charset=utf-8'],
   '/leaderboard-ui.js': ['public/leaderboard-ui.js', 'text/javascript; charset=utf-8'],
@@ -337,7 +338,7 @@ function initWorld() {
   game.phase = 'hub'; game.stage = null; game.biome = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.activeMission = null;
   game.endlessDifficulty = 'normal'; game.endlessAffixes = []; game.endlessAffixWave = 0;
   game.endlessDifficultyPick = normalizeEndlessDifficulty(game.endlessDifficultyPick);
-  game.landmarkSeed = 0;
+  game.landmarkSeed = 0; game.activeIslandLayout = null;
   game.result = null; game.resultLeft = 0; game.retreatVotes = new Set();
   game.seedStartAt = 0; game.seedStartPending = false; // 20261223x 種下種子 3 秒自動開戰
   if (!game.autoNextConfigured) { game.autoNextWave = true; } // 房間「自動下一波」設定跨局保留
@@ -1542,7 +1543,7 @@ function gameInfo() {
   return {
     playerTiles: [...game.playerTiles], monsterTiles: [...game.monsterTiles], freePathTiles: [...game.freePathTiles], freePathOrder: [...game.freePathOrder], highlandTiles: [...game.highlandTiles], canyonWalls: [...game.canyonWalls],
     unlockedIslands: game.unlockedIslands, awaitingIslandLink: game.awaitingIslandLink,
-    allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), paths: game.islandPaths, previewPaths: computePreviewPaths(),
+    allIslandsConnected: allIslandsConnected(), islands: publicIslands(), islandLayout: monsterIslandLayout(), activeIslandLayout: game.activeIslandLayout || null, paths: game.islandPaths, previewPaths: computePreviewPaths(),
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
@@ -1968,7 +1969,7 @@ function tickRacialMobs(sdt) {
         bossSkillEvent(m, 'demon_scorch', { radius: 4.5 });
       }
     }
-    // 🪲 蟲族技能
+    // 🐛 蟲族技能
     else if (m.kind === 'insect_burrower' && !silenced && m.racialCd <= 0) {
       m.racialCd = 6.5;
       m.burrowedLeft = 1.8;
@@ -8313,9 +8314,16 @@ function returnToHub(reason = '') {
 function currentMissionBoard() {
   return generateMissionBoard(Date.now());
 }
+function isRoomMissionHost(p) {
+  if (!p) return false;
+  const online = onlinePlayers();
+  if (online.length <= 1) return true;
+  if (activeRoom && activeRoom.hostId != null) return activeRoom.hostId === p.id;
+  return isHostPlayer(p);
+}
 function sendMissionBoard(p) {
   const board = currentMissionBoard();
-  const isHost = players.size <= 1 || isHostPlayer(p);
+  const isHost = isRoomMissionHost(p);
   send(p.ws, { type: 'mission_board', board, selectedMissionId: game.selectedMissionId || (board.missions[0] && board.missions[0].id) || null, isHost, endlessDifficultyPick: normalizeEndlessDifficulty(game.endlessDifficultyPick) });
 }
 function selectMission(p, msg) {
@@ -8323,7 +8331,7 @@ function selectMission(p, msg) {
   const mid = String(msg.missionId || '');
   const mission = board.missions.find((m) => m.id === mid);
   if (!mission) return send(p.ws, { type: 'stage_rejected', reason: '此限時懸賞已刷新，請重新選擇' });
-  if (activeRoom && activeRoom.hostAccountKey && players.size > 1 && p.accountKey !== activeRoom.hostAccountKey) {
+  if (!isRoomMissionHost(p)) {
     return send(p.ws, { type: 'stage_rejected', reason: '多人房僅限房主選擇懸賞關卡' });
   }
   game.selectedMissionId = mission.id;
@@ -8334,7 +8342,7 @@ function launchMission(p, msg) {
   const mid = String(msg.missionId || game.selectedMissionId || '');
   const mission = board.missions.find((m) => m.id === mid);
   if (!mission) return send(p.ws, { type: 'stage_rejected', reason: '此限時懸賞已刷新，請重新選擇' });
-  if (activeRoom && activeRoom.hostAccountKey && players.size > 1 && p.accountKey !== activeRoom.hostAccountKey) {
+  if (!isRoomMissionHost(p)) {
     return send(p.ws, { type: 'stage_rejected', reason: '多人房僅限房主發起出征' });
   }
   game.selectedMissionId = mission.id;
@@ -8380,23 +8388,57 @@ function beginStageCombat() {
   const id = game.launchStage;
   const st = STAGES[id] || STAGES.endless;
   const carryLandmarkSeed = game.landmarkSeed;
+  const carryMission = game.activeMission;
   initWorld();
+  game.activeMission = carryMission;
   // 直接玩家交易已移除
   game.phase = 'combat';
   game.stage = st.id;
   game.biome = st.biome;
   game.landmarkSeed = carryLandmarkSeed || nextLandmarkSeed();
   game.launchStage = null; game.launchLeft = 0;
-  game.unlockedIslands = 1;
-  if (game.activeMission && game.activeMission.preview && Array.isArray(game.activeMission.preview.spawnTowers) && game.activeMission.preview.spawnTowers.length) {
-    const st0 = game.activeMission.preview.spawnTowers[0];
-    setMonsterIslandPositions([{ id: 0, gx: st0.gx, gz: st0.gz }]);
+  const _missionPv = (game.activeMission && game.activeMission.preview && Array.isArray(game.activeMission.preview.spawnTowers) && game.activeMission.preview.spawnTowers.length)
+    ? game.activeMission.preview
+    : null;
+  if (_missionPv) {
+    const rc = Math.max(1, Math.min(3, _missionPv.spawnTowers.length));
+    game.unlockedIslands = rc;
+    setMonsterIslandPositions(_missionPv.spawnTowers.slice(0, rc).map((sp, i) => ({ id: i, gx: sp.gx, gz: sp.gz })));
     game.monsterIslandsSnapshot = MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz }));
+    game.monsterTiles = monsterTilesForCount(rc);
+    if (Array.isArray(_missionPv.landTiles)) {
+      for (const pair of _missionPv.landTiles) {
+        if (!Array.isArray(pair) || pair.length < 2) continue;
+        const k = tkey(pair[0], pair[1]);
+        if (!game.monsterTiles.has(k)) game.playerTiles.add(k);
+      }
+    }
+    if (Array.isArray(_missionPv.pathTiles)) {
+      for (const pt of _missionPv.pathTiles) {
+        if (!pt || !Number.isInteger(pt.gx) || !Number.isInteger(pt.gz)) continue;
+        const k = tkey(pt.gx, pt.gz);
+        if (!game.monsterTiles.has(k)) {
+          game.playerTiles.add(k);
+          game.freePathTiles.add(k);
+          game.freePathOrder.push(k);
+        }
+      }
+    }
+    game.activeIslandLayout = {
+      seed: _missionPv.seed || 0,
+      biomeId: _missionPv.biomeId || st.biome,
+      archetype: _missionPv.archetype || 'crescent_atoll',
+      archetypeName: _missionPv.archetypeName || '隨機島嶼',
+      routeCount: rc,
+      landmarks: Array.isArray(_missionPv.landmarks) ? _missionPv.landmarks : [],
+    };
   } else {
+    game.unlockedIslands = 1;
+    game.activeIslandLayout = null;
     randomizeMonsterCrystals(st); // 🎲 先隨機決定本局怪物水晶位置
+    game.monsterTiles = monsterTilesForCount(1);
   }
   rollSpawnerKinds(st); // ☁️🔥 每局隨機抽出各怪物島的怪物塔類型
-  game.monsterTiles = monsterTilesForCount(1);
   game.difficulty = 'endless'; // 關卡沿用無盡模式的波次系統（自動倒數進下一波）
   game.endlessDifficulty = st.id === 'endless' ? normalizeEndlessDifficulty(game.endlessDifficultyPick) : 'normal';
   game.endlessAffixes = []; game.endlessAffixWave = 0;
@@ -8434,7 +8476,7 @@ function beginStageCombat() {
     game.canyonWalls = lay.canyonWalls;
   }
   rotateStageLayoutForCrystal(st); // 🔄 機關地圖／預鋪通道跟著新水晶方位旋轉
-  if (st.ruinsMap) game.pillars = []; else generatePillars(game.landmarkSeed);
+  if (st.ruinsMap || _missionPv) game.pillars = []; else generatePillars(game.landmarkSeed);
   if (st.ruinsMap) game.pillarTiles = new Set();
   if (game.stormRods.length || game.lanterns.length) {
     const mech = [...game.stormRods, ...game.lanterns].map((r) => tkey(r.gx, r.gz));
@@ -8442,7 +8484,7 @@ function beginStageCombat() {
     if (game.pillars.some(hits)) { game.pillars = game.pillars.filter((pl) => !hits(pl)); game.pillarTiles = pillarTileSet(game.pillars); recomputeAirPaths(); }
     for (const k of mech) game.pillarTiles.add(k);
   }
-  autoPaveFreeShortestPaths();
+  if (!_missionPv || !allIslandsConnected()) autoPaveFreeShortestPaths();
   setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
   if (game.currentPath) game.crystalState = 'ready';
   resetPlayersForNewRun();
@@ -8519,11 +8561,13 @@ function refreshCropStage(reason = '') {
 }
 function nearCrop(p) { return Math.hypot((p.x || 0) - CORE_POS.x, (p.z || 0) - CORE_POS.z) <= CROP_INTERACT_DIST; }
 function seedChoices() {
-  const ids = isBeanRun() ? ['beanstalk'] : SEED_IDS_STAGE;
+  const ids = isBeanRun() ? SEED_IDS_ENDLESS : SEED_IDS_STAGE;
   const st = stageDef();
   return ids.map((id) => {
     const s = SEED_DEFS[id];
-    return { ...s, diamonds: id === 'beanstalk' ? beanMilestoneDiamonds(BEAN_MILESTONE) : harvestDiamondsFor(game.stage, id), waves: st ? st.waves : 0 };
+    const isBean = String(id).startsWith('beanstalk');
+    const mult = isBean ? (s.rewardMult || 1) : 1;
+    return { ...s, diamonds: isBean ? Math.round(beanMilestoneDiamonds(BEAN_MILESTONE) * mult) : harvestDiamondsFor(game.stage, id), waves: st ? st.waves : 0 };
   });
 }
 function plantSeed(p, msg) {
@@ -8533,10 +8577,17 @@ function plantSeed(p, msg) {
   if (game.seedId && !replanting) return reject('本場已經種下「' + (seedDef() ? seedDef().icon + ' ' + seedDef().name : '') + '」了');
   if (!nearCrop(p)) return reject('請靠近中央沃土土坑再按 [E] 種下種子');
   const id = String(msg.seed || '');
-  const ok = isBeanRun() ? id === 'beanstalk' : SEED_IDS_STAGE.includes(id);
-  if (!ok || !SEED_DEFS[id]) return reject(isBeanRun() ? '無盡模式只能種下無盡魔豆種子' : '未知的難度種子');
+  const ok = isBeanRun() ? SEED_IDS_ENDLESS.includes(id) : SEED_IDS_STAGE.includes(id);
+  if (!ok || !SEED_DEFS[id]) return reject(isBeanRun() ? '請選擇普通／噩夢／深淵無盡種子' : '未知的難度種子');
   game.seedId = id; game.seedBy = p.name;
   game.cropStage = 1;
+  if (isBeanRun()) {
+    const pickedDiff = normalizeEndlessDifficulty((SEED_DEFS[id] && SEED_DEFS[id].endlessDiff) || 'normal');
+    game.endlessDifficulty = pickedDiff;
+    game.endlessDifficultyPick = pickedDiff;
+    game.endlessAffixes = [];
+    game.endlessAffixWave = 0;
+  }
   armSeedAutoStart(); // 種下（或倒數中換種）→ 重設 3 秒開戰倒數
   broadcast({ type: 'seed_planted', by: p.id, byName: p.name, seed: SEED_DEFS[id], replanted: replanting, ...cropInfo(), ...gameInfo() });
 }

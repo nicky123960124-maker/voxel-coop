@@ -87,7 +87,7 @@ export function buildBossCosmetic3D(cosmeticKey) {
     // 中央魔焰寶石
     addBox(g, 0.18, 0.18, 0.18, 0, 0.14, 0.24, 0xfb7185);
   } else if (cosmeticKey === 'cosmetic_insect_crest') {
-    // 🪲 蟲群甲殼羽冠：翠綠純方塊甲殼
+    // 🐛 蟲群甲殼羽冠：翠綠純方塊甲殼
     addBox(g, 0.64, 0.14, 0.58, 0, 0, 0, 0x14532d);
     addBox(g, 0.50, 0.16, 0.44, 0, 0.14, -0.04, 0x16a34a);
     addBox(g, 0.34, 0.14, 0.30, 0, 0.28, -0.08, 0x4ade80);

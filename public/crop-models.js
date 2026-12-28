@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 // 20261224i 場景升級第 2 批：中央大樹／水晶樹／神木／無盡魔豆樹改用純體素模型（失敗時退回舊版作物造型）
 import * as SceneNat from '/voxel-scene-nature.js?v=20261225a';
-const VOXEL_TREE_FOR_SEED = { normal: 'plains_oak', nightmare: 'crystal_tree', hell: 'sacred_tree', beanstalk: 'beanstalk' };
+const VOXEL_TREE_FOR_SEED = { normal: 'plains_oak', nightmare: 'crystal_tree', hell: 'sacred_tree', beanstalk: 'beanstalk', beanstalk_nightmare: 'beanstalk', beanstalk_abyss: 'beanstalk' };
 
 const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
@@ -392,7 +392,7 @@ function buildCrop(seedId, stage) {
     if (seedId === 'hard') pumpkin(body, s);
     else if (seedId === 'nightmare') crystalTree(body, s);
     else if (seedId === 'hell') sacredTree(body, s);
-    else if (seedId === 'beanstalk') beanstalk(body, s);
+    else if (String(seedId || '').startsWith('beanstalk')) beanstalk(body, s);
     else wheat(body, s);
   }
   g.userData.stage = s;

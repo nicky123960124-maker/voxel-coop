@@ -108,7 +108,7 @@ export const BOSS_COSMETICS = {
   cosmetic_insect_crest: {
     key: 'cosmetic_insect_crest',
     name: '蟲群甲殼羽冠',
-    icon: '🪲',
+    icon: '🐛',
     race: 'insect',
     rarity: 'epic',
     color: '#4ade80',
@@ -184,7 +184,7 @@ export const MAGIC_CORES = {
   insect_core: {
     key: 'insect_core',
     name: '蟲群魔核',
-    icon: '🪲',
+    icon: '🐛',
     race: 'insect',
     raceName: '蟲族',
     rarity: 'rare',

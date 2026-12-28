@@ -583,6 +583,63 @@ let freePathOrder = [];
 let freePathHidden = new Set();
 let islandRiseHidden = new Set();
 
+
+let activeIslandLayout = null;
+const islandLayoutPropGroup = new THREE.Group();
+scene.add(islandLayoutPropGroup);
+function clearIslandLayoutProps() {
+  while (islandLayoutPropGroup.children.length) {
+    const ch = islandLayoutPropGroup.children.pop();
+    islandLayoutPropGroup.remove(ch);
+    disposeObject3D(ch);
+  }
+}
+function buildIslandLayoutProps(layout) {
+  clearIslandLayoutProps();
+  if (!layout || !Array.isArray(layout.landmarks) || !layout.landmarks.length) return;
+  const addB = (parent, w, h, d, hex, x, y, z, em = 0) => {
+    const mat = em ? new THREE.MeshLambertMaterial({ color: hex, emissive: em, emissiveIntensity: 0.45 }) : lambert(hex);
+    const m = new THREE.Mesh(boxGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    m.castShadow = true; m.receiveShadow = true;
+    parent.add(m);
+  };
+  for (const lm of layout.landmarks) {
+    if (!lm || !Number.isInteger(lm.gx) || !Number.isInteger(lm.gz)) continue;
+    const c = tileToWorld(lm.gx, lm.gz);
+    const g = new THREE.Group();
+    // 偏移到地塊角落，既展現海島地景又不擋玩家走位與視覺
+    const ox = ((lm.variant || 0) % 2 === 0 ? 0.52 : -0.52);
+    const oz = ((lm.variant || 0) < 2 ? 0.52 : -0.52);
+    g.position.set(c.x + ox, FLOOR_Y, c.z + oz);
+    const k = lm.kind || 'magma_rock';
+    if (k === 'volcano_vent' || k === 'basalt_spire' || k === 'magma_rock') {
+      addB(g, 0.72, 0.55, 0.72, 0x2b1d20, 0, 0.28, 0);
+      addB(g, 0.48, 0.65, 0.48, 0x3f292e, 0, 0.72, 0);
+      if (k === 'volcano_vent') addB(g, 0.30, 0.16, 0.30, 0xf97316, 0, 1.08, 0, 0xea580c);
+      else if (k === 'basalt_spire') addB(g, 0.28, 0.9, 0.28, 0x573b42, 0.1, 1.3, 0);
+    } else if (k === 'giant_mushroom' || k === 'moss_tree' || k === 'spore_bulb') {
+      addB(g, 0.24, 0.78, 0.24, 0xd6d3d1, 0, 0.39, 0);
+      addB(g, 0.88, 0.30, 0.88, k === 'moss_tree' ? 0x16a34a : 0x22c55e, 0, 0.86, 0, 0x14532d);
+      addB(g, 0.54, 0.20, 0.54, 0x86efac, 0, 1.08, 0, 0x22c55e);
+    } else if (k === 'dragon_pillar' || k === 'ruin_arch' || k === 'gold_brazier') {
+      addB(g, 0.68, 0.28, 0.68, 0x57452e, 0, 0.14, 0);
+      addB(g, 0.44, 1.15, 0.44, 0x786142, 0, 0.82, 0);
+      addB(g, 0.56, 0.22, 0.56, 0xf59e0b, 0, 1.48, 0, 0xb45309);
+    } else if (k === 'crystal_spire' || k === 'obelisk' || k === 'float_prism') {
+      addB(g, 0.52, 0.28, 0.52, 0x1e293b, 0, 0.14, 0);
+      addB(g, 0.34, 1.10, 0.34, 0x38bdf8, 0, 0.86, 0, 0x0284c7);
+      addB(g, 0.20, 0.36, 0.20, 0xe0f2fe, 0, 1.54, 0, 0x38bdf8);
+    } else {
+      addB(g, 0.22, 0.72, 0.22, 0x92400e, 0, 0.36, 0);
+      addB(g, 0.86, 0.34, 0.86, 0xe0f2fe, 0, 0.88, 0);
+      addB(g, 0.58, 0.32, 0.58, 0xf8fafc, 0, 1.18, 0);
+    }
+    islandLayoutPropGroup.add(g);
+  }
+}
+
 function buildInitialTiles() {
   for (const k of playerTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, freePathTiles.has(k) ? 'freepath' : 'island'); }
   for (const k of monsterTiles) { const [gx, gz] = k.split(',').map(Number); if (!tileMeshes.has(k)) makeTileMesh(gx, gz, 'monster'); }
@@ -6265,6 +6322,7 @@ function applyGame(m) {
   if (Array.isArray(m.islands)) gs.islands = m.islands;
   if (m.comboStats && typeof m.comboStats === 'object') gs.comboStats = m.comboStats;
   if (Array.isArray(m.islandLayout)) applyMonsterIslandLayout(m.islandLayout);
+  if (m.activeIslandLayout !== undefined) { activeIslandLayout = m.activeIslandLayout; buildIslandLayoutProps(activeIslandLayout); }
   if (Array.isArray(m.spawnerKinds)) applySpawnerKinds(m.spawnerKinds);
   if (m.monsterTiles || m.playerTiles || m.freePathTiles || m.highlandTiles || m.canyonWalls) syncTiles(m, false);
   if (m.unlockedIslands !== undefined || Array.isArray(m.islands)) syncMonsterIslands(gs.unlockedIslands, gs.islands);
@@ -10311,8 +10369,12 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       g.rotation.y += dy * Math.min(1, dt * 8);
       mv.bob += dt * 5;
-      if (mv.kind === 'slime' || mv.kind === 'golden_slime') g.scale.set(1 + Math.sin(mv.bob) * 0.06, 1 - Math.sin(mv.bob) * 0.07, 1 + Math.sin(mv.bob) * 0.06);
-      else if (!mv.flying && !vfxOff()) {
+      let baseSx = 1, baseSy = 1, baseSz = 1;
+      if (mv.kind === 'slime' || mv.kind === 'golden_slime') {
+        baseSx = 1 + Math.sin(mv.bob) * 0.06;
+        baseSy = 1 - Math.sin(mv.bob) * 0.07;
+        baseSz = 1 + Math.sin(mv.bob) * 0.06;
+      } else if (!mv.flying && !vfxOff()) {
         // 20261228a 地面怪走路小跳步＋左右輕擺
         const movingM = mv._lx !== undefined && Math.hypot(g.position.x - mv._lx, g.position.z - mv._lz) > 0.002;
         mv._lx = g.position.x; mv._lz = g.position.z;
@@ -10321,16 +10383,25 @@ function tick() {
         g.position.y = mv.target.y + hop * 0.09 * mv.walkK;
         g.rotation.z = Math.sin(mv.bob * 1.6) * 0.05 * mv.walkK;
       }
+      let sq = 0;
       if (mv.squash > 0) {
         mv.squash = Math.max(0, mv.squash - dt * 6);
-        const sq = Math.sin(mv.squash * Math.PI) * (vfxOff() ? 0.5 : 1);
-        g.scale.y *= 1 - 0.16 * sq;
-        g.scale.x *= 1 + 0.10 * sq;
-        g.scale.z *= 1 + 0.10 * sq;
+        sq = Math.sin(mv.squash * Math.PI) * (vfxOff() ? 0.5 : 1);
+      }
+      // 永遠從乾淨基準縮放計算（絕不每幀 *= 疊乘），且有獨立 body 時只壓縮 body、不壓扁頭頂血條與狀態標籤
+      if (mv.body) {
+        if (!mv.bodyBaseScale) mv.bodyBaseScale = { x: mv.body.scale.x || 1, y: mv.body.scale.y || 1, z: mv.body.scale.z || 1 };
+        const bs = mv.bodyBaseScale;
+        mv.body.scale.set(bs.x * (1 + 0.10 * sq), bs.y * (1 - 0.16 * sq), bs.z * (1 + 0.10 * sq));
+        g.scale.set(baseSx, baseSy, baseSz);
+      } else {
+        g.scale.set(baseSx * (1 + 0.10 * sq), baseSy * (1 - 0.16 * sq), baseSz * (1 + 0.10 * sq));
       }
       if (mv.recoilTilt > 0) {
         mv.recoilTilt = Math.max(0, mv.recoilTilt - dt * 7);
-        g.rotation.x += Math.sin(mv.recoilTilt * Math.PI) * 0.08;
+        const rTilt = Math.sin(mv.recoilTilt * Math.PI) * 0.12;
+        if (mv.body && !(mv.racialMob && mv.altitudeState === 'low')) mv.body.rotation.x = rTilt;
+        else if (!mv.body) g.rotation.x = rTilt;
       }
       if (mv.wingL && mv.wingR) { const wa = Math.sin(mv.bob * 2.4) * 0.55; mv.wingL.rotation.z = -wa; mv.wingR.rotation.z = wa; }
       if (mv.newMob) {
@@ -11721,7 +11792,11 @@ function showHubPrompt(s) {
 function applyPhase(m) {
   if (!m) return;
   const prevPhase = hub.phase;
-  if (m.phase !== undefined) hub.phase = m.phase || 'hub';
+  if (m.phase !== undefined) {
+    hub.phase = m.phase || 'hub';
+    if ((hub.phase === 'combat' || hub.phase === 'launching') && lobbyOpen) closeLobbyToGame();
+    if (hub.phase === 'combat' && hasJoined && hudEl && hudEl.classList.contains('hidden') && !lobbyOpen) hudEl.classList.remove('hidden');
+  }
   if (m.stage !== undefined) hub.stage = m.stage;
   if (m.launchStage !== undefined) hub.launchStage = m.launchStage;
   if (m.launchLeft !== undefined) { hub.launchLeft = m.launchLeft || 0; hub.launchSeen = performance.now(); }
@@ -12457,6 +12532,15 @@ function formatCountdownMs(ms) {
   return mm + ':' + ss;
 }
 
+function isClientMissionHost() {
+  const members = (currentRoomInfo && Array.isArray(currentRoomInfo.members)) ? currentRoomInfo.members : null;
+  if (members && members.length <= 1) return true;
+  if (currentRoomInfo && currentRoomInfo.hostId != null && me && me.id != null) {
+    return currentRoomInfo.hostId === me.id;
+  }
+  return missionBoardState.isHost !== false;
+}
+
 function drawMissionPreviewCanvas(mission) {
   const canvas = $('missionPreviewCanvas');
   if (!canvas || !mission || !mission.preview) return;
@@ -12464,67 +12548,278 @@ function drawMissionPreviewCanvas(mission) {
   if (!ctx) return;
   const W = canvas.width, H = canvas.height;
   const pv = mission.preview;
-  const cols = mission.previewColors || { bg: '#0f172a', land: '#1e293b', path: '#475569', tree: '#34d399', accent: '#38bdf8' };
+  const biomeId = mission.biomeId || pv.biomeId || 'lava_rift';
 
-  ctx.fillStyle = cols.bg;
+  // 五大種族生態 2.5D 微立體像素調色盤（柔和不刺眼）
+  const PALETTES = {
+    lava_rift: {
+      seaTop: '#160b0f', seaBot: '#261218', wave: 'rgba(251, 146, 60, 0.22)',
+      foam: 'rgba(249, 115, 22, 0.42)',
+      land: ['#523339', '#5c3940', '#482c32'],
+      landTop: 'rgba(254, 215, 170, 0.16)',
+      cliff: '#2b181c', cliffDark: '#1c0f12',
+      path: '#a8532a', pathHi: '#d97742',
+      chev: '#fde68a', accent: '#f97316',
+    },
+    spore_jungle: {
+      seaTop: '#0b1f1a', seaBot: '#133329', wave: 'rgba(52, 211, 153, 0.20)',
+      foam: 'rgba(110, 231, 183, 0.36)',
+      land: ['#2c593c', '#336645', '#254d33'],
+      landTop: 'rgba(187, 247, 208, 0.18)',
+      cliff: '#173322', cliffDark: '#0f2217',
+      path: '#8a6c43', pathHi: '#b5925d',
+      chev: '#fef08a', accent: '#22c55e',
+    },
+    dragon_altar: {
+      seaTop: '#0c1529', seaBot: '#162542', wave: 'rgba(148, 163, 184, 0.20)',
+      foam: 'rgba(186, 230, 253, 0.34)',
+      land: ['#665339', '#735e40', '#594831'],
+      landTop: 'rgba(254, 243, 199, 0.18)',
+      cliff: '#3d301f', cliffDark: '#261d12',
+      path: '#b47b34', pathHi: '#d99b48',
+      chev: '#fef9c3', accent: '#f59e0b',
+    },
+    gravity_crystal: {
+      seaTop: '#080d1f', seaBot: '#131d3d', wave: 'rgba(56, 189, 248, 0.22)',
+      foam: 'rgba(125, 211, 252, 0.38)',
+      land: ['#2b3a5c', '#33456e', '#23304d'],
+      landTop: 'rgba(186, 230, 253, 0.20)',
+      cliff: '#172038', cliffDark: '#0e1426',
+      path: '#0e6996', pathHi: '#2292c7',
+      chev: '#e0f2fe', accent: '#38bdf8',
+    },
+    cloud_islands: {
+      seaTop: '#2a77b5', seaBot: '#4da3db', wave: 'rgba(255, 255, 255, 0.36)',
+      foam: 'rgba(255, 255, 255, 0.62)',
+      land: ['#5da35a', '#6ab567', '#51914e'],
+      landTop: 'rgba(240, 253, 244, 0.28)',
+      cliff: '#8c6e54', cliffDark: '#634c38',
+      path: '#d9c398', pathHi: '#ede0c2',
+      chev: '#ffffff', accent: '#e0f2fe',
+    },
+  };
+  const pal = PALETTES[biomeId] || PALETTES.dragon_altar;
+
+  const tileHash = (gx, gz) => {
+    let h = (Math.imul(gx, 374761393) + Math.imul(gz, 668265263) + ((pv.seed || 1) >>> 0)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+
+  // 1. 分層生態海域／背景
+  const seaGrad = ctx.createLinearGradient(0, 0, 0, H);
+  seaGrad.addColorStop(0, pal.seaTop);
+  seaGrad.addColorStop(1, pal.seaBot);
+  ctx.fillStyle = seaGrad;
   ctx.fillRect(0, 0, W, H);
-  const rad = pv.gridRadius || 15;
-  const cell = Math.min((W - 24) / (rad * 2 + 1), (H - 24) / (rad * 2 + 1));
-  const ox = W / 2;
-  const oz = H / 2;
-  const toPx = (gx, gz) => [ox + gx * cell, oz + gz * cell];
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-  ctx.lineWidth = 1;
-  for (let gx = -rad; gx <= rad; gx += 3) {
-    const [x] = toPx(gx, 0);
-    ctx.beginPath(); ctx.moveTo(x, 8); ctx.lineTo(x, H - 8); ctx.stroke();
-  }
-  for (let gz = -rad; gz <= rad; gz += 3) {
-    const [, y] = toPx(0, gz);
-    ctx.beginPath(); ctx.moveTo(8, y); ctx.lineTo(W - 8, y); ctx.stroke();
-  }
-
-  ctx.fillStyle = cols.land;
-  const [ix, iz] = toPx(-2.5, -2.5);
-  ctx.fillRect(ix, iz, cell * 5, cell * 5);
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.45)';
-  ctx.strokeRect(ix, iz, cell * 5, cell * 5);
-
-  ctx.fillStyle = cols.path;
-  for (const pt of (pv.pathTiles || [])) {
-    const [px, pz] = toPx(pt.gx - 0.5, pt.gz - 0.5);
-    ctx.fillRect(px, pz, Math.max(4, cell), Math.max(4, cell));
-  }
-
-  const [tx, tz] = toPx(0, 0);
-  ctx.fillStyle = cols.tree;
-  ctx.beginPath(); ctx.arc(tx, tz, Math.max(6, cell * 0.95), 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#052e16';
-  ctx.font = 'bold 11px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('🌳', tx, tz + 1);
-
-  for (const sp of (pv.spawnTowers || [])) {
-    const [sx, sz] = toPx(sp.gx, sp.gz);
-    ctx.fillStyle = mission.isGolden ? '#fbbf24' : cols.accent;
-    ctx.fillRect(sx - cell * 1.1, sz - cell * 1.1, cell * 2.2, cell * 2.2);
-    ctx.strokeStyle = '#ffffff';
+  // 生態海面紋理（岩漿紋／荷葉微光／海浪／星塵／雲海）
+  ctx.save();
+  if (biomeId === 'cloud_islands') {
+    for (let i = 0; i < 18; i++) {
+      const rx = tileHash(i * 3, 7) * W;
+      const ry = tileHash(i * 5, 11) * H;
+      const rw = 26 + tileHash(i, 19) * 38;
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(Math.round(rx), Math.round(ry), Math.round(rw), 6);
+      ctx.fillRect(Math.round(rx + 6), Math.round(ry - 4), Math.round(rw * 0.65), 4);
+    }
+  } else if (biomeId === 'gravity_crystal') {
+    for (let i = 0; i < 36; i++) {
+      const sx = Math.round(tileHash(i, 31) * W);
+      const sy = Math.round(tileHash(i, 47) * H);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(125,211,252,0.55)' : 'rgba(226,232,240,0.35)';
+      ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1, i % 5 === 0 ? 2 : 1);
+    }
+    ctx.strokeStyle = 'rgba(56,189,248,0.12)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(sx - cell * 1.1, sz - cell * 1.1, cell * 2.2, cell * 2.2);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillText('💎', sx, sz + 1);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '10px sans-serif';
-    ctx.fillText((sp.dir || '') + '方怪物塔', sx, sz + cell * 1.9 + 5);
+    ctx.beginPath(); ctx.ellipse(W * 0.5, H * 0.52, W * 0.42, H * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    ctx.fillStyle = pal.wave;
+    for (let i = 0; i < 28; i++) {
+      const wx = Math.round(tileHash(i, 13) * (W - 24)) + 8;
+      const wy = Math.round(tileHash(i, 29) * (H - 16)) + 8;
+      const wl = 10 + Math.round(tileHash(i, 41) * 16);
+      ctx.fillRect(wx, wy, wl, 2);
+    }
+  }
+  ctx.restore();
+
+  // 座標系：略微壓扁 Y 軸呈現 2.5D 俯斜微立體感
+  const rad = pv.gridRadius || 15;
+  const cellW = Math.floor(Math.min((W - 36) / (rad * 2 + 1), 10));
+  const cellH = Math.max(5, Math.round(cellW * 0.72));
+  const cliffH = Math.max(4, Math.round(cellH * 0.85));
+  const ox = Math.floor(W / 2);
+  const oz = Math.floor(H / 2) - 2;
+  const tileX = (gx) => ox + gx * cellW - Math.floor(cellW / 2);
+  const tileY = (gz) => oz + gz * cellH - Math.floor(cellH / 2);
+
+  // 整理完整陸地與怪物島格
+  const landSet = new Set();
+  const landList = [];
+  if (Array.isArray(pv.landTiles) && pv.landTiles.length) {
+    for (const pair of pv.landTiles) {
+      const k = pair[0] + ',' + pair[1];
+      if (!landSet.has(k)) { landSet.add(k); landList.push([pair[0], pair[1]]); }
+    }
+  } else {
+    for (let gx = -3; gx <= 3; gx++) for (let gz = -3; gz <= 3; gz++) {
+      landSet.add(gx + ',' + gz); landList.push([gx, gz]);
+    }
+  }
+  const spawnTileSet = new Set();
+  const spawnTileList = [];
+  for (const sp of (pv.spawnTowers || [])) {
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const k = (sp.gx + dx) + ',' + (sp.gz + dz);
+      if (!spawnTileSet.has(k)) { spawnTileSet.add(k); spawnTileList.push([sp.gx + dx, sp.gz + dz]); }
+    }
+  }
+  const pathSet = new Set((pv.pathTiles || []).map((pt) => pt.gx + ',' + pt.gz));
+  const allSolidSet = new Set([...landSet, ...spawnTileSet]);
+
+  // 2. 海岸浪花／發光光暈（在所有固體島格周圍）
+  ctx.fillStyle = pal.foam;
+  for (const [gx, gz] of [...landList, ...spawnTileList]) {
+    const px = tileX(gx), py = tileY(gz);
+    ctx.fillRect(px - 2, py - 1, cellW + 4, cellH + cliffH + 3);
   }
 
+  // 3. 2.5D 島嶼南側崖壁厚度（先畫由北往南排序，避免覆蓋）
+  const sortedLand = [...landList].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  for (const [gx, gz] of sortedLand) {
+    const px = tileX(gx), py = tileY(gz);
+    if (!allSolidSet.has(gx + ',' + (gz + 1))) {
+      ctx.fillStyle = pal.cliff;
+      ctx.fillRect(px, py + cellH, cellW, cliffH);
+      ctx.fillStyle = pal.cliffDark;
+      ctx.fillRect(px, py + cellH + Math.max(2, cliffH - 2), cellW, 2);
+    }
+  }
+  for (const [gx, gz] of spawnTileList) {
+    const px = tileX(gx), py = tileY(gz);
+    if (!allSolidSet.has(gx + ',' + (gz + 1))) {
+      ctx.fillStyle = '#1e1b2e';
+      ctx.fillRect(px, py + cellH, cellW, cliffH);
+    }
+  }
+
+  // 4. 繪製有機島嶼頂面地塊（帶自然色階變化＋北緣亮邊）
+  for (const [gx, gz] of sortedLand) {
+    const px = tileX(gx), py = tileY(gz);
+    const k = gx + ',' + gz;
+    if (pathSet.has(k)) {
+      ctx.fillStyle = tileHash(gx, gz) > 0.5 ? pal.path : pal.pathHi;
+      ctx.fillRect(px, py, cellW, cellH);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(px, py, cellW, 1);
+    } else {
+      const ci = Math.floor(tileHash(gx, gz) * pal.land.length);
+      ctx.fillStyle = pal.land[ci];
+      ctx.fillRect(px, py, cellW, cellH);
+      if (!landSet.has(gx + ',' + (gz - 1))) {
+        ctx.fillStyle = pal.landTop;
+        ctx.fillRect(px, py, cellW, 2);
+      }
+    }
+  }
+
+  // 5. 繪製怪物出怪小島（3×3 暗岩平台＋外框）
+  for (const [gx, gz] of spawnTileList) {
+    const px = tileX(gx), py = tileY(gz);
+    ctx.fillStyle = '#31233d';
+    ctx.fillRect(px, py, cellW, cellH);
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.22)';
+    ctx.fillRect(px, py, cellW, 1);
+  }
+
+  // 6. 沿 BFS 驗證路線繪製柔和進軍方向箭頭（›）
+  ctx.save();
+  ctx.strokeStyle = pal.chev;
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const rt of (pv.routes || [])) {
+    const tiles = rt && Array.isArray(rt.tiles) ? rt.tiles : [];
+    for (let i = 3; i < tiles.length - 3; i += 4) {
+      const a = tiles[i], b = tiles[Math.min(tiles.length - 1, i + 1)];
+      const ax = tileX(a.gx) + cellW / 2, ay = tileY(a.gz) + cellH / 2;
+      const bx = tileX(b.gx) + cellW / 2, by = tileY(b.gz) + cellH / 2;
+      const ang = Math.atan2(by - ay, bx - ax);
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(-2.5, -2.5);
+      ctx.lineTo(1.5, 0);
+      ctx.lineTo(-2.5, 2.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+
+  // 7. 繪製生態微型像素地標（火山岩／蘑菇／龍柱／晶體／雲松）
+  for (const lm of (pv.landmarks || [])) {
+    const px = tileX(lm.gx) + Math.floor(cellW / 2);
+    const py = tileY(lm.gz) + Math.floor(cellH / 2);
+    if (biomeId === 'lava_rift') {
+      ctx.fillStyle = '#1c1114'; ctx.fillRect(px - 3, py - 3, 6, 4);
+      ctx.fillStyle = '#fb923c'; ctx.fillRect(px - 1, py - 4, 2, 2);
+    } else if (biomeId === 'spore_jungle') {
+      ctx.fillStyle = '#e5e7eb'; ctx.fillRect(px - 1, py - 2, 2, 3);
+      ctx.fillStyle = '#4ade80'; ctx.fillRect(px - 3, py - 4, 6, 3);
+    } else if (biomeId === 'dragon_altar') {
+      ctx.fillStyle = '#786142'; ctx.fillRect(px - 2, py - 5, 4, 6);
+      ctx.fillStyle = '#fbbf24'; ctx.fillRect(px - 2, py - 6, 4, 2);
+    } else if (biomeId === 'gravity_crystal') {
+      ctx.fillStyle = '#38bdf8'; ctx.fillRect(px - 1, py - 6, 3, 6);
+      ctx.fillStyle = '#e0f2fe'; ctx.fillRect(px, py - 7, 1, 3);
+    } else {
+      ctx.fillStyle = '#92400e'; ctx.fillRect(px - 1, py - 2, 2, 3);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(px - 3, py - 5, 6, 4);
+    }
+  }
+
+  // 8. 中央世界樹像素徽章
+  const tx = tileX(0) + cellW / 2;
+  const ty = tileY(0) + cellH / 2;
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.30)';
+  ctx.beginPath(); ctx.arc(tx, ty, 11, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#78350f'; ctx.fillRect(Math.round(tx - 2), Math.round(ty - 3), 4, 6);
+  ctx.fillStyle = '#16a34a'; ctx.fillRect(Math.round(tx - 6), Math.round(ty - 9), 12, 7);
+  ctx.fillStyle = '#4ade80'; ctx.fillRect(Math.round(tx - 4), Math.round(ty - 11), 8, 4);
+  ctx.fillStyle = '#dcfce7'; ctx.fillRect(Math.round(tx - 2), Math.round(ty - 10), 3, 2);
+
+  // 9. 1～3 座怪物塔徽章＋防裁切方位標籤
+  for (const sp of (pv.spawnTowers || [])) {
+    const sx = tileX(sp.gx) + cellW / 2;
+    const sy = tileY(sp.gz) + cellH / 2;
+    ctx.fillStyle = mission.isGolden ? '#fbbf24' : pal.accent;
+    ctx.fillRect(Math.round(sx - 6), Math.round(sy - 8), 12, 12);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(Math.round(sx - 6), Math.round(sy - 8), 12, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.round(sx - 2), Math.round(sy - 5), 4, 4);
+    const lbl = (sp.dir || '') + '塔';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lx = Math.max(24, Math.min(W - 24, sx));
+    const ly = sy > H - 26 ? sy - 16 : sy + 13;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(Math.round(lx - 17), Math.round(ly - 7), 34, 14);
+    ctx.fillStyle = mission.isGolden ? '#fde68a' : '#f8fafc';
+    ctx.fillText(lbl, lx, ly + 0.5);
+  }
+
+  // 10. 金色緊急懸賞邊框與島型標記
   if (mission.isGolden) {
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 2.5;
-    ctx.strokeRect(2, 2, W - 4, H - 4);
+    ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
   }
 }
 
@@ -12550,15 +12845,22 @@ function renderMissionBoard() {
   listEl.innerHTML = missions.map((m) => {
     const active = sel && m.id === sel.id;
     const race = MONSTER_RACES[m.raceId];
+    const pv = m.preview || {};
+    const archTag = pv.archetypeShort ? ((pv.archetypeIcon || '🏝️') + ' ' + pv.archetypeShort + '・' + (pv.routeCount || 1) + '路') : ((m.waves || 10) + ' 波');
     return '<button type="button" class="missionCard' + (m.isGolden ? ' golden' : '') + (active ? ' active' : '') + '" data-mid="' + esc(m.id) + '">'
       + '<div class="mcHead"><span class="mcTitle">' + esc(m.title) + '</span>'
       + '<span class="mcBadge' + (m.isGolden ? ' gold' : '') + '">' + (m.isGolden ? '✨ 2× 雙倍掉落' : (race ? race.coreName : '種族魔核')) + '</span></div>'
-      + '<div class="mcSub"><span>' + esc(m.subtitle) + '</span><span>' + (m.waves || 10) + ' 波</span></div>'
+      + '<div class="mcSub"><span>' + esc(m.subtitle) + '</span><span>' + esc(archTag) + '</span></div>'
       + '</button>';
   }).join('');
 
   if (sel) {
     const race = MONSTER_RACES[sel.raceId];
+    const pv = sel.preview || {};
+    const prevLbl = $('missionPreviewLabel');
+    if (prevLbl) {
+      prevLbl.textContent = (pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + '・' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 條出怪路';
+    }
     const syncHint = $('missionRoomSyncHint');
     if (syncHint) syncHint.textContent = missionBoardState.selectedBy ? ('📡 房內預覽：' + missionBoardState.selectedBy) : '📡 全房同步預覽';
     const mobPills = (sel.mobs || []).map((k) => {
@@ -12572,9 +12874,10 @@ function renderMissionBoard() {
       + '<div><b style="color:#e2e8f0;">🎁 戰利品預覽：</b><ul class="mdDrops">' + (sel.dropPreview || []).map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul></div>'
       + (race ? '<div style="font-size:11.5px;color:#93c5fd;">🎯 克制建議：' + esc(race.weakness) + '</div>' : '');
     drawMissionPreviewCanvas(sel);
+    const canLaunch = isClientMissionHost();
     if (launchBtn) {
-      launchBtn.disabled = !missionBoardState.isHost;
-      launchBtn.textContent = missionBoardState.isHost
+      launchBtn.disabled = !canLaunch;
+      launchBtn.textContent = canLaunch
         ? ('🚀 帶此陣容出征：' + sel.title)
         : '⏳ 等待房主發起出征';
     }
@@ -12603,7 +12906,7 @@ if ($('missionList')) {
     const mid = card.dataset.mid;
     missionBoardState.selectedMissionId = mid;
     renderMissionBoard();
-    if (ws && ws.readyState === 1 && missionBoardState.isHost) {
+    if (ws && ws.readyState === 1 && isClientMissionHost()) {
       send({ type: 'select_mission', missionId: mid });
     }
   });
@@ -12613,14 +12916,14 @@ if ($('missionLaunchBtn')) {
     const mid = missionBoardState.selectedMissionId;
     if (!mid || !ws || ws.readyState !== 1) return;
     send({ type: 'launch_mission', missionId: mid });
-    lobbyOpen = false; if (lobbyEl) lobbyEl.classList.add('hidden');
+    closeLobbyToGame();
   });
 }
 if ($('missionEndlessBtn')) {
   $('missionEndlessBtn').addEventListener('click', () => {
     if (!ws || ws.readyState !== 1) return;
     send({ type: 'select_stage', stage: 'endless' });
-    lobbyOpen = false; if (lobbyEl) lobbyEl.classList.add('hidden');
+    closeLobbyToGame();
   });
 }
 
@@ -13711,9 +14014,9 @@ function openSeedPanel(choices, endless) {
       + '<span class="soIco">' + s.icon + '</span><span class="soName">' + esc(s.name) + '</span>'
       + '<span class="soDiff">' + esc(s.diff) + ' ' + stars + '</span>'
       + (s.recommend ? '<span class="soRec">' + esc(s.recommend) + '</span>' : '')
-      + '<span class="soRow">💪 血量 ×' + s.hpMult.toFixed(2) + (s.id !== 'beanstalk' ? ' · 💎 獎勵 ×' + s.rewardMult.toFixed(2) + ' · ⭐ 經驗 ×' + (s.expMult || 1).toFixed(1) : '') + '</span>'
+      + '<span class="soRow">' + (String(s.id || '').startsWith('beanstalk') ? (s.endlessDiff === 'abyss' ? '🕳️ 每 5 波 2 詞綴 · 🎁 掉落 ×2.2' : s.endlessDiff === 'nightmare' ? '👹 每 5 波 1 詞綴 · 🎁 掉落 ×1.5' : '🌱 標準無盡 · 無額外詞綴 · 🎁 掉落 ×1.0') : ('💪 血量 ×' + s.hpMult.toFixed(2) + ' · 💎 獎勵 ×' + s.rewardMult.toFixed(2) + ' · ⭐ 經驗 ×' + (s.expMult || 1).toFixed(1))) + '</span>'
       + (extraTags.length ? '<span class="soRow">' + extraTags.join(' · ') + '</span>' : '')
-      + '<span class="soRow">' + (s.id === 'beanstalk' ? '🎁 每 5 波階段豐收：+' + s.diamonds + '💎 起 · 裝備 ' + gearTxt : '🎁 預估豐收：+' + s.diamonds + ' 💎 · 大樹裝備 ' + gearTxt) + '</span>'
+      + '<span class="soRow">' + (String(s.id || '').startsWith('beanstalk') ? '🎁 每 5 波階段豐收：+' + s.diamonds + ' 💎 ＋ 魔核與核心素材' : '🎁 預估豐收：+' + s.diamonds + ' 💎 ＋ 種族魔核與核心素材') + '</span>'
       + '<span class="soCrop">成熟後：' + esc(s.crop) + '</span>'
       + '<span class="soDesc">' + esc(s.desc) + '</span><span class="soPlant">🌱 種下</span></button>';
   }).join('');
@@ -14948,7 +15251,7 @@ function tileTipInfo(hit) {
   }
   // 免費石板路
   if (freePathTiles.has(k) && playerTiles.has(k)) {
-    return { icon: '🪨', name: '免費石板路', tag: '系統鋪設', color: '#cbd5e1',
+    return { icon: '🧱', name: '免費石板路', tag: '系統鋪設', color: '#cbd5e1',
       desc: '系統免費鋪好的最短路徑，不扣地板配額；鋪出替代繞路後可拆除（拆除不退配額）。' };
   }
   return null;
@@ -15282,6 +15585,7 @@ function updateCurrentRoomUI(room) {
   }
   renderCurrentRoomPanel();
   renderPublicRoomsList(publicRoomsCache);
+  if (lobbyOpen && lobbyTab === 'stages') renderMissionBoard();
 }
 function renderCurrentRoomPanel() {
   const r = currentRoomInfo;

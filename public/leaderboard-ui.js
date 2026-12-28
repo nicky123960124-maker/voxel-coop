@@ -5,7 +5,7 @@ import {
 
 const BIOMES = [
   { key: 'lava_rift', label: '🔥 熔岩裂縫' },
-  { key: 'spore_jungle', label: '🪲 孢子叢林' },
+  { key: 'spore_jungle', label: '🐛 孢子叢林' },
   { key: 'dragon_altar', label: '🐉 古龍祭壇' },
   { key: 'gravity_crystal', label: '👽 重力晶域' },
   { key: 'cloud_islands', label: '☁️ 高空雲島' },
@@ -171,7 +171,7 @@ export function createLeaderboardUI(opts = {}) {
 export function createEndlessDifficultySelector(opts = {}) {
   const host = document.getElementById('endlessDiffSelector');
   const st = { pick: 'normal', isHost: true, inRoom: false };
-  if (!host) return { setPick() {}, render() {}, getPick: () => st.pick };
+  if (!host) return { setPick(v) { st.pick = v || 'normal'; }, setHost(v) { st.isHost = !!v; }, render() {}, getPick: () => st.pick };
   host.innerHTML = '<div class="edsLabel">♾️ 無盡難度</div><div class="edsBtns">' + ENDLESS_DIFFICULTY_IDS.map((id) => {
     const d = ENDLESS_DIFFICULTIES[id];
     return '<button type="button" class="edsBtn eds_' + id + '" data-ediff="' + id + '" title="' + esc(d.desc) + '">'

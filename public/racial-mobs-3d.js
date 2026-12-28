@@ -129,7 +129,7 @@ export function buildRacialMobModel(THREE, kind, root, opts = {}) {
       break;
     }
 
-    // ==================== 🪲 蟲族 (insect) ====================
+    // ==================== 🐛 蟲族 (insect) ====================
     case 'insect_larva': {
       height = 1.15;
       addBox(THREE, g, 0.66, 0.42, 0.62, 0x16a34a, 0, 0.38, 0.22); // 前段

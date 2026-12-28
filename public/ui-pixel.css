@@ -2003,3 +2003,309 @@ body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
 #hubHint {
   bottom: calc(22px + 94px * var(--hud-scale, 1)) !important;
 }
+
+/* =====================================================================
+   20261229f 玩家市場：深藍灰石板 9-slice 像素框＋分類＋圖示卡＋單價零售拆買
+   ===================================================================== */
+#marketModal .mktCard {
+  position: relative !important;
+  width: min(1120px, 96vw) !important;
+  height: min(90vh, 860px) !important;
+  max-height: min(90vh, calc(100vh - 20px)) !important;
+  padding: 14px 18px 14px !important;
+  gap: 10px !important;
+  border-radius: 0 !important;
+  background-color: #1a2232 !important;
+  background-image:
+    linear-gradient(#c89b3c, #c89b3c),
+    linear-gradient(#c89b3c, #c89b3c),
+    linear-gradient(#c89b3c, #c89b3c),
+    linear-gradient(#c89b3c, #c89b3c) !important;
+  background-size: 6px 6px !important;
+  background-repeat: no-repeat !important;
+  background-position: 6px 6px, calc(100% - 6px) 6px, 6px calc(100% - 6px), calc(100% - 6px) calc(100% - 6px) !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 2px #8c6d3b, inset 0 0 0 4px #243047, 0 14px 36px rgba(0, 0, 0, 0.75) !important;
+  color: #eef4ff !important;
+  font-family: var(--px-font-zh) !important;
+  font-variant-numeric: tabular-nums;
+}
+#marketModal, #marketModal * { font-family: var(--px-font-zh) !important; }
+#marketModal .mktCard b, #marketModal .mktCard input { font-variant-numeric: tabular-nums; }
+#marketModal .mktHead {
+  border-bottom: 2px solid #2b3852 !important;
+  background: transparent !important;
+  padding: 2px 4px 10px !important;
+}
+#marketModal .mktHeadLeft h2 { display: flex; align-items: center; gap: 8px; color: #f4f7ff !important; }
+#marketModal .mktTitleIco { width: 28px; height: 28px; image-rendering: pixelated; }
+#marketModal .mktTabIco { width: 18px; height: 18px; image-rendering: pixelated; }
+#marketModal .mktCoinIco { width: 16px; height: 16px; image-rendering: pixelated; vertical-align: -3px; }
+#marketModal .mktSub { color: #9fb0cc !important; }
+#marketModal .mktBalancePill {
+  border-radius: 0 !important;
+  background: #121722 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #8c6d3b !important;
+  color: #ffe08a !important;
+}
+#marketModal .mktBalancePill span { display: inline-flex; align-items: center; gap: 4px; }
+#marketModal .mktTab {
+  border-radius: 0 !important;
+  background: #121722 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #2f3d59, inset 0 -2px 0 rgba(0,0,0,0.45) !important;
+  color: #b9c6dd !important;
+}
+#marketModal .mktTab:hover { color: #f4f7ff !important; box-shadow: inset 0 0 0 1px #4a5d82 !important; }
+#marketModal .mktTab.active {
+  background: #243047 !important;
+  box-shadow: inset 0 0 0 2px #d6b15c !important;
+  color: #ffe08a !important;
+}
+#marketModal .mktPane:not(.hidden) {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 0;
+}
+#marketModal .mktCatBar { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+#marketModal .mktCatBtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px;
+  border-radius: 0;
+  border: 2px solid #0d111a;
+  background: #121722;
+  box-shadow: inset 0 0 0 1px #2f3d59;
+  color: #c3cee2;
+  font-size: 13px; font-weight: 700; cursor: pointer;
+}
+#marketModal .mktCatBtn:hover { color: #fff; }
+#marketModal .mktCatBtn.active { background: #243047; box-shadow: inset 0 0 0 2px #d6b15c; color: #ffe08a; }
+#marketModal .mktCatCount {
+  min-width: 18px; padding: 0 5px; text-align: center;
+  background: #0b0f18; color: #9fb0cc; font-size: 11px; font-weight: 800;
+  border: 1px solid #2f3d59;
+}
+#marketModal .mktCatBtn.active .mktCatCount { color: #ffe08a; border-color: #8c6d3b; }
+#marketModal .mktFilterBar { flex: 0 0 auto; }
+#marketModal .mktFilterBar input, #marketModal .mktFilterBar select {
+  border-radius: 0 !important;
+  background: #121722 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #2f3d59;
+  color: #eef4ff !important;
+}
+#marketModal #mktBrowseList {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  padding: 2px 4px 2px 0;
+}
+#marketModal .mktSellLayout {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  grid-template-columns: 58fr 42fr !important;
+  align-items: stretch;
+}
+#marketModal .mktMineSplit { flex: 1 1 auto !important; min-height: 0 !important; }
+#marketModal .mktSellBagCol, #marketModal .mktSellFormCol, #marketModal .mktMineCol {
+  min-height: 0;
+  border-radius: 0 !important;
+  background: #121722 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #2b3852 !important;
+  overflow: hidden;
+}
+#marketModal .mktSellFormCol { overflow-y: auto; }
+#marketModal .mktSellGrid {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow-y: auto;
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  padding: 2px 4px 2px 0;
+}
+#marketModal .mktMyList, #marketModal .mktSaleLogs {
+  flex: 1 1 auto; min-height: 0; max-height: none !important; overflow-y: auto;
+}
+#marketModal .mktMineCol { display: flex; flex-direction: column; }
+/* 暗色像素捲軸 */
+#marketModal .mktSellGrid, #marketModal #mktBrowseList, #marketModal .mktMyList, #marketModal .mktSaleLogs, #marketModal .mktSellFormCol, #marketModal .mktHotList {
+  scrollbar-width: thin;
+  scrollbar-color: #8c6d3b #0b0f18;
+}
+#marketModal ::-webkit-scrollbar { width: 8px; height: 8px; }
+#marketModal ::-webkit-scrollbar-track { background: #0b0f18; border-left: 1px solid #1f2a40; }
+#marketModal ::-webkit-scrollbar-thumb { background: #8c6d3b; border: 1px solid #0d111a; }
+#marketModal ::-webkit-scrollbar-thumb:hover { background: #d6b15c; }
+#marketModal ::-webkit-scrollbar-corner { background: #0b0f18; }
+
+/* 圖示卡 */
+#marketModal .mktRowCard {
+  position: relative;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 0 !important;
+  background: #1a2232 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #2f3d59 !important;
+  color: #e6ecf8;
+}
+#marketModal .mktBagItem.mktRowCard { padding: 8px 9px; text-align: left; cursor: pointer; }
+#marketModal .mktBagItem.mktRowCard:hover { box-shadow: inset 0 0 0 1px #4a5d82 !important; }
+#marketModal .mktBagItem.mktRowCard.selected { box-shadow: inset 0 0 0 2px #4ade80 !important; background: #1d2b3a !important; }
+#marketModal .mktRowBody { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
+#marketModal .mktIcoBox {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--isz, 40px); height: var(--isz, 40px);
+  flex: 0 0 auto;
+  background: #0e1420;
+  border: 2px solid var(--rc, #94a3b8);
+  box-shadow: inset 0 0 0 1px #0d111a, inset 0 0 0 2px rgba(255,255,255,0.04);
+  box-sizing: border-box;
+  image-rendering: pixelated;
+}
+#marketModal .mktIcoImg { width: 82%; height: 82%; object-fit: contain; image-rendering: pixelated; display: block; }
+#marketModal .mktIcoFallback { display: none; width: 46%; height: 46%; background: var(--rc, #94a3b8); opacity: 0.55; box-shadow: 0 0 0 2px #0d111a; }
+#marketModal .mktIcoBox.mktIcoMissing .mktIcoFallback { display: block; }
+#marketModal .mktIcoCount {
+  position: absolute; right: -3px; bottom: -3px;
+  padding: 0 3px;
+  background: #0b0f18; color: #f4f7ff;
+  border: 1px solid #3a4a6b;
+  font-size: 10px; font-weight: 800; line-height: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#marketModal .mktHeatBadge {
+  position: absolute; top: -2px; right: -2px; z-index: 2;
+  padding: 1px 5px;
+  font-size: 10.5px; font-weight: 800; line-height: 14px;
+  border: 1px solid #0d111a;
+  color: #fff7ed;
+}
+#marketModal .mktHeatBadge.shortage { background: #c2410c; box-shadow: inset 0 0 0 1px #fb923c; }
+#marketModal .mktHeatBadge.hot { background: #ea580c; box-shadow: inset 0 0 0 1px #fdba74; color: #fffbeb; }
+#marketModal .mktBandMini { font-size: 11px; color: #9fb0cc; }
+#marketModal .mktItemCard { padding: 10px; }
+#marketModal .mktItemMeta { color: #9fb0cc !important; }
+#marketModal .mktPriceTag { white-space: nowrap; }
+#marketModal .mktPriceTag small { font-size: 11px; color: #c9b27a; font-weight: 700; }
+#marketModal .mktBtnPrimary {
+  border-radius: 0 !important;
+  border: 2px solid #0d111a !important;
+  background: linear-gradient(180deg, #22c55e, #15803d) !important;
+  box-shadow: inset 0 0 0 1px #86efac, inset 0 -3px 0 rgba(0,0,0,0.35) !important;
+}
+#marketModal .mktBtnSec, #marketModal .mktBtnDanger { border-radius: 0 !important; }
+#marketModal .mktSellPreviewBox, #marketModal .mktMyRow, #marketModal .mktLogRow, #marketModal .mktTaxSummary {
+  border-radius: 0 !important;
+  background: #1a2232 !important;
+  border: 1px solid #2f3d59 !important;
+}
+#marketModal .mktPrevRow { display: flex; align-items: center; gap: 10px; }
+#marketModal #mktPriceInput {
+  border-radius: 0 !important;
+  background: #0e1420 !important;
+  border: 2px solid #0d111a !important;
+  box-shadow: inset 0 0 0 1px #8c6d3b;
+}
+#marketModal .mktQtyBlock.hidden, #marketModal .mktSellControls.hidden, #marketModal #mktConfirmListBtn.hidden { display: none !important; }
+#marketModal #mktConfirmListBtn { flex: 0 0 auto; }
+#marketModal .mktQtyBlock, #marketModal .mktRefBar { display: flex; flex-direction: column; gap: 6px; }
+#marketModal .mktQtyHead { display: flex; justify-content: space-between; align-items: center; }
+#marketModal .mktQtyOwned { font-size: 12px; color: #9fb0cc; }
+#marketModal .mktQtyRow { display: flex; align-items: center; gap: 8px; }
+#marketModal .mktQtyRow input[type="range"] { flex: 1 1 auto; accent-color: #d6b15c; }
+#marketModal .mktQtyRow input[type="number"], #marketModal .mktBuyQtyInput {
+  width: 64px; padding: 4px 6px;
+  border-radius: 0; border: 2px solid #0d111a;
+  background: #0e1420; color: #f4f7ff;
+  box-shadow: inset 0 0 0 1px #2f3d59;
+  font-weight: 800; text-align: center;
+}
+#marketModal .mktQuickRow { display: flex; flex-wrap: wrap; gap: 6px; }
+#marketModal .mktQuickBtn {
+  padding: 4px 9px;
+  border-radius: 0; border: 2px solid #0d111a;
+  background: #1a2232; box-shadow: inset 0 0 0 1px #2f3d59;
+  color: #dbe4f5; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+#marketModal .mktQuickBtn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #d6b15c; color: #ffe08a; }
+#marketModal .mktQuickBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+#marketModal .mktRefBar { padding: 8px; background: #0e1420; border: 1px solid #2f3d59; }
+#marketModal .mktRefStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#marketModal .mktRefStats > div { display: flex; flex-direction: column; gap: 2px; }
+#marketModal .mktRefStats span { font-size: 11px; color: #9fb0cc; }
+#marketModal .mktRefStats b { font-size: 13.5px; color: #ffe08a; }
+#marketModal .mktNetSummary { display: grid !important; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+#marketModal .mktNetSummary > div { display: flex; flex-direction: column; gap: 1px; }
+#marketModal .mktNetSummary span { font-size: 11.5px; color: #b9c6dd; }
+#marketModal .mktNetSummary b { margin-left: 0 !important; font-size: 15px; }
+#marketModal .mktNetSummary .mktNetMain { grid-column: 1 / -1; }
+#marketModal .mktNetSummary .mktNetMain b { font-size: 24px; font-weight: 900; color: #4ade80 !important; }
+#marketModal .mktNetSummary .netPlus { color: #6ee7b7; }
+#marketModal .mktBuyBox { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+#marketModal .mktBuyStepper { display: inline-flex; align-items: center; gap: 3px; }
+#marketModal .mktStepBtn {
+  min-width: 26px; height: 26px; padding: 0 5px;
+  border-radius: 0; border: 2px solid #0d111a;
+  background: #1a2232; box-shadow: inset 0 0 0 1px #2f3d59;
+  color: #e6ecf8; font-weight: 800; cursor: pointer;
+}
+#marketModal .mktStepAll { font-size: 11.5px; }
+#marketModal .mktBuyQtyInput { width: 48px; height: 26px; padding: 2px 4px; }
+#marketModal .mktBuyTotal { font-size: 12px; color: #b9c6dd; white-space: nowrap; }
+#marketModal .mktBuyTotal b { color: #ffe08a; }
+#marketModal .mktMineQty { margin-top: 2px; font-size: 11.5px; color: #c3cee2; }
+#marketModal .mktHotHead { font-weight: 800; color: #ffe08a; font-size: 13.5px; margin-bottom: 6px; }
+#marketModal .mktHotList { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+#marketModal .mktHotRow { display: flex; align-items: center; gap: 8px; padding: 5px 6px; background: #121722; border: 1px solid #2b3852; }
+#marketModal .mktHotInfo { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+#marketModal .mktHotInfo b { font-size: 12.5px; color: #eef4ff; }
+#marketModal .mktHotInfo span { font-size: 11px; color: #9fb0cc; }
+#marketModal .mktHotPrice { display: flex; flex-direction: column; align-items: flex-end; }
+#marketModal .mktHotPrice b { color: #ffe08a; font-size: 13px; }
+#marketModal .mktHotPrice span { font-size: 11px; color: #9fb0cc; }
+#marketModal .mktHotFoot { margin-top: 8px; text-align: center; font-size: 12px; color: #9fb0cc; }
+#marketModal .mktEarningsCard { border-radius: 0 !important; background: #121722 !important; border: 2px solid #0d111a !important; box-shadow: inset 0 0 0 1px #2f6b4f !important; }
+@media (max-width: 760px) {
+  #marketModal .mktSellLayout { grid-template-columns: 1fr !important; overflow-y: auto; }
+}
+/* 1280×720 等較矮視窗：壓縮上架表單，讓「確認上架」不必捲動就看得到 */
+@media (max-height: 820px) {
+  #marketModal .mktCard { padding: 10px 14px 10px !important; gap: 7px !important; }
+  #marketModal .mktSellFormCol, #marketModal .mktSellBagCol { padding: 8px 10px; gap: 6px; }
+  #marketModal .mktSellControls { gap: 6px; }
+  #marketModal .mktSellPreviewBox { padding: 6px 8px; }
+  #marketModal .mktRefBar { padding: 6px; }
+  #marketModal .mktNetSummary .mktNetMain b { font-size: 20px; }
+  #marketModal .mktDelayHint { font-size: 11px; line-height: 1.3; }
+  #marketModal .mktQtyRow input[type="range"] { height: 18px; }
+}
+@media (max-height: 820px) {
+  #marketModal .mktSellControls .mktDelayHint { display: none; }
+  #marketModal .mktSellFormCol { overflow: hidden; }
+  #marketModal .mktSellFormCol > .mktSellControls:not(.hidden) { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+  #marketModal .mktSellFormCol { overflow: hidden; }
+  #marketModal #mktConfirmListBtn { margin-top: 6px; }
+  #marketModal #mktSellControls:not(.hidden) { display: flex; flex-direction: column; }
+  #marketModal #mktSellControls > *:not(#mktConfirmListBtn) { flex: 0 0 auto; }
+  #marketModal .mktPrevRow > div > div + div { display: none; }
+  #marketModal .mktNetSummary { padding: 5px 8px; }
+  #marketModal .mktSellFormCol { padding-bottom: 4px; }
+}
+@media (max-height: 820px) {
+  #marketModal .mktSellControls .mktQtyBlock, #marketModal .mktSellControls .mktRefBar { gap: 4px; }
+  #marketModal .mktNetSummary { gap: 2px 10px; }
+  #marketModal .mktNetSummary .mktNetMain b { font-size: 18px; }
+  #marketModal .mktSellPreviewBox { padding: 4px 8px; }
+  #marketModal .mktBandRow { font-size: 12px; }
+}

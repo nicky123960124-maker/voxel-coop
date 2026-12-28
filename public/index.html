@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229e" />
-<link rel="stylesheet" href="/codex.css?v=20261229e" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229e" />
+<link rel="stylesheet" href="/style.css?v=20261229f" />
+<link rel="stylesheet" href="/codex.css?v=20261229f" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229f" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229e", "/audio.js": "/audio.js?v=20261229e", "/icons.js": "/icons.js?v=20261229e", "/avatar-models.js": "/avatar-models.js?v=20261229e", "/player-outfits.js": "/player-outfits.js?v=20261229e", "/shop-3d.js": "/shop-3d.js?v=20261229e", "/shared/progression.js": "/shared/progression.js?v=20261229e", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229e", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229e", "/profile-ui.js": "/profile-ui.js?v=20261229e", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229e", "/stage-intro.js": "/stage-intro.js?v=20261229e", "/soldier-models.js": "/soldier-models.js?v=20261229e", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229e", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229e", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229e", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229e", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229e", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229e", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229e", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229e" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229f", "/audio.js": "/audio.js?v=20261229f", "/icons.js": "/icons.js?v=20261229f", "/avatar-models.js": "/avatar-models.js?v=20261229f", "/player-outfits.js": "/player-outfits.js?v=20261229f", "/shop-3d.js": "/shop-3d.js?v=20261229f", "/shared/progression.js": "/shared/progression.js?v=20261229f", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229f", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229f", "/profile-ui.js": "/profile-ui.js?v=20261229f", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229f", "/stage-intro.js": "/stage-intro.js?v=20261229f", "/soldier-models.js": "/soldier-models.js?v=20261229f", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229f", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229f", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229f", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229f", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229f", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229f", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229f", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229f" } }
 </script>
 </head>
 <body>
@@ -537,33 +537,40 @@
   <div class="mktCard">
     <div class="mktHead">
       <div class="mktHeadLeft">
-        <h2 id="marketModalTitle">🏪 玩家市場</h2>
+        <h2 id="marketModalTitle"><img class="px-ico mktTitleIco" src="/ui/icons/market.png" alt="" />玩家市場</h2>
         <span class="mktSub">匿名掛單・系統價格區間・8% 手續費・支援離線領款</span>
       </div>
       <div class="mktHeadRight">
-        <div class="mktBalancePill" title="目前持有市場幣"><span>💰 市場幣</span><b id="mktCoinBalance">0</b></div>
+        <div class="mktBalancePill" title="目前持有市場幣"><span><img class="px-ico mktCoinIco" src="/ui/icons/market_coin.png" alt="" /> 市場幣</span><b id="mktCoinBalance">0</b></div>
         <button id="mktCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)">✖</button>
       </div>
     </div>
 
     <div class="mktTabs" role="tablist">
-      <button type="button" class="mktTab active" data-mkttab="browse" role="tab">🛒 瀏覽市場</button>
-      <button type="button" class="mktTab" data-mkttab="sell" role="tab">📦 我要上架</button>
-      <button type="button" class="mktTab" data-mkttab="mine" role="tab">📋 我的架上與收益<span id="mktTabBadge" class="mktTabBadge hidden">0</span></button>
+      <button type="button" class="mktTab active" data-mkttab="browse" role="tab"><img class="px-ico mktTabIco" src="/ui/icons/market.png" alt="" />瀏覽市場</button>
+      <button type="button" class="mktTab" data-mkttab="sell" role="tab"><img class="px-ico mktTabIco" src="/ui/icons/backpack.png" alt="" />我要上架</button>
+      <button type="button" class="mktTab" data-mkttab="mine" role="tab"><img class="px-ico mktTabIco" src="/ui/icons/coin.png" alt="" />我的架上與收益<span id="mktTabBadge" class="mktTabBadge hidden">0</span></button>
     </div>
 
     <div id="mktBannerMsg" class="mktBannerMsg hidden"></div>
 
     <!-- Tab 1: 瀏覽市場 -->
     <div id="mktPaneBrowse" class="mktPane">
+      <div class="mktCatBar" id="mktBrowseCatBar" role="group" aria-label="商品分類">
+        <button type="button" class="mktCatBtn active" data-mktcat="all">全部<span class="mktCatCount" data-mktcatcount="all">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="magic_core">魔核<span class="mktCatCount" data-mktcatcount="magic_core">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="plant_core">植核<span class="mktCatCount" data-mktcatcount="plant_core">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="core_material">材料<span class="mktCatCount" data-mktcatcount="core_material">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="boss_cosmetic">塔飾品<span class="mktCatCount" data-mktcatcount="boss_cosmetic">0</span></button>
+      </div>
       <div class="mktFilterBar">
-        <input id="mktSearchInput" type="text" maxlength="32" placeholder="🔍 搜尋種族魔核、王牌植核、核心材料或塔飾品…" />
+        <input id="mktSearchInput" type="text" maxlength="32" placeholder="搜尋種族魔核、王牌植核、核心材料或塔飾品…" />
         <select id="mktKindFilter" title="依商品類別篩選">
           <option value="all">全部類別</option>
-          <option value="magic_core">🔮 種族魔核</option>
-          <option value="plant_core">🌱 王牌植核</option>
-          <option value="core_material">🎒 核心材料</option>
-          <option value="boss_cosmetic">👑 3D 塔飾品</option>
+          <option value="magic_core">種族魔核</option>
+          <option value="plant_core">王牌植核</option>
+          <option value="core_material">核心材料</option>
+          <option value="boss_cosmetic">3D 塔飾品</option>
         </select>
         <select id="mktRarityFilter" title="依稀有度篩選">
           <option value="all">全部稀有度</option>
@@ -581,7 +588,7 @@
           <option value="price_desc">最高價優先</option>
           <option value="newest">最新上架</option>
         </select>
-        <button id="mktRefreshBtn" type="button" class="mktBtnSec">🔄 重整</button>
+        <button id="mktRefreshBtn" type="button" class="mktBtnSec">重整</button>
       </div>
       <div id="mktBrowseList" class="mktGrid"></div>
     </div>
@@ -591,32 +598,62 @@
       <div id="mktGateNotice" class="mktGateNotice hidden"></div>
       <div class="mktSellLayout">
         <div class="mktSellBagCol">
-          <div class="mktSecTitle"><span>🎒 選擇可上架商品（魔核／未嵌星盤植核／材料／塔飾品）</span><span id="mktTradableCount" class="mktCountPill">0 件</span></div>
+      <div class="mktCatBar" id="mktSellCatBar" role="group" aria-label="商品分類">
+        <button type="button" class="mktCatBtn active" data-mktcat="all">全部<span class="mktCatCount" data-mktcatcount="all">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="magic_core">魔核<span class="mktCatCount" data-mktcatcount="magic_core">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="plant_core">植核<span class="mktCatCount" data-mktcatcount="plant_core">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="core_material">材料<span class="mktCatCount" data-mktcatcount="core_material">0</span></button>
+        <button type="button" class="mktCatBtn" data-mktcat="boss_cosmetic">塔飾品<span class="mktCatCount" data-mktcatcount="boss_cosmetic">0</span></button>
+      </div>
+          <div class="mktSecTitle"><span>選擇可上架商品（魔核／未嵌星盤植核／材料／塔飾品）</span><span id="mktTradableCount" class="mktCountPill">0 件</span></div>
           <div id="mktSellBagGrid" class="mktSellGrid"></div>
         </div>
         <div class="mktSellFormCol">
-          <div class="mktSecTitle"><span>🏷️ 上架定價與手續費預覽</span></div>
+          <div class="mktSecTitle"><span>上架定價與手續費預覽</span></div>
           <div id="mktSellPreviewBox" class="mktSellPreviewBox">
             <div class="mktEmptyHint">請先從左側點選一件商品</div>
           </div>
           <div id="mktSellControls" class="mktSellControls hidden">
             <div class="mktBandRow">
               <span>系統價格區間</span>
-              <b id="mktBandRange">10 ～ 120 💰</b>
+              <b id="mktBandRange">10 ～ 120</b>
             </div>
-            <div class="mktBandRow">
-              <span>近期成交均價</span>
-              <b id="mktSellAvgPrice">尚無成交紀錄</b>
+            <div class="mktQtyBlock" id="mktQtyBlock">
+              <div class="mktQtyHead"><span class="mktPriceLabel">上架數量</span><span id="mktQtyOwned" class="mktQtyOwned">持有 0</span></div>
+              <div class="mktQtyRow">
+                <input id="mktQtySlider" type="range" min="1" max="1" step="1" value="1" aria-label="上架數量滑桿" />
+                <input id="mktQtyInput" type="number" min="1" step="1" value="1" aria-label="上架數量" />
+              </div>
+              <div class="mktQuickRow">
+                <button type="button" class="mktQuickBtn" data-mktqty="1">×1</button>
+                <button type="button" class="mktQuickBtn" data-mktqty="10">×10</button>
+                <button type="button" class="mktQuickBtn" data-mktqty="half">一半</button>
+                <button type="button" class="mktQuickBtn" data-mktqty="all">全部</button>
+              </div>
             </div>
-            <label class="mktPriceLabel" for="mktPriceInput">一口價定價（💰 市場幣）</label>
-            <input id="mktPriceInput" type="number" min="1" step="1" placeholder="輸入市場幣價格" />
-            <div class="mktTaxSummary">
-              <div><span>手續費 (8%)</span><b id="mktTaxVal" class="taxMinus">-0 💰</b></div>
-              <div><span>售出實收</span><b id="mktNetVal" class="netPlus">0 💰</b></div>
+            <div class="mktRefBar" id="mktRefBar">
+              <div class="mktRefStats">
+                <div><span>場上最低價</span><b id="mktRefLowest">—</b></div>
+                <div><span>近期均價</span><b id="mktSellAvgPrice">尚無成交紀錄</b></div>
+                <div><span>場上在售</span><b id="mktRefSupply">0 個</b></div>
+              </div>
+              <div class="mktQuickRow">
+                <button type="button" class="mktQuickBtn mktSmartBtn" data-mktsmart="under">比最低少 1</button>
+                <button type="button" class="mktQuickBtn mktSmartBtn" data-mktsmart="lowest">跟最低價</button>
+                <button type="button" class="mktQuickBtn mktSmartBtn" data-mktsmart="avg">掛均價</button>
+              </div>
+            </div>
+            <label class="mktPriceLabel" for="mktPriceInput">單價定價（<img class="px-ico mktCoinIco" src="/ui/icons/market_coin.png" alt="" /> 市場幣／個）</label>
+            <input id="mktPriceInput" type="number" min="1" step="1" placeholder="輸入每個的市場幣單價" />
+            <div class="mktTaxSummary mktNetSummary">
+              <div class="mktNetMain"><span>單件實拿（扣 8% 手續費）</span><b id="mktNetVal" class="netPlus">0</b></div>
+              <div><span>全部賣出預估總實拿</span><b id="mktNetTotalVal" class="netPlus">0</b></div>
+              <div><span>掛單總價</span><b id="mktGrossTotalVal">0</b></div>
+              <div><span>單件手續費 (8%)</span><b id="mktTaxVal" class="taxMinus">-0</b></div>
             </div>
             <div class="mktDelayHint">🛡️ 防指定洗幣保護：上架後將隨機延遲 15～45 秒才公開曝光，48 小時未售出自動安全退回背包。</div>
-            <button id="mktConfirmListBtn" type="button" class="mktBtnPrimary">✅ 確認上架</button>
           </div>
+          <button id="mktConfirmListBtn" type="button" class="mktBtnPrimary hidden">✅ 確認上架</button>
         </div>
       </div>
     </div>
@@ -625,18 +662,18 @@
     <div id="mktPaneMine" class="mktPane hidden">
       <div class="mktEarningsCard">
         <div class="mktEarningsLeft">
-          <div class="mktEarningsTitle">💰 待領取賣出收益（支援離線入帳）</div>
-          <div class="mktEarningsAmt"><span id="mktPendingAmt">0</span> <small>💰 市場幣</small></div>
+          <div class="mktEarningsTitle"><img class="px-ico mktCoinIco" src="/ui/icons/market_coin.png" alt="" /> 待領取賣出收益（支援離線入帳）</div>
+          <div class="mktEarningsAmt"><span id="mktPendingAmt">0</span> <small><img class="px-ico mktCoinIco" src="/ui/icons/market_coin.png" alt="" /> 市場幣</small></div>
         </div>
-        <button id="mktClaimBtn" type="button" class="mktBtnPrimary" disabled>💰 領取賣出收益</button>
+        <button id="mktClaimBtn" type="button" class="mktBtnPrimary" disabled><img class="px-ico mktCoinIco" src="/ui/icons/market_coin.png" alt="" /> 領取賣出收益</button>
       </div>
       <div class="mktMineSplit">
         <div class="mktMineCol">
-          <div class="mktSecTitle"><span>📌 我的架上商品</span><span id="mktMyActiveCount" class="mktCountPill">0 / 15</span></div>
+          <div class="mktSecTitle"><span>我的架上商品</span><span id="mktMyActiveCount" class="mktCountPill">0 / 15</span></div>
           <div id="mktMyListings" class="mktMyList"></div>
         </div>
         <div class="mktMineCol">
-          <div class="mktSecTitle"><span>🧾 近期成交明細</span></div>
+          <div class="mktSecTitle"><span>近期成交明細</span></div>
           <div id="mktSaleLogs" class="mktSaleLogs"></div>
         </div>
       </div>
@@ -818,13 +855,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229e"></script>
-<script type="module" src="/mount-models.js?v=20261229e"></script>
-<script type="module" src="/crop-models.js?v=20261229e"></script>
-<script src="/sfx-synth.js?v=20261229e"></script>
-<script type="module" src="/game.js?v=20261229e"></script>
-<script src="/ui-proto.js?v=20261229e"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229e"></script>
-<script type="module" src="/codex.js?v=20261229e"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229f"></script>
+<script type="module" src="/mount-models.js?v=20261229f"></script>
+<script type="module" src="/crop-models.js?v=20261229f"></script>
+<script src="/sfx-synth.js?v=20261229f"></script>
+<script type="module" src="/game.js?v=20261229f"></script>
+<script src="/ui-proto.js?v=20261229f"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229f"></script>
+<script type="module" src="/codex.js?v=20261229f"></script>
 </body>
 </html>

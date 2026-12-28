@@ -8130,6 +8130,7 @@ function notifySellerSaleOnline(sellerAccount, saleInfo) {
       grossPrice: saleInfo.grossPrice,
       tax: saleInfo.tax,
       netPayout: saleInfo.netPayout,
+      qty: saleInfo.qty,
       pendingEarnings: pending.amount,
     });
   }
@@ -8591,6 +8592,8 @@ async function handleMarketBrowse(me, msg) {
     canList: gate.ok,
     listGateReason: gate.reason,
     taxRate: market.MARKET_TAX_RATE,
+    marketStats: market.computeMarketStats(),
+    recentMarketSales: market.getRecentMarketSales(12),
     serverNow: Date.now(),
   });
 }
@@ -8634,8 +8637,9 @@ async function handleMarketListItem(me, msg) {
       accountKey: me.accountKey,
       itemKind: msg.itemKind || 'tower_gear',
       itemId: msg.itemId,
-      quantity: msg.quantity || 1,
+      quantity: msg.quantity === undefined ? 1 : msg.quantity,
       price: msg.price,
+      unitPrice: msg.unitPrice,
       auditLog,
     });
     if (!res.ok) return send(me.ws, { type: 'market_error', reason: res.error || '上架失敗' });
@@ -8645,6 +8649,8 @@ async function handleMarketListItem(me, msg) {
       type: 'market_list_ok',
       listingId: res.listing.id,
       price: res.listing.price,
+      unitPrice: res.listing.unitPrice,
+      quantity: res.listing.quantity,
       delaySec,
       visibleAt: res.listing.visibleAt,
       itemName: (res.listing.itemData && res.listing.itemData.name) || '物品',
@@ -8694,6 +8700,7 @@ async function handleMarketBuyListing(me, msg) {
     const res = await market.buyListing({
       buyerAccount: me.accountKey,
       listingId: msg.listingId,
+      buyQty: msg.buyQty === undefined ? 1 : msg.buyQty,
       auditLog,
     });
     if (!res.ok) return send(me.ws, { type: 'market_error', reason: res.error || '購買失敗' });
@@ -8701,6 +8708,7 @@ async function handleMarketBuyListing(me, msg) {
     const itemName = (res.listing.itemData && res.listing.itemData.name) || '物品';
     notifySellerSaleOnline(res.sellerAccount, {
       itemName,
+      qty: res.buyQty,
       grossPrice: res.grossPrice,
       tax: res.tax,
       netPayout: res.netPayout,
@@ -8710,6 +8718,9 @@ async function handleMarketBuyListing(me, msg) {
       listingId: res.listing.id,
       itemName,
       price: res.grossPrice,
+      buyQty: res.buyQty,
+      unitPrice: res.unitPrice,
+      remaining: res.remaining,
       marketCoins: Math.max(0, Math.round(res.buyerProfile.marketCoins || 0)),
     });
   } catch (e) {
@@ -10091,9 +10102,9 @@ const server = http.createServer(async (req, res) => {
   const sfxm = /^\/sfx\/([a-z0-9_]+\.mp3)$/.exec(url);
   // 20261223aa /models/turrets/<安全檔名>.glb 3D 塔模型，只允許小寫英數與底線；不存在回 404
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
-  // 20261228y /fonts/* 與 /ui/(frames|icons|towers)/*.png 像素 UI 靜態資源
+  // 20261228y /fonts/* 與 /ui/(frames|icons|towers|cores|items)/*.png 像素 UI 靜態資源
   const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
-  const uim = /^\/ui\/(frames|icons|towers|cores)\/([a-z0-9_-]+\.png)$/.exec(url);
+  const uim = /^\/ui\/(frames|icons|towers|cores|items)\/([a-z0-9_-]+\.png)$/.exec(url);
   const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
   const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], 'image/png'] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }

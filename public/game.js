@@ -15098,6 +15098,16 @@ function showHarvestModal(m) {
     sub += ' · ' + stats.join(' · ');
   }
   $('hvSeed').textContent = sub;
+  // 📊 T-213 延伸 1：結算畫面顯示挑戰完成度與獎勵原因
+  const hasCompletion = m.kind === 'stage' && typeof m.completionPct === 'number';
+  const noReward = hasCompletion && (m.afkNoContribution || m.rewardTier === 'below_threshold' || ((m.diamonds || 0) <= 0 && !Object.values(m.matDrops || {}).some((v) => v > 0) && !Object.values(m.coreDrops || {}).some((v) => v > 0) && !((m.marketCoins || 0) > 0)));
+  if (hasCompletion) {
+    const compLine = '挑戰完成度：' + (m.completedWaves ?? 0) + ' / ' + (m.totalWaves ?? 0) + ' 波（' + m.completionPct + '％）';
+    const reasonLine = m.rewardReason ? String(m.rewardReason) : '';
+    sub += '\n' + compLine + (reasonLine ? '\n' + (noReward || m.afkNoContribution ? '⚠️ ' : '🎁 ') + reasonLine : '');
+    $('hvSeed').style.whiteSpace = 'pre-line';
+    $('hvSeed').textContent = sub;
+  } else $('hvSeed').style.whiteSpace = '';
   const rewardCards = [];
   let idxCard = 0;
   for (const [ck, cnt] of Object.entries(m.coreDrops || {})) {
@@ -15113,7 +15123,7 @@ function showHarvestModal(m) {
   if ((m.marketCoins || 0) > 0) {
     rewardCards.push('<div class="hvGear" style="--rc:#fbbf24;animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">💰</div><div class="hgName">市場幣 ×' + m.marketCoins + '</div><span class="hgRar">交易貨幣</span><div class="hgDesc">可於主城「⚖️ 玩家市場」向玩家收購同名植核</div></div>');
   }
-  $('hvGears').innerHTML = rewardCards.length ? rewardCards.join('') : '<div class="hvExtra">已領取本場豐收鑽石獎勵</div>';
+  $('hvGears').innerHTML = rewardCards.length ? rewardCards.join('') : (noReward ? '<div class="hvExtra">本局沒有獲得素材或魔核</div>' : '<div class="hvExtra">已領取本場豐收鑽石獎勵</div>');
   let extra = '';
   if (m.nextStage && STAGES[m.nextStage]) extra = '🔓 已解鎖下一關：' + STAGES[m.nextStage].icon + ' ' + STAGES[m.nextStage].name;
   if (m.kind === 'stage' && m.allClaimed) extra += (extra ? '<br>' : '') + '✅ 全隊都已收成！';
@@ -15131,7 +15141,8 @@ function showHarvestModal(m) {
     $('hvDia').textContent = '+' + Math.round(target * (1 - Math.pow(1 - k, 3))) + ' 💎';
     if (k < 1) hvCountAnim = requestAnimationFrame(step);
   };
-  step();
+  if (noReward && target <= 0) $('hvDia').textContent = m.afkNoContribution ? '未發放獎勵（零貢獻）' : '未發放鑽石獎勵';
+  else step();
   $('hvContinueBtn').classList.toggle('hidden', !(m.kind === 'endless' && hub.phase === 'combat'));
   updateHarvestVoteUi();
   updateHarvestBanner();

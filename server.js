@@ -3061,7 +3061,7 @@ function fullReset() {
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
     resetClassTech(p);
-    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {};
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0;
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
     send(p.ws, invPayload(p));
@@ -4724,6 +4724,7 @@ function placeTower(p, msg) {
   incTowerBranchStat(p, type, 'builds', 1);
   ensurePlayerProgression(p);
   p.careerStats.towersBuilt += 1;
+  p.matchTowersBuilt = (p.matchTowersBuilt || 0) + 1; // 🧱 T-213 本局建塔數（防掛機結算判定）
   grantMasteryExp(p, 'tower', type, 12);
   grantTowerMetaExp(p, type, TOWER_META_EXP_GAIN.build, 'build');
   checkAndAwardAchievements(p);
@@ -8784,7 +8785,7 @@ function saveRunSnapshot(p) {
   if (!key) return;
   runSnapshots.set(key, {
     at: Date.now(), runSerial, oldId: p.id, phase: game.phase,
-    gold: p.gold, hp: p.hp, kills: p.kills, damageDealt: p.damageDealt || 0, towerStats: p.towerStats || {},
+    gold: p.gold, hp: p.hp, kills: p.kills, damageDealt: p.damageDealt || 0, towerStats: p.towerStats || {}, matchTowersBuilt: p.matchTowersBuilt || 0,
     playerClass: validClass(p.playerClass), lockedClass: p.lockedClass || null,
     runBuffs: p.runBuffs ? { ...p.runBuffs } : null, // 🔁 重連保留本局三選一加成（含個人防禦塔上限）
     classLevels: { ...classLevelsOf(p) }, classTech: normalizeClassTech(p.classTech), classCdUntil: { ...(p.classCdUntil || {}) },
@@ -8815,7 +8816,7 @@ function restoreRunSnapshot(p) {
     applyTech(p, g.techTree || {});
   }
   if (snap.runBuffs && typeof snap.runBuffs === 'object') p.runBuffs = { ...snap.runBuffs };
-  p.gold = snap.gold; p.kills = snap.kills; p.damageDealt = snap.damageDealt; p.towerStats = snap.towerStats || {};
+  p.gold = snap.gold; p.kills = snap.kills; p.damageDealt = snap.damageDealt; p.towerStats = snap.towerStats || {}; p.matchTowersBuilt = snap.matchTowersBuilt || 0;
   p.playerClass = snap.playerClass; p.lockedClass = snap.lockedClass || validClass(snap.playerClass);
   p.classLevels = { ...snap.classLevels }; p.classTech = normalizeClassTech(snap.classTech); p.classCdUntil = { ...(snap.classCdUntil || {}) };
   if (Array.isArray(snap.inventory)) p.inventory = snap.inventory;
@@ -8848,7 +8849,7 @@ function restoreRunSnapshot(p) {
 function resetPlayersForNewRun() {
   for (const p of players.values()) {
     resetClassTech(p);
-    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {};
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0;
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
   }
@@ -9195,19 +9196,39 @@ function harvestCrop(p, auto = false, remote = false) {
   if (game.phase === 'harvest' && !game.endlessEnded) {
     const c = game.harvestClaims.get(key);
     if (c && c.done) { if (auto) return null; if (c.result) return send(p.ws, { type: 'harvest_result', ...c.result, reopen: true, ...cropInfo() }); return reject('你已經收成過這次的豐收獎勵了！'); }
-    const diamonds = harvestDiamondsFor(game.stage, game.seedId);
+    const fullDiamonds = harvestDiamondsFor(game.stage, game.seedId);
     const stageIdx = Math.max(1, (Object.keys(STAGES).indexOf(game.stage) + 1) || 1);
-    const marketCoinsEarned = game.defeatHarvest ? 0 : Math.min(60, 15 + stageIdx * 5);
+    // 📊 T-213 方案 A：依挑戰完成度發放結算獎勵（失敗）＋零輸出零建塔防掛機
+    const totalWaves = Math.max(1, Math.floor(Number(st?.waves) || 30));
+    const reachedWave = Math.max(0, Math.floor(Number(game.result && game.result.wave) || game.endlessWave || 0));
+    const completedWaves = game.defeatHarvest ? Math.max(0, Math.min(totalWaves, reachedWave)) : totalWaves;
+    const completionRatio = game.defeatHarvest ? Math.max(0, Math.min(1, completedWaves / totalWaves)) : 1;
+    const completionPct = Math.round(completionRatio * 100);
+    const playerDmg = Math.max(0, Number(p.damageDealt) || 0);
+    const towerStatsDmg = Object.values(p.towerStats || {}).reduce((sum, v) => sum + Math.max(0, Number(v && v.total) || 0), 0);
+    for (const t of towers) snapshotTowerDamage(t);
+    const towerLogDmg = [...towerDamageLog.values()].filter((r) => r && (r.ownerId === p.id || (p.name && r.ownerName === p.name))).reduce((sum, r) => sum + Math.max(0, Number(r.totalDamage) || 0), 0);
+    const towerDmg = Math.max(towerStatsDmg, towerLogDmg); // 名下防禦塔本局總傷害（含已拆掉的塔）
+    const towersBuilt = Math.max(0, Number(p.matchTowersBuilt) || 0);
+    const afkNoContribution = (playerDmg + towerDmg) <= 0 && towersBuilt <= 0;
+    let diamonds = fullDiamonds;
+    let marketCoinsEarned = game.defeatHarvest ? 0 : Math.min(60, 15 + stageIdx * 5);
     const gears = [];
     const autoTotal = 0;
     let hunterBonus = null;
-    p.diamonds = (p.diamonds || 0) + diamonds;
-    if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
     const coreDrops = {};
     const matDrops = {};
     p.magicCores = normalizeMagicCores(p.magicCores);
     p.materials = normalizeMaterials(p.materials);
-    if (!game.defeatHarvest) {
+    let rewardTier = 'victory';
+    let rewardReason = '';
+    const boss1Wave = Math.max(1, Math.floor(totalWaves / 3));
+    const boss2Wave = Math.max(boss1Wave + 1, Math.floor((totalWaves * 2) / 3));
+    if (afkNoContribution) {
+      diamonds = 0; marketCoinsEarned = 0;
+      rewardTier = 'afk';
+      rewardReason = '本局零傷害且未建塔，未發放結算獎勵';
+    } else if (!game.defeatHarvest) {
       const racialClear = isRacialMissionRun();
       const gMult = missionDropMult() * (racialClear ? 2 : 1); // 30 波關卡通關材料約為舊 10 波的 2 倍，再乘路數掉落加成與金色 2×
       const seedMult = game.seedId === 'abyss' ? 2 : 1;
@@ -9245,17 +9266,51 @@ function harvestCrop(p, auto = false, remote = false) {
         hunterBonus = { coreKey: hck, coreName: (MAGIC_CORES[hck] || {}).name || '種族魔核', materials: { tree_dew: 2, refine_dust: 2 } };
         send(p.ws, { type: 'hunter_bonus', hunterBonus });
       }
+      rewardTier = 'victory';
+      rewardReason = '過關勝利，發放全額結算獎勵';
+    } else if (completionRatio < 0.2) {
+      diamonds = 0; marketCoinsEarned = 0;
+      rewardTier = 'below_threshold';
+      rewardReason = '完成度未滿 20%，本局無結算獎勵';
     } else {
-      p.materials.tree_dew = (p.materials.tree_dew || 0) + 1;
-      matDrops.tree_dew = 1;
+      diamonds = Math.max(0, Math.round(fullDiamonds * completionRatio * 0.7));
+      marketCoinsEarned = 0;
+      const racialClear = isRacialMissionRun();
+      const gMult = missionDropMult() * (racialClear ? 2 : 1);
+      const fullDew = (3 + Math.min(3, stageIdx)) * gMult;
+      const fullDust = (2 + Math.min(2, Math.floor(stageIdx / 2))) * gMult;
+      const pctTxt = '失敗按完成度 ' + completionPct + '%×0.7 折算鑽石';
+      if (completedWaves < boss1Wave) {
+        rewardTier = 'partial_diamonds';
+        rewardReason = pctTxt + '，未過第 ' + boss1Wave + ' 波 Boss，不發放素材';
+      } else {
+        const tier2 = completedWaves >= boss2Wave;
+        const frac = tier2 ? 0.65 : 0.3;
+        const dewGain = Math.max(1, Math.floor(fullDew * frac));
+        const dustGain = Math.max(1, Math.floor(fullDust * frac));
+        p.materials.tree_dew = (p.materials.tree_dew || 0) + dewGain;
+        p.materials.refine_dust = (p.materials.refine_dust || 0) + dustGain;
+        matDrops.tree_dew = dewGain;
+        matDrops.refine_dust = dustGain;
+        if (tier2) {
+          const ck = pickStageMagicCore(game.stage || 'lava_rift');
+          p.magicCores[ck] = (p.magicCores[ck] || 0) + 1;
+          coreDrops[ck] = (coreDrops[ck] || 0) + 1;
+        }
+        rewardTier = tier2 ? 'boss2' : 'boss1';
+        rewardReason = pctTxt + '，已過第 ' + (tier2 ? boss2Wave : boss1Wave) + ' 波 Boss，發放 ' + (tier2 ? '65' : '30') + '% 基礎素材' + (tier2 ? '＋1 顆種族魔核' : '');
+      }
     }
+    p.diamonds = (p.diamonds || 0) + diamonds;
+    if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
+    const completionInfo = { completedWaves, totalWaves, completionPct, defeatHarvest: !!game.defeatHarvest, rewardTier, afkNoContribution, rewardReason, contribution: { playerDamage: Math.round(playerDmg), towerDamage: Math.round(towerDmg), towersBuilt } };
     const claimRec = { done: true };
     game.harvestClaims.set(key, claimRec);
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
     const online = onlinePlayers();
     const allClaimed = online.every((q) => { const cc = game.harvestClaims.get(cropKey(q)); return cc && cc.done; });
-    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, marketCoins: marketCoinsEarned, coreDrops, matDrops, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo(), ...towerMvpInfo() };
+    const payload = { kind: 'stage', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '', icon: st ? st.icon : '', seed: seedDef(), diamonds, marketCoins: marketCoinsEarned, coreDrops, matDrops, gears, autoDismantled: autoTotal, hunterBonus: hunterBonus || null, ...completionInfo, allClaimed, nextStage: game.result ? game.result.nextStage : null, ...cropInfo(), ...towerMvpInfo() };
     claimRec.result = { ...payload };
     if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'stage', allClaimed, auto: true, ...cropInfo() }); for (const q of players.values()) savePlayer(q); return payload; }
     send(p.ws, { type: 'harvest_result', ...payload });
@@ -10349,7 +10404,7 @@ function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' }
     p.x = s[0]; p.z = s[1]; p.y = FLOOR_Y; p.yaw = -Math.PI / 2;
     p.mounted = false; p.hp = p.maxHp || 100;
     p.gold = p.startGold || START_GOLD;
-    p.kills = 0; p.damageDealt = 0; p.towerStats = {};
+    p.kills = 0; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0;
     p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 };
     p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); resetPlayerRunBuffs(p);
   }

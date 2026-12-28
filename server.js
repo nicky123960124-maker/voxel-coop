@@ -1485,7 +1485,7 @@ function grantBossCoreDrops() {
     if (gotLock) op.materials.lock_seal = (op.materials.lock_seal || 0) + 1;
     scheduleSave(op, 400);
     send(op.ws, metaPayload(op));
-    const dropParts = ['+5 🪙', '+1 👑領主精魄'];
+    const dropParts = ['+5 💰', '+1 👑領主精魄'];
     if (gotCore && coreDef) dropParts.push(`+1 ${coreDef.icon}${coreDef.name}`);
     if (gotLock) dropParts.push('+1 🔒鎖定印記');
     send(op.ws, { type: 'chat', system: true, text: `💎 Boss 擊殺獎勵：${dropParts.join('、')}` });
@@ -3706,7 +3706,7 @@ function killMob(m, by) {
     const bombs = m.timeBombs.splice(0);
     for (const bm of bombs) detonateTimeBomb(bm, m.x, m.z);
   }
-  // 🪙 機槍塔 D 金幣槍 / 地刺 D 貪婪捕獸夾：掛有金幣標記的敵人死亡時（不限尾刀）額外掉金幣
+  // 💰 機槍塔 D 金幣槍 / 地刺 D 貪婪捕獸夾：掛有金幣標記的敵人死亡時（不限尾刀）額外掉金幣
   if (m.goldMark && m.goldMark.bonus > 0) {
     const gmOwner = players.get(m.goldMark.ownerId) || towerOwner || killer || [...players.values()][0];
     if (gmOwner) {
@@ -6697,7 +6697,7 @@ function settleMinersForWave(wave) {
         owner.marketCoins = Math.max(0, Math.round(owner.marketCoins || 0)) + mcBonus;
         scheduleSave(owner, 400);
         send(owner.ws, metaPayload(owner));
-        send(owner.ws, { type: 'chat', system: true, text: `💰 黃金大亨核觸發！額外開採出 +${mcBonus} 🪙 市場幣` });
+        send(owner.ws, { type: 'chat', system: true, text: `💰 黃金大亨核觸發！額外開採出 +${mcBonus} 💰 市場幣` });
       } else {
         goldGain += 40;
       }

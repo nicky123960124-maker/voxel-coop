@@ -4883,7 +4883,7 @@ document.addEventListener('pointerlockchange', () => {
     if (wasLocked) {
       setTimeout(() => {
         if (suppressUnlockMenu) { suppressUnlockMenu = false; return; }
-        if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || marketOpen || seedPanelOpen || classPanelOpen() || !$('harvestModal').classList.contains('hidden') || !me.id || gs.over) return;
+        if (invOpen || settingsOpen || lobbyOpen || inspectTowerId || playerProfileOpen || marketOpen || seedPanelOpen || classPanelOpen() || classMetaOverlayOpen() || roomHallOpen() || roomPwModalOpen() || anyOverlayModalOpen() || !$('harvestModal').classList.contains('hidden') || !me.id || gs.over) return;
         if (performance.now() - escJustClosedInv < 400) return;
         openSettings();
       }, 0);
@@ -5187,7 +5187,7 @@ function selectClassRequest(cls) {
   updateHud();
 }
 
-// 🪙 20261228a 掉落金幣：小拋物線彈起再平滑吸向玩家（預先配置的物件池，不逐幀配置）
+// 💰 20261228a 掉落金幣：小拋物線彈起再平滑吸向玩家（預先配置的物件池，不逐幀配置）
 const JUICE_COIN_MAX = 48;
 const juiceCoins = [];
 let juiceCoinGeo = null, juiceCoinMat = null, juiceCoinCursor = 0;
@@ -7009,7 +7009,7 @@ function handle(m) {
     case 'market_list_ok': {
       audio.playSfx('uiClick');
       const dTxt = m.delaySec > 0 ? '（約 ' + m.delaySec + ' 秒後公開曝光）' : '（已公開上架）';
-      showMarketBanner('✅ 已上架「' + (m.itemName || '物品') + '」一口價 ' + (m.price || 0) + ' 🪙' + dTxt, false);
+      showMarketBanner('✅ 已上架「' + (m.itemName || '物品') + '」一口價 ' + (m.price || 0) + ' 💰' + dTxt, false);
       mktSelectedItemId = '';
       refreshMarketData();
       break;
@@ -7022,13 +7022,13 @@ function handle(m) {
     }
     case 'market_buy_ok': {
       audio.playSfx('lootPickup', { level: 3 });
-      showMarketBanner('🎉 成功購買「' + (m.itemName || '物品') + '」（花費 ' + (m.price || 0) + ' 🪙）！已放入裝備背包', false);
+      showMarketBanner('🎉 成功購買「' + (m.itemName || '物品') + '」（花費 ' + (m.price || 0) + ' 💰）！已放入背包', false);
       refreshMarketData();
       break;
     }
     case 'market_claim_ok': {
       audio.playSfx('coin');
-      showMarketBanner('💰 已領取 ' + (m.claimedAmount || 0).toLocaleString() + ' 🪙 市場幣賣出收益！', false);
+      showMarketBanner('💰 已領取 ' + (m.claimedAmount || 0).toLocaleString() + ' 💰 市場幣賣出收益！', false);
       meta.pendingMarketEarnings = 0;
       updateMarketCoinUI();
       refreshMarketData();
@@ -7037,7 +7037,7 @@ function handle(m) {
     case 'market_sale_notify': {
       audio.playSfx('coin');
       if (m.pendingEarnings !== undefined) { meta.pendingMarketEarnings = Math.max(0, Math.round(Number(m.pendingEarnings) || 0)); updateMarketCoinUI(); }
-      showToast('💰 市場成交！「' + (m.itemName || '物品') + '」售出實收 ' + (m.netPayout || 0) + ' 🪙（扣 8% 稅 ' + (m.tax || 0) + '），可到玩家市場領取', 5);
+      showToast('💰 市場成交！「' + (m.itemName || '物品') + '」售出實收 ' + (m.netPayout || 0) + ' 💰（扣 8% 稅 ' + (m.tax || 0) + '），可到玩家市場領取', 5);
       if (marketOpen) refreshMarketData();
       break;
     }
@@ -11379,7 +11379,24 @@ function openSettings() {
 function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('settingsPanel').classList.add('hidden'); }
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
+// 🪟 任何彈窗／覆蓋層開啟中：解除滑鼠鎖定時不可自動彈出 Esc 設定（含鐵匠鋪植核工坊、玩家市場、排行榜、房間大廳、圖鑑等）
+const OVERLAY_MODAL_IDS = ['plantCoreModal', 'marketModal', 'lbOverlay', 'roomHallModal', 'roomPwModal', 'lobby', 'codexPanel', 'harvestModal', 'stageResult', 'seedPanel', 'playerProfileModal', 'waveDraftModal', 'lootSpotlightModal', 'gearFusionPanel', 'tblOverlay', 'chestTenModal', 'gachaModal', 'settingsPanel', 'inventory', 'classPanel', 'classMetaOverlay', 'tradeModal'];
+function anyOverlayModalOpen() {
+  for (const id of OVERLAY_MODAL_IDS) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) return true;
+  }
+  // 其他以 Overlay 類別命名、動態建立的彈窗
+  for (const el of document.querySelectorAll('.tradeOverlay, .roomModalOverlay, .lbOverlay, .spotOverlay, .waveDraftOverlay')) {
+    if (!el.classList.contains('hidden')) return true;
+  }
+  return false;
+}
+function modalVisible(id) { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); }
 function handleEscapeKey() {
+  if (modalVisible('plantCoreModal')) { document.getElementById('pcCloseBtn')?.click(); escJustClosedInv = performance.now(); return; }
+  if (modalVisible('lbOverlay')) { document.querySelector('#lbOverlay .lbClose')?.click(); escJustClosedInv = performance.now(); return; }
+  if (modalVisible('codexPanel')) { escJustClosedInv = performance.now(); return; }
   if (roomPwModalOpen()) { closeRoomPwModal(); escJustClosedInv = performance.now(); return; }
   if (roomHallOpen()) { closeRoomHall(); escJustClosedInv = performance.now(); return; }
   if (rallyPlaceTowerId) { cancelRallyPlacement(); escJustClosedInv = performance.now(); return; }
@@ -11395,7 +11412,7 @@ function handleEscapeKey() {
   if (invOpen) { toggleInventory(false); escJustClosedInv = performance.now(); return; }
   if (settingsOpen) { if (performance.now() - settingsOpenedAt > 300) closeSettings(); return; }
   // 滑鼠鎖定中按 Esc：瀏覽器會解除鎖定，交給 pointerlockchange 開啟設定
-  if (!locked && !gs.over) openSettings();
+  if (!locked && !gs.over && !anyOverlayModalOpen()) openSettings();
 }
 syncSettingsUI(); saveSettings();
 window.__voxelAudio = audio;
@@ -12981,17 +12998,17 @@ function renderMarketBrowse() {
       const diffPct = Math.round(((l.price - l.recentAvgPrice) / Math.max(1, l.recentAvgPrice)) * 100);
       const cls = diffPct <= -8 ? 'cheap' : (diffPct >= 15 ? 'high' : 'fair');
       const tagTxt = diffPct <= -8 ? ('低於均價 ' + Math.abs(diffPct) + '%') : (diffPct >= 15 ? ('高於均價 +' + diffPct + '%') : '接近均價');
-      avgHtml = '<span class="mktAvgLine">近期均價：<b>' + l.recentAvgPrice.toLocaleString() + ' 🪙</b> <span class="mktFairTag ' + cls + '">' + tagTxt + '</span></span>';
+      avgHtml = '<span class="mktAvgLine">近期均價：<b>' + l.recentAvgPrice.toLocaleString() + ' 💰</b> <span class="mktFairTag ' + cls + '">' + tagTxt + '</span></span>';
     }
     const actionHtml = l.isMine
       ? '<span class="mktCountPill">📌 我的商品</span>'
       : '<button type="button" class="mktBtnPrimary" data-mktbuy="' + esc(l.id) + '"' + (myCoins < l.price ? ' disabled title="市場幣不足"' : '') + '>購買</button>';
     return '<div class="mktItemCard">'
-      + '<div class="mktItemTop"><span class="mktItemName" style="color:' + rar.color + '">' + esc(d.name || '裝備') + lvTxt + '</span><span class="mktRarityTag" style="color:' + rar.color + '">' + esc(rar.name) + '</span></div>'
+      + '<div class="mktItemTop"><span class="mktItemName" style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</span><span class="mktRarityTag" style="color:' + rar.color + '">' + esc(rar.name) + '</span></div>'
       + '<div class="mktItemMeta">適用防禦塔：' + esc(tName) + ' · 匿名掛單</div>'
       + '<div class="mktItemStats">' + esc(mktFormatGearSummary(d)) + '</div>'
       + avgHtml
-      + '<div class="mktItemFoot"><span class="mktPriceTag">🪙 ' + l.price.toLocaleString() + '</span>' + actionHtml + '</div>'
+      + '<div class="mktItemFoot"><span class="mktPriceTag">💰 ' + l.price.toLocaleString() + '</span>' + actionHtml + '</div>'
       + '</div>';
   }).join('');
 }
@@ -13001,8 +13018,8 @@ function updateSellTaxPreview() {
   const price = Math.max(0, Math.round(Number(input?.value) || 0));
   const tax = price > 0 ? Math.max(1, Math.ceil(price * (mktMyState.taxRate || 0.08))) : 0;
   const net = Math.max(0, price - tax);
-  if ($('mktTaxVal')) $('mktTaxVal').textContent = '-' + tax.toLocaleString() + ' 🪙';
-  if ($('mktNetVal')) $('mktNetVal').textContent = net.toLocaleString() + ' 🪙';
+  if ($('mktTaxVal')) $('mktTaxVal').textContent = '-' + tax.toLocaleString() + ' 💰';
+  if ($('mktNetVal')) $('mktNetVal').textContent = net.toLocaleString() + ' 💰';
 }
 
 function renderMarketSell() {
@@ -13015,12 +13032,12 @@ function renderMarketSell() {
       gateEl.classList.add('hidden');
     }
   }
-  const items = mktMyState.tradableItems || [];
+  const items = (mktMyState.tradableItems || []).filter((it) => it && it.itemKind !== 'tower_gear');
   if ($('mktTradableCount')) $('mktTradableCount').textContent = items.length + ' 件';
   const grid = $('mktSellBagGrid');
   if (grid) {
     if (!items.length) {
-      grid.innerHTML = '<div class="mktEmptyHint" style="grid-column:1/-1">背包中沒有可上架的未裝備、未鎖定防禦塔裝備</div>';
+      grid.innerHTML = '<div class="mktEmptyHint" style="grid-column:1/-1">背包中沒有可上架的種族魔核、未嵌星盤植核、核心素材或塔飾品</div>';
     } else {
       grid.innerHTML = items.map((it) => {
         const d = it.itemData || {};
@@ -13031,9 +13048,9 @@ function renderMarketSell() {
         const kindLabel = it.itemKind === 'magic_core' ? '🔮魔核' : it.itemKind === 'core_material' ? '🎒材料' : it.itemKind === 'plant_core' ? '🌱植核' : it.itemKind === 'boss_cosmetic' ? '👑飾品' : '🛡️裝備';
         const selCls = (uid === mktSelectedItemId || it.itemId === mktSelectedItemId) ? ' selected' : '';
         return '<button type="button" class="mktBagItem' + selCls + '" data-mktsellid="' + esc(uid) + '">' + '<span style="font-size:10.5px;color:#34d399">' + kindLabel + (it.ownedQty > 1 ? (' ×' + it.ownedQty) : '') + '</span>'
-          + '<b style="color:' + rar.color + '">' + esc(d.name || '裝備') + lvTxt + '</b>'
+          + '<b style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</b>'
           + '<span style="font-size:11.5px;color:#94a3b8">' + esc(rar.name) + ' · ' + esc(tName) + '</span>'
-          + '<span style="font-size:11px;color:#cbd5e1">區間 ' + it.priceBand.min + '～' + it.priceBand.max + ' 🪙</span>'
+          + '<span style="font-size:11px;color:#cbd5e1">區間 ' + it.priceBand.min + '～' + it.priceBand.max + ' 💰</span>'
           + '</button>';
       }).join('');
     }
@@ -13043,7 +13060,7 @@ function renderMarketSell() {
   const prevBox = $('mktSellPreviewBox');
   const ctrl = $('mktSellControls');
   if (!sel) {
-    if (prevBox) prevBox.innerHTML = '<div class="mktEmptyHint">請先從左側點選一件裝備</div>';
+    if (prevBox) prevBox.innerHTML = '<div class="mktEmptyHint">請先從左側點選一件商品</div>';
     if (ctrl) ctrl.classList.add('hidden');
     return;
   }
@@ -13051,12 +13068,12 @@ function renderMarketSell() {
   const rar = GEAR_RARITIES[d.rarity] || { name: '精良', color: '#94a3b8' };
   const lvTxt = (d.level || 0) > 0 ? ' +' + d.level : '';
   if (prevBox) {
-    prevBox.innerHTML = '<div style="font-weight:800;color:' + rar.color + '">' + esc(d.name || '裝備') + lvTxt + ' (' + esc(rar.name) + ')</div>'
+    prevBox.innerHTML = '<div style="font-weight:800;color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + ' (' + esc(rar.name) + ')</div>'
       + '<div style="font-size:12px;color:#cbd5e1;margin-top:4px">' + esc(mktFormatGearSummary(d)) + '</div>';
   }
   if (ctrl) ctrl.classList.remove('hidden');
-  if ($('mktBandRange')) $('mktBandRange').textContent = sel.priceBand.min.toLocaleString() + ' ～ ' + sel.priceBand.max.toLocaleString() + ' 🪙';
-  if ($('mktSellAvgPrice')) $('mktSellAvgPrice').textContent = sel.recentAvgPrice !== null ? (sel.recentAvgPrice.toLocaleString() + ' 🪙') : '尚無成交紀錄';
+  if ($('mktBandRange')) $('mktBandRange').textContent = sel.priceBand.min.toLocaleString() + ' ～ ' + sel.priceBand.max.toLocaleString() + ' 💰';
+  if ($('mktSellAvgPrice')) $('mktSellAvgPrice').textContent = sel.recentAvgPrice !== null ? (sel.recentAvgPrice.toLocaleString() + ' 💰') : '尚無成交紀錄';
   const input = $('mktPriceInput');
   if (input) {
     input.min = String(sel.priceBand.min);
@@ -13091,8 +13108,8 @@ function renderMarketMine() {
           ? '<span class="mktStatusLive">✅ 公開販售中（剩約 ' + leftHrs + 'h）</span>'
           : '<span class="mktStatusWait">⏳ 上架驗證中（剩 ' + Math.max(1, l.visibleInSec || 0) + 's）</span>';
         return '<div class="mktMyRow">'
-          + '<div><b style="color:' + rar.color + '">' + esc(d.name || '裝備') + lvTxt + '</b><div style="margin-top:2px">' + stHtml + '</div></div>'
-          + '<div style="display:flex;align-items:center;gap:8px"><b style="color:#fde047">🪙 ' + l.price.toLocaleString() + '</b><button type="button" class="mktBtnDanger" data-mktcancel="' + esc(l.id) + '">下架取回</button></div>'
+          + '<div><b style="color:' + rar.color + '">' + esc(d.name || '商品') + lvTxt + '</b><div style="margin-top:2px">' + stHtml + '</div></div>'
+          + '<div style="display:flex;align-items:center;gap:8px"><b style="color:#fde047">💰 ' + l.price.toLocaleString() + '</b><button type="button" class="mktBtnDanger" data-mktcancel="' + esc(l.id) + '">下架取回</button></div>'
           + '</div>';
       }).join('');
     }
@@ -13110,8 +13127,8 @@ function renderMarketMine() {
         const dt = new Date(lg.soldAt || Date.now());
         const tStr = String(dt.getMonth() + 1).padStart(2, '0') + '/' + String(dt.getDate()).padStart(2, '0') + ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
         return '<div class="mktLogRow">'
-          + '<div><b style="color:' + rar.color + '">' + esc(lg.itemName || '物品') + lvTxt + '</b><div style="font-size:11px;color:#94a3b8">' + tStr + ' · 成交 ' + lg.grossPrice + ' 🪙（稅 -' + lg.tax + '）</div></div>'
-          + '<b style="color:#6ee7b7">+' + lg.netPayout.toLocaleString() + ' 🪙</b>'
+          + '<div><b style="color:' + rar.color + '">' + esc(lg.itemName || '物品') + lvTxt + '</b><div style="font-size:11px;color:#94a3b8">' + tStr + ' · 成交 ' + lg.grossPrice + ' 💰（稅 -' + lg.tax + '）</div></div>'
+          + '<b style="color:#6ee7b7">+' + lg.netPayout.toLocaleString() + ' 💰</b>'
           + '</div>';
       }).join('');
     }
@@ -13193,7 +13210,7 @@ $('mktConfirmListBtn')?.addEventListener('click', () => {
   if (!mktSelectedItemId) return;
   const price = Math.round(Number($('mktPriceInput')?.value) || 0);
   const selItem = (mktMyState.tradableItems || []).find((it) => (it.itemKind + '::' + it.itemId) === mktSelectedItemId || it.itemId === mktSelectedItemId);
-  send({ type: 'market_list_item', itemKind: (selItem && selItem.itemKind) || 'tower_gear', itemId: (selItem && selItem.itemId) || mktSelectedItemId, quantity: 1, price });
+  send({ type: 'market_list_item', itemKind: (selItem && selItem.itemKind) || '', itemId: (selItem && selItem.itemId) || mktSelectedItemId, quantity: 1, price });
 });
 $('mktMyListings')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-mktcancel]');
@@ -13811,7 +13828,7 @@ function showHarvestModal(m) {
     rewardCards.push('<div class="hvGear" style="--rc:' + md.color + ';animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">' + md.icon + '</div><div class="hgName">' + esc(md.name) + ' ×' + cnt + '</div><span class="hgRar">核心素材</span><div class="hgDesc">' + esc(md.desc) + '</div></div>');
   }
   if ((m.marketCoins || 0) > 0) {
-    rewardCards.push('<div class="hvGear" style="--rc:#fbbf24;animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">🪙</div><div class="hgName">市場幣 ×' + m.marketCoins + '</div><span class="hgRar">交易貨幣</span><div class="hgDesc">可於主城「⚖️ 玩家市場」向玩家收購同名植核</div></div>');
+    rewardCards.push('<div class="hvGear" style="--rc:#fbbf24;animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">💰</div><div class="hgName">市場幣 ×' + m.marketCoins + '</div><span class="hgRar">交易貨幣</span><div class="hgDesc">可於主城「⚖️ 玩家市場」向玩家收購同名植核</div></div>');
   }
   $('hvGears').innerHTML = rewardCards.length ? rewardCards.join('') : '<div class="hvExtra">已領取本場豐收鑽石獎勵</div>';
   let extra = '';

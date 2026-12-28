@@ -2323,7 +2323,7 @@ export const TOWER_BRANCHES = {
     a: { id: 'a', name: '加特林', shortName: '加特林', icon: '🔫', color: '#fbbf24', slotColor: '#fbbf24', tag: '連射加速', desc: '連續鎖定同一目標射擊時，攻速隨連射次數越打越快（最高 1.8×），切換目標時重置並附帶短暫散熱手感；每第 3 發貫穿後方 4.5 格內另一名敵人（85% 傷害）' },
     b: { id: 'b', name: '抑制槍', shortName: '抑制', icon: '📡', color: '#38bdf8', slotColor: '#38bdf8', tag: '定身沉默', desc: '對同一目標連續射擊滿 6 發後，於目標周圍釋放壓制脈衝，造成範圍「定身」並「沉默（怪物技能失效）」（Boss 沉默＋短暫強減速）' },
     c: { id: 'c', name: '戰鬥機', shortName: '戰機', icon: '✈️', color: '#a855f7', slotColor: '#a855f7', tag: '停機坪空襲', desc: '防禦塔外觀轉為停機坪，派出 1 架戰鬥機於場上追蹤怪物移動並邊飛邊攻擊，目標死亡自動轉向下一隻或返航' },
-    d: { id: 'd', name: '金幣槍', shortName: '金幣', icon: '🪙', color: '#ef4444', slotColor: '#ef4444', tag: '賞金標記', desc: '命中的敵人掛上「金幣標記」，該敵人死亡時（不限金幣槍尾刀）額外掉落金幣；AI 優先瞄準尚未被標記的目標' },
+    d: { id: 'd', name: '金幣槍', shortName: '金幣', icon: '💰', color: '#ef4444', slotColor: '#ef4444', tag: '賞金標記', desc: '命中的敵人掛上「金幣標記」，該敵人死亡時（不限金幣槍尾刀）額外掉落金幣；AI 優先瞄準尚未被標記的目標' },
   },
   ice: {
     a: { id: 'a', name: '單冰塔', shortName: '單冰', icon: '🧊', color: '#fbbf24', slotColor: '#fbbf24', tag: '疊層凍結', desc: '持續鎖定單一敵人疊加減速層數，疊滿 4 層觸發硬控「凍結」；解凍後給予 3.5 秒抗凍冷卻，避免無限控死 Boss' },

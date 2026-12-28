@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261228i" />
-<link rel="stylesheet" href="/codex.css?v=20261228i" />
+<link rel="stylesheet" href="/style.css?v=20261228j" />
+<link rel="stylesheet" href="/codex.css?v=20261228j" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228i", "/audio.js": "/audio.js?v=20261228i", "/icons.js": "/icons.js?v=20261228i", "/avatar-models.js": "/avatar-models.js?v=20261228i", "/player-outfits.js": "/player-outfits.js?v=20261228i", "/shop-3d.js": "/shop-3d.js?v=20261228i", "/shared/progression.js": "/shared/progression.js?v=20261228i", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228i", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228i", "/profile-ui.js": "/profile-ui.js?v=20261228i", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228i", "/stage-intro.js": "/stage-intro.js?v=20261228i", "/soldier-models.js": "/soldier-models.js?v=20261228i", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228i", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228i", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228i", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228i", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228i", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228i", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228i", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228i" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261228j", "/audio.js": "/audio.js?v=20261228j", "/icons.js": "/icons.js?v=20261228j", "/avatar-models.js": "/avatar-models.js?v=20261228j", "/player-outfits.js": "/player-outfits.js?v=20261228j", "/shop-3d.js": "/shop-3d.js?v=20261228j", "/shared/progression.js": "/shared/progression.js?v=20261228j", "/shared/class-meta.js": "/shared/class-meta.js?v=20261228j", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261228j", "/profile-ui.js": "/profile-ui.js?v=20261228j", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261228j", "/stage-intro.js": "/stage-intro.js?v=20261228j", "/soldier-models.js": "/soldier-models.js?v=20261228j", "/voxel-turrets.js": "/voxel-turrets.js?v=20261228j", "/voxel-vfx.js": "/voxel-vfx.js?v=20261228j", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261228j", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261228j", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261228j", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261228j", "/plant-core-ui.js": "/plant-core-ui.js?v=20261228j", "/shared/endless-config.js": "/shared/endless-config.js?v=20261228j" } }
 </script>
 </head>
 <body>
@@ -51,7 +51,7 @@
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
     <div class="row diaRow" title="鑽石：過關與任務獲得，專用於升級全域科技樹與購買外觀造型"><span class="diaIco">💎</span><b id="diamondText" class="dia">0</b></div>
     <div class="row redDiaRow" id="redDiaRow" title="紅鑽：尊榮貨幣，用於尊榮商品與精選禮包；訂閱方案獎勵為紅鑽"><span class="curIco" data-ico="red_diamond"></span><b id="redDiamondText" class="redDia">0</b></div>
-    <div class="row marketCoinRow" id="marketCoinRow" title="市場幣：通關關卡、擊敗 Boss、無盡里程碑或在玩家市場售出物品獲得，專用於玩家市場"><span class="mcIco">🪙</span><b id="marketCoinText" class="mcVal">0</b></div>
+    <div class="row marketCoinRow" id="marketCoinRow" title="市場幣：通關關卡、擊敗 Boss、無盡里程碑或在玩家市場售出物品獲得，專用於玩家市場"><span class="mcIco">💰</span><b id="marketCoinText" class="mcVal">0</b></div>
     <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束「三選一」可選取地板建材，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">劍士</b><span id="ammoText"></span></div>
   </div>
@@ -487,7 +487,7 @@
         <span class="mktSub">匿名掛單・系統價格區間・8% 手續費・支援離線領款</span>
       </div>
       <div class="mktHeadRight">
-        <div class="mktBalancePill" title="目前持有市場幣"><span>🪙 市場幣</span><b id="mktCoinBalance">0</b></div>
+        <div class="mktBalancePill" title="目前持有市場幣"><span>💰 市場幣</span><b id="mktCoinBalance">0</b></div>
         <button id="mktCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)">✖</button>
       </div>
     </div>
@@ -543,22 +543,22 @@
         <div class="mktSellFormCol">
           <div class="mktSecTitle"><span>🏷️ 上架定價與手續費預覽</span></div>
           <div id="mktSellPreviewBox" class="mktSellPreviewBox">
-            <div class="mktEmptyHint">請先從左側點選一件裝備</div>
+            <div class="mktEmptyHint">請先從左側點選一件商品</div>
           </div>
           <div id="mktSellControls" class="mktSellControls hidden">
             <div class="mktBandRow">
               <span>系統價格區間</span>
-              <b id="mktBandRange">10 ～ 120 🪙</b>
+              <b id="mktBandRange">10 ～ 120 💰</b>
             </div>
             <div class="mktBandRow">
               <span>近期成交均價</span>
               <b id="mktSellAvgPrice">尚無成交紀錄</b>
             </div>
-            <label class="mktPriceLabel" for="mktPriceInput">一口價定價（🪙 市場幣）</label>
+            <label class="mktPriceLabel" for="mktPriceInput">一口價定價（💰 市場幣）</label>
             <input id="mktPriceInput" type="number" min="1" step="1" placeholder="輸入市場幣價格" />
             <div class="mktTaxSummary">
-              <div><span>手續費 (8%)</span><b id="mktTaxVal" class="taxMinus">-0 🪙</b></div>
-              <div><span>售出實收</span><b id="mktNetVal" class="netPlus">0 🪙</b></div>
+              <div><span>手續費 (8%)</span><b id="mktTaxVal" class="taxMinus">-0 💰</b></div>
+              <div><span>售出實收</span><b id="mktNetVal" class="netPlus">0 💰</b></div>
             </div>
             <div class="mktDelayHint">🛡️ 防指定洗幣保護：上架後將隨機延遲 15～45 秒才公開曝光，48 小時未售出自動安全退回背包。</div>
             <button id="mktConfirmListBtn" type="button" class="mktBtnPrimary">✅ 確認上架</button>
@@ -572,7 +572,7 @@
       <div class="mktEarningsCard">
         <div class="mktEarningsLeft">
           <div class="mktEarningsTitle">💰 待領取賣出收益（支援離線入帳）</div>
-          <div class="mktEarningsAmt"><span id="mktPendingAmt">0</span> <small>🪙 市場幣</small></div>
+          <div class="mktEarningsAmt"><span id="mktPendingAmt">0</span> <small>💰 市場幣</small></div>
         </div>
         <button id="mktClaimBtn" type="button" class="mktBtnPrimary" disabled>💰 領取賣出收益</button>
       </div>
@@ -764,12 +764,12 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261228i"></script>
-<script type="module" src="/mount-models.js?v=20261228i"></script>
-<script type="module" src="/crop-models.js?v=20261228i"></script>
-<script src="/sfx-synth.js?v=20261228i"></script>
-<script type="module" src="/game.js?v=20261228i"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261228i"></script>
-<script type="module" src="/codex.js?v=20261228i"></script>
+<script type="module" src="/tower-branch-models.js?v=20261228j"></script>
+<script type="module" src="/mount-models.js?v=20261228j"></script>
+<script type="module" src="/crop-models.js?v=20261228j"></script>
+<script src="/sfx-synth.js?v=20261228j"></script>
+<script type="module" src="/game.js?v=20261228j"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261228j"></script>
+<script type="module" src="/codex.js?v=20261228j"></script>
 </body>
 </html>

@@ -244,6 +244,7 @@ export function browseListings(viewerAccount, opts = {}) {
   const items = [];
   for (const l of st.listings) {
     if (l.status !== 'active') continue;
+    if (l.itemKind === 'tower_gear') continue; // 舊版防禦塔裝備已退場，不再於市場展示
     if (l.expiresAt <= now) continue;
     if (l.visibleAt > now) continue; // 上架隨機延遲期間對所有買家隱藏
     if (kindFilter !== 'all' && l.itemKind !== kindFilter) continue;
@@ -439,25 +440,9 @@ export function getMyMarketState(accountKey, profile) {
   const pending = getPendingEarningsSummary(key);
   const gate = canAccountListOnMarket(profile);
 
-  // 可上架背包物品（目前為防禦塔裝備：未裝備、未鎖定）
+  // 可上架背包物品：種族魔核／核心素材／未嵌星盤植核／Boss 3D 塔飾品（舊版防禦塔裝備已全面退場，不再列出）
   const tradableItems = [];
   if (profile) {
-    const bag = normalizeTowerGearBag(profile.towerGearBag);
-    const eqIds = equippedIdSet(normalizeTowerGearEquipped(profile.towerGearEquipped, bag));
-    for (const g of bag) {
-      if (eqIds.has(g.id) || g.locked) continue;
-      const ik = itemKeyOf('tower_gear', g);
-      tradableItems.push({
-        itemKind: 'tower_gear',
-        itemId: g.id,
-        itemKey: ik,
-        itemData: g,
-        quantity: 1,
-        maxQty: 1,
-        priceBand: getPriceBand('tower_gear', g, 1),
-        recentAvgPrice: getRecentAvgPrice('tower_gear', ik),
-      });
-    }
     // 五大種族未鑑定魔核
     const mc = normalizeMagicCores(profile.magicCores);
     for (const k of MAGIC_CORE_KEYS) {
@@ -547,7 +532,7 @@ export function getMyMarketState(accountKey, profile) {
   };
 }
 
-export async function createListing({ accountKey, itemKind = 'tower_gear', itemId, quantity = 1, price, auditLog }) {
+export async function createListing({ accountKey, itemKind = '', itemId, quantity = 1, price, auditLog }) {
   const key = String(accountKey || '').trim().toLowerCase();
   if (!key) return { ok: false, error: '請先登入正式帳號才能上架商品' };
   if (!MARKET_ALLOWED_KINDS.includes(itemKind)) return { ok: false, error: '目前尚未開放此類別物品上架' };
@@ -670,7 +655,7 @@ export async function buyListing({ buyerAccount, listingId, auditLog }) {
 
       const buyRes = await db.updateMeta(buyer, (meta) => {
         const bal = Math.max(0, Math.round(Number(meta.marketCoins) || 0));
-        if (bal < price) return { ok: false, error: `市場幣不足（需要 ${price} 🪙，目前持有 ${bal} 🪙）` };
+        if (bal < price) return { ok: false, error: `市場幣不足（需要 ${price} 💰，目前持有 ${bal} 💰）` };
         const gr = grantListingItemToMeta(meta, listing.itemKind, listing.itemData, listing.quantity || 1, false);
         if (!gr.ok) return gr;
         meta.marketCoins = bal - price;

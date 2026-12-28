@@ -5,7 +5,7 @@ export const TOWER_CATEGORIES = {
   offense: { key: 'offense', name: '主攻', icon: '⚔️', color: '#f87171', desc: '主力輸出與範圍清場' },
   defense: { key: 'defense', name: '防禦', icon: '🛡️', color: '#60a5fa', desc: '前線攔截、召喚扛傷與路徑陷阱' },
   support: { key: 'support', name: '輔助', icon: '✨', color: '#a78bfa', desc: '減速控場、卡位牽制與全隊增益' },
-  economy: { key: 'economy', name: '經濟', icon: '🪙', color: '#fbbf24', desc: '局內產金與資源營運' },
+  economy: { key: 'economy', name: '經濟', icon: '💰', color: '#fbbf24', desc: '局內產金與資源營運' },
 };
 
 export const TOWER_CATEGORY_ORDER = ['offense', 'defense', 'support', 'economy'];

@@ -1321,9 +1321,9 @@ export const TECH_NODES = {
   luck: { tier: 1, id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
   e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '波末賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.08, desc: '每波結束「三選一」所有卡片附帶的金幣 +8% / 級' },
   e_refund: { tier: 2, id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
-  e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '📦', max: 5, base: 25, step: 25, per: 0.05, desc: '防禦塔裝備掉落時品質升一階的機率 +5% / 級' },
-  e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '鐵匠熟客', icon: '🔨', max: 5, base: 25, step: 25, per: 0.04, desc: '鐵匠鋪強化與重鑄鑽石花費 -4% / 級' },
-  k_hunter: { tier: 3, id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '豐收結算時 35% 機率額外獲得 1 件防禦塔裝備' },
+  e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '🔮', max: 5, base: 25, step: 25, per: 0.05, desc: '種族魔核掉落率與史詩以上植核鑑定機率 +5% / 級' },
+  e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '植核工匠', icon: '🌱', max: 5, base: 25, step: 25, per: 0.04, desc: '防禦塔科技樹與植核重洗材料消耗 -4% / 級' },
+  k_hunter: { tier: 3, id: 'k_hunter', group: 'econ', branch: 'econ', keystone: true, reqBranchPts: 10, name: '終極天賦・寶藏獵人', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '豐收結算時 35% 機率額外獲得 1 顆種族魔核與核心素材包' },
 };
 export const TECH_BRANCHES = {
   combat: { id: 'combat', name: '角色戰鬥', icon: '⚔️' },
@@ -1606,6 +1606,7 @@ export const HUB_STATIONS = [
   { id: 'blacksmith', label: '🔨 鐵匠鋪', x: -5.0, z: -1.4 },
   { id: 'shop', label: '🛒 商店', x: 5.0, z: -1.4 },
   { id: 'tactics', label: '📘 戰術台', x: 0, z: 5.0 },
+  { id: 'market', label: '⚖️ 玩家市場', x: 0, z: -5.0 },
   { id: 'core', label: '💎 核心・選擇關卡', x: 0, z: 0 },
 ];
 

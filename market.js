@@ -15,7 +15,7 @@ import {
   PLANT_CORE_DEFS, PLANT_CORE_MAX_BAG, normalizePlantCores, normalizeEquippedPlantCoreId,
 } from './shared/plant-cores.js';
 
-export const MARKET_ALLOWED_KINDS = ['tower_gear', 'magic_core', 'core_material', 'plant_core', 'boss_cosmetic'];
+export const MARKET_ALLOWED_KINDS = ['magic_core', 'core_material', 'plant_core', 'boss_cosmetic'];
 
 export const MARKET_TAX_RATE = 0.08;
 export const MARKET_LISTING_TTL_MS = 48 * 3600 * 1000;

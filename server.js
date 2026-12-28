@@ -47,7 +47,8 @@ import {
   MAGIC_CORES, MAGIC_CORE_KEYS, MAGIC_CORE_PITY_MAX, normalizeMagicCores, normalizeCorePity, pickStageMagicCore,
   BOSS_COSMETICS, BOSS_COSMETIC_KEYS, normalizeBossCosmetics,
   PLANT_CORE_DEFS, PLANT_CORE_MAX_BAG, PLANT_CORE_RARITIES,
-  normalizePlantCores, normalizeEquippedPlantCoreId, evaluatePlantCoreBonuses,
+  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, evaluatePlantCoreBonuses,
+  plantCoreAceMechanicMult, starUpPlantCore,
   identifyMagicCore, upgradePlantCore, rerollPlantCore, inheritPlantCore,
 } from './shared/plant-cores.js';
 import {
@@ -58,7 +59,7 @@ import {
   PLAYER_EXP_GAIN, TOWER_META_EXP_GAIN, playerLevelInfo, playerLevelFromExp, playerMilestoneReward,
   normalizePlayerExp, normalizeClaimedMilestones, towerMetaInfo, towerMetaLevelFromExp, normalizeTowerMeta,
 } from './shared/progression.js';
-import { computeTowerPersonalTechBonus, checkTowerTechUpgrade, sanitizeTowerTechNodes, towerTechSpentCost, towerTechSummaryTitle, describeTowerPersonalTech, TOWER_TECH_TREES } from './shared/tower-tech-trees.js';
+import { computeTowerPersonalTechBonus, checkTowerTechUpgrade, checkTowerTechMaterialUpgrade, towerTechRefundMaterials, sanitizeTowerTechNodes, towerTechSpentCost, towerTechSummaryTitle, describeTowerPersonalTech, TOWER_TECH_TREES } from './shared/tower-tech-trees.js';
 import { SPAWNER_TYPES, SPAWNER_TYPE_IDS, NEW_MOB_TYPES, isSkyMob, isMagmaMob, isNewMob, isNewBossKind, pickLineageKind } from './shared/new-mobs.js';
 import {
   CLASS_META_EXP_GAIN, classMetaLevelFromExp, normalizeClassProgress, classMetaEntryInfo,
@@ -1012,6 +1013,7 @@ function publicTower(t) {
     aceCoreName: t.aceCore ? t.aceCore.name : undefined,
     aceCoreRarity: t.aceCore ? t.aceCore.rarity : undefined,
     aceCoreLevel: t.aceCore ? t.aceCore.level : undefined,
+    aceCoreStars: t.aceCore ? Math.max(1, Math.round(Number(t.aceCore.stars) || 1)) : undefined,
     cosmetic: t.cosmetic || undefined,
   };
 }
@@ -1037,15 +1039,17 @@ function recomputeAuras() {
     const k = au ? towerMetaMultOf(au) : 1;
     let next = k > 1 ? { ...b, rate: +(b.rate * k).toFixed(3), crit: +(b.crit * k).toFixed(3), critDmg: +(b.critDmg * k).toFixed(3) } : { ...b };
     if (au && aceAuraSynergyIds.has(au.id)) {
-      next.rate = +(next.rate + 0.12).toFixed(3);
-      next.aceDmgBonus = 0.10;
+      const aMult = plantCoreAceMechanicMult(au.aceCore);
+      next.rate = +(next.rate + 0.12 * aMult).toFixed(3);
+      next.aceDmgBonus = +(0.10 * aMult).toFixed(3);
     }
     auraBuffs.set(tid, next);
   }
   auraVersion++;
 }
 function towerStatsOf(t) {
-  const st = computeTowerCombatStats(t.type, t.level || 1, t.gears || [], t.techBonus || null, !!t.onHighland, t.branch || null, t.personalTech || null);
+  // 舊版防禦塔裝備已全面停用，實戰加成強制歸零（保留存檔欄位不毀損）
+  const st = computeTowerCombatStats(t.type, t.level || 1, [], t.techBonus || null, !!t.onHighland, t.branch || null, t.personalTech || null);
   const b = auraBuffs.get(t.id);
   let out = b ? applyAuraToStats(st, b) : st;
   if ((t.warGodUntil || 0) > Date.now()) out = applyWarGodToStats(out);
@@ -1089,14 +1093,15 @@ function towerStatsOf(t) {
   if (t && t.aceCore && t.aceCore.towerType === t.type) {
     const loadout = ownerP ? (ownerP.activeLoadout || ownerP.towerLoadout || []) : [];
     const pcBonus = evaluatePlantCoreBonuses(t.aceCore, loadout);
-    out = { ...out, aceActive: true, aceMechanic: PLANT_CORE_DEFS[t.type]?.mechanicKey || '' };
+    const aceMechMult = plantCoreAceMechanicMult(t.aceCore);
+    out = { ...out, aceActive: true, aceMechanic: PLANT_CORE_DEFS[t.type]?.mechanicKey || '', aceMechMult };
     if (pcBonus.dmgMult !== 1) {
       out.damage = +(out.damage * pcBonus.dmgMult).toFixed(2);
       if (out.soldierDmg) out.soldierDmg = +(out.soldierDmg * pcBonus.dmgMult).toFixed(2);
     }
     let totalRateMult = pcBonus.rateMult;
     if (t.type === 'mg' && (t.aceHeat || 0) > 0) {
-      totalRateMult *= (1 + Math.min(10, t.aceHeat) * 0.045);
+      totalRateMult *= (1 + Math.min(10, t.aceHeat) * 0.045 * aceMechMult);
     }
     if (totalRateMult !== 1 && out.cooldown > 0) {
       out.cooldown = Math.max(0.06, +(out.cooldown / totalRateMult).toFixed(3));
@@ -1109,10 +1114,10 @@ function towerStatsOf(t) {
       out.critChance = Math.min(0.95, +((out.critChance || 0) + pcBonus.critBonus).toFixed(3));
     }
     if (t.type === 'barracks' && out.soldierHp) {
-      out.soldierHp = Math.round(out.soldierHp * 1.35);
+      out.soldierHp = Math.round(out.soldierHp * (1 + 0.35 * aceMechMult));
     }
     if (t.type === 'miner' && out.mineGold) {
-      out.mineGold = +(out.mineGold * 1.30 * pcBonus.goldMult).toFixed(2);
+      out.mineGold = +(out.mineGold * (1 + 0.30 * aceMechMult) * pcBonus.goldMult).toFixed(2);
     }
   }
   return out;
@@ -1192,7 +1197,7 @@ function towerMetaPayloadFromRaw(rawTowerMeta, rawMastery) {
   const out = {};
   for (const tk of LOADOUT_TOWERS) {
     const e = tm[tk];
-    out[tk] = { ...towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)), techNodes: e.techNodes };
+    out[tk] = { ...towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)), techNodes: e.techNodes, spentMaterials: e.spentMaterials || {} };
   }
   return out;
 }
@@ -1201,11 +1206,18 @@ function towerMetaPayload(p) {
   const out = {};
   for (const tk of LOADOUT_TOWERS) {
     const e = p.towerMeta[tk];
-    out[tk] = { ...towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)), techNodes: e.techNodes };
+    out[tk] = { ...towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)), techNodes: e.techNodes, spentMaterials: e.spentMaterials || {} };
   }
   return out;
 }
-// 🌳 專屬科技樹：伺服器權威點樹
+function getSocketedPlantCoreOf(p, towerType) {
+  if (!p || !towerType) return null;
+  const cores = normalizePlantCores(p.plantCores);
+  const tpc = normalizeTowerPlantCores(p.towerPlantCores, cores, p.equippedPlantCoreId);
+  const cid = tpc[towerType] || '';
+  return cid ? (cores.find((c) => c.id === cid) || null) : null;
+}
+// 🌳 專屬科技樹：改為消耗核心素材（生命樹露／精煉微塵／領主精魄）＋ 100% 退還重置
 async function handleUpgradeTowerTechNode(p, msg) {
   if (!p) return;
   const run = async () => {
@@ -1216,17 +1228,22 @@ async function handleUpgradeTowerTechNode(p, msg) {
     if (!LOADOUT_TOWERS.includes(tk)) return reject('未知的防禦塔');
     const e = p.towerMeta[tk];
     e.techNodes = sanitizeTowerTechNodes(tk, e.techNodes);
-    const lv = towerMetaLevelFromExp(e.exp);
-    const avail = towerMetaInfo(e.exp, towerTechSpentCost(tk, e.techNodes)).availableTechPoints;
-    const chk = checkTowerTechUpgrade(tk, e.techNodes, nodeId, lv, avail);
+    e.spentMaterials = e.spentMaterials && typeof e.spentMaterials === 'object' ? e.spentMaterials : {};
+    p.materials = normalizeMaterials(p.materials);
+    const socketedCore = getSocketedPlantCoreOf(p, tk);
+    const smithDiscount = techOf(p).smithDiscount || 0;
+    const chk = checkTowerTechMaterialUpgrade(tk, e.techNodes, nodeId, { materials: p.materials, socketedCore, smithDiscount });
     if (!chk.ok) return reject(chk.reason);
+    p.materials[chk.cost.key] = Math.max(0, (p.materials[chk.cost.key] || 0) - chk.cost.amount);
+    e.spentMaterials[chk.cost.key] = (e.spentMaterials[chk.cost.key] || 0) + chk.cost.amount;
     e.techNodes[nodeId] = chk.nextRank;
     withRoom(p.room, () => refreshPersonalTechOnTowers(p, tk));
     if (p.accountKey) {
       await savePlayer(p);
-      auditLog('tower_tech_upgrade', { account: p.accountKey, towerType: tk, nodeId, rank: chk.nextRank });
+      auditLog('tower_tech_upgrade', { account: p.accountKey, towerType: tk, nodeId, rank: chk.nextRank, cost: chk.cost });
     }
-    send(p.ws, { type: 'tower_tech_updated', action: 'upgrade', towerType: tk, nodeId, rank: chk.nextRank, nodeName: chk.node.name, towerMeta: towerMetaPayload(p) });
+    send(p.ws, metaPayload(p));
+    send(p.ws, { type: 'tower_tech_updated', action: 'upgrade', towerType: tk, nodeId, rank: chk.nextRank, nodeName: chk.node.name, cost: chk.cost, materials: p.materials, towerMeta: towerMetaPayload(p) });
   };
   try {
     if (p.accountKey) await withAccountLock(p.accountKey, run);
@@ -1242,14 +1259,21 @@ async function handleResetTowerTechTree(p, msg) {
     const tk = String(msg.towerType || '');
     if (!LOADOUT_TOWERS.includes(tk)) return send(p.ws, { type: 'tower_tech_rejected', towerType: tk, reason: '未知的防禦塔', towerMeta: towerMetaPayload(p) });
     const e = p.towerMeta[tk];
-    const refunded = towerTechSpentCost(tk, e.techNodes);
+    const refundMats = towerTechRefundMaterials(tk, e.techNodes, e.spentMaterials);
+    p.materials = normalizeMaterials(p.materials);
+    for (const mk of ['tree_dew', 'refine_dust', 'lord_essence']) {
+      if ((refundMats[mk] || 0) > 0) p.materials[mk] = (p.materials[mk] || 0) + refundMats[mk];
+    }
+    const refunded = (refundMats.tree_dew || 0) + (refundMats.refine_dust || 0) + (refundMats.lord_essence || 0);
     e.techNodes = {};
+    e.spentMaterials = {};
     withRoom(p.room, () => refreshPersonalTechOnTowers(p, tk));
     if (p.accountKey) {
       await savePlayer(p);
-      auditLog('tower_tech_reset', { account: p.accountKey, towerType: tk, refunded });
+      auditLog('tower_tech_reset', { account: p.accountKey, towerType: tk, refundMats });
     }
-    send(p.ws, { type: 'tower_tech_updated', action: 'reset', towerType: tk, refunded, towerMeta: towerMetaPayload(p) });
+    send(p.ws, metaPayload(p));
+    send(p.ws, { type: 'tower_tech_updated', action: 'reset', towerType: tk, refunded, refundMats, materials: p.materials, towerMeta: towerMetaPayload(p) });
   };
   try {
     if (p.accountKey) await withAccountLock(p.accountKey, run);
@@ -1454,7 +1478,8 @@ function grantBossCoreDrops() {
     op.materials = normalizeMaterials(op.materials);
     op.magicCores = normalizeMagicCores(op.magicCores);
     op.materials.lord_essence = (op.materials.lord_essence || 0) + scaleDropAmount(1, eDm);
-    const gotCore = Math.random() < Math.min(0.98, 0.70 * eDm);
+    const appBonus = techOf(op).appraiseChance || 0;
+    const gotCore = Math.random() < Math.min(0.98, (0.70 + appBonus) * eDm);
     if (gotCore) op.magicCores[coreKey] = (op.magicCores[coreKey] || 0) + 1;
     const gotLock = Math.random() < 0.22;
     if (gotLock) op.materials.lock_seal = (op.materials.lock_seal || 0) + 1;
@@ -1504,6 +1529,7 @@ function metaPayload(p) {
     corePity: normalizeCorePity(p.corePity),
     plantCores: normalizePlantCores(p.plantCores),
     equippedPlantCoreId: normalizeEquippedPlantCoreId(p.equippedPlantCoreId, normalizePlantCores(p.plantCores)),
+    towerPlantCores: normalizeTowerPlantCores(p.towerPlantCores, normalizePlantCores(p.plantCores), p.equippedPlantCoreId),
     bossCosmetics: normalizeBossCosmetics(p.bossCosmetics),
   };
 }
@@ -3034,7 +3060,7 @@ const BOSS_REPLACED_ITEM_GOLD = 60;
 function quotaFor(wave) {
   const w = Math.max(0, wave || 0);
   let q = waveDropQuota.get(w);
-  if (!q) { q = { hammer: 0, weapon: 0, gear: 0, gearCap: Math.random() < 0.25 ? 1 : 0 }; waveDropQuota.set(w, q); }
+  if (!q) { q = { hammer: 0, weapon: 0, gear: 0, mat: 0, matCap: 2 }; waveDropQuota.set(w, q); }
   return q;
 }
 function resetWaveQuotas() { waveDropQuota.clear(); settledThrough = 0; }
@@ -3046,8 +3072,10 @@ function tryWaveDrop(wave, item, x, z) {
   if (kind === 'hammer') { if (q.hammer >= 1) return null; q.hammer++; }
   else if (kind === 'weapon') return null; // 舊版武器已全面停掉
   else if (kind === 'tower_gear') {
-    if (q.gear >= q.gearCap) return null;
-    q.gear++;
+    return null; // 舊版防禦塔裝備已全面停掉
+  } else if (kind === 'core_material') {
+    if (q.mat >= q.matCap) return null;
+    q.mat++;
   }
   return spawnLoot(item, x, z);
 }
@@ -3075,6 +3103,18 @@ function spawnLoot(item, x, z) {
 function giveLoot(d, best) {
   const idx = lootDrops.indexOf(d);
   if (idx >= 0) lootDrops.splice(idx, 1);
+  if (d.item && d.item.kind === 'core_material') {
+    const mk = d.item.materialKey;
+    const qty = Math.max(1, Math.round(Number(d.item.qty) || 1));
+    if (mk && CORE_MATERIALS[mk]) {
+      best.materials = normalizeMaterials(best.materials);
+      best.materials[mk] = (best.materials[mk] || 0) + qty;
+      scheduleSave(best, 300);
+      send(best.ws, metaPayload(best));
+    }
+    broadcast({ type: 'loot_picked', dropId: d.id, by: best.id, item: d.item });
+    return;
+  }
   if (d.item && d.item.kind === 'tower_gear') {
     best.towerGearBag = normalizeTowerGearBag(best.towerGearBag);
     let autoDismantled = 0;
@@ -3819,13 +3859,15 @@ function killMob(m, by) {
   if (m.boss) bossDeathRewards(m, by);
   if (m.boss && m.finalBoss && game.phase === 'combat' && isStageRun() && !mobs.some((x) => !x._dead && x.boss && x.finalBoss)) stageVictory();
   else if (!m.summoned) {
-    // 普通怪掉落（已全面停掉舊版武器）：強化鎚 2.75%、防禦塔裝備 3.2%；幸運尋寶按比例加成
+    // 普通怪掉落（已全面停掉舊版武器與舊防禦塔裝備）：強化鎚 2.75%、核心素材（生命樹露／精煉微塵）3.2%；幸運尋寶按比例加成
     const r = Math.random();
     const wH = Math.min(0.95, NORMAL_DROP_HAMMER * luck);
-    const wG = Math.min(0.95 - wH, NORMAL_DROP_GEAR * luck);
+    const wM = Math.min(0.95 - wH, NORMAL_DROP_GEAR * luck);
     if (r < wH) tryWaveDrop(m.wave, makeLootItem('hammer', 1), m.x + 0.8, m.z + 0.6);
-    else if (r < wH + wG) {
-      tryWaveDrop(m.wave, appraiseDrop(rollStageGear(game.stage, m.wave || game.endlessWave || 1, false, preferredLoadoutFor(by)), creditPlayer(by)), m.x, m.z);
+    else if (r < wH + wM) {
+      const mk = Math.random() < 0.55 ? 'tree_dew' : 'refine_dust';
+      const md = CORE_MATERIALS[mk];
+      tryWaveDrop(m.wave, { kind: 'core_material', materialKey: mk, qty: 1, name: md.name, icon: md.icon, rarity: md.rarity }, m.x, m.z);
     }
   }
   if (killer && killer.accountKey) scheduleSave(killer);
@@ -4403,7 +4445,7 @@ function placeTower(p, msg) {
     broadcast({ type: 'tile_placed', gx: tgx, gz: tgz, by: p.id, gold: p.gold, auto: true, floorDelta: -1, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, playerTiles: [...game.playerTiles] });
   }
   p.gold -= cost;
-  const gears = getEquippedGearsForTower(p.towerGearBag, p.towerGearEquipped, type);
+  const gears = []; // 舊版防禦塔裝備已全面停用
   const onHighland = game.highlandTiles.has(tKey);
   ensurePlayerBranchData(p);
   const brChoices = [...((p.towerBranchLoadout && p.towerBranchLoadout[type]) || ['a', 'b'])];
@@ -7079,6 +7121,7 @@ function profileOut(a) {
     corePity: normalizeCorePity(a.corePity),
     plantCores: normalizePlantCores(a.plantCores),
     equippedPlantCoreId: normalizeEquippedPlantCoreId(a.equippedPlantCoreId, normalizePlantCores(a.plantCores)),
+    towerPlantCores: normalizeTowerPlantCores(a.towerPlantCores, normalizePlantCores(a.plantCores), a.equippedPlantCoreId),
     bossCosmetics: normalizeBossCosmetics(a.bossCosmetics),
     techTree: cleanTech(a.techTree),
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
@@ -7496,7 +7539,7 @@ async function savePlayer(p) {
   p.bestDamage = Math.max(p.bestDamage || 0, Math.round(p.damageDealt || 0));
   try {
     ensurePlayerProgression(p);
-    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), marketCoins: Math.max(0, Math.round(p.marketCoins || 0)), materials: normalizeMaterials(p.materials), magicCores: normalizeMagicCores(p.magicCores), corePity: normalizeCorePity(p.corePity), plantCores: normalizePlantCores(p.plantCores), equippedPlantCoreId: normalizeEquippedPlantCoreId(p.equippedPlantCoreId, normalizePlantCores(p.plantCores)), bossCosmetics: normalizeBossCosmetics(p.bossCosmetics), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
+    await db.saveProgress(p.accountKey, { bestWave: p.bestWave, bestKills: p.bestKills, bestDamage: p.bestDamage, equippedGun: p.equippedGun, equippedBlade: p.equippedBlade, inventory: p.inventory, playerClass: validClass(p.playerClass), diamonds: p.diamonds || 0, towerGearBag: p.towerGearBag || [], towerGearEquipped: p.towerGearEquipped || {}, clearedStages: normalizeClearedStages(p.clearedStages), supplyBuffs: normalizeSupplyBuffs(p.supplyBuffs), careerStats: p.careerStats, achievements: p.achievements, mastery: p.mastery, pinnedMedals: p.pinnedMedals, playerExp: p.playerExp, claimedLevelMilestones: p.claimedLevelMilestones, towerMeta: p.towerMeta, classProgress: normalizeClassProgress(p.classProgress), redDiamonds: Math.max(0, Math.round(p.redDiamonds || 0)), marketCoins: Math.max(0, Math.round(p.marketCoins || 0)), materials: normalizeMaterials(p.materials), magicCores: normalizeMagicCores(p.magicCores), corePity: normalizeCorePity(p.corePity), plantCores: normalizePlantCores(p.plantCores), equippedPlantCoreId: normalizeEquippedPlantCoreId(p.equippedPlantCoreId, normalizePlantCores(p.plantCores)), towerPlantCores: normalizeTowerPlantCores(p.towerPlantCores, normalizePlantCores(p.plantCores), p.equippedPlantCoreId), bossCosmetics: normalizeBossCosmetics(p.bossCosmetics), towerBranchStats: normalizeTowerBranchStats(p.towerBranchStats), towerBranchUnlocked: normalizeTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats), towerBranchLoadout: normalizeTowerBranchLoadout(p.towerBranchLoadout, effectiveTowerBranchUnlocked(p.towerBranchUnlocked, p.towerBranchStats)) });
   } catch (e) { console.error('[db] save failed:', e.message); }
 }
 setInterval(() => { for (const p of allOnlinePlayers()) if (p.accountKey) savePlayer(p); }, 30000).unref();
@@ -7520,6 +7563,7 @@ function syncOnlineAccountFromProfile(accountKey, profile) {
     q.corePity = normalizeCorePity(profile.corePity);
     q.plantCores = normalizePlantCores(profile.plantCores);
     q.equippedPlantCoreId = normalizeEquippedPlantCoreId(profile.equippedPlantCoreId, q.plantCores);
+    q.towerPlantCores = normalizeTowerPlantCores(profile.towerPlantCores, q.plantCores, q.equippedPlantCoreId);
     q.bossCosmetics = normalizeBossCosmetics(profile.bossCosmetics);
     send(q.ws, metaPayload(q));
   }
@@ -7652,6 +7696,7 @@ async function runPlantCoreMetaMutation(me, mutator, errType = 'plant_core_error
       corePity: normalizeCorePity(me.corePity),
       plantCores: normalizePlantCores(me.plantCores),
       equippedPlantCoreId: normalizeEquippedPlantCoreId(me.equippedPlantCoreId, normalizePlantCores(me.plantCores)),
+      towerPlantCores: normalizeTowerPlantCores(me.towerPlantCores, normalizePlantCores(me.plantCores), me.equippedPlantCoreId),
       bossCosmetics: normalizeBossCosmetics(me.bossCosmetics),
     };
     const r = mutator(meta);
@@ -7664,6 +7709,7 @@ async function runPlantCoreMetaMutation(me, mutator, errType = 'plant_core_error
     me.corePity = normalizeCorePity(meta.corePity);
     me.plantCores = normalizePlantCores(meta.plantCores);
     me.equippedPlantCoreId = normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, me.plantCores);
+    me.towerPlantCores = normalizeTowerPlantCores(meta.towerPlantCores, me.plantCores, me.equippedPlantCoreId);
     me.bossCosmetics = normalizeBossCosmetics(meta.bossCosmetics);
     send(me.ws, metaPayload(me));
     return { profile: meta, extra: r };
@@ -7686,8 +7732,9 @@ async function handleMagicCoreIdentify(me, msg) {
     const bc = normalizeBossCosmetics(meta.bossCosmetics);
     let pity = normalizeCorePity(meta.corePity);
     const results = [];
+    const appChance = techOf(me).appraiseChance || 0;
     for (let i = 0; i < count; i++) {
-      const r = identifyMagicCore({ coreKey, corePity: pity });
+      const r = identifyMagicCore({ coreKey, corePity: pity, appraiseChance: appChance });
       if (!r.ok) return r;
       mc[coreKey] -= 1;
       pity = r.nextPity;
@@ -7721,15 +7768,113 @@ async function handlePlantCoreEquip(me, msg) {
   const coreId = String(msg.coreId || '').trim();
   const out = await runPlantCoreMetaMutation(me, (meta) => {
     const cores = normalizePlantCores(meta.plantCores);
+    const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId);
     if (!coreId) {
       meta.equippedPlantCoreId = '';
-      return { ok: true, equippedPlantCoreId: '' };
+      meta.towerPlantCores = tpc;
+      return { ok: true, equippedPlantCoreId: '', towerPlantCores: tpc };
     }
-    if (!cores.some((c) => c.id === coreId)) return { ok: false, error: '找不到該顆植核' };
+    const target = cores.find((c) => c.id === coreId);
+    if (!target) return { ok: false, error: '找不到該顆植核' };
+    tpc[target.towerType] = coreId;
+    meta.towerPlantCores = tpc;
     meta.equippedPlantCoreId = coreId;
-    return { ok: true, equippedPlantCoreId: coreId };
+    return { ok: true, equippedPlantCoreId: coreId, towerPlantCores: tpc };
   });
-  if (out && out.extra) send(me.ws, { type: 'plant_core_equip_ok', equippedPlantCoreId: out.extra.equippedPlantCoreId });
+  if (out && out.extra) send(me.ws, { type: 'plant_core_equip_ok', equippedPlantCoreId: out.extra.equippedPlantCoreId, towerPlantCores: out.extra.towerPlantCores });
+}
+
+async function handlePlantCoreSocket(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '請在主城安全島嵌入或更換防禦塔植核' });
+  const towerType = String(msg.towerType || '').trim();
+  const coreId = String(msg.coreId || '').trim();
+  if (!PLANT_CORE_DEFS[towerType]) return send(me.ws, { type: 'plant_core_error', reason: '未知的防禦塔類型' });
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    const cores = normalizePlantCores(meta.plantCores);
+    const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId);
+    const prevId = tpc[towerType] || '';
+    if (!coreId) {
+      delete tpc[towerType];
+      meta.towerPlantCores = tpc;
+      if (meta.equippedPlantCoreId === prevId) {
+        const remaining = Object.values(tpc);
+        meta.equippedPlantCoreId = remaining.length ? remaining[0] : '';
+      }
+      return { ok: true, towerType, coreId: '', newlySocketed: false, towerPlantCores: tpc, equippedPlantCoreId: meta.equippedPlantCoreId };
+    }
+    const target = cores.find((c) => c.id === coreId);
+    if (!target) return { ok: false, error: '找不到該顆植核' };
+    if (target.towerType !== towerType) return { ok: false, error: '此植核不屬於該座防禦塔' };
+    tpc[towerType] = coreId;
+    meta.towerPlantCores = tpc;
+    if (!meta.equippedPlantCoreId || meta.equippedPlantCoreId === prevId) {
+      meta.equippedPlantCoreId = coreId;
+    }
+    return { ok: true, towerType, coreId, newlySocketed: !prevId, towerPlantCores: tpc, equippedPlantCoreId: meta.equippedPlantCoreId };
+  });
+  if (out && out.extra) {
+    if (me.accountKey) auditLog('plant_core_socket', { account: me.accountKey, towerType, coreId });
+    send(me.ws, { type: 'plant_core_socket_ok', ...out.extra });
+  }
+}
+
+async function handlePlantCoreSetAce(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '請在主城安全島指定出戰王牌塔' });
+  const towerType = String(msg.towerType || '').trim();
+  const rawCoreId = String(msg.coreId || '').trim();
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    const cores = normalizePlantCores(meta.plantCores);
+    const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId);
+    let cid = rawCoreId;
+    if (!cid && towerType && tpc[towerType]) cid = tpc[towerType];
+    if (!cid) {
+      meta.equippedPlantCoreId = '';
+      return { ok: true, equippedPlantCoreId: '', towerType: '' };
+    }
+    const target = cores.find((c) => c.id === cid);
+    if (!target) return { ok: false, error: '找不到該顆植核' };
+    tpc[target.towerType] = cid;
+    meta.towerPlantCores = tpc;
+    meta.equippedPlantCoreId = cid;
+    return { ok: true, equippedPlantCoreId: cid, towerType: target.towerType, towerPlantCores: tpc };
+  });
+  if (out && out.extra) {
+    send(me.ws, { type: 'plant_core_equip_ok', ...out.extra });
+  }
+}
+
+async function handlePlantCoreStarUp(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '僅限主城安全島進行植核升星' });
+  const coreId = String(msg.coreId || '').trim();
+  const fodderIds = Array.isArray(msg.fodderIds) ? msg.fodderIds.map((x) => String(x || '').trim()).filter(Boolean) : [];
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    const cores = normalizePlantCores(meta.plantCores);
+    const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId);
+    const eqId = normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, cores);
+    const socketedSet = new Set(Object.values(tpc));
+    const idx = cores.findIndex((c) => c.id === coreId);
+    if (idx < 0) return { ok: false, error: '找不到目標植核' };
+    const fodders = [];
+    for (const fid of fodderIds) {
+      if (fid === eqId || socketedSet.has(fid)) {
+        return { ok: false, error: '已嵌入星盤或指定為王牌的植核不可作為升星素材，請先卸下' };
+      }
+      const fc = cores.find((c) => c.id === fid);
+      if (!fc) return { ok: false, error: '找不到選取的升星素材植核' };
+      fodders.push(fc);
+    }
+    const r = starUpPlantCore(cores[idx], fodders);
+    if (!r.ok) return r;
+    const consumedSet = new Set(r.consumedIds);
+    cores[idx] = r.core;
+    meta.plantCores = cores.filter((c) => !consumedSet.has(c.id));
+    meta.towerPlantCores = normalizeTowerPlantCores(tpc, meta.plantCores, eqId);
+    return { ok: true, core: r.core, nextStars: r.nextStars, consumedIds: r.consumedIds };
+  });
+  if (out && out.extra) {
+    if (me.accountKey) auditLog('plant_core_star_up', { account: me.accountKey, coreId, nextStars: out.extra.nextStars, consumed: out.extra.consumedIds });
+    send(me.ws, { type: 'plant_core_star_up_ok', core: out.extra.core, nextStars: out.extra.nextStars, consumedIds: out.extra.consumedIds });
+  }
 }
 
 async function handlePlantCoreUpgrade(me, msg) {
@@ -7757,7 +7902,7 @@ async function handlePlantCoreReroll(me, msg) {
     const cores = normalizePlantCores(meta.plantCores);
     const idx = cores.findIndex((c) => c.id === coreId);
     if (idx < 0) return { ok: false, error: '找不到該顆植核' };
-    const r = rerollPlantCore(cores[idx], meta.materials, lockTraitIndex);
+    const r = rerollPlantCore(cores[idx], meta.materials, lockTraitIndex, Math.random, techOf(me).smithDiscount || 0);
     if (!r.ok) return r;
     cores[idx] = r.core;
     meta.plantCores = cores;
@@ -8433,27 +8578,55 @@ function harvestCrop(p, auto = false, remote = false) {
     const diamonds = harvestDiamondsFor(game.stage, game.seedId);
     const stageIdx = Math.max(1, (Array.isArray(STAGE_ORDER) ? STAGE_ORDER.indexOf(game.stage) + 1 : 1) || 1);
     const marketCoinsEarned = game.defeatHarvest ? 0 : Math.min(60, 15 + stageIdx * 5);
-    const { gears, autoTotal, hunterBonus } = grantHarvestGears(p, seedGearCount(game.seedId), 0, rollHunterBonus(p));
+    const gears = [];
+    const autoTotal = 0;
+    let hunterBonus = null;
     p.diamonds = (p.diamonds || 0) + diamonds;
     if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
     const coreDrops = {};
     const matDrops = {};
+    p.magicCores = normalizeMagicCores(p.magicCores);
+    p.materials = normalizeMaterials(p.materials);
     if (!game.defeatHarvest) {
-      p.magicCores = normalizeMagicCores(p.magicCores);
-      p.materials = normalizeMaterials(p.materials);
       const gMult = (game.activeMission && game.activeMission.isGolden) ? (game.activeMission.dropMult || 2) : 1;
-      const numCores = (stageIdx >= 3 ? 2 : 1) * gMult;
+      const seedMult = game.seedId === 'abyss' ? 2 : 1;
+      const appBonus = techOf(p).appraiseChance || 0;
+      let numCores = (stageIdx >= 3 ? 2 : 1) * gMult + (seedMult > 1 ? 1 : 0);
+      if (appBonus > 0 && Math.random() < appBonus) numCores += 1;
       for (let ci = 0; ci < numCores; ci++) {
         const ck = pickStageMagicCore(game.stage || 'lava_rift');
         p.magicCores[ck] = (p.magicCores[ck] || 0) + 1;
         coreDrops[ck] = (coreDrops[ck] || 0) + 1;
       }
-      const dewGain = (2 + Math.min(2, Math.floor(stageIdx / 2))) * gMult;
-      const dustGain = (1 + (stageIdx >= 3 ? 1 : 0)) * gMult;
+      const dewGain = (3 + Math.min(3, stageIdx)) * gMult;
+      const dustGain = (2 + Math.min(2, Math.floor(stageIdx / 2))) * gMult;
       p.materials.tree_dew = (p.materials.tree_dew || 0) + dewGain;
       p.materials.refine_dust = (p.materials.refine_dust || 0) + dustGain;
       matDrops.tree_dew = dewGain;
       matDrops.refine_dust = dustGain;
+      if (stageIdx >= 2 || seedMult > 1) {
+        const lordGain = 1 * gMult;
+        p.materials.lord_essence = (p.materials.lord_essence || 0) + lordGain;
+        matDrops.lord_essence = lordGain;
+      }
+      if (Math.random() < (0.25 + appBonus * 0.5)) {
+        p.materials.lock_seal = (p.materials.lock_seal || 0) + 1;
+        matDrops.lock_seal = (matDrops.lock_seal || 0) + 1;
+      }
+      if (rollHunterBonus(p)) {
+        const hck = pickStageMagicCore(game.stage || 'lava_rift');
+        p.magicCores[hck] = (p.magicCores[hck] || 0) + 1;
+        coreDrops[hck] = (coreDrops[hck] || 0) + 1;
+        p.materials.tree_dew = (p.materials.tree_dew || 0) + 2;
+        p.materials.refine_dust = (p.materials.refine_dust || 0) + 2;
+        matDrops.tree_dew = (matDrops.tree_dew || 0) + 2;
+        matDrops.refine_dust = (matDrops.refine_dust || 0) + 2;
+        hunterBonus = { coreKey: hck, coreName: (MAGIC_CORES[hck] || {}).name || '種族魔核', materials: { tree_dew: 2, refine_dust: 2 } };
+        send(p.ws, { type: 'hunter_bonus', hunterBonus });
+      }
+    } else {
+      p.materials.tree_dew = (p.materials.tree_dew || 0) + 1;
+      matDrops.tree_dew = 1;
     }
     const claimRec = { done: true };
     game.harvestClaims.set(key, claimRec);
@@ -8509,16 +8682,29 @@ function harvestCrop(p, auto = false, remote = false) {
         p.materials.lord_essence = (p.materials.lord_essence || 0) + lordB;
         matDrops.lord_essence = (matDrops.lord_essence || 0) + lordB;
       }
-      const n = ms >= 20 ? 2 : (Math.random() < 0.5 ? 1 : 2);
-      const r = grantHarvestGears(p, n, ms, hunterLeft); hunterLeft = false;
-      gears.push(...r.gears); autoTotal += r.autoTotal;
       claimed.add(ms);
     }
+    let hunterBonus = null;
     if (endBonus) {
       const w = game.endlessWave || 0;
       diamonds += Math.min(60, 10 + w * 2);
-      if (!pending.length && w >= 3) { const r = grantHarvestGears(p, 1, w, hunterLeft); hunterLeft = false; gears.push(...r.gears); autoTotal += r.autoTotal; }
+      if (w >= 3) {
+        const endDew = Math.max(1, Math.floor(w / 3));
+        p.materials.tree_dew = (p.materials.tree_dew || 0) + endDew;
+        matDrops.tree_dew = (matDrops.tree_dew || 0) + endDew;
+      }
       claimed.add(-1);
+    }
+    if (hunterLeft && (pending.length || (game.endlessWave || 0) >= 3)) {
+      const hck = pickStageMagicCore('endless');
+      p.magicCores[hck] = (p.magicCores[hck] || 0) + 1;
+      coreDrops[hck] = (coreDrops[hck] || 0) + 1;
+      p.materials.tree_dew = (p.materials.tree_dew || 0) + 2;
+      p.materials.refine_dust = (p.materials.refine_dust || 0) + 2;
+      matDrops.tree_dew = (matDrops.tree_dew || 0) + 2;
+      matDrops.refine_dust = (matDrops.refine_dust || 0) + 2;
+      hunterBonus = { coreKey: hck, coreName: (MAGIC_CORES[hck] || {}).name || '種族魔核', materials: { tree_dew: 2, refine_dust: 2 } };
+      send(p.ws, { type: 'hunter_bonus', hunterBonus });
     }
     const beanRec = { done: claimed };
     game.harvestClaims.set(key, beanRec);
@@ -8526,7 +8712,7 @@ function harvestCrop(p, auto = false, remote = false) {
     if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
-    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, marketCoins: marketCoinsEarned, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
+    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, marketCoins: marketCoinsEarned, coreDrops, matDrops, hunterBonus, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
     beanRec.result = beanPayload;
     if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', auto: true, ...cropInfo() }); savePlayer(p); return beanPayload; }
     send(p.ws, { type: 'harvest_result', ...beanPayload, ...cropInfo() });
@@ -8768,6 +8954,9 @@ function mutateShop(meta, body) {
   meta.towerGearBag = normalizeTowerGearBag(meta.towerGearBag);
   const act = String(body.action || '');
   if (act === 'chest') {
+    return { ok: false, error: '商店輪盤轉蛋已下架，請改於關卡收集種族魔核並至鐵匠鋪開獎' };
+  }
+  if (false && act === 'chest_legacy_disabled') {
     const c = CHEST_DEFS[String(body.chestId || '')];
     if (!c) return { ok: false, error: '未知的寶箱' };
     const cnt = body.count === undefined || body.count === null ? 1 : Math.floor(Number(body.count));
@@ -9995,6 +10184,9 @@ wss.on('connection', (ws, req) => {
           if (msg.type === 'plant_core_upgrade') { handlePlantCoreUpgrade(me, msg); return; }
           if (msg.type === 'plant_core_reroll') { handlePlantCoreReroll(me, msg); return; }
           if (msg.type === 'plant_core_inherit') { handlePlantCoreInherit(me, msg); return; }
+  if (msg.type === 'plant_core_socket') { handlePlantCoreSocket(me, msg); return; }
+  if (msg.type === 'plant_core_set_ace') { handlePlantCoreSetAce(me, msg); return; }
+  if (msg.type === 'plant_core_star_up') { handlePlantCoreStarUp(me, msg); return; }
           if (msg.type === 'boss_cosmetic_equip') { handleBossCosmeticEquip(me, msg); return; }
           if (msg.type === 'set_ace_tower') { handleSetAceTower(me, msg); return; }
     if (msg.type === 'fuse_tower_gear') {

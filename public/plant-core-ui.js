@@ -1,449 +1,462 @@
-// 💎 魔核與植核整合介面（主城 4 分頁：🔮 魔核鑑定 / 🌱 我的植核 / 🎒 核心材料 / 👑 塔飾品）
+// 前端模組：🔨 鐵匠鋪（雙分頁：⭐ 植核升星 ｜ 🔮 魔核開獎區）
 import {
-  TOWER_CATEGORIES, TOWER_CATEGORY_ORDER, getTowerCategory, TOWER_SHORT_NAMES, ALL_TOWER_TYPES,
-  CORE_MATERIALS, CORE_MATERIAL_KEYS,
+  TOWER_CATEGORIES, TOWER_SHORT_NAMES, ALL_TOWER_TYPES,
+  CORE_MATERIALS,
   MAGIC_CORES, MAGIC_CORE_KEYS, MAGIC_CORE_PITY_MAX,
-  BOSS_COSMETICS, BOSS_COSMETIC_KEYS,
-  PLANT_CORE_DEFS, PLANT_CORE_RARITIES, PLANT_CORE_MAX_LEVEL,
-  plantCoreUpgradeCost, plantCoreEffectivePower, evaluatePlantCoreBonuses,
+  PLANT_CORE_DEFS, PLANT_CORE_RARITIES, PLANT_CORE_MAX_STARS,
+  plantCoreStarCost, plantCoreEffectivePower, evaluatePlantCoreBonuses,
+  normalizeTowerPlantCores,
 } from '/shared/plant-cores.js';
 
 function esc(str) {
-  return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-export function createPlantCoreUI({ getState, send, openMarket, playClick, showToast }) {
-  let activeTab = 'identify';
-  let catFilter = 'all';
+function starIcons(stars) {
+  const s = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(stars) || 1)));
+  return '★'.repeat(s) + '☆'.repeat(PLANT_CORE_MAX_STARS - s);
+}
+
+export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWithCore, playClick, showToast }) {
+  let isOpen = false;
+  let activeTab = 'starup'; // 'starup' | 'identify'
+  let towerFilter = 'all';
   let selectedCoreId = '';
+  let selectedFodderIds = [];
   let lockTraitIdx = -1;
-  let inheritDonorId = '';
-  let inheritDonorTraitIdx = 0;
-  let inheritReplaceTraitIdx = 0;
   let lastIdentifyResults = null;
+  let bannerMsg = '';
+  let bannerErr = false;
 
-  const $ = (id) => document.getElementById(id);
+  const modal = document.getElementById('plantCoreModal');
+  const bodyEl = document.getElementById('pcBody');
+  const matBarEl = document.getElementById('pcMatBar');
+  const bannerEl = document.getElementById('pcBanner');
+  const closeBtn = document.getElementById('pcCloseBtn');
 
-  function open(tab = 'identify') {
-    const st = getState();
-    if (st.phase && st.phase !== 'hub') {
-      showToast('💎 請在主城安全島開啟「魔核與植核」介面', 2.4);
-      return;
-    }
-    activeTab = tab;
-    const modal = $('plantCoreModal');
-    if (modal) modal.classList.remove('hidden');
-    render();
-  }
-
-  function close() {
-    const modal = $('plantCoreModal');
-    if (modal) modal.classList.add('hidden');
+  function setBanner(msg, isError = false) {
+    bannerMsg = msg || '';
+    bannerErr = !!isError;
+    if (!bannerEl) return;
+    if (!bannerMsg) { bannerEl.classList.add('hidden'); return; }
+    bannerEl.textContent = bannerMsg;
+    bannerEl.classList.toggle('err', bannerErr);
+    bannerEl.classList.remove('hidden');
   }
 
   function setTab(tab) {
-    activeTab = tab;
+    activeTab = (tab === 'identify') ? 'identify' : 'starup';
+    document.querySelectorAll('#plantCoreModal .pcTab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.pctab === activeTab);
+    });
     render();
+  }
+
+  function open(initialTab = 'starup') {
+    const st = getState();
+    if (st.phase !== 'hub') {
+      showToast('⚠️ 鐵匠鋪僅限在主城安全島開啟', 3);
+      return;
+    }
+    isOpen = true;
+    setBanner('');
+    if (modal) modal.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+    setTab(initialTab);
+  }
+
+  function close() {
+    isOpen = false;
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function renderMatBar(st) {
+    if (!matBarEl) return;
+    const mats = st.materials || {};
+    const discPct = Math.round((Number(st.smithDiscount) || 0) * 100);
+    matBarEl.innerHTML = Object.values(CORE_MATERIALS).map((m) => {
+      const cnt = Number(mats[m.key]) || 0;
+      return `<span class="pcMatChip" style="--mc:${m.color}" title="${esc(m.desc)}">${m.icon} <span>${esc(m.name)}</span> <b>${cnt}</b></span>`;
+    }).join('') + (discPct > 0 ? `<span class="pcMatChip" style="--mc:#34d399" title="全域科技『植核工匠』生效">🌱 消耗 -${discPct}%</span>` : '');
+  }
+
+  function renderIdentifyTab(st) {
+    const mc = st.magicCores || {};
+    const pity = Number(st.corePity) || 0;
+    const pityPct = Math.min(100, Math.round((pity / MAGIC_CORE_PITY_MAX) * 100));
+    const appPct = Math.round((Number(st.appraiseChance) || 0) * 100);
+
+    const cardsHtml = MAGIC_CORE_KEYS.map((k) => {
+      const def = MAGIC_CORES[k];
+      const count = Number(mc[k]) || 0;
+      const poolNames = def.towers.map((t) => TOWER_SHORT_NAMES[t] || t).join('・');
+      return `
+        <div class="pcCoreCard" style="--rc:${def.color}">
+          <div class="pcCoreHead">
+            <span class="pcCoreIcon">${def.icon}</span>
+            <div>
+              <div class="pcCoreName">${esc(def.name)}</div>
+              <div class="pcCoreRace">${esc(def.raceName)}生態專屬掉落</div>
+            </div>
+            <div class="pcCoreCount">×${count}</div>
+          </div>
+          <div class="pcCoreDesc">${esc(def.desc)}</div>
+          <div class="pcCorePool">🎯 可開出植核塔池：<b>${esc(poolNames)}</b></div>
+          <div class="pcCoreBtns">
+            <button type="button" class="pcBtnPri" data-pc-id="${k}" data-pc-cnt="1" ${count < 1 ? 'disabled' : ''}>🔮 開獎 1 顆</button>
+            <button type="button" class="pcBtnSec" data-pc-id="${k}" data-pc-cnt="5" ${count < 5 ? 'disabled' : ''}>✨ 連開 5 顆</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    let resultHtml = '';
+    if (lastIdentifyResults && Array.isArray(lastIdentifyResults.results) && lastIdentifyResults.results.length) {
+      const items = lastIdentifyResults.results.map((r) => {
+        if (r.resultKind === 'plant_core' && r.plantCore) {
+          const c = r.plantCore;
+          const rDef = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
+          const tName = TOWER_SHORT_NAMES[c.towerType] || c.towerType;
+          return `
+            <div class="pcResItem" style="--rc:${rDef.color}">
+              <div class="pcResBadge" style="background:${rDef.color}22;color:${rDef.color}">${r.pityTriggered ? '✨ 保底 ' : ''}${esc(rDef.name)}植核</div>
+              <div class="pcResName">🌱 ${esc(c.name)} <small>★${c.stars || 1}</small></div>
+              <div class="pcResSub">${esc(tName)} · 基礎倍率 ×${c.basePower}</div>
+              <div class="pcResTraits">${(c.traits || []).map((t) => `<span>• ${esc(t.desc)}</span>`).join('')}</div>
+              <button type="button" class="pcBtnPri pcQuickSocketBtn" data-pc-jump-socket="${esc(c.id)}" data-pc-jump-tower="${esc(c.towerType)}">🌱 立刻嵌入該塔星盤</button>
+            </div>
+          `;
+        }
+        if (r.resultKind === 'boss_cosmetic' && r.cosmetic) {
+          return `
+            <div class="pcResItem" style="--rc:${r.cosmetic.color}">
+              <div class="pcResBadge" style="background:${r.cosmetic.color}22;color:${r.cosmetic.color}">👑 Boss 3D 塔飾品</div>
+              <div class="pcResName">${r.cosmetic.icon} ${esc(r.cosmetic.name)}</div>
+              <div class="pcResSub">可於「商店 → 塔飾品」自由穿戴（純外觀 0 戰力）${r.duplicateBonusEssence ? ' · 重複轉贈 +1 👑領主精魄' : ''}</div>
+            </div>
+          `;
+        }
+        const mParts = Object.entries(r.materials || {}).map(([mk, mv]) => {
+          const md = CORE_MATERIALS[mk];
+          return md ? `${md.icon} ${md.name} ×${mv}` : `${mk} ×${mv}`;
+        }).join('　');
+        return `
+          <div class="pcResItem" style="--rc:#38bdf8">
+            <div class="pcResBadge" style="background:#38bdf822;color:#38bdf8">🎒 核心材料包</div>
+            <div class="pcResName">${mParts || '核心材料'}</div>
+            <div class="pcResSub">可用於防禦塔星盤科技樹與植核詞條洗鍊</div>
+          </div>
+        `;
+      }).join('');
+      resultHtml = `<div class="pcResBox"><div class="pcResTitle">🎉 最新魔核開獎結果</div><div class="pcResGrid">${items}</div></div>`;
+    }
+
+    return `
+      <div class="pcPityBar">
+        <div class="pcPityHead">
+          <span>🛡️ 史詩以上植核保底進度：<b>${pity} / ${MAGIC_CORE_PITY_MAX}</b>（第 ${MAGIC_CORE_PITY_MAX} 抽必得史詩以上植核）</span>
+          <span class="pcPityHint">${appPct > 0 ? `🔮 鑑定大師生效：史詩+機率 +${appPct}%` : '100% 必出植核、Boss 塔飾品或核心材料'}</span>
+        </div>
+        <div class="pcPityTrack"><div class="pcPityFill" style="width:${pityPct}%"></div></div>
+      </div>
+      ${resultHtml}
+      <div class="pcCoreGrid">${cardsHtml}</div>
+    `;
+  }
+
+  function renderStarUpTab(st) {
+    const cores = Array.isArray(st.plantCores) ? st.plantCores : [];
+    const eqId = st.equippedPlantCoreId || '';
+    const tpc = normalizeTowerPlantCores(st.towerPlantCores, cores, eqId);
+    const socketedIds = new Set(Object.values(tpc));
+    const loadout = Array.isArray(st.towerLoadout) ? st.towerLoadout : [];
+    const mats = st.materials || {};
+    const disc = Math.max(0, Math.min(0.5, Number(st.smithDiscount) || 0));
+    const dustCost = Math.max(1, Math.round(2 * (1 - disc)));
+
+    // Count cores per tower for filter pills
+    const towerCounts = {};
+    for (const c of cores) towerCounts[c.towerType] = (towerCounts[c.towerType] || 0) + 1;
+    const ownedTowers = ALL_TOWER_TYPES.filter((t) => (towerCounts[t] || 0) > 0);
+    if (towerFilter !== 'all' && !(towerCounts[towerFilter] > 0)) towerFilter = 'all';
+
+    const filterPills = `
+      <div class="pcFilterRow">
+        <button type="button" class="pcFilterPill ${towerFilter === 'all' ? 'active' : ''}" data-pc-filter="all">全部 (${cores.length})</button>
+        ${ownedTowers.map((tk) => `<button type="button" class="pcFilterPill ${towerFilter === tk ? 'active' : ''}" data-pc-filter="${tk}">${esc(TOWER_SHORT_NAMES[tk] || tk)} (${towerCounts[tk]})</button>`).join('')}
+      </div>
+    `;
+
+    const visibleCores = towerFilter === 'all' ? cores : cores.filter((c) => c.towerType === towerFilter);
+    if (!visibleCores.length) {
+      return `
+        <div class="pcEmpty">
+          尚未擁有任何防禦塔植核！<br>
+          請切到「<b>🔮 魔核開獎區</b>」開啟刷關取得的種族魔核，或前往「<b>⚖️ 玩家市場</b>」向其他玩家收購同名植核。
+          <div style="margin-top:12px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+            <button type="button" class="pcBtnPri" data-pc-gotab="identify">🔮 前往魔核開獎區</button>
+            <button type="button" class="pcBtnSec" data-pc-market="all">⚖️ 逛逛玩家市場</button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (!visibleCores.some((c) => c.id === selectedCoreId)) {
+      const preferred = visibleCores.find((c) => c.id === eqId) || visibleCores.find((c) => socketedIds.has(c.id)) || visibleCores[0];
+      selectedCoreId = preferred ? preferred.id : '';
+      selectedFodderIds = [];
+      lockTraitIdx = -1;
+    }
+
+    const sel = visibleCores.find((c) => c.id === selectedCoreId) || visibleCores[0];
+    const selStars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(sel.stars) || 1)));
+    const needDups = plantCoreStarCost(selStars);
+
+    // Eligible duplicate same-tower fodder cores (not self, not socketed, not active Ace)
+    const eligibleFodders = cores.filter((c) => c.id !== sel.id && c.towerType === sel.towerType && c.id !== eqId && !socketedIds.has(c.id));
+    selectedFodderIds = selectedFodderIds.filter((fid) => eligibleFodders.some((f) => f.id === fid));
+    // Auto-select lowest-rarity/lowest-star duplicates up to needDups if none selected yet
+    if (needDups > 0 && selectedFodderIds.length === 0 && eligibleFodders.length >= needDups) {
+      const rarRank = { rare: 1, epic: 2, legendary: 3, mythic: 4 };
+      const sorted = [...eligibleFodders].sort((a, b) => ((a.stars || 1) - (b.stars || 1)) || ((rarRank[a.rarity] || 1) - (rarRank[b.rarity] || 1)));
+      selectedFodderIds = sorted.slice(0, needDups).map((f) => f.id);
+    }
+
+    const listHtml = visibleCores.map((c) => {
+      const rDef = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
+      const isAce = c.id === eqId;
+      const isSock = socketedIds.has(c.id);
+      const isSel = c.id === sel.id;
+      const tName = TOWER_SHORT_NAMES[c.towerType] || c.towerType;
+      return `
+        <div class="pcBagCard ${isSel ? 'selected' : ''} ${isAce ? 'equipped' : ''}" data-pc-sel="${esc(c.id)}" style="--rc:${rDef.color}">
+          <div class="pcBagTop">
+            <span class="pcBagRar" style="color:${rDef.color}">${esc(rDef.name)}</span>
+            <span class="pcBagStars">${starIcons(c.stars || 1)}</span>
+          </div>
+          <div class="pcBagName">🌱 ${esc(c.name)}</div>
+          <div class="pcBagSub">${esc(tName)} · 倍率 ×${plantCoreEffectivePower(c)}</div>
+          <div class="pcBagTags">
+            ${isAce ? '<span class="pcEqTag">👑 出戰王牌</span>' : ''}
+            ${isSock ? '<span class="pcSockTag">🌿 已嵌星盤</span>' : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const rDef = PLANT_CORE_RARITIES[sel.rarity] || PLANT_CORE_RARITIES.rare;
+    const tDef = PLANT_CORE_DEFS[sel.towerType] || {};
+    const tName = TOWER_SHORT_NAMES[sel.towerType] || sel.towerType;
+    const isAce = sel.id === eqId;
+    const isSock = tpc[sel.towerType] === sel.id;
+    const evalB = evaluatePlantCoreBonuses(sel, loadout);
+
+    const fodderPickerHtml = selStars >= PLANT_CORE_MAX_STARS
+      ? '<div class="pcStarMaxNote">🌟 已達最高 ★5 滿星！王牌改寫機制強度 +35% 且 3D 王牌冠散發柔光。</div>'
+      : `
+        <div class="pcStarReqRow">
+          <span>升星至 <b>★${selStars + 1}</b> 需消耗 <b>${needDups}</b> 顆未嵌入的「${esc(tName)}」重複植核（可選：${eligibleFodders.length} 顆）</span>
+        </div>
+        ${eligibleFodders.length ? `
+          <div class="pcFodderList">
+            ${eligibleFodders.map((f) => {
+              const fRar = PLANT_CORE_RARITIES[f.rarity] || PLANT_CORE_RARITIES.rare;
+              const picked = selectedFodderIds.includes(f.id);
+              return `<button type="button" class="pcFodderChip ${picked ? 'picked' : ''}" data-pc-fodder="${esc(f.id)}" style="--rc:${fRar.color}">${picked ? '☑' : '☐'} ${esc(fRar.name)} ★${f.stars || 1} (×${f.basePower})</button>`;
+            }).join('')}
+          </div>
+        ` : `<div class="pcFodderEmpty">目前沒有多餘的未嵌入「${esc(tName)}」重複植核，可開魔核或至玩家市場收購。</div>`}
+        <div class="pcStarActions">
+          <button type="button" class="pcBtnPri" data-pc-starup="${esc(sel.id)}" ${selectedFodderIds.length !== needDups ? 'disabled' : ''}>⭐ 消耗 ${needDups} 顆同名植核升至 ★${selStars + 1}</button>
+          <button type="button" class="pcBtnMarket" data-pc-market="${esc(sel.towerType)}">🛒 去玩家市場找同名植核</button>
+        </div>
+      `;
+
+    const traitsHtml = (sel.traits || []).map((tr, idx) => {
+      const active = evalB.activeTraitIds.includes(tr.id);
+      const locked = lockTraitIdx === idx;
+      return `
+        <div class="pcTraitRow ${active ? 'active' : 'inactive'}">
+          <span>${active ? '✅' : '⚪'} ${esc(tr.desc)}</span>
+          <button type="button" class="pcLockBtn ${locked ? 'locked' : ''}" data-pc-lock="${idx}" title="洗鍊時消耗 1 個鎖定印記保留此詞條">${locked ? '🔒 已鎖定' : '🔓 鎖定'}</button>
+        </div>
+      `;
+    }).join('');
+
+    const canReroll = (mats.refine_dust || 0) >= dustCost && (lockTraitIdx < 0 || (mats.lock_seal || 0) >= 1);
+
+    return `
+      ${filterPills}
+      <div class="pcManageSplit">
+        <div class="pcBagGrid">${listHtml}</div>
+        <div class="pcDetailPanel" style="--rc:${rDef.color}">
+          <div class="pcDetHead">
+            <div>
+              <div class="pcDetName">🌱 ${esc(sel.name)} <span class="pcDetStars">${starIcons(selStars)}</span></div>
+              <div class="pcDetSub">${esc(tName)} · <span style="color:${rDef.color}">${esc(rDef.name)}</span> · 綜合倍率 <b>×${plantCoreEffectivePower(sel)}</b></div>
+            </div>
+            <div class="pcDetBtns">
+              <button type="button" class="pcBtnSec" data-pc-jump-socket="${esc(sel.id)}" data-pc-jump-tower="${esc(sel.towerType)}">${isSock ? '🌿 查看該塔星盤' : '🌱 嵌入該塔星盤'}</button>
+              <button type="button" class="pcBtnPri" data-pc-ace="${esc(sel.id)}" ${isAce ? 'disabled' : ''}>${isAce ? '👑 目前出戰王牌' : '👑 指定為本場王牌塔'}</button>
+            </div>
+          </div>
+
+          <div class="pcDetMech">
+            <div class="pcMechTitle">⚡ ${esc(tDef.mechanicTitle || '改寫機制')}${selStars >= 5 ? ' <span class="pcStar5Tag">★5 效果 +35%</span>' : ''}</div>
+            <div class="pcMechDesc">${esc(tDef.mechanicDesc || '')}</div>
+          </div>
+
+          <div class="pcStarBox">
+            <div class="pcSecLabel">⭐ 植核升星（純吃同塔重複植核）</div>
+            <div class="pcMilestones">
+              <span class="pcMs ${selStars >= 1 ? 'done' : ''}">★1 嵌核長出外圈專屬分枝</span>
+              <span class="pcMs ${selStars >= 3 ? 'done' : ''}">★3 解鎖最外圍終極大節點</span>
+              <span class="pcMs ${selStars >= 5 ? 'done' : ''}">★5 王牌機制倍率 +35%</span>
+            </div>
+            ${fodderPickerHtml}
+          </div>
+
+          <div class="pcDetSection">
+            <div class="pcSecLabel">✨ 副詞條重洗（依你目前 3 塔配裝即時判定 3 塔連動）</div>
+            ${traitsHtml}
+            <div class="pcRerollRow">
+              <button type="button" class="pcBtnSec" data-pc-reroll="${esc(sel.id)}" ${canReroll ? '' : 'disabled'}>
+                ✨ 重洗副詞條（✨×${dustCost}${lockTraitIdx >= 0 ? ' ＋ 🔒×1' : ''}）
+              </button>
+              <button type="button" class="pcBtnSec" data-pc-market="${esc(sel.towerType)}">🛒 市場找同名植核</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    if (!isOpen || !bodyEl) return;
+    const st = getState();
+    renderMatBar(st);
+    if (activeTab === 'identify') bodyEl.innerHTML = renderIdentifyTab(st);
+    else bodyEl.innerHTML = renderStarUpTab(st);
   }
 
   function onIdentifyResult(msg) {
     lastIdentifyResults = msg;
-    render();
+    const n = (msg.results || []).length;
+    setBanner(`🔮 開獎完成！共開啟 ${n} 顆魔核，目前保底進度 ${msg.corePity || 0}/${MAGIC_CORE_PITY_MAX}`, false);
+    if (isOpen) render();
   }
 
-  function onMutationSuccess(toastText) {
-    if (toastText) showToast(toastText, 2.6);
-    render();
+  function onError(reason) {
+    setBanner('⚠️ ' + (reason || '操作失敗'), true);
+    if (isOpen) render();
   }
 
-  function render() {
-    const modal = $('plantCoreModal');
-    if (!modal || modal.classList.contains('hidden')) return;
-    const st = getState();
-    const mats = st.materials || {};
-    const mCores = st.magicCores || {};
-    const pity = Number(st.corePity) || 0;
-    const plantCores = Array.isArray(st.plantCores) ? st.plantCores : [];
-    const eqId = st.equippedPlantCoreId || '';
-    const bossCos = st.bossCosmetics || { owned: {}, equipped: {} };
-    const loadout = Array.isArray(st.towerLoadout) ? st.towerLoadout : [];
-
-    // Tab active state
-    modal.querySelectorAll('[data-pc-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.pcTab === activeTab);
-    });
-
-    // Header summary strip
-    const sumEl = $('pcHeaderSummary');
-    if (sumEl) {
-      const totalMagic = MAGIC_CORE_KEYS.reduce((a, k) => a + (mCores[k] || 0), 0);
-      sumEl.innerHTML = `
-        <span>🔮 魔核 <b>${totalMagic}</b></span>
-        <span>🌱 植核 <b>${plantCores.length}</b></span>
-        <span>💧 樹露 <b>${mats.tree_dew || 0}</b></span>
-        <span>✨ 微塵 <b>${mats.refine_dust || 0}</b></span>
-        <span>👑 精魄 <b>${mats.lord_essence || 0}</b></span>
-        <span>🔒 印記 <b>${mats.lock_seal || 0}</b></span>
-      `;
-    }
-
-    const body = $('pcBody');
-    if (!body) return;
-
-    if (activeTab === 'identify') {
-      renderIdentifyTab(body, mCores, pity);
-    } else if (activeTab === 'cores') {
-      renderCoresTab(body, plantCores, eqId, mats, loadout);
-    } else if (activeTab === 'materials') {
-      renderMaterialsTab(body, mats);
-    } else if (activeTab === 'cosmetics') {
-      renderCosmeticsTab(body, bossCos);
-    }
+  function onMutationSuccess(msg) {
+    selectedFodderIds = [];
+    setBanner('✅ ' + msg, false);
+    if (isOpen) render();
   }
 
-  function renderIdentifyTab(body, mCores, pity) {
-    const pct = Math.min(100, Math.round((pity / MAGIC_CORE_PITY_MAX) * 100));
-    let revealHtml = '';
-    if (lastIdentifyResults && Array.isArray(lastIdentifyResults.results) && lastIdentifyResults.results.length) {
-      const cards = lastIdentifyResults.results.map((r) => {
-        if (r.resultKind === 'plant_core' && r.plantCore) {
-          const c = r.plantCore;
-          const ri = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
-          const tName = TOWER_SHORT_NAMES[c.towerType] || c.towerType;
-          return `<div class="pc-reveal-card" style="border-color:${ri.color}">
-            <div class="pc-reveal-tag" style="color:${ri.color}">${r.pityTriggered ? '⭐ 保底 ' : ''}${ri.name}植核</div>
-            <div class="pc-reveal-title">${esc(PLANT_CORE_DEFS[c.towerType]?.icon || '🌱')} ${esc(c.name)}</div>
-            <div class="pc-reveal-sub">適用：${esc(tName)} · 倍率 ×${c.basePower}</div>
-          </div>`;
-        }
-        if (r.resultKind === 'boss_cosmetic' && r.cosmetic) {
-          return `<div class="pc-reveal-card" style="border-color:#fbbf24">
-            <div class="pc-reveal-tag" style="color:#fbbf24">👑 Boss 3D 塔飾品</div>
-            <div class="pc-reveal-title">${esc(r.cosmetic.icon)} ${esc(r.cosmetic.name)}</div>
-            <div class="pc-reveal-sub">${r.duplicateBonusEssence ? '重複額外附贈 +1 👑領主精魄（飾品仍可上架市場）' : '純外觀收藏，可裝備於任意防禦塔'}</div>
-          </div>`;
-        }
-        const mList = Object.entries(r.materials || {}).map(([k, v]) => `${CORE_MATERIALS[k]?.icon || ''}${CORE_MATERIALS[k]?.name || k} ×${v}`).join('、');
-        return `<div class="pc-reveal-card" style="border-color:#34d399">
-          <div class="pc-reveal-tag" style="color:#34d399">🎒 核心材料包</div>
-          <div class="pc-reveal-title">${esc(mList)}</div>
-          <div class="pc-reveal-sub">升級／洗鍊／繼承實用資源（零垃圾）</div>
-        </div>`;
-      }).join('');
-      revealHtml = `<div class="pc-reveal-box">
-        <div class="pc-reveal-head"><span>✨ 鑑定結果（柔和顯示）</span><button class="pc-mini-btn" id="pcClearReveal">關閉</button></div>
-        <div class="pc-reveal-grid">${cards}</div>
-      </div>`;
-    }
+  if (closeBtn) closeBtn.addEventListener('click', () => { playClick?.(); close(); });
+  if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  document.querySelectorAll('#plantCoreModal .pcTab').forEach((b) => {
+    b.addEventListener('click', () => { playClick?.(); setBanner(''); setTab(b.dataset.pctab); });
+  });
 
-    const coreCards = MAGIC_CORE_KEYS.map((k) => {
-      const d = MAGIC_CORES[k];
-      const owned = mCores[k] || 0;
-      const towerBadges = d.towers.map((t) => {
-        const cat = TOWER_CATEGORIES[getTowerCategory(t)];
-        return `<span class="pc-pill" style="border-color:${cat.color}55;color:${cat.color}">${cat.icon} ${esc(TOWER_SHORT_NAMES[t] || t)}</span>`;
-      }).join('');
-      const cos = BOSS_COSMETICS[d.cosmetic];
-      return `<div class="pc-card" style="border-color:${d.color}55">
-        <div class="pc-card-top">
-          <div>
-            <div class="pc-card-title" style="color:${d.color}">${d.icon} ${esc(d.name)} <span class="pc-race-tag">${esc(d.raceName)}</span></div>
-            <div class="pc-card-desc">${esc(d.desc)}</div>
-          </div>
-          <div class="pc-count-badge">持有 <b>${owned}</b></div>
-        </div>
-        <div class="pc-pool-row">可出植核：${towerBadges}</div>
-        <div class="pc-pool-row">大獎飾品：<span class="pc-pill" style="border-color:#fbbf2466;color:#fbbf24">${cos ? cos.icon + ' ' + esc(cos.name) : ''}</span></div>
-        <div class="pc-card-actions">
-          <button class="pc-btn primary" data-pc-identify="${k}" data-pc-count="1" ${owned < 1 ? 'disabled' : ''}>🔮 鑑定 ×1</button>
-          <button class="pc-btn" data-pc-identify="${k}" data-pc-count="5" ${owned < 5 ? 'disabled' : ''}>🔮 五連鑑定 ×5</button>
-        </div>
-      </div>`;
-    }).join('');
-
-    body.innerHTML = `
-      <div class="pc-pity-bar">
-        <div class="pc-pity-info">
-          <span>🎯 <b>保底進度</b>：每 <b>${MAGIC_CORE_PITY_MAX}</b> 次鑑定必出該種族「史詩～神話」植核</span>
-          <span class="pc-pity-num">${pity} / ${MAGIC_CORE_PITY_MAX}</span>
-        </div>
-        <div class="pc-pity-track"><div class="pc-pity-fill" style="width:${pct}%"></div></div>
-      </div>
-      ${revealHtml}
-      <div class="pc-grid">${coreCards}</div>
-    `;
-
-    body.querySelector('#pcClearReveal')?.addEventListener('click', () => { lastIdentifyResults = null; render(); });
-    body.querySelectorAll('[data-pc-identify]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        playClick();
-        send({ type: 'magic_core_identify', coreKey: btn.dataset.pcIdentify, count: Number(btn.dataset.pcCount) || 1 });
-      });
-    });
-  }
-
-  function renderCoresTab(body, plantCores, eqId, mats, loadout) {
-    const filterBtns = [
-      { key: 'all', label: `全部 (${plantCores.length})` },
-      ...TOWER_CATEGORY_ORDER.map((ck) => {
-        const c = TOWER_CATEGORIES[ck];
-        const cnt = plantCores.filter((pc) => getTowerCategory(pc.towerType) === ck).length;
-        return { key: ck, label: `${c.icon} ${c.name} (${cnt})` };
-      }),
-    ].map((f) => `<button class="pc-filter-btn ${catFilter === f.key ? 'active' : ''}" data-pc-cat="${f.key}">${f.label}</button>`).join('');
-
-    const filtered = catFilter === 'all'
-      ? plantCores
-      : plantCores.filter((pc) => getTowerCategory(pc.towerType) === catFilter);
-
-    if (selectedCoreId && !plantCores.some((c) => c.id === selectedCoreId)) selectedCoreId = '';
-    if (!selectedCoreId && filtered.length) selectedCoreId = eqId && filtered.some((c) => c.id === eqId) ? eqId : filtered[0].id;
-
-    const listHtml = filtered.length ? filtered.map((c) => {
-      const ri = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
-      const cat = TOWER_CATEGORIES[getTowerCategory(c.towerType)];
-      const def = PLANT_CORE_DEFS[c.towerType] || {};
-      const isEq = c.id === eqId;
-      const isSel = c.id === selectedCoreId;
-      return `<div class="pc-core-item ${isSel ? 'selected' : ''} ${isEq ? 'equipped' : ''}" data-pc-select="${esc(c.id)}" style="border-color:${isSel ? ri.color : ri.color + '55'}">
-        <div class="pc-core-row">
-          <span class="pc-core-name" style="color:${ri.color}">${def.icon || '🌱'} ${esc(c.name)} <small>Lv.${c.level}</small></span>
-          ${isEq ? '<span class="pc-ace-badge">👑 已裝備王牌</span>' : ''}
-        </div>
-        <div class="pc-core-meta">
-          <span style="color:${cat.color}">${cat.icon} ${cat.name}</span> · ${esc(TOWER_SHORT_NAMES[c.towerType] || c.towerType)} · <span style="color:${ri.color}">${ri.name}</span> · 戰績 ${(c.records?.totalKills || 0)}殺 / ${(c.records?.totalDamage || 0).toLocaleString()}傷
-        </div>
-      </div>`;
-    }).join('') : '<div class="pc-empty">目前沒有符合分類的植核，請先至「🔮 魔核鑑定」鑑定種族魔核！</div>';
-
-    const sel = plantCores.find((c) => c.id === selectedCoreId) || null;
-    let detailHtml = '<div class="pc-empty">請從左側點選一顆植核查看詳情與養成</div>';
-    if (sel) {
-      const ri = PLANT_CORE_RARITIES[sel.rarity] || PLANT_CORE_RARITIES.rare;
-      const def = PLANT_CORE_DEFS[sel.towerType] || {};
-      const cat = TOWER_CATEGORIES[getTowerCategory(sel.towerType)];
-      const effPower = plantCoreEffectivePower(sel);
-      const evalRes = evaluatePlantCoreBonuses(sel, loadout);
-      const activeSet = new Set(evalRes.activeTraitIds || []);
-      const isEq = sel.id === eqId;
-      const upCost = plantCoreUpgradeCost(sel.level);
-      const donors = plantCores.filter((d) => d.id !== sel.id && d.towerType === sel.towerType && d.id !== eqId);
-      if (inheritDonorId && !donors.some((d) => d.id === inheritDonorId)) inheritDonorId = '';
-      if (!inheritDonorId && donors.length) inheritDonorId = donors[0].id;
-      const donorObj = donors.find((d) => d.id === inheritDonorId) || null;
-
-      const traitsHtml = (sel.traits || []).map((t, idx) => {
-        const isAct = activeSet.has(t.id);
-        const isLocked = lockTraitIdx === idx;
-        return `<div class="pc-trait-row ${isAct ? 'active' : ''}">
-          <div>
-            <span class="pc-trait-state">${isAct ? '✅ 連動生效' : '⏸️ 未觸發'}</span>
-            <span>${esc(t.desc)}</span>
-            ${t.inherited ? '<span class="pc-inh-tag">繼承</span>' : ''}
-          </div>
-          <button class="pc-mini-btn ${isLocked ? 'locked' : ''}" data-pc-lock="${idx}">${isLocked ? '🔒 已鎖定' : '🔓 鎖定洗鍊'}</button>
-        </div>`;
-      }).join('');
-
-      let inheritHtml = '<div class="pc-sub-note">尚無其他同塔種的未裝備副植核可供繼承。</div>';
-      if (donors.length && donorObj) {
-        const donorOpts = donors.map((d) => {
-          const dri = PLANT_CORE_RARITIES[d.rarity] || PLANT_CORE_RARITIES.rare;
-          return `<option value="${esc(d.id)}" ${d.id === inheritDonorId ? 'selected' : ''}>${dri.name} ${esc(d.name)} Lv.${d.level} (×${d.basePower})</option>`;
-        }).join('');
-        const donorTraitOpts = (donorObj.traits || []).map((t, i) => `<option value="${i}" ${i === inheritDonorTraitIdx ? 'selected' : ''}>${esc(t.desc)}</option>`).join('');
-        const replaceOpts = (sel.traits || []).map((t, i) => `<option value="${i}" ${i === inheritReplaceTraitIdx ? 'selected' : ''}>替換第 ${i + 1} 條：${esc(t.desc)}</option>`).join('');
-        const needEss = donorObj.rarity === 'mythic' ? 3 : 2;
-        inheritHtml = `
-          <div class="pc-inh-row">
-            <label>副植核（消耗）</label>
-            <select id="pcDonorSelect">${donorOpts}</select>
-          </div>
-          <div class="pc-inh-row">
-            <label>繼承詞條</label>
-            <select id="pcDonorTraitSelect">${donorTraitOpts}</select>
-          </div>
-          <div class="pc-inh-row">
-            <label>放入位置</label>
-            <select id="pcReplaceTraitSelect">${replaceOpts}</select>
-          </div>
-          <button class="pc-btn" id="pcDoInherit">👑 執行繼承（消耗 ${needEss} 領主精魄，保留本核戰績）</button>
-        `;
+  if (bodyEl) {
+    bodyEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('button, [data-pc-sel]');
+      if (!btn) return;
+      if (btn.dataset.pcId) {
+        playClick?.();
+        send({ type: 'magic_core_identify', coreKey: btn.dataset.pcId, count: Number(btn.dataset.pcCnt) || 1 });
+        return;
       }
-
-      detailHtml = `
-        <div class="pc-detail-head" style="border-color:${ri.color}">
-          <div>
-            <div class="pc-detail-title" style="color:${ri.color}">${def.icon || '🌱'} ${esc(sel.name)} <span>Lv.${sel.level}/${PLANT_CORE_MAX_LEVEL}</span></div>
-            <div class="pc-detail-sub">${cat.icon} ${cat.name} · ${esc(TOWER_SHORT_NAMES[sel.towerType] || sel.towerType)} · <b style="color:${ri.color}">${ri.name}</b> · 基礎倍率 ×${sel.basePower} → 實際 <b>×${effPower}</b></div>
-          </div>
-          <button class="pc-btn ${isEq ? '' : 'primary'}" id="pcEquipBtn">${isEq ? '卸下王牌' : '👑 裝備為本場王牌'}</button>
-        </div>
-        <div class="pc-mech-box">
-          <div class="pc-mech-label">⚡ 核心改寫機制（每場僅 1 座王牌塔生效）</div>
-          <div>${esc(def.summary || '')}</div>
-        </div>
-        <div class="pc-records-bar">
-          <span>🏆 歷史戰績（洗鍊與繼承皆永久保留）：</span>
-          <span>累計傷害 <b>${(sel.records?.totalDamage || 0).toLocaleString()}</b></span>
-          <span>累計擊殺 <b>${(sel.records?.totalKills || 0).toLocaleString()}</b></span>
-          <span>出戰場次 <b>${sel.records?.matchesUsed || 0}</b></span>
-        </div>
-        <div class="pc-section-title">🔗 3 塔連動與詞條（依目前大廳 3 塔陣容即時判定）</div>
-        <div class="pc-traits-list">${traitsHtml || '<div class="pc-sub-note">無詞條</div>'}</div>
-        <div class="pc-ops-row">
-          <button class="pc-btn primary" id="pcUpgradeBtn" ${sel.level >= PLANT_CORE_MAX_LEVEL ? 'disabled' : ''}>💧 升級 Lv.${sel.level}→${Math.min(PLANT_CORE_MAX_LEVEL, sel.level + 1)}（${upCost.tree_dew} 樹露）</button>
-          <button class="pc-btn" id="pcRerollBtn">✨ 洗鍊（2 微塵${lockTraitIdx >= 0 ? ' ＋ 1 🔒鎖定印記' : ''}）</button>
-        </div>
-        <div class="pc-inherit-box">
-          <div class="pc-section-title">👑 詞條與稀有度繼承（以本植核為主核，完整保留歷史戰績）</div>
-          ${inheritHtml}
-        </div>
-      `;
-    }
-
-    body.innerHTML = `
-      <div class="pc-filter-bar">${filterBtns}</div>
-      <div class="pc-cores-split">
-        <div class="pc-cores-list">${listHtml}</div>
-        <div class="pc-cores-detail">${detailHtml}</div>
-      </div>
-    `;
-
-    body.querySelectorAll('[data-pc-cat]').forEach((b) => {
-      b.addEventListener('click', () => { playClick(); catFilter = b.dataset.pcCat; render(); });
-    });
-    body.querySelectorAll('[data-pc-select]').forEach((el) => {
-      el.addEventListener('click', () => { playClick(); selectedCoreId = el.dataset.pcSelect; lockTraitIdx = -1; render(); });
-    });
-    if (sel) {
-      body.querySelector('#pcEquipBtn')?.addEventListener('click', () => {
-        playClick();
-        send({ type: 'plant_core_equip', coreId: sel.id === eqId ? '' : sel.id });
-      });
-      body.querySelector('#pcUpgradeBtn')?.addEventListener('click', () => {
-        playClick();
-        send({ type: 'plant_core_upgrade', coreId: sel.id });
-      });
-      body.querySelector('#pcRerollBtn')?.addEventListener('click', () => {
-        playClick();
-        send({ type: 'plant_core_reroll', coreId: sel.id, lockTraitIndex: lockTraitIdx });
-      });
-      body.querySelectorAll('[data-pc-lock]').forEach((b) => {
-        b.addEventListener('click', () => {
-          playClick();
-          const idx = Number(b.dataset.pcLock);
-          lockTraitIdx = lockTraitIdx === idx ? -1 : idx;
-          render();
-        });
-      });
-      body.querySelector('#pcDonorSelect')?.addEventListener('change', (e) => {
-        inheritDonorId = e.target.value; inheritDonorTraitIdx = 0; render();
-      });
-      body.querySelector('#pcDonorTraitSelect')?.addEventListener('change', (e) => {
-        inheritDonorTraitIdx = Number(e.target.value) || 0;
-      });
-      body.querySelector('#pcReplaceTraitSelect')?.addEventListener('change', (e) => {
-        inheritReplaceTraitIdx = Number(e.target.value) || 0;
-      });
-      body.querySelector('#pcDoInherit')?.addEventListener('click', () => {
-        playClick();
-        send({
-          type: 'plant_core_inherit',
-          mainCoreId: sel.id,
-          donorCoreId: inheritDonorId,
-          donorTraitIndex: inheritDonorTraitIdx,
-          replaceTraitIndex: inheritReplaceTraitIdx,
-        });
-      });
-    }
-  }
-
-  function renderMaterialsTab(body, mats) {
-    const cards = CORE_MATERIAL_KEYS.map((k) => {
-      const m = CORE_MATERIALS[k];
-      const cnt = mats[k] || 0;
-      return `<div class="pc-card" style="border-color:${m.color}55">
-        <div class="pc-card-top">
-          <div>
-            <div class="pc-card-title" style="color:${m.color}">${m.icon} ${esc(m.name)}</div>
-            <div class="pc-card-desc">${esc(m.desc)}</div>
-          </div>
-          <div class="pc-count-badge">持有 <b>${cnt}</b></div>
-        </div>
-        <div class="pc-card-actions">
-          <button class="pc-btn" data-pc-goto-market="sell">🏪 前往玩家市場出售</button>
-          <button class="pc-btn" data-pc-goto-market="browse">🔎 市場搜尋買入</button>
-        </div>
-      </div>`;
-    }).join('');
-    body.innerHTML = `<div class="pc-grid">${cards}</div>`;
-    body.querySelectorAll('[data-pc-goto-market]').forEach((b) => {
-      b.addEventListener('click', () => {
-        playClick();
+      if (btn.dataset.pcGotab) {
+        playClick?.();
+        setTab(btn.dataset.pcGotab);
+        return;
+      }
+      if (btn.dataset.pcFilter) {
+        playClick?.();
+        towerFilter = btn.dataset.pcFilter;
+        selectedFodderIds = [];
+        render();
+        return;
+      }
+      if (btn.dataset.pcJumpSocket && btn.dataset.pcJumpTower) {
+        playClick?.();
+        const cid = btn.dataset.pcJumpSocket;
+        const tw = btn.dataset.pcJumpTower;
         close();
-        openMarket(b.dataset.pcGotoMarket || 'browse');
-      });
+        if (typeof openTowerTechWithCore === 'function') openTowerTechWithCore(tw, cid);
+        return;
+      }
+      if (btn.dataset.pcMarket) {
+        playClick?.();
+        const tw = btn.dataset.pcMarket;
+        close();
+        if (typeof openMarket === 'function') {
+          openMarket('browse', tw === 'all' ? { kind: 'plant_core' } : { kind: 'plant_core', tower: tw });
+        }
+        return;
+      }
+      if (btn.dataset.pcFodder) {
+        playClick?.();
+        const fid = btn.dataset.pcFodder;
+        const st = getState();
+        const sel = (st.plantCores || []).find((c) => c.id === selectedCoreId);
+        const need = sel ? plantCoreStarCost(sel.stars || 1) : 1;
+        if (selectedFodderIds.includes(fid)) {
+          selectedFodderIds = selectedFodderIds.filter((x) => x !== fid);
+        } else {
+          if (selectedFodderIds.length >= need) selectedFodderIds = selectedFodderIds.slice(1);
+          selectedFodderIds.push(fid);
+        }
+        render();
+        return;
+      }
+      if (btn.dataset.pcStarup) {
+        playClick?.();
+        send({ type: 'plant_core_star_up', coreId: btn.dataset.pcStarup, fodderIds: [...selectedFodderIds] });
+        return;
+      }
+      if (btn.dataset.pcAce) {
+        playClick?.();
+        send({ type: 'plant_core_set_ace', coreId: btn.dataset.pcAce });
+        return;
+      }
+      if (btn.dataset.pcLock !== undefined) {
+        playClick?.();
+        const idx = Number(btn.dataset.pcLock);
+        lockTraitIdx = (lockTraitIdx === idx) ? -1 : idx;
+        render();
+        return;
+      }
+      if (btn.dataset.pcReroll) {
+        playClick?.();
+        send({ type: 'plant_core_reroll', coreId: btn.dataset.pcReroll, lockTraitIndex: lockTraitIdx });
+        return;
+      }
+      if (btn.dataset.pcSel) {
+        playClick?.();
+        selectedCoreId = btn.dataset.pcSel;
+        selectedFodderIds = [];
+        lockTraitIdx = -1;
+        render();
+      }
     });
   }
 
-  function renderCosmeticsTab(body, bossCos) {
-    const owned = bossCos.owned || {};
-    const equipped = bossCos.equipped || {};
-    const ownedKeys = BOSS_COSMETIC_KEYS.filter((k) => (owned[k] || 0) > 0);
-
-    const cosCards = BOSS_COSMETIC_KEYS.map((k) => {
-      const d = BOSS_COSMETICS[k];
-      const cnt = owned[k] || 0;
-      const usedBy = Object.entries(equipped).filter(([, ck]) => ck === k).map(([tt]) => TOWER_SHORT_NAMES[tt] || tt);
-      return `<div class="pc-card" style="border-color:${d.color}55;opacity:${cnt > 0 ? 1 : 0.6}">
-        <div class="pc-card-top">
-          <div>
-            <div class="pc-card-title" style="color:${d.color}">${d.icon} ${esc(d.name)}</div>
-            <div class="pc-card-desc">${esc(d.desc)}</div>
-          </div>
-          <div class="pc-count-badge">${cnt > 0 ? `持有 <b>${cnt}</b>` : '未擁有'}</div>
-        </div>
-        <div class="pc-sub-note">純 3D 外觀戰利品（0 戰力加成）· ${usedBy.length ? '已套用：' + esc(usedBy.join('、')) : '尚未套用至防禦塔'}</div>
-      </div>`;
-    }).join('');
-
-    const towerRows = ALL_TOWER_TYPES.map((tt) => {
-      const cat = TOWER_CATEGORIES[getTowerCategory(tt)];
-      const cur = equipped[tt] || '';
-      const opts = ['<option value="">（無飾品）</option>', ...ownedKeys.map((ck) => {
-        const d = BOSS_COSMETICS[ck];
-        return `<option value="${ck}" ${cur === ck ? 'selected' : ''}>${d.icon} ${esc(d.name)}</option>`;
-      })].join('');
-      return `<div class="pc-cos-row">
-        <span><b style="color:${cat.color}">${cat.icon}</b> ${esc(TOWER_SHORT_NAMES[tt] || tt)}</span>
-        <select data-pc-cos-tower="${tt}" ${ownedKeys.length === 0 ? 'disabled' : ''}>${opts}</select>
-      </div>`;
-    }).join('');
-
-    body.innerHTML = `
-      <div class="pc-grid">${cosCards}</div>
-      <div class="pc-section-title" style="margin-top:14px">🗼 套用飾品至防禦塔（可於戰鬥中即時顯示於塔頂）</div>
-      <div class="pc-cos-grid">${towerRows}</div>
-    `;
-
-    body.querySelectorAll('[data-pc-cos-tower]').forEach((selEl) => {
-      selEl.addEventListener('change', () => {
-        playClick();
-        send({ type: 'boss_cosmetic_equip', towerType: selEl.dataset.pcCosTower, cosmeticKey: selEl.value });
-      });
-    });
-  }
-
-  // Bind modal chrome once
-  const modal = $('plantCoreModal');
-  if (modal) {
-    $('pcCloseBtn')?.addEventListener('click', () => { playClick(); close(); });
-    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-    modal.querySelectorAll('[data-pc-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => { playClick(); setTab(btn.dataset.pcTab); });
-    });
-  }
-
-  return { open, close, setTab, render, onIdentifyResult, onMutationSuccess };
+  return {
+    open,
+    close,
+    render,
+    isOpen: () => isOpen,
+    onIdentifyResult,
+    onError,
+    onMutationSuccess,
+  };
 }

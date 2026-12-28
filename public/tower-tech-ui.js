@@ -1,14 +1,12 @@
-// ==================== 🗼 防禦塔彩色向量小插畫 ＋ 🌳 防禦塔專屬科技樹（共用元件） ====================
-// 供「⭐ 角色與塔場外等級」與之後的「📘 戰術與科技」共用。
-//   renderTowerIconSvg(towerId, { size })  → 彩色 SVG 小插畫（含主題色光暈底框）HTML
-//   renderTowerTechTreeHtml(opts)          → 由左到右橫向三層科技樹 HTML
-//   towerTechNodeStates(towerId, nodes, metaLevel, avail) → 各節點狀態
-import { TOWER_DEFS, LOADOUT_TOWERS, TOWER_CATEGORIES, getTowerCategory } from '/shared/world.js';
+// 防禦塔專屬科技樹 UI：360° 中心放射星盤（內圈基礎吃生命樹露、嵌植核長出專屬外圈吃精煉微塵、★3 終極大節點吃領主精魄）
 import {
-  TOWER_TECH_TREES, computeTowerPersonalTechBonus, sanitizeTowerTechNodes, towerTechSpentCost,
+  TOWER_TECH_TREES, computeTowerPersonalTechBonus, sanitizeTowerTechNodes,
   towerTechTierInvested, describeTowerPersonalTech, towerTechSummaryTitle,
-  TOWER_TECH_TIER2_REQ, TOWER_TECH_TIER3_REQ, TOWER_TECH_TIER3_META_LV, TOWER_TECH_POINT_CAP,
+  TOWER_TECH_TIER2_REQ, TOWER_TECH_TIER3_REQ, TOWER_TECH_ULTIMATE_STAR_REQ,
+  towerTechNodeMaterialCost, checkTowerTechMaterialUpgrade,
 } from '/shared/tower-tech-trees.js';
+import { TOWER_DEFS } from '/shared/world.js';
+import { PLANT_CORE_RARITIES, PLANT_CORE_MAX_STARS } from '/shared/plant-cores.js';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -149,239 +147,256 @@ export function renderTowerIconSvg(towerId, opts = {}) {
 }
 
 // ---------- 科技樹節點狀態 ----------
-export function towerTechNodeStates(tk, rawNodes, metaLevel, avail) {
+const MAT_META = {
+  tree_dew: { icon: '💧', name: '生命樹露', color: '#34d399' },
+  refine_dust: { icon: '✨', name: '精煉微塵', color: '#38bdf8' },
+  lord_essence: { icon: '👑', name: '領主精魄', color: '#c084fc' },
+};
+
+function starStr(stars) {
+  const s = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(stars) || 1)));
+  return '★'.repeat(s);
+}
+
+// 計算該塔每個科技節點的素材制狀態（支援未嵌核隱藏外圈、★3 解鎖終極大節點、植核工匠折扣）
+export function towerTechNodeStates(tk, rawNodes, opts = {}) {
   const tr = TOWER_TECH_TREES[tk];
-  if (!tr) return null;
+  if (!tr) return {};
   const nodes = sanitizeTowerTechNodes(tk, rawNodes);
+  const materials = opts.materials || {};
+  const socketedCore = opts.socketedCore || null;
+  const smithDiscount = Number(opts.smithDiscount) || 0;
   const t1Inv = towerTechTierInvested(tk, nodes, 1);
   const t2Inv = towerTechTierInvested(tk, nodes, 2);
-  const spent = towerTechSpentCost(tk, nodes);
-  const all = [tr.t1[0], tr.t1[1], tr.t2.a, tr.t2.b, tr.t3];
-  const info = {};
+  const out = {};
+  const all = [...tr.t1, tr.t2.a, tr.t2.b, tr.t3];
   for (const n of all) {
-    const r = nodes[n.id] || 0;
-    let state = 'ok', note = '';
-    if (n.tier === 2) {
-      const other = n.branch === 'a' ? tr.t2.b : tr.t2.a;
-      if ((nodes[other.id] || 0) > 0) { state = 'locked'; note = '🔒 已鎖定（流派二選一，重置後可改選）'; }
-      else if (t1Inv < TOWER_TECH_TIER2_REQ) { state = 'locked'; note = '🔒 需基礎層投入 ' + TOWER_TECH_TIER2_REQ + ' 點（目前 ' + t1Inv + '/' + TOWER_TECH_TIER2_REQ + '）'; }
+    const rank = nodes[n.id] || 0;
+    const nextRank = Math.min(n.maxRank, rank + 1);
+    const cost = towerTechNodeMaterialCost(n, nextRank, smithDiscount);
+    const have = Math.max(0, Math.floor(Number(materials[cost.key]) || 0));
+    let state = 'ready';
+    let note = '';
+    if (rank >= n.maxRank) {
+      state = 'max';
+      note = '已達滿級';
+    } else if (n.tier === 2) {
+      if (!socketedCore) { state = 'dormant'; note = '🌱 嵌入此塔植核後長出專屬外圈分枝'; }
+      else if (t1Inv < TOWER_TECH_TIER2_REQ) { state = 'locked'; note = `🔒 需內圈基礎分枝投入 ${TOWER_TECH_TIER2_REQ} 級（目前 ${t1Inv}）`; }
+      else if (have < cost.amount) { state = 'poor'; note = `${MAT_META[cost.key].icon} ${MAT_META[cost.key].name}不足（需 ${cost.amount}，現有 ${have}）`; }
+    } else if (n.tier === 3) {
+      const stars = socketedCore ? Math.max(1, Math.round(Number(socketedCore.stars) || 1)) : 0;
+      if (!socketedCore) { state = 'dormant'; note = '🌱 嵌入此塔植核並升至 ★3 解鎖'; }
+      else if (stars < TOWER_TECH_ULTIMATE_STAR_REQ) { state = 'locked'; note = `⭐ 需嵌入植核達 ★${TOWER_TECH_ULTIMATE_STAR_REQ}（目前 ★${stars}）`; }
+      else if (t2Inv < TOWER_TECH_TIER3_REQ) { state = 'locked'; note = `🔒 需植核專屬外圈投入 ${TOWER_TECH_TIER3_REQ} 級（目前 ${t2Inv}）`; }
+      else if (have < cost.amount) { state = 'poor'; note = `${MAT_META[cost.key].icon} ${MAT_META[cost.key].name}不足（需 ${cost.amount}，現有 ${have}）`; }
+    } else if (have < cost.amount) {
+      state = 'poor';
+      note = `${MAT_META[cost.key].icon} ${MAT_META[cost.key].name}不足（需 ${cost.amount}，現有 ${have}）`;
     }
-    if (n.tier === 3) {
-      if (metaLevel < TOWER_TECH_TIER3_META_LV) { state = 'locked'; note = '🔒 需該塔場外 Lv.' + TOWER_TECH_TIER3_META_LV + ' 解鎖'; }
-      else if (t2Inv < TOWER_TECH_TIER3_REQ) { state = 'locked'; note = '🔒 需流派層投入 ' + TOWER_TECH_TIER3_REQ + ' 點（目前 ' + t2Inv + '/' + TOWER_TECH_TIER3_REQ + '）'; }
-    }
-    if (state === 'ok' && r >= n.maxRank) { state = 'maxed'; note = '★ 已達最高等級'; }
-    else if (state === 'ok' && spent + n.cost > TOWER_TECH_POINT_CAP) { state = 'cap'; note = '⛔ 已達該塔天賦點上限（' + spent + '/' + TOWER_TECH_POINT_CAP + '），可點「↺ 重置天賦」重配'; }
-    else if (state === 'ok' && avail < n.cost) { state = 'poor'; note = '⭐ 天賦點不足（需要 ' + n.cost + ' 點）'; }
-    else if (state === 'ok') note = r > 0 ? '可升級（點擊右側「⬆ 學習 / 升級」）' : '可學習（點擊右側「⬆ 學習 / 升級」）';
-    info[n.id] = { n, r, state, note };
+    out[n.id] = { node: n, rank, state, note, cost, have };
   }
-  return { tr, nodes, all, info, t1Inv, t2Inv, spent };
+  return out;
 }
 
-// 格式化單節點目前/下一級累積效果文字
 function formatNodeRankEffect(node, rank) {
-  if (!node || rank <= 0) return '尚未學習（' + node.desc + '）';
-  if (node.maxRank === 1) return node.desc;
-  const parts = [];
-  for (const [k, v] of Object.entries(node.per || {})) {
-    const tot = v * rank;
-    if (k === 'oreRadius' || k === 'chain') parts.push('+' + Math.round(tot));
-    else parts.push('+' + Math.round(tot * 100) + '%');
-  }
-  return 'Lv.' + rank + ' 累積效果：' + node.desc + (parts.length ? '（累計 ' + parts.join(' / ') + '）' : '');
+  if (!node || !node.per || rank <= 0) return '尚未投入';
+  const b = computeTowerPersonalTechBonus('mg', {});
+  for (const [k, v] of Object.entries(node.per)) b[k] = (b[k] || 0) + v * rank;
+  b.active = true;
+  const list = describeTowerPersonalTech(b);
+  return list.length ? list.join('、') : node.desc;
 }
 
-// ==================== 🌌 有機分枝星盤防禦塔科技樹（Organic Radial Constellation） ====================
-// opts: { towerId, nodes, metaLevel, avail, selected, interactive=true, attr='data-tt', showDetail=true, expInfo }
+// 360° 中心放射星盤幾何（中心核心位於正中央 (300, 220) = (50%, 50%)，三條 120° 放射臂向外生長）
+const RADIAL_POS = {
+  center: { x: 300, y: 220 },
+  // 內圈 3 座基礎節點（半徑 102：正上 -90°、左下 150°、右下 30°）
+  t1_0: { x: 300, y: 118 },
+  t1_1: { x: 212, y: 271 },
+  t1_2: { x: 388, y: 271 },
+  // 外圈植核專屬節點（半徑 186：左下 150°、右下 30°）與最外圍終極大節點（正上 -90°）
+  t2_a: { x: 124, y: 322 },
+  t2_b: { x: 476, y: 322 },
+  t3:   { x: 300, y: 38  },
+};
+
 export function renderTowerTechTreeHtml(opts) {
-  const tk = opts.towerId;
-  const tr = TOWER_TECH_TREES[tk];
-  if (!tr) return '';
-  const def = TOWER_DEFS[tk] || { name: tk };
-  const metaLevel = Math.max(1, Number(opts.metaLevel) || 1);
-  const avail = Math.max(0, Number(opts.avail) || 0);
-  const st = towerTechNodeStates(tk, opts.nodes, metaLevel, avail);
-  const { nodes, all, info, t1Inv, t2Inv, spent } = st;
-  const interactive = opts.interactive !== false;
-  const attr = opts.attr || 'data-tt';
-  const themeCol = towerThemeColor(tk);
-  const cat = TOWER_CATEGORIES[getTowerCategory(tk)] || { icon: '⚔️', name: '主攻', color: '#f87171' };
+  const {
+    towerId,
+    towerName,
+    techNodes,
+    materials = {},
+    socketedCore = null,
+    ownedCoresForTower = [],
+    isAceTower = false,
+    smithDiscount = 0,
+    selectedNodeId = null,
+    socketPickerOpen = false,
+    justSocketed = false,
+    compact = false,
+  } = opts;
 
-  let selId = opts.selected;
-  if (!all.some((n) => n.id === selId)) selId = (all.find((n) => (nodes[n.id] || 0) > 0) || tr.t1[0]).id;
+  const tr = TOWER_TECH_TREES[towerId];
+  if (!tr) return '<div class="ttEmpty">此防禦塔尚無專屬科技樹</div>';
 
-  // 有機星盤座標（viewBox 1000 × 620）
-  const CX = 470, CY = 310;
-  const pos = {
-    [tr.t1[0].id]: [240, 182],
-    [tr.t1[1].id]: [240, 438],
-    [tr.t2.a.id]:  [668, 158],
-    [tr.t2.b.id]:  [668, 462],
-    [tr.t3.id]:    [868, 310],
+  const nodes = sanitizeTowerTechNodes(towerId, techNodes);
+  const states = towerTechNodeStates(towerId, nodes, { materials, socketedCore, smithDiscount });
+  const theme = towerThemeColor(towerId);
+  const hasCore = !!socketedCore;
+  const coreRar = hasCore ? (PLANT_CORE_RARITIES[socketedCore.rarity] || PLANT_CORE_RARITIES.rare) : null;
+  const coreStars = hasCore ? Math.max(1, Math.round(Number(socketedCore.stars) || 1)) : 0;
+
+  const innerList = tr.t1.slice(0, 3);
+  const allVisibleIds = [...innerList.map((n) => n.id), ...(hasCore ? [tr.t2.a.id, tr.t2.b.id, tr.t3.id] : [])];
+  const selId = allVisibleIds.includes(selectedNodeId) ? selectedNodeId : (innerList[0]?.id || tr.t3.id);
+  const selSt = states[selId];
+  const totalBonus = computeTowerPersonalTechBonus(towerId, nodes);
+  const summary = describeTowerPersonalTech(totalBonus);
+  const titleTag = towerTechSummaryTitle(totalBonus);
+
+  const growCls = justSocketed ? ' ttGrowAnim' : '';
+
+  // 繪製從中心核心向外放射的枝幹連線
+  const innerPos = [RADIAL_POS.t1_0, RADIAL_POS.t1_1, RADIAL_POS.t1_2];
+  const mkLine = (p1, p2, active, cls = '') => {
+    const len = Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y));
+    return `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="ttEdge ${active ? 'active' : ''} ${cls}" style="--elen:${len}"/>`;
   };
 
-  // 有機彎曲樹枝 SVG 路徑
-  const branches = [
-    { d: 'M 470 310 C 392 294, 326 218, 240 182', lit: (nodes[tr.t1[0].id] || 0) > 0, col: '#34d399', thick: 3.6 },
-    { d: 'M 470 310 C 392 326, 326 402, 240 438', lit: (nodes[tr.t1[1].id] || 0) > 0, col: '#34d399', thick: 3.6 },
-    { d: 'M 470 310 C 546 284, 594 186, 668 158', lit: (nodes[tr.t2.a.id] || 0) > 0,  col: '#38bdf8', thick: 3.8 },
-    { d: 'M 470 310 C 546 336, 594 434, 668 462', lit: (nodes[tr.t2.b.id] || 0) > 0,  col: '#38bdf8', thick: 3.8 },
-    // 細柔輔助枝脈（表示第 1 層到第 2 層的能量連結）
-    { d: 'M 240 182 C 360 88, 540 84, 668 158',   lit: t1Inv >= TOWER_TECH_TIER2_REQ && (nodes[tr.t2.a.id] || 0) > 0, col: '#38bdf8', thick: 1.8, sub: true },
-    { d: 'M 240 438 C 360 532, 540 536, 668 462', lit: t1Inv >= TOWER_TECH_TIER2_REQ && (nodes[tr.t2.b.id] || 0) > 0, col: '#38bdf8', thick: 1.8, sub: true },
-    // 第 2 層收束至第 3 層終極鑽石節點
-    { d: 'M 668 158 C 756 164, 816 232, 868 310', lit: (nodes[tr.t3.id] || 0) > 0 && (nodes[tr.t2.a.id] || 0) > 0, col: '#c084fc', thick: 3.8 },
-    { d: 'M 668 462 C 756 456, 816 388, 868 310', lit: (nodes[tr.t3.id] || 0) > 0 && (nodes[tr.t2.b.id] || 0) > 0, col: '#c084fc', thick: 3.8 },
-  ];
-
-  // 微弱裝飾性有機根鬚（柔和不刺眼）
-  const tendrils = [
-    'M 378 260 C 350 264, 336 286, 314 282',
-    'M 378 360 C 350 356, 336 334, 314 338',
-    'M 564 252 C 584 250, 594 274, 616 270',
-    'M 564 368 C 584 370, 594 346, 616 350',
-    'M 758 206 C 786 196, 804 176, 826 178',
-    'M 758 414 C 786 424, 804 444, 826 442',
-  ];
-
-  const stars = [
-    [95, 86, 1.4], [148, 310, 1.1], [116, 530, 1.5], [342, 74, 1.2], [358, 548, 1.3],
-    [486, 58, 1.5], [510, 562, 1.1], [608, 70, 1.3], [786, 98, 1.6], [928, 148, 1.2],
-    [934, 488, 1.4], [790, 538, 1.2], [412, 238, 1.0], [546, 386, 1.0], [186, 294, 1.2],
-  ];
-
-  const filterId = 'ocGlow_' + tk.replace(/[^a-z0-9_]/gi, '');
-  let svg = '<svg class="ocSvg" viewBox="0 0 1000 620" preserveAspectRatio="none" aria-hidden="true">'
-    + '<defs><filter id="' + filterId + '" x="-25%" y="-25%" width="150%" height="150%">'
-    + '<feGaussianBlur stdDeviation="3.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>'
-    + '</filter></defs>'
-    // 背景星座同心圓
-    + '<circle cx="' + CX + '" cy="' + CY + '" r="142" class="ocOrbit"/>'
-    + '<circle cx="' + CX + '" cy="' + CY + '" r="258" class="ocOrbit"/>'
-    + '<circle cx="' + CX + '" cy="' + CY + '" r="372" class="ocOrbit ocOrbitFar"/>';
-
-  for (const [sx, sy, sr] of stars) {
-    svg += '<circle cx="' + sx + '" cy="' + sy + '" r="' + sr + '" class="ocStar"/>';
+  let svgEdges = '';
+  // 內圈三條基礎輻射線（永遠顯示）
+  innerList.forEach((n, idx) => {
+    const st = states[n.id];
+    svgEdges += mkLine(RADIAL_POS.center, innerPos[idx], st && st.rank > 0, 'ttEdgeInner');
+  });
+  // 外圈植核專屬放射分枝（嵌核後才長出！）
+  if (hasCore) {
+    svgEdges += mkLine(RADIAL_POS.t1_1, RADIAL_POS.t2_a, (states[tr.t2.a.id]?.rank || 0) > 0, 'ttEdgeOuter' + growCls);
+    svgEdges += mkLine(RADIAL_POS.t1_2, RADIAL_POS.t2_b, (states[tr.t2.b.id]?.rank || 0) > 0, 'ttEdgeOuter' + growCls);
+    svgEdges += mkLine(RADIAL_POS.t1_0, RADIAL_POS.t3, (states[tr.t3.id]?.rank || 0) > 0, 'ttEdgeUlt' + growCls);
   }
-  for (const td of tendrils) {
-    svg += '<path d="' + td + '" class="ocTendril"/>';
-  }
-  for (const br of branches) {
-    if (br.lit) {
-      svg += '<path d="' + br.d + '" class="ocBranchHalo" stroke="' + br.col + '" stroke-width="' + (br.thick + 3.2) + '" filter="url(#' + filterId + ')"/>'
-        + '<path d="' + br.d + '" class="ocBranchLit" stroke="' + br.col + '" stroke-width="' + br.thick + '"/>';
-    } else {
-      svg += '<path d="' + br.d + '" class="ocBranchDim' + (br.sub ? ' sub' : '') + '"/>';
-    }
-  }
-  svg += '</svg>';
 
-  // 節點 HTML（點擊僅選取／檢視，絕不直接升級）
-  const nodeHtml = (n, tagLabel) => {
-    const { r, state } = info[n.id];
-    const [x, y] = pos[n.id];
-    const isSel = selId === n.id;
-    const isT3 = n.tier === 3;
-    const isLit = r > 0;
-    const nodeCol = isT3 ? '#c084fc' : n.tier === 2 ? '#38bdf8' : '#34d399';
-    const cls = 'ocNode'
-      + (isT3 ? ' ocNodeT3' : '')
-      + (n.tier === 2 ? ' ocNodeT2' : ' ocNodeT1')
-      + (isLit ? ' lit' : '')
-      + (state === 'maxed' ? ' maxed' : '')
-      + (state === 'locked' ? ' locked' : '')
-      + (state === 'ok' ? ' avail' : '')
-      + (isSel ? ' sel' : '');
-    return '<button type="button" class="' + cls + '" ' + attr + '="node" data-node="' + n.id + '"'
-      + ' style="left:' + (x / 10) + '%;top:' + (y / 6.2) + '%;--nc:' + nodeCol + '"'
-      + ' title="' + esc(n.name) + '（點擊檢視，按右側「⬆ 學習 / 升級」才會消耗點數）">'
-      + (tagLabel ? '<span class="ocBranchPill' + (isLit ? ' on' : '') + '">' + esc(tagLabel) + (isLit ? ' ✓' : '') + '</span>' : '')
-      + '<span class="ocBadge' + (isT3 ? ' ocDiamond' : '') + '">'
-      + '<span class="ocBadgeIn"><span class="ocIco">' + n.icon + '</span></span>'
-      + '<span class="ocRankPill' + (isLit ? ' on' : '') + '">' + r + '/' + n.maxRank + '</span>'
-      + '</span>'
-      + '<span class="ocName">' + (isT3 ? '★ ' : '') + esc(n.name.replace(/^終極・/, '')) + '</span>'
-      + '</button>';
+  // 節點按鈕（嚴格遵守：點擊節點僅選取檢視，不直接花費素材升級）
+  const nodeHtml = (n, pos, extraCls = '') => {
+    const st = states[n.id];
+    const isSel = n.id === selId;
+    const invested = st.rank > 0;
+    const matInfo = MAT_META[st.cost.key] || MAT_META.tree_dew;
+    const cls = ['ttRadNode', 'st-' + st.state, invested ? 'invested' : '', isSel ? 'selected' : '', n.tier === 3 ? 'isKeystone' : '', extraCls].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" data-tt-sel="${n.id}" style="left:${(pos.x / 600 * 100).toFixed(2)}%;top:${(pos.y / 440 * 100).toFixed(2)}%" title="${esc(n.name)}（點一下檢視詳情）">
+      <span class="ttNodeRing"></span>
+      <span class="ttNodeIco">${n.icon}</span>
+      <span class="ttNodeRank">${st.rank}/${n.maxRank}</span>
+      <span class="ttNodeName">${esc(n.name)}</span>
+      ${st.state !== 'max' ? `<span class="ttNodeCost" style="color:${matInfo.color}">${matInfo.icon}${st.cost.amount}</span>` : '<span class="ttNodeCost isMax">MAX</span>'}
+    </button>`;
   };
 
-  // 中央防禦塔核心徽章
-  const coreHtml = '<div class="ocCore" style="left:' + (CX / 10) + '%;top:' + (CY / 6.2) + '%;--tc:' + themeCol + '">'
-    + '<div class="ocCoreOrb">' + renderTowerIconSvg(tk, { cls: 'ocCoreSvg' }) + '<span class="ocCoreLv">Lv.' + metaLevel + '</span></div>'
-    + '<div class="ocCoreName">' + esc(def.name) + '核心</div>'
-    + '</div>';
-
-  // 左上角星盤標題浮標
-  const stageBadge = '<div class="ocStagePill">'
-    + '<span class="ocCatDot" style="background:' + cat.color + '"></span>'
-    + '<b>' + esc(def.name) + ' · 有機分枝星盤</b>'
-    + '<span class="ocStageSub">' + esc(cat.icon + ' ' + cat.name) + ' · 已投入 ' + spent + ' / ' + TOWER_TECH_POINT_CAP + ' 點</span>'
-    + '</div>';
-
-  const stageHtml = '<div class="ocStage" data-tower-constellation="' + esc(tk) + '">'
-    + svg
-    + stageBadge
-    + coreHtml
-    + nodeHtml(tr.t1[0], '基礎強化')
-    + nodeHtml(tr.t1[1], '')
-    + nodeHtml(tr.t2.a, '流派 A')
-    + nodeHtml(tr.t2.b, '流派 B')
-    + nodeHtml(tr.t3, '')
-    + '</div>';
-
-  if (opts.showDetail === false) {
-    return '<div class="ocLayout ocNoDetail">' + stageHtml + '</div>';
+  let nodesMarkup = '';
+  innerList.forEach((n, idx) => { nodesMarkup += nodeHtml(n, innerPos[idx], 'ttNodeInner'); });
+  if (hasCore) {
+    nodesMarkup += nodeHtml(tr.t2.a, RADIAL_POS.t2_a, 'ttNodeOuter' + growCls);
+    nodesMarkup += nodeHtml(tr.t2.b, RADIAL_POS.t2_b, 'ttNodeOuter' + growCls);
+    nodesMarkup += nodeHtml(tr.t3, RADIAL_POS.t3, 'ttNodeUlt' + growCls);
   }
 
-  // 右側檢視器面板（Inspector Card）
-  const sel = info[selId];
-  const sn = sel.n;
-  const tierName = sn.tier === 3 ? '終極專精' : sn.tier === 2 ? ('流派 ' + (sn.branch === 'a' ? 'A' : 'B')) : '基礎強化';
-  const curEffect = formatNodeRankEffect(sn, sel.r);
-  const nextEffect = sel.r >= sn.maxRank ? '★ 此節點已達最高等級' : formatNodeRankEffect(sn, sel.r + 1);
-  const bonus = computeTowerPersonalTechBonus(tk, nodes);
-  const lines = describeTowerPersonalTech(bonus);
-  const summaryTitle = towerTechSummaryTitle(bonus);
+  // 中央金色植核插槽（未嵌核時為明顯凹槽虛線空插槽，點擊可快速嵌入；已嵌核顯示星數與柔光）
+  const centerHtml = hasCore
+    ? `<button type="button" class="ttCenterSocket filled ${justSocketed ? 'ttSocketBloom' : ''}" data-tactt="toggle-socket" style="--corec:${coreRar.color}" title="點擊更換或卸下此塔植核">
+        <span class="ttSocketAura"></span>
+        <span class="ttSocketTower">${renderTowerIconSvg(towerId, { cls: 'ttHubIco' })}</span>
+        <span class="ttSocketStars">${starStr(coreStars)}</span>
+        <span class="ttSocketLabel">${esc(socketedCore.name)}</span>
+        ${isAceTower ? '<span class="ttSocketAce">👑 王牌</span>' : ''}
+      </button>`
+    : `<button type="button" class="ttCenterSocket empty" data-tactt="toggle-socket" title="點擊嵌入此塔植核，長出專屬外圈分枝">
+        <span class="ttEmptyRing"></span>
+        <span class="ttEmptySlotIco">🌱</span>
+        <span class="ttEmptyLabel">空核心插槽</span>
+        <span class="ttEmptyHint">${ownedCoresForTower.length ? `點擊嵌入（持有 ${ownedCoresForTower.length} 顆）` : '尚未嵌入植核'}</span>
+      </button>`;
 
-  let upBtn = '';
-  if (interactive) {
-    if (sel.state === 'maxed') {
-      upBtn = '<button type="button" class="ttInspUpBtn maxed" disabled>★ 已達最高等級</button>';
-    } else if (sel.state === 'ok') {
-      upBtn = '<button type="button" class="ttInspUpBtn" ' + attr + '="up" data-node="' + sn.id + '">⬆ 學習 / 升級</button>';
-    } else {
-      upBtn = '<button type="button" class="ttInspUpBtn locked" ' + attr + '="up" data-node="' + sn.id + '" disabled>' + esc(sel.note) + '</button>';
-    }
-  } else {
-    upBtn = '<div class="ttInspReadonly">👁 檢視他人配置（唯讀）</div>';
+  // 點擊中央插槽後展開的輕量快速嵌入選擇器
+  let pickerHtml = '';
+  if (socketPickerOpen) {
+    const coreOpts = ownedCoresForTower.map((c) => {
+      const cr = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
+      const cur = hasCore && socketedCore.id === c.id;
+      return `<button type="button" class="ttPickItem ${cur ? 'current' : ''}" data-tactt="do-socket" data-core-id="${esc(c.id)}" style="--rc:${cr.color}">
+        <b>🌱 ${esc(c.name)}</b>
+        <span>${esc(cr.name)} · ★${c.stars || 1} · 倍率 ×${c.basePower}</span>
+        <em>${cur ? '已嵌入' : '點此嵌入'}</em>
+      </button>`;
+    }).join('');
+    pickerHtml = `
+      <div class="ttSocketPicker">
+        <div class="ttPickHead">
+          <span>🌱 選擇要嵌入「${esc(towerName)}」星盤中央的植核（天賦進度跟塔走，換核不掉點）</span>
+          <button type="button" class="ttPickClose" data-tactt="toggle-socket">✕</button>
+        </div>
+        ${ownedCoresForTower.length
+          ? `<div class="ttPickGrid">${coreOpts}</div>`
+          : `<div class="ttPickEmpty">目前背包裡還沒有「${esc(towerName)}」的植核。<button type="button" class="ttGoForgeBtn" data-tactt="go-forge">🔮 前往鐵匠鋪開魔核</button></div>`}
+        ${hasCore ? '<div class="ttPickFoot"><button type="button" class="ttUnsocketBtn" data-tactt="do-socket" data-core-id="">卸下目前植核</button></div>' : ''}
+      </div>
+    `;
   }
 
-  const inspectorHtml = '<aside class="ttInspector" data-tower-inspector="' + esc(tk) + '">'
-    + '<div class="ttInspHead">'
-    + '<div class="ttInspIco' + (sn.tier === 3 ? ' t3' : sn.tier === 2 ? ' t2' : ' t1') + '">' + sn.icon + '</div>'
-    + '<div class="ttInspTitle">'
-    + '<div class="ttInspMeta">' + esc(tierName) + ' · Lv ' + sel.r + ' / ' + sn.maxRank + '</div>'
-    + '<h3>' + esc(sn.name) + '</h3>'
-    + '</div>'
-    + '</div>'
-    + '<div class="ttInspEffectBox">'
-    + '<div class="ttInspEffRow"><small>目前效果</small><div>' + esc(curEffect) + '</div></div>'
-    + '<div class="ttInspArrow">↓</div>'
-    + '<div class="ttInspEffRow next"><small>' + (sel.r >= sn.maxRank ? '最高等級' : '下級效果（Lv.' + (sel.r + 1) + '）') + '</small><div>' + esc(nextEffect) + '</div></div>'
-    + '</div>'
-    + '<div class="ttInspCostRow">'
-    + '<span class="ttInspCostPill">⭐ ' + sn.cost + ' 天賦點</span>'
-    + '<span class="ttInspCostPill sub">可用 ' + avail + ' · 已用 ' + spent + '/' + TOWER_TECH_POINT_CAP + '</span>'
-    + '</div>'
-    + (sel.state !== 'ok' && sel.state !== 'maxed' ? '<div class="ttInspWarn">' + esc(sel.note) + '</div>' : '')
-    + '<div class="ttInspAct">' + upBtn
-    + '<div class="ttInspHint">點擊節點僅檢視，按「⬆ 學習 / 升級」才會消耗天賦點</div>'
-    + '</div>'
-    + '<div class="ttInspSum">'
-    + '<div class="ttInspSumHead">目前生效加成 · ' + esc(summaryTitle) + '</div>'
-    + '<div class="ttInspChips">' + (lines.length ? lines.map((l) => '<span>' + esc(l) + '</span>').join('') : '<span class="empty">尚未配置天賦點</span>') + '</div>'
-    + '</div>'
-    + '</aside>';
+  // 右側檢視面板（點擊節點只檢視，按明確按鈕才花費素材升級）
+  let inspectorHtml = '';
+  if (selSt) {
+    const n = selSt.node;
+    const matInfo = MAT_META[selSt.cost.key] || MAT_META.tree_dew;
+    const tierBadge = n.tier === 1 ? '內圈基礎分枝' : n.tier === 2 ? '植核專屬外圈' : '終極大節點（需 ★3 植核）';
+    const curEff = formatNodeRankEffect(n, selSt.rank);
+    const nextEff = selSt.rank < n.maxRank ? formatNodeRankEffect(n, selSt.rank + 1) : '';
+    const chk = checkTowerTechMaterialUpgrade(towerId, nodes, n.id, { materials, socketedCore, smithDiscount });
+    const canUp = chk.ok;
+    const btnLabel = selSt.state === 'max'
+      ? '✨ 已達滿級'
+      : `⬆ 學習 / 升級（${matInfo.icon} ${selSt.cost.amount}｜持有 ${selSt.have}）`;
 
-  return '<div class="ocLayout">' + stageHtml + inspectorHtml + '</div>';
+    inspectorHtml = `
+      <div class="ttInspect" data-tt-inspect="${n.id}">
+        <div class="ttInsTop">
+          <div class="ttInsIco">${n.icon}</div>
+          <div class="ttInsTitle">
+            <div class="ttInsName">${esc(n.name)} <span class="ttInsRank">Lv.${selSt.rank} / ${n.maxRank}</span></div>
+            <div class="ttInsTier">${tierBadge}</div>
+          </div>
+        </div>
+        <div class="ttInsDesc">${esc(n.desc)}</div>
+        <div class="ttInsStats">
+          <div><label>目前生效</label><b>${esc(curEff)}</b></div>
+          ${nextEff ? `<div><label>下一級效果</label><b class="next">${esc(nextEff)}</b></div>` : ''}
+          ${selSt.state !== 'max' ? `<div><label>升級消耗</label><b style="color:${matInfo.color}">${matInfo.icon} ${matInfo.name} ×${selSt.cost.amount}（持有 ${selSt.have}）</b></div>` : ''}
+        </div>
+        ${selSt.note && selSt.state !== 'max' ? `<div class="ttInsNote">${esc(selSt.note)}</div>` : ''}
+        <button type="button" class="ttUpBtn ${canUp ? 'can' : ''}" data-tt-up="${n.id}" ${canUp ? '' : 'disabled'}>${btnLabel}</button>
+        <div class="ttSummaryBox">
+          <div class="ttSummaryHead">✨ ${esc(towerName)} 累計科技加成${titleTag ? ' · <b>' + esc(titleTag) + '</b>' : ''}</div>
+          ${summary.length ? `<div class="ttSummaryTags">${summary.map((s) => `<span>${esc(s)}</span>`).join('')}</div>` : '<div class="ttSummaryEmpty">尚未投入核心素材，從中央內圈開始向四周發展</div>'}
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="ttWrap ttRadialLayout ${compact ? 'compact' : ''}" style="--tt-theme:${theme}">
+      <div class="ttCanvasStage">
+        <svg class="ttRadialSvg" viewBox="0 0 600 440" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+          <circle cx="300" cy="220" r="102" class="ttOrbitRing inner"/>
+          <circle cx="300" cy="220" r="186" class="ttOrbitRing outer ${hasCore ? 'active' : 'dormant'}"/>
+          ${svgEdges}
+        </svg>
+        <div class="ttRadialNodes">
+          ${centerHtml}
+          ${nodesMarkup}
+        </div>
+        ${pickerHtml}
+      </div>
+      ${inspectorHtml}
+    </div>
+  `;
 }

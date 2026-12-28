@@ -6109,3 +6109,129 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
 .eah_abyss { border-color:rgba(200,120,130,.5); color:#f0c9cd; }
 .eahPill { border-color:rgba(214,184,120,.35); color:#ecdfc2; }
 .eahNone { color:#9aa6b8; border-style:dashed; }
+
+/* ==================== 20261228i 360° 中心放射防禦塔星盤・鐵匠鋪雙頁・商店塔飾品 ==================== */
+.ttMatStrip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ttMatChip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.28); font-size: 13px; color: #e2e8f0; }
+.ttMatChip b { color: #f8fafc; font-weight: 700; }
+.ttAceBtn { margin-left: 8px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(250, 204, 21, 0.55); background: rgba(250, 204, 21, 0.14); color: #fde68a; font-size: 12px; font-weight: 700; cursor: pointer; transition: all .2s; }
+.ttAceBtn:hover:not(:disabled) { background: rgba(250, 204, 21, 0.26); }
+.ttAceBtn.active { background: rgba(250, 204, 21, 0.28); border-color: #facc15; color: #fef08a; cursor: default; }
+.ttNoCorePill { margin-left: 8px; padding: 3px 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.12); border: 1px dashed rgba(250, 204, 21, 0.45); color: #cbd5e1; font-size: 12px; }
+
+.ttRadialLayout { display: grid; grid-template-columns: minmax(420px, 1.35fr) minmax(270px, 0.9fr); gap: 16px; align-items: stretch; margin-top: 10px; }
+@media (max-width: 960px) { .ttRadialLayout { grid-template-columns: 1fr; } }
+
+.ttCanvasStage { position: relative; width: 100%; aspect-ratio: 600 / 440; min-height: 360px; border-radius: 16px; background: radial-gradient(circle at 50% 50%, rgba(250, 204, 21, 0.08) 0%, rgba(15, 23, 42, 0.88) 58%, rgba(8, 13, 25, 0.96) 100%); border: 1px solid rgba(148, 163, 184, 0.22); overflow: hidden; }
+.ttRadialSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ttOrbitRing { fill: none; stroke-dasharray: 4 6; }
+.ttOrbitRing.inner { stroke: rgba(148, 163, 184, 0.26); stroke-width: 1.5; }
+.ttOrbitRing.outer.dormant { stroke: rgba(148, 163, 184, 0.10); stroke-width: 1.2; }
+.ttOrbitRing.outer.active { stroke: rgba(52, 211, 153, 0.28); stroke-width: 1.5; }
+
+.ttEdge { stroke: rgba(148, 163, 184, 0.35); stroke-width: 3; stroke-linecap: round; transition: stroke .3s; }
+.ttEdge.ttEdgeInner.active { stroke: #34d399; stroke-width: 3.6; }
+.ttEdge.ttEdgeOuter { stroke: rgba(56, 189, 248, 0.45); stroke-width: 3; }
+.ttEdge.ttEdgeOuter.active { stroke: #38bdf8; stroke-width: 3.8; }
+.ttEdge.ttEdgeUlt { stroke: rgba(192, 132, 252, 0.48); stroke-width: 3.2; }
+.ttEdge.ttEdgeUlt.active { stroke: #c084fc; stroke-width: 4; }
+
+/* 嵌入植核後：柔和枝幹往外生長動畫（不刺眼，約 0.8s） */
+@keyframes ttBranchGrow {
+  from { stroke-dashoffset: var(--elen, 120); opacity: 0.2; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes ttNodeBloom {
+  0% { transform: translate(-50%, -50%) scale(0.45); opacity: 0; }
+  70% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+@keyframes ttSocketSoftPulse {
+  0% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.42); }
+  100% { box-shadow: 0 0 0 22px rgba(250, 204, 21, 0); }
+}
+.ttEdge.ttGrowAnim { stroke-dasharray: var(--elen, 120); stroke-dashoffset: 0; animation: ttBranchGrow 0.78s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ttRadNode.ttGrowAnim { animation: ttNodeBloom 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both; }
+.ttCenterSocket.ttSocketBloom { animation: ttSocketSoftPulse 0.85s ease-out; }
+
+.ttRadialNodes { position: absolute; inset: 0; }
+
+/* 正中央 (50%, 50%) 金色植核插槽 */
+.ttCenterSocket { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 112px; height: 112px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; transition: transform .2s, box-shadow .25s, border-color .25s; z-index: 4; padding: 6px; text-align: center; }
+.ttCenterSocket:hover { transform: translate(-50%, -50%) scale(1.05); }
+.ttCenterSocket.empty { background: radial-gradient(circle, rgba(15, 23, 42, 0.92) 45%, rgba(250, 204, 21, 0.10) 100%); border: 2px dashed rgba(250, 204, 21, 0.65); box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.65), 0 0 14px rgba(250, 204, 21, 0.12); color: #fde68a; }
+.ttEmptySlotIco { font-size: 24px; opacity: 0.55; }
+.ttEmptyLabel { font-size: 12px; font-weight: 700; color: #fde68a; }
+.ttEmptyHint { font-size: 10px; color: #cbd5e1; line-height: 1.2; }
+.ttCenterSocket.filled { background: radial-gradient(circle, rgba(30, 41, 59, 0.96) 35%, color-mix(in srgb, var(--corec, #facc15) 28%, #0f172a) 100%); border: 2.5px solid var(--corec, #facc15); box-shadow: 0 0 18px color-mix(in srgb, var(--corec, #facc15) 36%, transparent); color: #f8fafc; }
+.ttSocketTower { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; }
+.ttSocketTower .ttHubIco { width: 40px; height: 40px; }
+.ttSocketStars { font-size: 11px; color: #facc15; letter-spacing: 1px; line-height: 1; }
+.ttSocketLabel { font-size: 10px; font-weight: 700; color: #f8fafc; max-width: 96px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ttSocketAce { position: absolute; bottom: -10px; padding: 1px 8px; border-radius: 999px; background: #facc15; color: #0f172a; font-size: 10px; font-weight: 800; box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
+
+/* 放射節點 */
+.ttRadNode { position: absolute; transform: translate(-50%, -50%); width: 82px; min-height: 74px; padding: 6px 4px; border-radius: 14px; border: 1.8px solid rgba(148, 163, 184, 0.4); background: rgba(15, 23, 42, 0.92); color: #e2e8f0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; transition: transform .18s, border-color .2s, box-shadow .2s; z-index: 3; }
+.ttRadNode:hover { transform: translate(-50%, -50%) scale(1.06); border-color: #93c5fd; }
+.ttRadNode.selected { border-color: #facc15; box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.25); }
+.ttRadNode.invested { border-color: #34d399; background: rgba(16, 185, 129, 0.14); }
+.ttRadNode.st-locked { opacity: 0.72; }
+.ttRadNode.st-max { border-color: #facc15; background: rgba(250, 204, 21, 0.14); }
+.ttRadNode.isKeystone { width: 92px; border-radius: 18px; border-width: 2px; border-color: rgba(192, 132, 252, 0.65); }
+.ttNodeIco { font-size: 20px; line-height: 1; }
+.ttNodeRank { font-size: 10px; font-weight: 700; color: #94a3b8; }
+.ttNodeName { font-size: 11px; font-weight: 700; color: #f8fafc; white-space: nowrap; }
+.ttNodeCost { font-size: 10px; font-weight: 700; }
+.ttNodeCost.isMax { color: #facc15; }
+
+/* 中央插槽快速嵌入選擇器 */
+.ttSocketPicker { position: absolute; left: 14px; right: 14px; bottom: 12px; z-index: 10; background: rgba(15, 23, 42, 0.96); border: 1.5px solid rgba(250, 204, 21, 0.55); border-radius: 12px; padding: 10px 12px; box-shadow: 0 12px 28px rgba(0,0,0,0.6); }
+.ttPickHead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #fde68a; font-weight: 700; margin-bottom: 8px; }
+.ttPickClose { background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; }
+.ttPickGrid { display: flex; gap: 8px; flex-wrap: wrap; max-height: 120px; overflow-y: auto; }
+.ttPickItem { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; border-radius: 10px; border: 1.5px solid var(--rc, #60a5fa); background: rgba(30, 41, 59, 0.85); color: #f8fafc; cursor: pointer; font-size: 11px; }
+.ttPickItem.current { background: rgba(52, 211, 153, 0.18); border-color: #34d399; }
+.ttPickItem em { font-style: normal; color: #fde68a; font-size: 10px; }
+.ttPickEmpty { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: #cbd5e1; }
+.ttGoForgeBtn, .ttUnsocketBtn { padding: 5px 12px; border-radius: 8px; border: 1px solid rgba(250, 204, 21, 0.5); background: rgba(250, 204, 21, 0.16); color: #fde68a; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ttPickFoot { margin-top: 8px; display: flex; justify-content: flex-end; }
+.ttUnsocketBtn { border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
+
+/* 鐵匠鋪 2 分頁（植核升星） */
+.pcFilterRow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pcFilterPill { padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.65); color: #cbd5e1; font-size: 12px; cursor: pointer; }
+.pcFilterPill.active { border-color: #facc15; background: rgba(250, 204, 21, 0.18); color: #fef08a; font-weight: 700; }
+.pcBagStars, .pcDetStars { color: #facc15; font-size: 12px; letter-spacing: 1px; }
+.pcBagTags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.pcSockTag { padding: 1px 6px; border-radius: 999px; background: rgba(52, 211, 153, 0.18); color: #6ee7b7; font-size: 10px; font-weight: 700; }
+.pcStarBox { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(250, 204, 21, 0.28); }
+.pcMilestones { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.pcMs { padding: 3px 8px; border-radius: 999px; font-size: 11px; background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.22); }
+.pcMs.done { background: rgba(250, 204, 21, 0.18); color: #fde68a; border-color: rgba(250, 204, 21, 0.5); font-weight: 700; }
+.pcStarReqRow { font-size: 12px; color: #e2e8f0; margin-bottom: 6px; }
+.pcFodderList { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.pcFodderChip { padding: 5px 10px; border-radius: 8px; border: 1.5px solid rgba(148, 163, 184, 0.35); background: rgba(30, 41, 59, 0.8); color: #e2e8f0; font-size: 11px; cursor: pointer; }
+.pcFodderChip.picked { border-color: var(--rc, #facc15); background: rgba(250, 204, 21, 0.18); color: #fef08a; font-weight: 700; }
+.pcFodderEmpty { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+.pcStarActions, .pcRerollRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.pcBtnMarket { padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.5); background: rgba(56, 189, 248, 0.14); color: #7dd3fc; font-size: 12px; font-weight: 700; cursor: pointer; }
+.pcBtnMarket:hover { background: rgba(56, 189, 248, 0.25); }
+.pcQuickSocketBtn { margin-top: 8px; width: 100%; }
+.pcStar5Tag { padding: 1px 6px; border-radius: 999px; background: rgba(250, 204, 21, 0.22); color: #fde68a; font-size: 11px; margin-left: 4px; }
+.pcStarMaxNote { font-size: 12px; color: #fde68a; font-weight: 700; }
+
+/* 商店 → 👑 塔飾品分頁 */
+.shopCosGrid { display: flex; flex-direction: column; gap: 14px; }
+.scCardsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.shopCosCard { padding: 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.78); border: 1.5px solid rgba(148, 163, 184, 0.25); }
+.shopCosCard.owned { border-color: var(--rc, #facc15); background: rgba(30, 41, 59, 0.85); }
+.scHead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.scIco { font-size: 24px; }
+.scHead b { display: block; color: #f8fafc; font-size: 14px; }
+.scHead small { color: #94a3b8; font-size: 11px; }
+.scDesc { font-size: 12px; color: #cbd5e1; line-height: 1.4; }
+.scAssignBox { padding: 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.22); }
+.scAssignTitle { font-size: 13px; font-weight: 700; color: #fde68a; margin-bottom: 10px; }
+.scAssignGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.scAssignRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(30, 41, 59, 0.65); font-size: 12px; color: #e2e8f0; }
+.scAssignSel { background: #0f172a; color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 6px; padding: 3px 6px; font-size: 12px; }

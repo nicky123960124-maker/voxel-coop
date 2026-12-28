@@ -32,6 +32,10 @@ import {
 } from '/shared/world.js';
 import { buildAceEmblem3D, buildBossCosmetic3D } from '/tower-cosmetics-3d.js';
 import { createPlantCoreUI } from '/plant-core-ui.js';
+import {
+  CORE_MATERIALS, MAGIC_CORES, BOSS_COSMETICS, BOSS_COSMETIC_KEYS,
+  PLANT_CORE_RARITIES, TOWER_SHORT_NAMES, normalizeTowerPlantCores,
+} from '/shared/plant-cores.js';
 import { CLASS_WEAPON_SKINS, CLASS_WEAPON_SKIN_MAP, defaultWeaponSkinId, weaponSkinDef, milestoneMet, CLASS_META_TECH_TREES, classMetaTechNodes, classMetaTechSpent, checkClassMetaTechUpgrade, computeClassMetaBonus, normalizeClassProgress, classMetaEntryInfo, CLASS_META_MAX_LEVEL } from '/shared/class-meta.js';
 import audio from '/audio.js';
 import { icon } from '/icons.js';
@@ -39,7 +43,7 @@ import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
 import { animateOutfit, applyWeaponActionAnim, pulseOutfit } from '/player-outfits.js';
 import { shopTurntable, openGachaRoulette, openLootSpotlight, initShopOverlays, shop3dApi, isLootSpotlightOpen, advanceLootSpotlight } from '/shop-3d.js';
 import { towerMetaInfo, normalizeTowerMeta, TOWER_META_MAX_LEVEL, TOWER_TECH_POINT_CAP } from '/shared/progression.js';
-import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle, sanitizeTowerTechNodes, towerTechSpentCost } from '/shared/tower-tech-trees.js';
+import { TOWER_TECH_TREES as _TTT, describeTowerPersonalTech, towerTechSummaryTitle, sanitizeTowerTechNodes, towerTechSpentCost, towerTechRefundMaterials } from '/shared/tower-tech-trees.js';
 import { renderTowerIconSvg, renderTowerTechTreeHtml, towerThemeColor } from '/tower-tech-ui.js';
 import { initProfileUI, showProfileModal, hideProfileModal, updateOpenProfileData, setProfileTab, showAchievementBanner, showMasteryBanner, formatPinnedMedalsHtml, formatPinnedMedalsText } from '/profile-ui.js';
 import { createStageIntro } from '/stage-intro.js';
@@ -2900,12 +2904,23 @@ function syncTowers(list) {
     tv.isAce = !!t.isAce;
     tv.aceCoreName = t.aceCoreName || '';
     tv.aceCoreRarity = t.aceCoreRarity || 'epic';
-    if (tv.isAce && !tv.aceEmblem) {
+    const nextAceStars = Math.max(1, Math.round(Number(t.aceCoreStars) || 1));
+    if (tv.isAce && (!tv.aceEmblem || tv.aceCoreStars !== nextAceStars)) {
+      if (tv.aceEmblem) tv.group.remove(tv.aceEmblem);
+      tv.aceCoreStars = nextAceStars;
       tv.aceEmblem = buildAceEmblem3D(tv.aceCoreRarity);
+      if (nextAceStars >= 5) {
+        const softHalo = new THREE.Mesh(VFX_GEO.torus, sharedGlow(0xfde68a, 0.42));
+        softHalo.rotation.x = Math.PI / 2;
+        softHalo.scale.setScalar(0.62);
+        softHalo.position.y = 0.05;
+        tv.aceEmblem.add(softHalo);
+      }
       tv.group.add(tv.aceEmblem);
     } else if (!tv.isAce && tv.aceEmblem) {
       tv.group.remove(tv.aceEmblem);
       tv.aceEmblem = null;
+      tv.aceCoreStars = 0;
     }
     const nextCos = t.cosmetic || '';
     if (tv.cosmeticKey !== nextCos) {
@@ -6327,7 +6342,7 @@ function updateTopHud() {
     if (currentBiome && STAGES[currentBiome]) return STAGES[currentBiome];
     return byStage || null;
   })();
-  if (hubActive()) { badge.textContent = hub.phase === 'launching' ? '🚀 出征倒數中' : '🏝️ 主城安全島'; info = '面向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心按 [E] 互動'; }
+  if (hubActive()) { badge.textContent = hub.phase === 'launching' ? '🚀 出征倒數中' : '🏝️ 主城安全島'; info = '面向 🔨 鐵匠鋪、🛒 商店、📘 戰術台、⚖️ 玩家市場 或中央 💎 核心按 [E]'; }
   else if (gs.crystalState === 'dormant') { badge.textContent = (stHud ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：沉睡中'; info = '路徑尚未連通：按 [B] 用 [4] 鋪地板連到怪物水晶'; }
   else if (gs.crystalState === 'ready') { badge.textContent = (stHud && stHud.id !== 'endless' ? stHud.icon + ' ' + stHud.short + ' · ' : '') + '怪物水晶：已連通'; info = '已鋪好預設路徑 · 中央沃土按 [E] 種難度種子，種下後 3 秒自動開戰'; }
   else if (gs.crystalState === 'active' && gs.difficulty === 'endless') {
@@ -6724,6 +6739,10 @@ function handle(m) {
     case 'loot_picked': {
       removeLootView(m.dropId);
       if (m.by === me.id && m.item) {
+        if (m.item.kind === 'core_material') {
+          showToast((m.item.icon || '💧') + ' 獲得核心素材 ' + (m.item.name || '核心材料') + ' ×' + (m.item.qty || 1), 2.5);
+          break;
+        }
         if (m.item.kind === 'tower_gear') {
           const r = GEAR_RARITIES[m.item.rarity] || GEAR_RARITIES.uncommon;
           const tpl = GEAR_TEMPLATES[m.item.templateId];
@@ -6924,7 +6943,35 @@ function handle(m) {
       break;
     }
     case 'plant_core_equip_ok': {
-      if (plantCoreUI) plantCoreUI.onMutationSuccess(m.equippedPlantCoreId ? '👑 已裝備本場王牌植核！' : '已卸下王牌植核');
+      if (m.towerPlantCores) meta.towerPlantCores = m.towerPlantCores;
+      if (m.equippedPlantCoreId !== undefined) meta.equippedPlantCoreId = m.equippedPlantCoreId;
+      if (plantCoreUI) plantCoreUI.onMutationSuccess(m.equippedPlantCoreId ? '👑 已指定本場出戰王牌塔！' : '已取消出戰王牌');
+      if (lobbyOpen && lobbyTab === 'tower_tech') renderTacticalTowerTechPane();
+      break;
+    }
+    case 'plant_core_socket_ok': {
+      if (m.towerPlantCores) meta.towerPlantCores = m.towerPlantCores;
+      if (m.equippedPlantCoreId !== undefined) meta.equippedPlantCoreId = m.equippedPlantCoreId;
+      tacTechSocketPickerOpen = false;
+      if (m.coreId) {
+        audio.playSfx('levelUp');
+        tacTechJustSocketedTower = m.towerType || '';
+        setTimeout(() => { if (tacTechJustSocketedTower === m.towerType) tacTechJustSocketedTower = ''; }, 1400);
+        showToast('🌱 已嵌入植核！專屬外圈分枝已向外生長解鎖', 2.8);
+      } else {
+        audio.playSfx('uiClick');
+        showToast('已卸下該塔植核（天賦進度已保留）', 2.2);
+      }
+      if (lobbyOpen && lobbyTab === 'tower_tech') renderTacticalTowerTechPane();
+      if (plantCoreUI) plantCoreUI.render();
+      break;
+    }
+    case 'plant_core_star_up_ok': {
+      audio.playSfx('levelUp');
+      const stN = m.nextStars || m.core?.stars || 2;
+      const msTip = stN === 3 ? '（已解鎖該塔最外圍終極大節點！）' : stN === 5 ? '（王牌改寫機制強度 +35%！）' : '';
+      if (plantCoreUI) plantCoreUI.onMutationSuccess(`⭐ 植核升星成功！目前 ★${stN}${msTip}`);
+      if (lobbyOpen && lobbyTab === 'tower_tech') renderTacticalTowerTechPane();
       break;
     }
     case 'plant_core_upgrade_ok': {
@@ -6944,7 +6991,8 @@ function handle(m) {
     }
     case 'boss_cosmetic_equip_ok': {
       audio.playSfx('skinEquip');
-      if (plantCoreUI) plantCoreUI.onMutationSuccess(m.cosmeticKey ? '👑 已套用 Boss 3D 塔飾品！' : '已卸下該防禦塔飾品');
+      showToast(m.cosmeticKey ? '👑 已套用 Boss 3D 塔飾品！' : '已卸下該防禦塔飾品', 2.2);
+      if (lobbyOpen && (lobbyTab === 'skins' || lobbyTab === 'shop') && shopSubTab === 'cosmetics') renderShopCosmeticsPane();
       break;
     }
     case 'set_ace_tower_ok': {
@@ -6999,7 +7047,7 @@ function handle(m) {
       break;
     }
     case 'run_restored': showToast('🔁 已接回本局進度：💰 ' + (m.gold || 0) + 'G・職業等級與科技' + (m.towers ? '・' + m.towers + ' 座防禦塔' : ''), 3.5); break;
-    case 'hunter_bonus': showToast('🏆 寶藏獵人發動！豐收額外獲得 ' + (m.gear ? m.gear.name : '防禦塔裝備'), 3.5); break;
+    case 'hunter_bonus': showToast('🏆 寶藏獵人發動！豐收額外獲得 ' + (m.hunterBonus?.coreName || '種族魔核') + ' ＋ 核心素材包', 3.5); break;
     case 'wargod_buff': { if (inspectTowerId) renderTowerInspector(); break; }
     case 'core_max_changed': { if (m.coreHp !== undefined) { gs.coreHp = m.coreHp; gs.maxCoreHp = m.maxCoreHp; updateHud(); } break; }
     case 'shop_result': if (m.result && m.result.action === 'chest10') { openChestTenModal(m.result); } else if (m.result && m.result.action === 'chest') { lastChestResult = m.result; openGachaRoulette({ chestId: m.result.chestId, gear: m.result.gear, autoDismantled: m.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } }); } if (lobbyOpen) renderLobby(); break;
@@ -7324,7 +7372,7 @@ function handle(m) {
       setTimeout(() => syncBossMusic(false), 50);
       updateBossHud();
       const diaTxt = m.diamonds > 0 ? '・💎 +' + m.diamonds + ' 鑽石（無盡第 ' + (m.bossKillIndex || 1) + ' 隻王）' : '';
-      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G' + diaTxt + '・防禦塔裝備會在過關後由中央大樹豐收掉落！</small>', '#facc15', 4800);
+      showBossBanner('🏆 擊敗【' + m.name + '】！獲得豐厚獎勵！<small>全員 +' + m.gold + 'G' + diaTxt + '・種族魔核與核心素材會在過關後由中央大樹豐收掉落！</small>', '#facc15', 4800);
       if (m.diamonds > 0) showToast('💎 無盡第 ' + (m.bossKillIndex || 1) + ' 隻王掉落 +' + m.diamonds + ' 鑽石！', 4);
       burst(m.x, m.y + 2, m.z, d.hex, 80, 10);
       burst(m.x, m.y + 3, m.z, 0xfacc15, 50, 8);
@@ -8256,6 +8304,7 @@ function applyMeta(m) {
   if (m.corePity !== undefined) meta.corePity = Math.max(0, Number(m.corePity) || 0);
   if (Array.isArray(m.plantCores)) meta.plantCores = m.plantCores;
   if (m.equippedPlantCoreId !== undefined) meta.equippedPlantCoreId = m.equippedPlantCoreId || '';
+  if (m.towerPlantCores !== undefined) meta.towerPlantCores = normalizeTowerPlantCores(m.towerPlantCores, meta.plantCores || [], meta.equippedPlantCoreId || '');
   if (m.bossCosmetics !== undefined) meta.bossCosmetics = m.bossCosmetics || { owned: {}, equipped: {} };
   if (typeof plantCoreUI !== 'undefined' && plantCoreUI) plantCoreUI.render();
   if (m.techTree) meta.techTree = m.techTree || {};
@@ -8361,7 +8410,7 @@ const SHOP_SECTIONS = {
   custom:  { icon: '🎨', name: '捏外形', desc: '免費自訂髮型、五官、配色與頭飾，即時同步給隊友' },
   mounts:  { icon: '🐎', name: '坐騎', desc: '飛行坐騎：購買後按 Z 召喚，點卡片可免費試騎' },
   weapons: { icon: '⚔️', name: '武器造型', desc: '12 款職業武器造型：改變 3D 手持外型與技能特效顏色' },
-  gacha:   { icon: '🎰', name: '輪盤轉蛋', desc: 'CS 開箱輪盤：抽取防禦塔裝備' },
+  cosmetics: { icon: '👑', name: '塔飾品', desc: 'Boss 純方塊 3D 塔飾品（純外觀・0 戰力），可自由配戴於任意防禦塔頂部' },
   supply:  { icon: '🧪', name: '補給', desc: '開局補給道具，下一場出征開始時自動生效' },
 };
 const SHOP_3D_SECTIONS = ['skins', 'custom', 'mounts'];
@@ -8384,6 +8433,8 @@ function setShopSubTab(sub) {
     previewMountId = previewMountId || meta.equippedMount || 'sky_bird';
   } else if (sub === 'skins') {
     previewMountId = '';
+  } else if (sub === 'cosmetics') {
+    renderShopCosmeticsPane();
   }
   renderShopV2();
   if (use3d) {
@@ -8419,6 +8470,35 @@ function syncShopTurntable() {
     else if (shopSubTab === 'custom') info.textContent = '自由調整髮型、五官、配色與頭飾，完全免費並即時同步給隊友！';
     else info.textContent = sk.name + '：' + sk.desc;
   }
+}
+function renderShopCosmeticsPane() {
+  const root = $('shopCosmeticsGrid');
+  if (!root) return;
+  const bc = meta.bossCosmetics || { owned: {}, equipped: {} };
+  const ownedMap = bc.owned || {};
+  const eqMap = bc.equipped || {};
+  const cards = BOSS_COSMETIC_KEYS.map((ck) => {
+    const def = BOSS_COSMETICS[ck];
+    const cnt = Number(ownedMap[ck]) || 0;
+    return '<div class="shopCosCard' + (cnt > 0 ? ' owned' : '') + '" style="--rc:' + def.color + '">'
+      + '<div class="scHead"><span class="scIco">' + def.icon + '</span><div><b>' + esc(def.name) + '</b><small>' + (cnt > 0 ? '持有 ×' + cnt : '尚未擁有（種族 Boss／魔核開獎掉落）') + '</small></div></div>'
+      + '<div class="scDesc">' + esc(def.desc) + '</div>'
+      + '</div>';
+  }).join('');
+  const ownedKeys = BOSS_COSMETIC_KEYS.filter((k) => (ownedMap[k] || 0) > 0);
+  const assignRows = LOADOUT_TOWERS.map((tk) => {
+    const cur = eqMap[tk] || '';
+    const opts = '<option value="">（未配戴飾品）</option>' + ownedKeys.map((ck) => '<option value="' + ck + '"' + (cur === ck ? ' selected' : '') + '>' + BOSS_COSMETICS[ck].icon + ' ' + esc(BOSS_COSMETICS[ck].name) + '</option>').join('');
+    return '<div class="scAssignRow"><span>' + esc(TOWER_SHORT_NAMES[tk] || tk) + '</span><select class="scAssignSel" data-shop-cos-tower="' + tk + '">' + opts + '</select></div>';
+  }).join('');
+  root.innerHTML = '<div class="scCardsGrid">' + cards + '</div>'
+    + '<div class="scAssignBox"><div class="scAssignTitle">🏰 為各防禦塔配戴已擁有的 Boss 3D 塔飾品</div><div class="scAssignGrid">' + assignRows + '</div></div>';
+  root.querySelectorAll('.scAssignSel').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      audio.playSfx('uiClick');
+      send({ type: 'boss_cosmetic_equip', towerType: sel.dataset.shopCosTower, cosmeticKey: sel.value });
+    });
+  });
 }
 function renderCustomizerPane() {
   const root = $('customizerRoot');
@@ -8753,8 +8833,8 @@ function techEffectText(id, lv) {
     case 'luck': return '掉落與強化鎚機率 +' + pc(v);
     case 'e_bounty': return '波末賞金金幣 +' + pc(v);
     case 'e_refund': return '拆塔退費比例 ' + Math.round((0.70 + v) * 100) + '%';
-    case 'e_appraise': return '裝備品質升一階機率 +' + pc(v);
-    case 'e_smith': return '鐵匠鋪花費 -' + pc(v);
+    case 'e_appraise': return '魔核掉落與史詩+植核機率 +' + pc(v);
+    case 'e_smith': return '塔科技與植核洗鍊消耗 -' + pc(v);
   }
   return n.desc;
 }
@@ -9270,6 +9350,8 @@ function pickDefaultTowerForTech() {
   return LOADOUT_TOWERS[0] || 'mg';
 }
 
+let tacTechSocketPickerOpen = false;
+let tacTechJustSocketedTower = '';
 function renderTacticalTowerTechPane() {
   const root = $('tacticalTowerTechRoot');
   if (!root) return;
@@ -9304,7 +9386,9 @@ function renderTacticalTowerTechPane() {
       + c.icon + ' ' + esc(c.name) + ' <small>' + cnt + '</small></button>';
   }).join('');
 
-  // Horizontal 13-tower icon selector strip (matching approved organic preview top bar)
+  const coresStrip = Array.isArray(meta.plantCores) ? meta.plantCores : [];
+  const tpcStrip = normalizeTowerPlantCores(meta.towerPlantCores, coresStrip, meta.equippedPlantCoreId || '');
+  // Horizontal 13-tower icon selector strip
   const towerStrip = filteredTowers.map((tId) => {
     const tDef = TOWER_DEFS[tId] || { name: tId };
     const tm = getTowerMetaEntry(tId);
@@ -9312,15 +9396,29 @@ function renderTacticalTowerTechPane() {
     const active = tId === tk;
     return '<button type="button" class="ttStripBtn' + (active ? ' active' : '') + (tm.avail > 0 ? ' hasPts' : '') + '" data-tactt="open" data-tower="' + tId + '" style="--tc:' + towerThemeColor(tId) + ';--catc:' + tCat.color + '" title="' + esc(tDef.name + '（' + tCat.name + ' · Lv.' + tm.level + ' · 可用 ' + tm.avail + ' 點）') + '">'
       + renderTowerIconSvg(tId, { cls: 'ttStripIco' })
-      + '<span class="ttStripLv">Lv.' + tm.level + '</span>'
+      + '<span class="ttStripLv">' + (tpcStrip[tId] ? '★' + ((coresStrip.find((c) => c.id === tpcStrip[tId]) || {}).stars || 1) : '空槽') + '</span>'
       + '<span class="ttStripCatDot" style="background:' + tCat.color + '"></span>'
       + (tm.avail > 0 ? '<span class="ttStripDot">+' + tm.avail + '</span>' : '')
       + '</button>';
   }).join('');
 
   const curCat = TOWER_CATEGORIES[getTowerCategory(tk)] || { icon: '⚔️', name: '主攻', color: '#f87171' };
-  const armed = m.spent > 0 && tacTechResetArmedTower === tk && Date.now() < tacTechResetArmedUntil;
-  const overCap = m.spent > TOWER_TECH_POINT_CAP;
+  const cores = Array.isArray(meta.plantCores) ? meta.plantCores : [];
+  const tpc = normalizeTowerPlantCores(meta.towerPlantCores, cores, meta.equippedPlantCoreId || '');
+  const socketedId = tpc[tk] || '';
+  const socketedCore = socketedId ? (cores.find((c) => c.id === socketedId) || null) : null;
+  const ownedCoresForTower = cores.filter((c) => c.towerType === tk);
+  const isAceTower = !!(socketedCore && meta.equippedPlantCoreId === socketedCore.id);
+  const smithDiscount = computeTechBonuses(meta.techTree).smithDiscount || 0;
+  const mats = meta.materials || {};
+  const refundMats = towerTechRefundMaterials(tk, m.techNodes, m.spentMaterials);
+  const totalRefundMat = (refundMats.tree_dew || 0) + (refundMats.refine_dust || 0) + (refundMats.lord_essence || 0);
+  const armed = totalRefundMat > 0 && tacTechResetArmedTower === tk && Date.now() < tacTechResetArmedUntil;
+  const refundText = [
+    refundMats.tree_dew ? '💧' + refundMats.tree_dew : '',
+    refundMats.refine_dust ? '✨' + refundMats.refine_dust : '',
+    refundMats.lord_essence ? '👑' + refundMats.lord_essence : '',
+  ].filter(Boolean).join(' ');
 
   root.innerHTML = '<div class="ocWorkspace" data-tt-tower="' + tk + '">'
     + '<div class="ttTopBar">'
@@ -9333,16 +9431,33 @@ function renderTacticalTowerTechPane() {
     + '<div class="ttHeadTitle">'
     + '<b>' + esc(def.name) + '</b>'
     + '<span class="ttCatBadge" style="--catc:' + curCat.color + '">' + curCat.icon + ' ' + esc(curCat.name) + '</span>'
-    + '<span class="ttLvPill">🗼 場外 Lv.' + m.level + ' / ' + TOWER_META_MAX_LEVEL + '</span>'
-    + (overCap ? '<span class="ptOverWarn">已超出新版上限，可一鍵重置重配</span>' : '')
+    + (socketedCore
+      ? '<button type="button" class="ttAceBtn' + (isAceTower ? ' active' : '') + '" data-tactt="set-ace" ' + (isAceTower ? 'disabled' : '') + '>' + (isAceTower ? '👑 本場出戰王牌塔' : '👑 設為出戰王牌塔') + '</button>'
+      : '<span class="ttNoCorePill">🌱 尚未嵌入植核</span>')
     + '</div></div>'
     + '<div class="ttHeadRight">'
-    + '<div class="ptPtsPill' + (m.avail > 0 ? ' has' : '') + '" title="每升 1 級 +1 點，每座塔上限 ' + TOWER_TECH_POINT_CAP + ' 點">⭐ 可用天賦點：<b>' + m.avail + '</b> <span>/ 上限 ' + TOWER_TECH_POINT_CAP + '</span><small>（已用 ' + m.spent + '）</small></div>'
-    + '<button type="button" class="techResetBtn gtbReset' + (armed ? ' armed' : '') + '" data-tactt="reset"' + (m.spent > 0 ? '' : ' disabled') + '>'
-    + (armed ? '⚠ 再點確認重置（返還 ' + m.spent + ' 點）' : '↺ 重置天賦' + (m.spent > 0 ? '（返還 ' + m.spent + '）' : ''))
+    + '<div class="ttMatStrip">'
+    + '<span class="ttMatChip" title="生命樹露：點選內圈基礎分枝">💧 <b>' + (mats.tree_dew || 0) + '</b></span>'
+    + '<span class="ttMatChip" title="精煉微塵：點選植核專屬外圈分枝">✨ <b>' + (mats.refine_dust || 0) + '</b></span>'
+    + '<span class="ttMatChip" title="領主精魄：點選 ★3 終極大節點">👑 <b>' + (mats.lord_essence || 0) + '</b></span>'
+    + '</div>'
+    + '<button type="button" class="techResetBtn gtbReset' + (armed ? ' armed' : '') + '" data-tactt="reset"' + (totalRefundMat > 0 ? '' : ' disabled') + '>'
+    + (armed ? '⚠ 再點確認重置（100% 返還 ' + refundText + '）' : '↺ 重置天賦' + (totalRefundMat > 0 ? '（退還素材）' : ''))
     + '</button>'
     + '</div></div>'
-    + renderTowerTechTreeHtml({ towerId: tk, nodes: m.techNodes, metaLevel: m.level, avail: m.avail, selected: tacTechSelNode, interactive: true, attr: 'data-tactt' })
+    + renderTowerTechTreeHtml({
+      towerId: tk,
+      towerName: def.name,
+      techNodes: m.techNodes,
+      materials: mats,
+      socketedCore,
+      ownedCoresForTower,
+      isAceTower,
+      smithDiscount,
+      selectedNodeId: tacTechSelNode,
+      socketPickerOpen: tacTechSocketPickerOpen,
+      justSocketed: tacTechJustSocketedTower === tk,
+    })
     + '</div>';
 }
 
@@ -9439,22 +9554,58 @@ async function lobbyAction(kind, payload) {
 lobbyEl.addEventListener('click', (e) => {
   const tblBtn = e.target.closest('[data-tblopen]');
   if (tblBtn) { e.preventDefault(); e.stopPropagation(); openTblDrawer(tblBtn.dataset.tblopen); return; }
+  // 嚴格互動規則：點擊任何科技樹節點僅選取檢視，絕不發送升級封包
+  const ttSelEl = e.target.closest('[data-tt-sel]');
+  if (ttSelEl) {
+    tacTechSelNode = ttSelEl.dataset.ttSel;
+    audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+  }
+  const ttUpEl = e.target.closest('[data-tt-up]');
+  if (ttUpEl) {
+    if (tacTechViewTower && ttUpEl.dataset.ttUp) send({ type: 'upgrade_tower_tech_node', towerType: tacTechViewTower, nodeId: ttUpEl.dataset.ttUp });
+    return;
+  }
   const tactt = e.target.closest('[data-tactt]');
   if (tactt) {
     const act = tactt.dataset.tactt;
     if (act === 'cat') {
       tacTechCatFilter = tactt.dataset.cat || 'all';
       tacTechResetArmedUntil = 0;
+      tacTechSocketPickerOpen = false;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
     if (act === 'open') {
       tacTechViewTower = tactt.dataset.tower;
       tacTechSelNode = null;
       tacTechResetArmedUntil = 0;
+      tacTechSocketPickerOpen = false;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
+    if (act === 'toggle-socket') {
+      tacTechSocketPickerOpen = !tacTechSocketPickerOpen;
+      audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
+    }
+    if (act === 'do-socket') {
+      if (tacTechViewTower) {
+        audio.playSfx('uiClick');
+        send({ type: 'plant_core_socket', towerType: tacTechViewTower, coreId: tactt.dataset.coreId || '' });
+      }
+      return;
+    }
+    if (act === 'go-forge') {
+      audio.playSfx('uiClick');
+      closeLobbyToGame();
+      plantCoreUI.open('identify');
+      return;
+    }
+    if (act === 'set-ace') {
+      if (tacTechViewTower) {
+        audio.playSfx('uiClick');
+        send({ type: 'plant_core_set_ace', towerType: tacTechViewTower });
+      }
+      return;
+    }
     if (act === 'sel' || act === 'node') {
-      // 嚴格互動規則：點節點只選取並顯示右側檢視器詳情，絕不直接升級
       tacTechSelNode = tactt.dataset.node;
       audio.playSfx('uiClick'); renderTacticalTowerTechPane(); return;
     }
@@ -9464,7 +9615,9 @@ lobbyEl.addEventListener('click', (e) => {
     }
     if (act === 'reset') {
       if (!tacTechViewTower) return;
-      const spent = getTowerMetaEntry(tacTechViewTower).spent;
+      const tmR = getTowerMetaEntry(tacTechViewTower);
+      const rm = towerTechRefundMaterials(tacTechViewTower, tmR.techNodes, tmR.spentMaterials);
+      const spent = (rm.tree_dew || 0) + (rm.refine_dust || 0) + (rm.lord_essence || 0);
       if (spent <= 0) return;
       if (tacTechResetArmedTower !== tacTechViewTower || Date.now() >= tacTechResetArmedUntil) {
         tacTechResetArmedTower = tacTechViewTower;
@@ -11010,7 +11163,7 @@ function renderInventory() {
     }).join('') + '</div>';
     bodyHtml = '<h3>本次攜帶防禦塔</h3>' + towerStrip
       + '<h3>強化鎚 <span class="n">' + hammers + '</span></h3><div class="invList">' + (hammers ? hammerRow(hammers) : '<div class="invEmpty">還沒有強化鎚（打怪會掉落；也可以拿 🔨 升級錘敲塔或在塔介面用金幣升級）</div>') + '</div>'
-      + '<div class="invFoot"><span><kbd>E</kbd> 面對防禦塔開啟詳情與升級介面 · 🔨 拿升級錘 [2] 對準防禦塔左鍵敲擊可直接升級 · ⚙️ 防禦塔裝備請至大廳「防禦塔裝備」分頁穿戴與強化</span></div>';
+      + '<div class="invFoot"><span><kbd>E</kbd> 面對防禦塔開啟詳情與升級介面 · 🔨 拿升級錘 [2] 對準防禦塔左鍵敲擊可直接升級 · 🌱 植核升星與魔核開獎請至主城「🔨 鐵匠鋪」</span></div>';
   }
   invEl.innerHTML = '<div class="invCard"><div class="invHead"><h2>' + icon('backpack', { cls: 'hudIco' }) + '背包</h2>'
     + '<div class="invHeadR"><span class="invGold">' + icon('coin', { cls: 'hudIco' }) + me.gold + 'G</span><span class="invDiamond"><span class="diaIco">💎</span>' + (meta.diamonds || 0) + '</span><span class="invRedDiamond" title="紅鑽：尊榮貨幣（尊榮商品、精選禮包、訂閱獎勵）">' + icon('red_diamond', { cls: 'curIco' }) + (meta.redDiamonds || 0) + '</span>'
@@ -11418,6 +11571,25 @@ function buildHubStations() {
   hubBox(tc, 0.18, 0.2, 0.18, 0xdc2626, 0.35, 1.2, 0.25);
   hubBox(tc, 0.9, 1.9, 0.25, 0x64748b, 1.45, 0.95, -0.55); // 石碑
   hubBox(tc, 0.6, 0.9, 0.04, 0x38bdf8, 1.45, 1.25, -0.41, 0x0c4a6e);
+  // ⚖️ 玩家市場：純方塊拍賣商 + 金色天平 + 貨箱與藍金雨棚
+  const mkSt = mk('market', 0, -4.2, '⚖️ 玩家市場 [E]', '#fde047');
+  const broker = new THREE.Group(); broker.position.set(0, 0, -0.75); mkSt.add(broker);
+  hubNpcBody(broker, 0x1d4ed8, 0xf3cfb3, 0x1e293b);
+  hubBox(broker, 0.74, 0.14, 0.74, 0xfacc15, 0, 2.38, 0);
+  hubBox(broker, 0.48, 0.26, 0.48, 0x1e3a8a, 0, 2.56, 0);
+  hubBox(mkSt, 2.0, 0.14, 0.85, 0x92400e, 0, 0.96, 0.35);
+  hubBox(mkSt, 0.16, 0.9, 0.16, 0x78350f, -0.88, 0.45, 0.35);
+  hubBox(mkSt, 0.16, 0.9, 0.16, 0x78350f, 0.88, 0.45, 0.35);
+  hubBox(mkSt, 0.08, 0.52, 0.08, 0xfacc15, 0, 1.28, 0.35, 0xca8a04);
+  hubBox(mkSt, 0.68, 0.06, 0.06, 0xfde047, 0, 1.52, 0.35, 0xca8a04);
+  hubBox(mkSt, 0.22, 0.06, 0.22, 0xfef08a, -0.32, 1.32, 0.35, 0xa16207);
+  hubBox(mkSt, 0.22, 0.06, 0.22, 0xfef08a, 0.32, 1.32, 0.35, 0xa16207);
+  hubBox(mkSt, 0.48, 0.48, 0.48, 0xb45309, -1.35, 0.24, 0.2);
+  hubBox(mkSt, 0.3, 0.3, 0.3, 0x34d399, -1.35, 0.64, 0.2, 0x059669);
+  hubBox(mkSt, 0.48, 0.48, 0.48, 0xb45309, 1.35, 0.24, 0.2);
+  hubBox(mkSt, 0.3, 0.3, 0.3, 0xc084fc, 1.35, 0.64, 0.2, 0x7e22ce);
+  for (const sx of [-1.05, 1.05]) hubBox(mkSt, 0.12, 2.4, 0.12, 0x78350f, sx, 1.2, -0.05);
+  for (let i = 0; i < 6; i++) hubBox(mkSt, 0.4, 0.08, 1.15, i % 2 ? 0xfef08a : 0x2563eb, -1.0 + i * 0.4, 2.44, 0.2);
 }
 buildHubStations();
 // 主城島外緣四角體素小燈柱（置於島嶼最外角且縮小比例，不擋角色與鏡頭）
@@ -11516,9 +11688,10 @@ function findHubTarget() {
   return best;
 }
 const HUB_PROMPT = {
-  blacksmith: '🔨 開啟鐵匠鋪（裝備穿脫・強化・重鑄・分解）',
-  shop: '🛒 開啟商店（裝備盲盒・開局補給・造型）',
-  tactics: '📘 開啟戰術台（13 選 3 配裝・全域／防禦塔科技樹）',
+  blacksmith: '🔨 開啟鐵匠鋪（植核升星・副詞條重洗・魔核開獎區）',
+  shop: '🛒 開啟商店（立體造型・捏外形・坐騎・塔飾品・補給）',
+  tactics: '📘 開啟戰術台（13 選 3 配裝・全域／防禦塔星盤科技樹）',
+  market: '⚖️ 開啟玩家市場（自由買賣魔核・植核・材料・塔飾品）',
   core: '💎 選擇關卡出征',
 };
 function showHubPrompt(s) {
@@ -11590,7 +11763,7 @@ function updateHubBanner() {
     info = true;
   } else if (hub.phase === 'hub' && me.id) {
     title = '';
-    sub = '走向 🔨 鐵匠鋪、🛒 商店、📘 戰術台或中央 💎 核心，面向它按 [E] 互動';
+    sub = '走向 🔨 鐵匠鋪、🛒 商店、📘 戰術台、⚖️ 玩家市場 或中央 💎 核心，面向它按 [E] 互動';
     info = true;
   }
   const sig = title + '|' + sub;
@@ -11635,7 +11808,7 @@ function updateStageResult() {
       if (res.nextStage && STAGES[res.nextStage]) body += '<div class="srUnlock">🔓 已解鎖下一關：' + STAGES[res.nextStage].icon + ' ' + STAGES[res.nextStage].name + '</div>';
       else if (res.stage === 'hell') body += '<div class="srUnlock">👑 恭喜通關全部主題關卡！可以挑戰 🌌 無盡模式</div>';
       body += towerMvpHtml(res.towerMvp, res.towerDamageTotal);
-      body += '<p class="small">裝備與鑽石已永久存入帳號，回主城後可到鐵匠鋪整理。</p>';
+      body += '<p class="small">種族魔核、核心素材與鑽石已永久存入帳號，回主城後可到鐵匠鋪開獎與升星。</p>';
       $('srBody').innerHTML = body;
     } else {
       card.classList.add('defeat');
@@ -11669,8 +11842,16 @@ const STATION_TABS = {
 const STATION_TITLE = { blacksmith: '🔨 鐵匠鋪', shop: '🛒 主城商店', tactics: '📘 戰術與科技', core: '💎 關卡出征', account: '👤 帳號資訊' };
 function openStation(station) {
   if (!me.id) return;
+  if (station === 'blacksmith') {
+    plantCoreUI.open('starup');
+    return;
+  }
+  if (station === 'market') {
+    openMarketModal('browse');
+    return;
+  }
   lobbyStation = station;
-  openLobby({ fromGame: true, tab: STATION_TABS[station][0] });
+  openLobby({ fromGame: true, tab: (STATION_TABS[station] && STATION_TABS[station][0]) || 'home' });
 }
 function applyStationTabs() {
   const tabs = STATION_TABS[lobbyStation] || STATION_TABS.account;
@@ -12712,12 +12893,17 @@ function refreshMarketData() {
   send({ type: 'market_my_state' });
 }
 
-function openMarketModal(initialTab = 'browse') {
+function openMarketModal(initialTab = 'browse', presetFilter = null) {
   if (hub.phase !== 'hub') {
     showToast('⚠️ 玩家市場僅限在主城安全島開啟', 3);
     return;
   }
   initMarketTowerFilter();
+  if (presetFilter && typeof presetFilter === 'object') {
+    if (presetFilter.kind && $('mktKindFilter')) $('mktKindFilter').value = presetFilter.kind;
+    if (presetFilter.tower && $('mktTowerFilter')) $('mktTowerFilter').value = presetFilter.tower;
+    if (presetFilter.search !== undefined && $('mktSearchInput')) $('mktSearchInput').value = presetFilter.search;
+  }
   marketOpen = true;
   clearHeldButtons();
   keysClear();
@@ -12952,15 +13138,30 @@ const plantCoreUI = createPlantCoreUI({
     corePity: meta.corePity || 0,
     plantCores: meta.plantCores || [],
     equippedPlantCoreId: meta.equippedPlantCoreId || '',
+    towerPlantCores: meta.towerPlantCores || {},
     bossCosmetics: meta.bossCosmetics || { owned: {}, equipped: {} },
     towerLoadout: meta.towerLoadout || [],
+    smithDiscount: computeTechBonuses(meta.techTree).smithDiscount || 0,
+    appraiseChance: computeTechBonuses(meta.techTree).appraiseChance || 0,
   }),
   send: (obj) => send(obj),
-  openMarket: (tab) => openMarketModal(tab),
+  openMarket: (tab, filter) => openMarketModal(tab, filter),
+  openTowerTechWithCore: (towerType, coreId) => {
+    lobbyStation = 'tactics';
+    tacTechViewTower = towerType;
+    tacTechCatFilter = 'all';
+    tacTechSelNode = null;
+    tacTechSocketPickerOpen = false;
+    openLobby({ fromGame: true, tab: 'tower_tech' });
+    const tpc = normalizeTowerPlantCores(meta.towerPlantCores, meta.plantCores || [], meta.equippedPlantCoreId || '');
+    if (coreId && tpc[towerType] !== coreId) {
+      send({ type: 'plant_core_socket', towerType, coreId });
+    }
+  },
   playClick: () => audio.playSfx('uiClick'),
   showToast: (txt, sec) => showToast(txt, sec),
 });
-$('hudPlantCoreBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); plantCoreUI.open('identify'); });
+$('hudPlantCoreBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); plantCoreUI.open('starup'); });
 $('mktKindFilter')?.addEventListener('change', () => { refreshMarketData(); });
 $('hudMarketBtn')?.addEventListener('click', () => { audio.playSfx('uiClick'); openMarketModal('browse'); });
 $('mktCloseBtn')?.addEventListener('click', closeMarketModal);
@@ -13597,14 +13798,22 @@ function showHarvestModal(m) {
   let sub = (seed.icon || '') + ' ' + (seed.name || '') + (seed.diff ? '（' + seed.diff + '）' : '') + ' · ' + (m.icon || '') + ' ' + (m.stageName || '');
   if (m.milestones && m.milestones.length) sub += ' · 第 ' + m.milestones.join('、') + ' 波里程碑';
   $('hvSeed').textContent = sub;
-  const gears = m.gears || [];
-  $('hvGears').innerHTML = gears.length ? gears.map((g, i) => {
-    const it = g.gear || {};
-    const r = GEAR_RARITIES[it.rarity] || GEAR_RARITIES.uncommon;
-    const tpl = GEAR_TEMPLATES[it.templateId] || {};
-    const desc = String(tpl.desc || '').replace(/（湊齊三件套[^）]*）/, '');
-    return '<div class="hvGear" style="--rc:' + r.color + ';animation-delay:' + (0.25 + i * 0.18).toFixed(2) + 's"><div class="hgIco">' + (tpl.icon || '⚙️') + '</div><div class="hgName">' + esc(it.name || tpl.name || '') + '</div><span class="hgRar">' + r.name + '</span><div class="hgDesc">' + esc(desc) + '</div>' + (g.autoDismantled ? '<div class="hgDesc">倉庫已滿，自動分解 +' + g.autoDismantled + '💎</div>' : '') + '</div>';
-  }).join('') : '<div class="hvExtra">這次沒有掉落裝備</div>';
+  const rewardCards = [];
+  let idxCard = 0;
+  for (const [ck, cnt] of Object.entries(m.coreDrops || {})) {
+    if (!cnt) continue;
+    const cd = MAGIC_CORES[ck] || { icon: '🔮', name: ck, color: '#c084fc', raceName: '種族' };
+    rewardCards.push('<div class="hvGear" style="--rc:' + cd.color + ';animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">' + cd.icon + '</div><div class="hgName">' + esc(cd.name) + ' ×' + cnt + '</div><span class="hgRar">種族魔核</span><div class="hgDesc">回主城鐵匠鋪「🔮 魔核開獎區」鑑定植核</div></div>');
+  }
+  for (const [mk, cnt] of Object.entries(m.matDrops || {})) {
+    if (!cnt) continue;
+    const md = CORE_MATERIALS[mk] || { icon: '💧', name: mk, color: '#34d399', desc: '防禦塔星盤核心素材' };
+    rewardCards.push('<div class="hvGear" style="--rc:' + md.color + ';animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">' + md.icon + '</div><div class="hgName">' + esc(md.name) + ' ×' + cnt + '</div><span class="hgRar">核心素材</span><div class="hgDesc">' + esc(md.desc) + '</div></div>');
+  }
+  if ((m.marketCoins || 0) > 0) {
+    rewardCards.push('<div class="hvGear" style="--rc:#fbbf24;animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">🪙</div><div class="hgName">市場幣 ×' + m.marketCoins + '</div><span class="hgRar">交易貨幣</span><div class="hgDesc">可於主城「⚖️ 玩家市場」向玩家收購同名植核</div></div>');
+  }
+  $('hvGears').innerHTML = rewardCards.length ? rewardCards.join('') : '<div class="hvExtra">已領取本場豐收鑽石獎勵</div>';
   let extra = '';
   if (m.nextStage && STAGES[m.nextStage]) extra = '🔓 已解鎖下一關：' + STAGES[m.nextStage].icon + ' ' + STAGES[m.nextStage].name;
   if (m.kind === 'stage' && m.allClaimed) extra += (extra ? '<br>' : '') + '✅ 全隊都已收成！';

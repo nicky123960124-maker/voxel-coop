@@ -56,7 +56,7 @@ export const CORE_MATERIALS = {
     icon: '💧',
     rarity: 'uncommon',
     color: '#34d399',
-    desc: '升級植核等級（Lv.1 → Lv.10），穩定強化王牌基礎數值。',
+    desc: '點選防禦塔科技樹「內圈基礎分枝」（未嵌植核即可點選）。',
   },
   refine_dust: {
     key: 'refine_dust',
@@ -64,7 +64,7 @@ export const CORE_MATERIALS = {
     icon: '✨',
     rarity: 'rare',
     color: '#38bdf8',
-    desc: '洗鍊植核基礎倍率與未鎖定詞條（不影響歷史戰績與等級）。',
+    desc: '點選「植核專屬外圈分枝」與重洗植核副詞條。',
   },
   lord_essence: {
     key: 'lord_essence',
@@ -72,7 +72,7 @@ export const CORE_MATERIALS = {
     icon: '👑',
     rarity: 'epic',
     color: '#c084fc',
-    desc: '高階進階與詞條／稀有度繼承材料（主要來自 Boss 與無盡高波）。',
+    desc: '點選防禦塔科技樹最外圍「終極大節點」（需嵌入 ★3 以上植核）。',
   },
   lock_seal: {
     key: 'lock_seal',
@@ -80,7 +80,7 @@ export const CORE_MATERIALS = {
     icon: '🔒',
     rarity: 'legendary',
     color: '#fbbf24',
-    desc: '洗鍊植核時鎖定 1 條心儀詞條不被洗掉。',
+    desc: '重洗植核副詞條時鎖定 1 條心儀詞條不被洗掉。',
   },
 };
 
@@ -277,6 +277,8 @@ export function pickStageMagicCore(stageId, rng = Math.random) {
 // ---------------- 13 座塔改寫機制植核 ----------------
 export const PLANT_CORE_MAX_BAG = 80;
 export const PLANT_CORE_MAX_LEVEL = 10;
+export const PLANT_CORE_MAX_STARS = 5;
+export const PLANT_CORE_STAR_COSTS = { 1: 1, 2: 1, 3: 2, 4: 2 }; // 升星所需「同塔重複植核」數量
 
 export const PLANT_CORE_RARITIES = {
   rare:      { key: 'rare',      name: '稀有', color: '#38bdf8', rank: 1, traits: 1, powerMin: 0.92, powerMax: 1.05 },
@@ -509,6 +511,7 @@ export function createPlantCore(towerType, rarity = 'rare', rng = Math.random) {
     name: def.name,
     rarity: rKey,
     level: 1,
+    stars: 1,
     basePower,
     traits,
     records: { totalDamage: 0, totalKills: 0, matchesUsed: 0 },
@@ -525,6 +528,7 @@ export function normalizePlantCore(raw) {
   const rInfo = PLANT_CORE_RARITIES[rKey];
   const id = typeof raw.id === 'string' && raw.id.length >= 3 && raw.id.length <= 64 ? raw.id : genPlantCoreId();
   const level = Math.max(1, Math.min(PLANT_CORE_MAX_LEVEL, Math.round(Number(raw.level) || 1)));
+  const stars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(raw.stars) || 1)));
   const bp = Number(raw.basePower);
   const basePower = Number.isFinite(bp) && bp > 0.5 && bp < 3 ? round2(bp) : rInfo.powerMin;
   const rawTraits = Array.isArray(raw.traits) ? raw.traits.slice(0, 3) : [];
@@ -557,6 +561,7 @@ export function normalizePlantCore(raw) {
     name: def.name,
     rarity: rKey,
     level,
+    stars,
     basePower,
     traits,
     records: {
@@ -588,11 +593,68 @@ export function normalizeEquippedPlantCoreId(id, plantCores) {
   return plantCores.some((c) => c && c.id === id) ? id : '';
 }
 
+export function normalizeTowerPlantCores(raw, plantCores, fallbackEquippedId = '') {
+  const out = {};
+  const list = Array.isArray(plantCores) ? plantCores : [];
+  const byId = new Map(list.filter((c) => c && c.id).map((c) => [c.id, c]));
+  if (raw && typeof raw === 'object') {
+    for (const [tk, cid] of Object.entries(raw)) {
+      if (!PLANT_CORE_DEFS[tk] || typeof cid !== 'string' || !cid) continue;
+      const c = byId.get(cid);
+      if (c && c.towerType === tk) out[tk] = cid;
+    }
+  }
+  // 相容舊存檔：若尚未有各塔嵌核表但有舊 equippedPlantCoreId，自動同步進該塔插槽
+  if (!Object.keys(out).length && typeof fallbackEquippedId === 'string' && fallbackEquippedId) {
+    const fc = byId.get(fallbackEquippedId);
+    if (fc && PLANT_CORE_DEFS[fc.towerType]) out[fc.towerType] = fc.id;
+  }
+  return out;
+}
+
+export function plantCoreStarCost(stars) {
+  const s = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(stars) || 1)));
+  if (s >= PLANT_CORE_MAX_STARS) return 0;
+  return PLANT_CORE_STAR_COSTS[s] || 2;
+}
+
+export function plantCoreAceMechanicMult(core) {
+  if (!core) return 1;
+  const stars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(core.stars) || 1)));
+  return stars >= 5 ? 1.35 : 1;
+}
+
+export function starUpPlantCore(targetCore, fodderCores) {
+  if (!targetCore) return { ok: false, error: '找不到目標植核' };
+  const curStars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(targetCore.stars) || 1)));
+  if (curStars >= PLANT_CORE_MAX_STARS) return { ok: false, error: '已達最高 ★5 滿星' };
+  const need = plantCoreStarCost(curStars);
+  const fodders = Array.isArray(fodderCores) ? fodderCores : [];
+  if (fodders.length !== need) {
+    return { ok: false, error: `升星至 ★${curStars + 1} 需要 ${need} 顆「同防禦塔」重複植核（目前已選 ${fodders.length} 顆）` };
+  }
+  const seen = new Set([targetCore.id]);
+  const consumedIds = [];
+  for (const f of fodders) {
+    if (!f || !f.id) return { ok: false, error: '無效的升星素材植核' };
+    if (seen.has(f.id)) return { ok: false, error: '不可重複選取同一顆植核或選取主植核本身' };
+    if (f.towerType !== targetCore.towerType) {
+      return { ok: false, error: `升星素材必須為同塔（${TOWER_SHORT_NAMES[targetCore.towerType] || targetCore.towerType}）植核` };
+    }
+    seen.add(f.id);
+    consumedIds.push(f.id);
+  }
+  const nextStars = curStars + 1;
+  const next = { ...targetCore, stars: nextStars };
+  return { ok: true, core: next, nextStars, consumedIds, need };
+}
+
 export function plantCoreEffectivePower(core) {
   if (!core) return 1;
   const lv = Math.max(1, Math.min(PLANT_CORE_MAX_LEVEL, Number(core.level) || 1));
+  const stars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(core.stars) || 1)));
   const bp = Number(core.basePower) || 1;
-  return round2(bp * (1 + (lv - 1) * 0.06));
+  return round2(bp * (1 + (lv - 1) * 0.06) * (1 + (stars - 1) * 0.08));
 }
 
 // 評估植核在該玩家 3 塔出戰陣容下的實際生效加成
@@ -639,7 +701,7 @@ export function evaluatePlantCoreBonuses(core, playerLoadout = []) {
 }
 
 // ---------------- 魔核鑑定（含 10 抽保底史詩+植核、零垃圾產出） ----------------
-export function identifyMagicCore({ coreKey, corePity = 0, rng = Math.random }) {
+export function identifyMagicCore({ coreKey, corePity = 0, rng = Math.random, appraiseChance = 0 }) {
   const def = MAGIC_CORES[coreKey];
   if (!def) return { ok: false, error: '無效的魔核類型' };
 
@@ -666,7 +728,8 @@ export function identifyMagicCore({ coreKey, corePity = 0, rng = Math.random }) 
   if (roll < 0.62) {
     const towerType = def.towers[Math.floor(rng() * def.towers.length)];
     const rRoll = rng();
-    const rarity = rRoll < 0.03 ? 'mythic' : rRoll < 0.14 ? 'legendary' : rRoll < 0.42 ? 'epic' : 'rare';
+    const app = Math.max(0, Math.min(0.45, Number(appraiseChance) || 0));
+    const rarity = rRoll < (0.03 + app * 0.15) ? 'mythic' : rRoll < (0.14 + app * 0.45) ? 'legendary' : rRoll < (0.42 + app) ? 'epic' : 'rare';
     const plantCore = createPlantCore(towerType, rarity, rng);
     const isHigh = rarity === 'epic' || rarity === 'legendary' || rarity === 'mythic';
     return {
@@ -734,11 +797,12 @@ export function upgradePlantCore(core, materials) {
   return { ok: true, cost, core: updated, materials: mats };
 }
 
-export function rerollPlantCore(core, materials, lockTraitIndex = -1, rng = Math.random) {
+export function rerollPlantCore(core, materials, lockTraitIndex = -1, rng = Math.random, smithDiscount = 0) {
   if (!core) return { ok: false, error: '找不到植核' };
   const mats = normalizeMaterials(materials);
   const hasLock = Number.isInteger(lockTraitIndex) && lockTraitIndex >= 0 && lockTraitIndex < (core.traits || []).length;
-  const cost = { refine_dust: 2, lock_seal: hasLock ? 1 : 0 };
+  const disc = Math.max(0, Math.min(0.5, Number(smithDiscount) || 0));
+  const cost = { refine_dust: Math.max(1, Math.round(2 * (1 - disc))), lock_seal: hasLock ? 1 : 0 };
   if (mats.refine_dust < cost.refine_dust) {
     return { ok: false, error: `精煉微塵不足（需要 ${cost.refine_dust}，目前 ${mats.refine_dust}）` };
   }

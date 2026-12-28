@@ -350,11 +350,18 @@ export function normalizeTowerMeta(raw, mastery = null) {
     if (e && typeof e === 'object') {
       const nodes = {};
       if (e.techNodes && typeof e.techNodes === 'object') for (const [k, v] of Object.entries(e.techNodes)) { const n = Math.floor(Number(v) || 0); if (n > 0) nodes[k] = n; }
-      out[tk] = { exp: Math.max(0, Math.floor(Number(e.exp) || 0)), techNodes: nodes };
+      const spentMaterials = {};
+      if (e.spentMaterials && typeof e.spentMaterials === 'object') {
+        for (const mk of ['tree_dew', 'refine_dust', 'lord_essence']) {
+          const mv = Math.max(0, Math.floor(Number(e.spentMaterials[mk]) || 0));
+          if (mv > 0) spentMaterials[mk] = mv;
+        }
+      }
+      out[tk] = { exp: Math.max(0, Math.floor(Number(e.exp) || 0)), techNodes: nodes, spentMaterials };
     } else if (typeof e === 'number') {
-      out[tk] = { exp: Math.max(0, Math.floor(e)), techNodes: {} };
+      out[tk] = { exp: Math.max(0, Math.floor(e)), techNodes: {}, spentMaterials: {} };
     } else {
-      out[tk] = { exp: mT ? Math.max(0, Math.floor(Number(mT[tk]) || 0)) : 0, techNodes: {} };
+      out[tk] = { exp: mT ? Math.max(0, Math.floor(Number(mT[tk]) || 0)) : 0, techNodes: {}, spentMaterials: {} };
     }
   }
   return out;

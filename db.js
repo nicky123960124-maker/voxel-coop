@@ -17,7 +17,7 @@ import {
 import { normalizeClassProgress } from './shared/class-meta.js';
 import {
   normalizeMaterials, normalizeMagicCores, normalizeCorePity,
-  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeBossCosmetics,
+  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics,
 } from './shared/plant-cores.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -106,6 +106,7 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS core_pity INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS plant_cores JSONB NOT NULL DEFAULT '[]'::jsonb,
         ADD COLUMN IF NOT EXISTS equipped_plant_core_id TEXT NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS tower_plant_cores JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS boss_cosmetics JSONB NOT NULL DEFAULT '{}'::jsonb`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
@@ -211,6 +212,7 @@ function rowToProfile(r) {
   const eq = normalizeTowerGearEquipped(parseJsonField(r.tower_gear_equipped, {}), bag);
   const pCores = normalizePlantCores(parseJsonField(r.plant_cores, []));
   const eqPlantCore = normalizeEquippedPlantCoreId(r.equipped_plant_core_id || '', pCores);
+  const towerPC = normalizeTowerPlantCores(parseJsonField(r.tower_plant_cores, {}), pCores, eqPlantCore);
   return {
     username: r.display_name || r.username,
     key: r.username,
@@ -255,6 +257,7 @@ function rowToProfile(r) {
     corePity: normalizeCorePity(r.core_pity),
     plantCores: pCores,
     equippedPlantCoreId: eqPlantCore,
+    towerPlantCores: towerPC,
     bossCosmetics: normalizeBossCosmetics(parseJsonField(r.boss_cosmetics, {})),
   };
 }
@@ -305,7 +308,7 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined, marketCoins = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined, materials = undefined, magicCores = undefined, corePity = undefined, plantCores = undefined, equippedPlantCoreId = undefined, bossCosmetics = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined, marketCoins = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined, materials = undefined, magicCores = undefined, corePity = undefined, plantCores = undefined, equippedPlantCoreId = undefined, towerPlantCores = undefined, bossCosmetics = undefined }) {
   const hasRed = redDiamonds !== undefined && redDiamonds !== null;
   const hasMc = marketCoins !== undefined && marketCoins !== null;
   const hasMat = materials !== undefined && materials !== null;
@@ -314,6 +317,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   const hasPC = Array.isArray(plantCores);
   const normPC = hasPC ? normalizePlantCores(plantCores) : null;
   const hasEqPC = typeof equippedPlantCoreId === 'string';
+  const hasTowerPC = towerPlantCores !== undefined && towerPlantCores !== null;
   const hasBC = bossCosmetics !== undefined && bossCosmetics !== null;
   const hasTbs = towerBranchStats !== undefined && towerBranchStats !== null && typeof towerBranchStats === 'object';
   const hasTbu = towerBranchUnlocked !== undefined && towerBranchUnlocked !== null && typeof towerBranchUnlocked === 'object';
@@ -365,6 +369,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         plant_cores = CASE WHEN $51::boolean THEN $52::jsonb ELSE plant_cores END,
         equipped_plant_core_id = CASE WHEN $53::boolean THEN $54::text ELSE equipped_plant_core_id END,
         boss_cosmetics = CASE WHEN $55::boolean THEN $56::jsonb ELSE boss_cosmetics END,
+        tower_plant_cores = CASE WHEN $57::boolean THEN $58::jsonb ELSE tower_plant_cores END,
         updated_at = NOW()
        WHERE username = $1`,
       [
@@ -395,6 +400,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasPC, JSON.stringify(normPC || []),
         hasEqPC, hasEqPC ? (hasPC ? normalizeEquippedPlantCoreId(equippedPlantCoreId, normPC) : equippedPlantCoreId) : '',
         hasBC, JSON.stringify(hasBC ? normalizeBossCosmetics(bossCosmetics) : {}),
+        hasTowerPC, JSON.stringify(hasTowerPC ? normalizeTowerPlantCores(towerPlantCores, hasPC ? normalizePlantCores(plantCores) : []) : {}),
       ]);
     return;
   }
@@ -425,6 +431,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasPity) r.core_pity = normalizeCorePity(corePity);
   if (hasPC) r.plant_cores = normPC;
   if (hasEqPC) r.equipped_plant_core_id = normalizeEquippedPlantCoreId(equippedPlantCoreId, r.plant_cores || []);
+  if (hasTowerPC) r.tower_plant_cores = normalizeTowerPlantCores(towerPlantCores, r.plant_cores || [], r.equipped_plant_core_id || '');
   if (hasBC) r.boss_cosmetics = normalizeBossCosmetics(bossCosmetics);
   if (hasTbs) r.tower_branch_stats = normTbs;
   if (hasTbu) r.tower_branch_unlocked = normalizeTowerBranchUnlocked(towerBranchUnlocked, r.tower_branch_stats);
@@ -469,6 +476,8 @@ export async function updateMeta(key, mutator) {
         corePity: normalizeCorePity(prof.corePity),
         plantCores: normalizePlantCores(prof.plantCores),
         equippedPlantCoreId: normalizeEquippedPlantCoreId(prof.equippedPlantCoreId, prof.plantCores),
+    towerPlantCores: normalizeTowerPlantCores(prof.towerPlantCores, prof.plantCores, prof.equippedPlantCoreId),
+        towerPlantCores: normalizeTowerPlantCores(prof.towerPlantCores, prof.plantCores, prof.equippedPlantCoreId),
         bossCosmetics: normalizeBossCosmetics(prof.bossCosmetics),
       };
       const ptRefund = applyPtRefund(meta);
@@ -487,7 +496,7 @@ export async function updateMeta(key, mutator) {
       const normMas = normalizeMastery(meta.mastery);
       const normPinned = normalizePinnedMedals(meta.pinnedMedals, computeUnlockedMedals(normAch, normMas));
       const up = await client.query(
-        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, career_stats = $17, achievements = $18, mastery = $19, pinned_medals = $20, market_coins = $21, materials = $22, magic_cores = $23, core_pity = $24, plant_cores = $25, equipped_plant_core_id = $26, boss_cosmetics = $27, updated_at = NOW() WHERE username = $1 RETURNING *',
+        'UPDATE players SET diamonds = $2, tech_tree = $3, owned_skins = $4, equipped_skin = $5, tower_loadout = $6, tower_gear_bag = $7, tower_gear_equipped = $8, cleared_stages = $9, supply_buffs = $10, player_color = $11, owned_mounts = $12, equipped_mount = $13, mailbox = $14, mail_grants = $15, appearance = $16, career_stats = $17, achievements = $18, mastery = $19, pinned_medals = $20, market_coins = $21, materials = $22, magic_cores = $23, core_pity = $24, plant_cores = $25, equipped_plant_core_id = $26, boss_cosmetics = $27, tower_plant_cores = $28, updated_at = NOW() WHERE username = $1 RETURNING *',
         [
           key, Math.max(0, Math.round(meta.diamonds)), JSON.stringify(meta.techTree),
           JSON.stringify(meta.ownedSkins), meta.equippedSkin,
@@ -509,6 +518,7 @@ export async function updateMeta(key, mutator) {
           JSON.stringify(normalizePlantCores(meta.plantCores)),
           normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, normalizePlantCores(meta.plantCores)),
           JSON.stringify(normalizeBossCosmetics(meta.bossCosmetics)),
+          JSON.stringify(normalizeTowerPlantCores(meta.towerPlantCores, normalizePlantCores(meta.plantCores), meta.equippedPlantCoreId)),
         ]);
       await client.query('COMMIT');
       return { ok: true, profile: rowToProfile(up.rows[0]) };
@@ -582,6 +592,7 @@ export async function updateMeta(key, mutator) {
   row.core_pity = normalizeCorePity(meta.corePity);
   row.plant_cores = normalizePlantCores(meta.plantCores);
   row.equipped_plant_core_id = normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, row.plant_cores);
+  row.tower_plant_cores = normalizeTowerPlantCores(meta.towerPlantCores, row.plant_cores, row.equipped_plant_core_id);
   row.boss_cosmetics = normalizeBossCosmetics(meta.bossCosmetics);
   await saveJson();
   return { ok: true, profile: rowToProfile(row) };

@@ -1,0 +1,322 @@
+{
+  "version": 1,
+  "key": "cannon_ult",
+  "weaponKey": "demon_cannon",
+  "name_zh": "手砲・Q 煉獄砲擊",
+  "maxParticles": 30,
+  "durationMs": 1200,
+  "maxOutlineMeshes": 3,
+  "layers": [
+    {
+      "key": "cannon_ult_target",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "target",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        900,
+        900
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#e8743a"
+      ],
+      "opacity": [
+        0.76,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "radius": 6.5,
+      "innerRatio": 0.92,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius"
+    },
+    {
+      "key": "cannon_ult_shells",
+      "phase": "travel",
+      "delayMs": 0,
+      "shape": "point",
+      "render": "cube",
+      "attach": "projectile",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        200,
+        300
+      ],
+      "sizeVoxels": [
+        8.0,
+        8.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#ff9a24"
+      ],
+      "opacity": [
+        1.0,
+        1.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": true,
+      "projectileBody": true,
+      "repeat": 5,
+      "repeatIntervalMs": 120,
+      "fallFrom": 14.0,
+      "fallMs": 260,
+      "notes": "5 顆火砲在 0.6 秒內依次落下（不算粒子）"
+    },
+    {
+      "key": "cannon_ult_boom",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "sphere",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 3,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        220,
+        340
+      ],
+      "sizeVoxels": [
+        2.43,
+        4.05
+      ],
+      "speed": [
+        2.4,
+        4.0
+      ],
+      "gravity": 6,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#f2843a",
+        "#ff9a24",
+        "#b23a1e"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 15,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.2,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 70,
+      "repeat": 5
+    },
+    {
+      "key": "cannon_ult_smoke",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "point",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 1,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        300,
+        420
+      ],
+      "sizeVoxels": [
+        2.7,
+        4.05
+      ],
+      "speed": [
+        0.4,
+        0.8
+      ],
+      "gravity": -0.8,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#8a7f78",
+        "#6f6660"
+      ],
+      "opacity": [
+        0.45,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 5,
+      "motion": "grow",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 40,
+      "repeat": 5
+    },
+    {
+      "key": "cannon_ult_fire_ring",
+      "phase": "linger",
+      "delayMs": 600,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "target",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        5500,
+        5500
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#d9622b"
+      ],
+      "opacity": [
+        0.61,
+        0.3
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 6.5,
+      "innerRatio": 0.93,
+      "angleDeg": 360,
+      "yOffset": 0.1,
+      "radiusFrom": "radius",
+      "followZone": true
+    },
+    {
+      "key": "cannon_ult_fire",
+      "phase": "linger",
+      "delayMs": 600,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "target",
+      "burst": 0,
+      "emitRate": 4.0,
+      "durationMs": 5500,
+      "lifetimeMs": [
+        600,
+        850
+      ],
+      "sizeVoxels": [
+        1.89,
+        2.97
+      ],
+      "speed": [
+        0.5,
+        1.0
+      ],
+      "gravity": -0.9,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#ffb347",
+        "#f2843a",
+        "#b23a1e"
+      ],
+      "opacity": [
+        0.7,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 6,
+      "motion": "grow",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 20,
+      "concurrentMax": 4,
+      "radiusFrom": "radius",
+      "ringRadiusScale": 0.75,
+      "followZone": true
+    }
+  ],
+  "shake": {
+    "amplitude": 0.06,
+    "durationMs": 150,
+    "onlyLocalCaster": true,
+    "disabledWhen": [
+      "reduced",
+      "off"
+    ]
+  },
+  "notes": "先出現細目標環，5 顆火砲在 0.6 秒內依次落下（每顆爆炸 3＋煙 1），火海同時最多 4 顆、整段最多 6 顆，合計 15+5+6=26 ≤ 30。火海範圍以外觀呈現，實際區域以 syncWeaponFireZones 為準。"
+}

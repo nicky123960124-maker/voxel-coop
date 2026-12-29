@@ -41,7 +41,7 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel } from '/weapon-feel.js?v=20261230g';
+import { createWeaponFeel } from '/weapon-feel.js?v=20261230h';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -1862,6 +1862,7 @@ function animatePlayer(p, moving, dt) {
   if (p._feelSwingDelay > 0) p._feelSwingDelay = Math.max(0, p._feelSwingDelay - dt);
   else p.swing = Math.max(0, p.swing - dt * weaponSwingRate(p, 3.5) / (p._feelSwingSlow || 1));
   applyWeaponActionAnim(p, moving, s);
+  applyCannonRecoil(p, dt);
 }
 
 // 怪物頭頂血條：加寬加厚、深色底＋亮色外框、永遠畫在最上層（不受模型／地形遮擋），滿血時也清楚可見
@@ -6090,6 +6091,8 @@ function weaponFxProjectiles(m) {
 }
 // weapon_impact 可能帶 source / castId（20261230e）；舊格式沒有這兩個欄位，這裡不依賴它們。
 function handleWeaponImpact(m) {
+  // 手砲：爆點改由葡萄特效用 source（attack／right）與 castId 播放
+  if (m && m.kind === 'cannon' && weaponFeel && weaponFeel.handles('demon_cannon')) { weaponFeel.onImpact(m); return; }
   if (!m || m.kind === 'bomb' || m.kind === 'cannon' || m.kind === 'bolt') return; // 爆點特效由投射物抵達時播放，避免重複
 }
 
@@ -6205,7 +6208,7 @@ function handleWeaponSkillFx(m) {
   const av = isMe ? avatar : (remotes.get(m.id)?.avatar);
   if (av) { av.swing = isUlt ? 0.55 : 0.35; }
   const swordFeel = weaponFeel && weaponFeel.handles(wk);
-  if (swordFeel && av) applySwordSwingFeel(av, isUlt ? 'ultimate' : 'right');
+  if (swordFeel && av) applySwordSwingFeel(av, isUlt ? 'ultimate' : 'right', wk);
 
   // Audio feedback
   if (isMe && !swordFeel) {
@@ -6281,7 +6284,7 @@ function handleMatchWeaponLv(m) {
   }
 }
 
-// 武器演出（T4：目前只有龍鱗重劍）。模組尚未建立時，舊效果照舊。
+// 武器演出（T4：龍鱗重劍、小木棒、魔焰手砲）。模組尚未建立時，舊效果照舊。
 let weaponFeel = null;
 
 function bootWeaponFeel() {
@@ -6295,11 +6298,29 @@ function bootWeaponFeel() {
     onHitMarker: (crit) => showSwordHitMarker(crit),
   });
 }
-function applySwordSwingFeel(av, move) {
-  const t = weaponFeel && weaponFeel.swingTiming('dragon_sword', move);
+function applySwordSwingFeel(av, move, wk = 'dragon_sword') {
+  const t = weaponFeel && weaponFeel.swingTiming(wk, move);
   if (!av || !t) return;
+  const cfg = wk === 'demon_cannon';
+  if (cfg) {
+    // 手砲：不做揮擊前搖，改成砲口後座再回正
+    const row = weaponFeel.recoilOf ? weaponFeel.recoilOf(wk, move) : null;
+    av._feelRecoil = row || 0.16;
+    av._feelRecoilSlow = t.recovery || 1;
+    return;
+  }
   av._feelSwingDelay = t.anticipation;
   av._feelSwingSlow = t.recovery;
+}
+// 手砲後座力：手臂與砲身往後踢，再依 recovery 慢慢回正（只改視覺）
+function applyCannonRecoil(p, dt) {
+  if (!(p._feelRecoil > 0)) return;
+  const kick = p._feelRecoil;
+  if (p.parts && p.parts.armR) {
+    p.parts.armR.rotation.x += kick * 0.55;
+    p.parts.armR.position.z += kick * 0.9;
+  }
+  p._feelRecoil = Math.max(0, kick - dt * 2.4 / (p._feelRecoilSlow || 1));
 }
 function ensureSwordHud() {
   if (document.getElementById('swordFeelHud')) return;
@@ -6342,7 +6363,7 @@ function showSwordHitMarker(crit) {
 function updateSwordFeelHud() {
   const ew = me && me.equippedWeapon;
   const key = ew && (ew.weaponKey || ew.appearanceKey);
-  const on = key === 'dragon_sword' && hub && hub.phase === 'combat';
+  const on = !!key && !!weaponFeel && weaponFeel.handles(key) && hub && hub.phase === 'combat';
   ensureSwordHud();
   const hud = document.getElementById('swordFeelHud');
   if (hud) hud.classList.toggle('on', !!on);
@@ -6350,7 +6371,11 @@ function updateSwordFeelHud() {
   if (mark && performance.now() > swordHitMarkUntil) mark.classList.remove('show');
   if (!on) return;
   const now = performance.now();
-  const ch = (me._weaponChargeStart > 0) ? Math.min(1, (now - me._weaponChargeStart) / 650) : 0;
+  // 沒有蓄力的武器（小木棒、手砲）不顯示充能
+  const chargeEl = document.getElementById('sfCharge');
+  const chargeable = !!(PLANT_WEAPON_DEFS[key] && PLANT_WEAPON_DEFS[key].chargeable);
+  if (chargeEl) chargeEl.style.display = chargeable ? '' : 'none';
+  const ch = (chargeable && me._weaponChargeStart > 0) ? Math.min(1, (now - me._weaponChargeStart) / 650) : 0;
   const chBar = document.querySelector('#sfCharge .sfBar i');
   if (chBar) chBar.style.width = Math.round(ch * 100) + '%';
   const setCd = (id, end, total, unlocked) => {
@@ -6373,23 +6398,27 @@ function handleWeaponFx(m) {
   const av = m.id === me.id ? avatar : (remotes.get(m.id)?.avatar || null);
   const swordFeel = weaponFeel && weaponFeel.handles(m.weaponKey);
   if (av) av.swing = 1;
-  if (swordFeel && av) applySwordSwingFeel(av, 'attack');
   const wk = m.weaponKey || STARTER_WEAPON_KEY;
+  if (swordFeel && av) applySwordSwingFeel(av, 'attack', wk);
   const rarCol = { common: 0xf2e6c8, rare: 0x6aa4ee, epic: 0xa874ee, legendary: 0xf6d36a, mythic: 0xff6a5a }[m.rarity] || 0xf2e6c8;
   const y0 = (m.y ?? FLOOR_Y) + 1.15;
   const dx = m.dir ? m.dir.x : 0, dz = m.dir ? m.dir.z : 1;
 
   // 短促清脆音效（不留長音）
-  if (wk === 'wooden_stick') audio.playSfx('blade', { level: 1 });
+  if (swordFeel && (wk === 'wooden_stick' || wk === 'demon_cannon')) { /* 新演出音效由 weapon-feel 播放 */ }
+  else if (wk === 'wooden_stick') audio.playSfx('blade', { level: 1 });
   else if (wk === 'demon_cannon' || wk === 'demon_bomb') audio.playSfx('cannon', { level: 2 });
   else if (wk === 'sky_bow' || wk === 'insect_crossbow') audio.playSfx('shoot', { level: m.charged ? 3 : 2 });
   else if (wk === 'alien_amplifier') audio.playSfx('levelUp');
   else if (!swordFeel) audio.playSfx('blade', { level: 2 });
 
   // 柔和方塊體素特效
+  // 手砲普攻：新演出自己畫砲彈，不再生成舊砲彈（舊砲彈抵達時的 burst 也一起省掉）
+  if (wk === 'demon_cannon' && swordFeel) { weaponFeel.onCast(m, 'attack'); return; }
   if (weaponFxProjectiles(m)) return;
   if (wk === 'wooden_stick') {
-    burst(m.x + dx * 1.8, y0, m.z + dz * 1.8, 0xdca25c, 5, 2.2);
+    if (swordFeel) weaponFeel.onCast(m, 'attack');
+    else burst(m.x + dx * 1.8, y0, m.z + dz * 1.8, 0xdca25c, 5, 2.2);
   } else if (wk === 'demon_cannon') {
     spawnVoxelLineFx(m.x, y0, m.z, m.tx ?? (m.x + dx * 10), y0, m.tz ?? (m.z + dz * 10), 0xff9a24, 0.22, 0.24);
     burst(m.tx ?? m.x, y0, m.tz ?? m.z, 0xf2843a, 9, 3.6);
@@ -8647,7 +8676,7 @@ function applyWeaponHitImpact(m) {
   if (stop > 0) hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, stop));
   const shake = HIT_TIER_SHAKE[tier];
   // 劍的鏡頭震動只留給 Q，由葡萄特效的 onShake 觸發
-  if (shake > 0 && !vfxReduced() && m.wk !== 'dragon_sword') {
+  if (shake > 0 && !vfxReduced() && !(weaponFeel && weaponFeel.handles(m.wk))) {
     const dist = Math.hypot((m.x || 0) - me.pos.x, (m.z || 0) - me.pos.z);
     const atten = Math.max(0.35, 1 - dist / 46);
     camShake = Math.min(0.22, Math.max(camShake, shake * atten));
@@ -8708,7 +8737,7 @@ function handleHit(m) {
     else if (m.fx === 'shield') { /* 仍有護盾 */ }
     else if ((mv.lastShield || 0) > 0) { shieldBroke = true; mv.lastShield = 0; }
   }
-  const swordHit = !shieldBroke && m.wk === 'dragon_sword' && weaponFeel && weaponFeel.handles('dragon_sword');
+  const swordHit = !shieldBroke && !!m.wk && weaponFeel && weaponFeel.handles(m.wk);
   const wpnSfx = !shieldBroke && m.wk ? WEAPON_HIT_SFX[m.wk] : null;
   if (swordHit) weaponFeel.onHit(m);
   else if (wpnSfx) audio.playSfx(wpnSfx, { x: m.x, y: m.y, z: m.z, listener: camera.position, heavy: (m.wt | 0) >= 2 });

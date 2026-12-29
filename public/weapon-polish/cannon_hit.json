@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "key": "cannon_hit",
+  "weaponKey": "demon_cannon",
+  "name_zh": "手砲・左鍵命中小型橘色爆炸",
+  "maxParticles": 6,
+  "durationMs": 350,
+  "maxOutlineMeshes": 1,
+  "layers": [
+    {
+      "key": "cannon_hit_ring",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "ground",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        300,
+        300
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#f2843a"
+      ],
+      "opacity": [
+        0.76,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 2.8,
+      "innerRatio": 0.87,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius",
+      "expand": [
+        0.3,
+        1.0
+      ]
+    },
+    {
+      "key": "cannon_hit_fire",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "sphere",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 4,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        200,
+        320
+      ],
+      "sizeVoxels": [
+        2.16,
+        3.51
+      ],
+      "speed": [
+        2.0,
+        3.6
+      ],
+      "gravity": 6,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#f2843a",
+        "#ff9a24",
+        "#b23a1e"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 4,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.2,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 70
+    },
+    {
+      "key": "cannon_hit_debris",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        240,
+        340
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.43
+      ],
+      "speed": [
+        2.2,
+        3.6
+      ],
+      "gravity": 13,
+      "direction": [
+        0,
+        0.8,
+        0.6
+      ],
+      "colors": [
+        "#5a4636",
+        "#6f5642"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 2,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.35,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 45
+    }
+  ],
+  "shake": null,
+  "notes": "小型橘色爆炸，小環大小對應 m.radius。以 weapon_impact 為準；打到地面（hits 為空）也播放，同一發只播一次。"
+}

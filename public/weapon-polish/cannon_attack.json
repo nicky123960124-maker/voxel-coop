@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "key": "cannon_attack",
+  "weaponKey": "demon_cannon",
+  "name_zh": "手砲・左鍵砲口火光與砲彈尾跡",
+  "maxParticles": 4,
+  "durationMs": 250,
+  "maxOutlineMeshes": 0,
+  "layers": [
+    {
+      "key": "cannon_attack_muzzle",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "weapon_tip",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        90,
+        140
+      ],
+      "sizeVoxels": [
+        2.16,
+        3.24
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0,
+      "direction": [
+        0,
+        0.1,
+        1
+      ],
+      "colors": [
+        "#ffb347",
+        "#f2843a",
+        "#ffd27a"
+      ],
+      "opacity": [
+        0.8,
+        0.0
+      ],
+      "blend": "additive-soft",
+      "sheet": null,
+      "maxParticles": 2,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 18
+    },
+    {
+      "key": "cannon_attack_trail",
+      "phase": "travel",
+      "delayMs": 0,
+      "shape": "point",
+      "render": "cube",
+      "attach": "projectile",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        180,
+        240
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.43
+      ],
+      "speed": [
+        0.1,
+        0.3
+      ],
+      "gravity": -0.6,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#8a7f78",
+        "#6f6660",
+        "#f2843a"
+      ],
+      "opacity": [
+        0.5,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 2,
+      "motion": "grow",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 60,
+      "trailCount": 2
+    },
+    {
+      "key": "cannon_attack_shell",
+      "phase": "travel",
+      "delayMs": 0,
+      "shape": "point",
+      "render": "cube",
+      "attach": "projectile",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        0,
+        0
+      ],
+      "sizeVoxels": [
+        7.0,
+        7.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#ff9a24"
+      ],
+      "opacity": [
+        1.0,
+        1.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": true,
+      "projectileBody": true,
+      "notes": "砲彈本體：不算粒子，全關時保留；飛行時間用 m.flight"
+    }
+  ],
+  "shake": null,
+  "notes": "砲口短火光 2 顆＋飛行中 2 顆短暫尾跡；砲彈本體另計（不算粒子）。顯示時間：火光 ≤0.25 秒，尾跡跟到飛行結束。"
+}

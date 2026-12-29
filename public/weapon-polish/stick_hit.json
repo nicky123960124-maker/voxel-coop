@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "key": "stick_hit",
+  "weaponKey": "wooden_stick",
+  "name_zh": "小木棒・左鍵命中木屑",
+  "maxParticles": 6,
+  "durationMs": 320,
+  "maxOutlineMeshes": 0,
+  "layers": [
+    {
+      "key": "stick_hit_chips",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        200,
+        320
+      ],
+      "sizeVoxels": [
+        1.49,
+        2.43
+      ],
+      "speed": [
+        1.6,
+        3.0
+      ],
+      "gravity": 12,
+      "direction": [
+        0,
+        0.45,
+        1
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826",
+        "#9ccc65"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 6,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.3,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 40,
+      "maxTargets": 3
+    }
+  ],
+  "shake": null,
+  "notes": "每個命中目標 2 顆木色方塊碎屑，整次攻擊最多 3 個目標、合計 6 顆。沒打中不播放。"
+}

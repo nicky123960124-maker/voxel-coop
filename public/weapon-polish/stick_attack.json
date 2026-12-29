@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "key": "stick_attack",
+  "weaponKey": "wooden_stick",
+  "name_zh": "小木棒・左鍵揮擊短弧",
+  "maxParticles": 4,
+  "durationMs": 200,
+  "maxOutlineMeshes": 1,
+  "layers": [
+    {
+      "key": "stick_attack_arc",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "arc",
+      "attach": "weapon_tip",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        180,
+        180
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#e6c79a",
+        "#d2a866"
+      ],
+      "opacity": [
+        0.78,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "radius": 1.35,
+      "innerRatio": 0.72,
+      "angleDeg": 105,
+      "sweepDeg": 70,
+      "yOffset": 1.05,
+      "tiltDeg": 0
+    },
+    {
+      "key": "stick_attack_chips",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "weapon_tip",
+      "burst": 3,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        140,
+        190
+      ],
+      "sizeVoxels": [
+        1.35,
+        2.03
+      ],
+      "speed": [
+        1.2,
+        2.2
+      ],
+      "gravity": 9,
+      "direction": [
+        0,
+        0.25,
+        1
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#9ccc65"
+      ],
+      "opacity": [
+        0.8,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 3,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.25,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 35
+    }
+  ],
+  "shake": null,
+  "notes": "木棒前端後方一道短弧約 0.18 秒，附 3 顆小木屑。lv4Proc 時複用本組，最多再加 3 顆（仍受本組上限 4 限制，實際加到上限為止）。"
+}

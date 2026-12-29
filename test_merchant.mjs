@@ -173,6 +173,8 @@ try {
 
   // 購買驗證
   await A.cmd('setstock', { ids: ['rate', 'core', 'weapon'] });
+  // 先前開商店時可能已收到第一格剛好是 rate 的舊 merchant_shop；先清掉舊訊息，避免拿到舊 stockId 而購買被拒
+  A.all.length = 0;
   A.send({ type: 'merchant_open' });
   shop = await A.wait(() => { const m = A.last('merchant_shop'); return m && m.items[0].id === 'rate' ? m : null; }, 'stock');
   await A.cmd('gold', { gold: 50 });
@@ -206,6 +208,7 @@ try {
 
   // 免費塔券
   await A.cmd('setstock', { ids: ['free_tower', 'floor', 'cap'] });
+  A.all.length = 0; // 同上：只接受這次開啟後送來的商店內容
   A.send({ type: 'merchant_open' });
   shop = await A.wait(() => { const m = A.last('merchant_shop'); return m && m.items[0].id === 'free_tower' ? m : null; }, 'stock2');
   A.send({ type: 'merchant_buy', stockId: shop.stockId, slot: 0 });
@@ -291,13 +294,16 @@ try {
   await A.cmd('near');
   const sA = await A.cmd(), sB = await B.cmd();
   await A.cmd('gold', { gold: 2000 }); await B.cmd('gold', { gold: 2000 });
-  A.send({ type: 'merchant_buy', stockId: sA.shop.stockId, slot: 0 });
+  // 第 10 波補貨是隨機商品，第 0 格可能是「免費升級」而 A 場上沒有可升級的塔，購買會被正常拒絕；改買第一個一定能買的格子
+  const slotA = sA.shop.items.findIndex((it) => it.id !== 'free_upgrade' && !it.sold);
+  A.send({ type: 'merchant_buy', stockId: sA.shop.stockId, slot: slotA });
   await sleep(200);
   const a2 = await A.cmd(), b2 = await B.cmd();
   check('purchase only affects buyer stock', () => {
     const bShop = b2.shops.find((q) => q.id === B.id);
-    assert(a2.shop.items[0].sold);
-    assert(!bShop.ids[0].endsWith('*'), JSON.stringify(bShop));
+    assert(slotA >= 0, 'no purchasable slot');
+    assert(a2.shop.items[slotA].sold);
+    assert(!bShop.ids[slotA].endsWith('*'), JSON.stringify(bShop));
     assert.equal(b2.gold, 2000);
   });
   void sB;

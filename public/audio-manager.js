@@ -1,6 +1,6 @@
 // 方塊小島 · 錄音音效管理：遊戲事件 → 對照表 → 現有音效引擎的分軌。
 // volume 為相對播放音量；主音量、音樂、音效與靜音沿用現有設定。
-const VERSION = '20261230g';
+const VERSION = '20261230h';
 export const AUDIO_EVENTS = {
   core_crisis:    { file: '/bgm/bgm_tension.mp3',       volume: 0.90, loop: true,  bus: 'music',   fadeIn: 1200, fadeOut: 1200 },
   hub_sea:        { file: '/sfx/amb_hub_sea.mp3',       volume: 0.24, loop: true,  bus: 'ambient', fadeIn: 1200, fadeOut: 1200 },
@@ -28,6 +28,30 @@ export const AUDIO_EVENTS = {
   sword_skill_hit_02: { file: '/sfx/sword_skill_hit_02.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
   sword_ult_01: { file: '/sfx/sword_ult_01.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
   sword_ult_02: { file: '/sfx/sword_ult_02.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_attack_01: { file: '/sfx/stick_attack_01.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_attack_02: { file: '/sfx/stick_attack_02.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_attack_03: { file: '/sfx/stick_attack_03.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_hit_01: { file: '/sfx/stick_hit_01.mp3', volume: 0.4, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_hit_02: { file: '/sfx/stick_hit_02.mp3', volume: 0.4, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_hit_03: { file: '/sfx/stick_hit_03.mp3', volume: 0.4, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_skill_cast_01: { file: '/sfx/stick_skill_cast_01.mp3', volume: 0.48, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_skill_cast_02: { file: '/sfx/stick_skill_cast_02.mp3', volume: 0.48, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_skill_hit_01: { file: '/sfx/stick_skill_hit_01.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_skill_hit_02: { file: '/sfx/stick_skill_hit_02.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_ult_01: { file: '/sfx/stick_ult_01.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
+  stick_ult_02: { file: '/sfx/stick_ult_02.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_attack_01: { file: '/sfx/cannon_attack_01.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_attack_02: { file: '/sfx/cannon_attack_02.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_attack_03: { file: '/sfx/cannon_attack_03.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_hit_01: { file: '/sfx/cannon_hit_01.mp3', volume: 0.4, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_hit_02: { file: '/sfx/cannon_hit_02.mp3', volume: 0.4, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_hit_03: { file: '/sfx/cannon_hit_03.mp3', volume: 0.4, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_skill_cast_01: { file: '/sfx/cannon_skill_cast_01.mp3', volume: 0.48, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_skill_cast_02: { file: '/sfx/cannon_skill_cast_02.mp3', volume: 0.48, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_skill_hit_01: { file: '/sfx/cannon_skill_hit_01.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_skill_hit_02: { file: '/sfx/cannon_skill_hit_02.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_ult_01: { file: '/sfx/cannon_ult_01.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
+  cannon_ult_02: { file: '/sfx/cannon_ult_02.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
 };
 
 const buffers = new Map(), loading = new Map(), failed = new Map();

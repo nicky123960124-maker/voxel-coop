@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "key": "stick_ult",
+  "weaponKey": "wooden_stick",
+  "name_zh": "小木棒・Q 巨木連打",
+  "maxParticles": 30,
+  "durationMs": 1200,
+  "maxOutlineMeshes": 3,
+  "layers": [
+    {
+      "key": "stick_ult_ring1",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        420,
+        420
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#d8b27a"
+      ],
+      "opacity": [
+        0.76,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "radius": 6.8,
+      "innerRatio": 0.92,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius",
+      "expand": [
+        0.15,
+        0.45
+      ]
+    },
+    {
+      "key": "stick_ult_ring2",
+      "phase": "cast",
+      "delayMs": 200,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        420,
+        420
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#d8b27a"
+      ],
+      "opacity": [
+        0.76,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "radius": 6.8,
+      "innerRatio": 0.92,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius",
+      "expand": [
+        0.3,
+        0.75
+      ]
+    },
+    {
+      "key": "stick_ult_ring3",
+      "phase": "cast",
+      "delayMs": 400,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        460,
+        460
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#e0c08c"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "radius": 6.8,
+      "innerRatio": 0.92,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius",
+      "expand": [
+        0.45,
+        1.0
+      ]
+    },
+    {
+      "key": "stick_ult_debris1",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "ground",
+      "burst": 6,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        320,
+        460
+      ],
+      "sizeVoxels": [
+        1.89,
+        2.97
+      ],
+      "speed": [
+        1.6,
+        2.8
+      ],
+      "gravity": 11,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 6,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.3,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 35,
+      "ringRadius": 2.0
+    },
+    {
+      "key": "stick_ult_debris2",
+      "phase": "cast",
+      "delayMs": 200,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "ground",
+      "burst": 8,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        320,
+        480
+      ],
+      "sizeVoxels": [
+        1.89,
+        3.24
+      ],
+      "speed": [
+        1.8,
+        3.0
+      ],
+      "gravity": 11,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826",
+        "#9ccc65"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 8,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.3,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 35,
+      "ringRadius": 3.8
+    },
+    {
+      "key": "stick_ult_debris3",
+      "phase": "cast",
+      "delayMs": 400,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "ground",
+      "burst": 10,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        340,
+        520
+      ],
+      "sizeVoxels": [
+        2.03,
+        3.51
+      ],
+      "speed": [
+        2.0,
+        3.4
+      ],
+      "gravity": 11,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 10,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.3,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 35,
+      "ringRadius": 5.6
+    },
+    {
+      "key": "stick_ult_hit_chips",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        240,
+        360
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.7
+      ],
+      "speed": [
+        2.0,
+        3.4
+      ],
+      "gravity": 12,
+      "direction": [
+        0,
+        0.6,
+        1
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826",
+        "#9ccc65"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 6,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.3,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 45,
+      "maxTargets": 3,
+      "directionMode": "away"
+    }
+  ],
+  "shake": {
+    "amplitude": 0.05,
+    "durationMs": 140,
+    "onlyLocalCaster": true,
+    "disabledWhen": [
+      "reduced",
+      "off"
+    ]
+  },
+  "notes": "0、0.20、0.40 秒三次由小到大的細圓環與地面碎屑（6+8+10），命中碎屑最多 3 目標×2。分段只是演出，傷害仍在施放當下結算。三段圓環在全關時保留為範圍提示。"
+}

@@ -1,0 +1,274 @@
+{
+  "version": 1,
+  "key": "stick_skill",
+  "weaponKey": "wooden_stick",
+  "name_zh": "小木棒・右鍵大力一棒擊退",
+  "maxParticles": 18,
+  "durationMs": 500,
+  "maxOutlineMeshes": 2,
+  "layers": [
+    {
+      "key": "stick_skill_arc",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "arc",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        280,
+        280
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#e0bd8a",
+        "#c99a5b"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 5.2,
+      "innerRatio": 0.78,
+      "angleDeg": 170,
+      "sweepDeg": 60,
+      "yOffset": 0.95,
+      "radiusFrom": "radius"
+    },
+    {
+      "key": "stick_skill_swing_chips",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "caster",
+      "burst": 3,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        220,
+        320
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.43
+      ],
+      "speed": [
+        2.0,
+        3.2
+      ],
+      "gravity": 10,
+      "direction": [
+        0,
+        0.35,
+        1
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826"
+      ],
+      "opacity": [
+        0.8,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 3,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.3,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 55,
+      "forwardOffset": 1.2
+    },
+    {
+      "key": "stick_skill_hit_chips",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 3,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        240,
+        360
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.7
+      ],
+      "speed": [
+        2.4,
+        4.0
+      ],
+      "gravity": 12,
+      "direction": [
+        0,
+        0.5,
+        1
+      ],
+      "colors": [
+        "#b87a3a",
+        "#dca25c",
+        "#8e5826",
+        "#9ccc65"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 9,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.32,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 45,
+      "maxTargets": 3,
+      "directionMode": "away",
+      "notes": "directionMode=away：沿「施放者→被擊退怪物」方向向外飛出"
+    },
+    {
+      "key": "stick_skill_t4_ring",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        380,
+        380
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#c9a36a"
+      ],
+      "opacity": [
+        0.71,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 5.2,
+      "innerRatio": 0.91,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius",
+      "when": {
+        "enhanced": true
+      },
+      "expand": [
+        0.35,
+        1.0
+      ]
+    },
+    {
+      "key": "stick_skill_t4_dust",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "ground",
+      "burst": 4,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        260,
+        380
+      ],
+      "sizeVoxels": [
+        1.89,
+        2.97
+      ],
+      "speed": [
+        1.2,
+        2.2
+      ],
+      "gravity": 8,
+      "direction": [
+        0,
+        0.6,
+        1
+      ],
+      "colors": [
+        "#c2a27a",
+        "#a8875c"
+      ],
+      "opacity": [
+        0.7,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 4,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.2,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 50,
+      "when": {
+        "enhanced": true
+      },
+      "ringRadius": 2.2
+    }
+  ],
+  "shake": null,
+  "notes": "沿 m.dir 向前的寬弧；命中點（被擊退怪物）向外飛木屑，最多 3 個目標。四階震地重棒加一圈細地面環＋4 顆地面碎屑，計入同一上限 18。"
+}

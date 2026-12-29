@@ -1,0 +1,329 @@
+{
+  "version": 1,
+  "key": "cannon_skill",
+  "weaponKey": "demon_cannon",
+  "name_zh": "手砲・右鍵三連焰砲",
+  "maxParticles": 18,
+  "durationMs": 1400,
+  "maxOutlineMeshes": 2,
+  "layers": [
+    {
+      "key": "cannon_skill_muzzle",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "weapon_tip",
+      "burst": 1,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        90,
+        130
+      ],
+      "sizeVoxels": [
+        2.16,
+        3.24
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0.1,
+        1
+      ],
+      "colors": [
+        "#ffb347",
+        "#f2843a"
+      ],
+      "opacity": [
+        0.8,
+        0.0
+      ],
+      "blend": "additive-soft",
+      "sheet": null,
+      "maxParticles": 3,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 18,
+      "repeat": 3,
+      "repeatIntervalMs": 140,
+      "shotAnglesDeg": [
+        -4.58,
+        0,
+        4.58
+      ]
+    },
+    {
+      "key": "cannon_skill_shell",
+      "phase": "travel",
+      "delayMs": 0,
+      "shape": "point",
+      "render": "cube",
+      "attach": "projectile",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        200,
+        300
+      ],
+      "sizeVoxels": [
+        7.5,
+        7.5
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#ff9a24"
+      ],
+      "opacity": [
+        1.0,
+        1.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": true,
+      "projectileBody": true,
+      "repeat": 3,
+      "repeatIntervalMs": 140,
+      "shotAnglesDeg": [
+        -4.58,
+        0,
+        4.58
+      ],
+      "notes": "3 顆砲彈本體，不算粒子；角度偏移 (i-1)*0.08 弧度"
+    },
+    {
+      "key": "cannon_skill_trail",
+      "phase": "travel",
+      "delayMs": 0,
+      "shape": "point",
+      "render": "cube",
+      "attach": "projectile",
+      "burst": 1,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        180,
+        240
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.43
+      ],
+      "speed": [
+        0.1,
+        0.3
+      ],
+      "gravity": -0.6,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#8a7f78",
+        "#6f6660"
+      ],
+      "opacity": [
+        0.5,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 3,
+      "motion": "grow",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 60,
+      "repeat": 3,
+      "repeatIntervalMs": 140
+    },
+    {
+      "key": "cannon_skill_boom",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "sphere",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 3,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        220,
+        340
+      ],
+      "sizeVoxels": [
+        2.43,
+        3.78
+      ],
+      "speed": [
+        2.2,
+        3.8
+      ],
+      "gravity": 6,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#f2843a",
+        "#ff9a24",
+        "#b23a1e"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 9,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.2,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 70,
+      "repeat": 3
+    },
+    {
+      "key": "cannon_skill_ring",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "ring",
+      "attach": "ground",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        320,
+        320
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#f2843a"
+      ],
+      "opacity": [
+        0.74,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 3.2,
+      "innerRatio": 0.89,
+      "angleDeg": 360,
+      "yOffset": 0.12,
+      "radiusFrom": "radius",
+      "expand": [
+        0.3,
+        1.0
+      ],
+      "repeat": 3
+    },
+    {
+      "key": "cannon_skill_t4_lava",
+      "phase": "linger",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "ground",
+      "burst": 0,
+      "emitRate": 2.0,
+      "durationMs": 3000,
+      "lifetimeMs": [
+        500,
+        700
+      ],
+      "sizeVoxels": [
+        1.62,
+        2.43
+      ],
+      "speed": [
+        0.4,
+        0.9
+      ],
+      "gravity": -0.8,
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "colors": [
+        "#ffb347",
+        "#f2843a",
+        "#b23a1e"
+      ],
+      "opacity": [
+        0.7,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 3,
+      "motion": "grow",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 20,
+      "concurrentMax": 3,
+      "when": {
+        "enhanced": true,
+        "shotIndex": 2
+      },
+      "radiusFrom": "radius",
+      "ringRadiusScale": 0.7
+    }
+  ],
+  "shake": null,
+  "notes": "3 發相隔 0.14 秒；每發砲口 1＋尾跡 1＋爆炸 3＝5，三發 15。四階第 3 發留下 3 秒熔岩地面，同時最多 3 顆循環，計入上限（合計 18）。輪廓環同一時間只保留 1 個（重複使用），四階熔岩邊界再加 1 個。"
+}

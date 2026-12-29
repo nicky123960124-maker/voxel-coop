@@ -1,10 +1,10 @@
-// 方塊小島 · 武器演出模組（T4 樣板：目前只接龍鱗重劍）
+// 方塊小島 · 武器演出模組（T4：龍鱗重劍、小木棒、魔焰手砲）
 // 資料流：伺服器 weapon_fx / weapon_skill_fx / hit（帶 source、castId）
 //   → 本模組用 castId 去重施放、用 castId＋目標＋同一 tick 合併命中
 //   → 交給葡萄的粒子池（weapon-polish-vfx.js）與 audio-manager 播放，並回報 hitstop／鏡頭震動／揮擊時間點。
 import { createWeaponPolishVfx } from './weapon-polish-vfx.js';
 
-// 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。之後接小木棒、手砲只要加一列。
+// 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。
 export const WEAPON_FEEL = {
   dragon_sword: {
     attack: {
@@ -30,6 +30,61 @@ export const WEAPON_FEEL = {
       hitGain: 0.62,
       hitstopScale: 1, shake: true, // 鏡頭震動只給 Q，幅度由葡萄 onShake 限制在 0.06 以內
       anticipation: 0.09, recovery: 1.55,
+      particleCap: 30,
+    },
+  },
+  wooden_stick: {
+    attack: {
+      vfx: 'attack',
+      castSfx: ['stick_attack_01', 'stick_attack_02', 'stick_attack_03'],
+      hitSfx: ['stick_hit_01', 'stick_hit_02', 'stick_hit_03'],
+      hitstopScale: 1, shake: false,
+      anticipation: 0.05, recovery: 1.3,
+      particleCap: 10,
+    },
+    right: {
+      vfx: 'skill',
+      castSfx: ['stick_skill_cast_01', 'stick_skill_cast_02'],
+      hitSfx: ['stick_skill_hit_01', 'stick_skill_hit_02'],
+      hitstopScale: 1, shake: false,
+      anticipation: 0.08, recovery: 1.5,
+      particleCap: 18,
+    },
+    ultimate: {
+      vfx: 'ult',
+      castSfx: ['stick_ult_01', 'stick_ult_02'],
+      hitSfx: ['stick_skill_hit_01', 'stick_skill_hit_02'],
+      hitGain: 0.62,
+      hitstopScale: 1, shake: true,
+      anticipation: 0.09, recovery: 1.55,
+      particleCap: 30,
+    },
+  },
+  demon_cannon: {
+    // 手砲用後座力表現前搖／後搖：recoil 為後座幅度，recovery 為回正速度倍率（越大回正越慢）
+    attack: {
+      vfx: 'attack',
+      castSfx: ['cannon_attack_01', 'cannon_attack_02', 'cannon_attack_03'],
+      hitSfx: ['cannon_hit_01', 'cannon_hit_02', 'cannon_hit_03'],
+      hitstopScale: 1, shake: false,
+      anticipation: 0, recovery: 1.2, recoil: 0.16,
+      particleCap: 10,
+    },
+    right: {
+      vfx: 'skill',
+      castSfx: ['cannon_skill_cast_01', 'cannon_skill_cast_02'],
+      hitSfx: ['cannon_skill_hit_01', 'cannon_skill_hit_02'],
+      hitstopScale: 1, shake: false,
+      anticipation: 0, recovery: 1.35, recoil: 0.2,
+      particleCap: 18,
+    },
+    ultimate: {
+      vfx: 'ult',
+      castSfx: ['cannon_ult_01', 'cannon_ult_02'],
+      hitSfx: ['cannon_skill_hit_01', 'cannon_skill_hit_02'],
+      hitGain: 0.62,
+      hitstopScale: 1, shake: true,
+      anticipation: 0, recovery: 1.5, recoil: 0.28,
       particleCap: 30,
     },
   },
@@ -59,10 +114,10 @@ export function createWeaponFeel(opts) {
   }
 
   async function loadDefs() {
-    const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult'];
+    const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult', 'stick_attack', 'stick_hit', 'stick_skill', 'stick_ult', 'cannon_attack', 'cannon_hit', 'cannon_skill', 'cannon_ult'];
     const defs = {};
     await Promise.all(names.map(async (n) => {
-      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230g');
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230h');
       if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
       defs[n] = await res.json();
     }));
@@ -155,8 +210,11 @@ export function createWeaponFeel(opts) {
       if (ready && vfx) {
         vfx.setLevel(level());
         const src = move === 'attack' ? 'attack' : move === 'ultimate' ? 'ult' : 'skill';
-        vfx.hit({ weaponKey: m.wk || 'dragon_sword', id: m.by, hits: [{ x: m.x, y: m.y, z: m.z }] }, { source: src, castId: m.castId, local: String(m.by) === String(getLocalId()) });
-        stats.hitVfx++;
+        // 手砲的爆炸由 weapon_impact（砲彈抵達）播放，逐隻怪的 hit 只負責聲音與手感
+        if ((m.wk || m.weaponKey) !== 'demon_cannon') {
+          vfx.hit({ weaponKey: m.wk || m.weaponKey || 'dragon_sword', id: m.by, hits: [{ x: m.x, y: m.y, z: m.z }] }, { source: src, castId: m.castId, local: String(m.by) === String(getLocalId()) });
+          stats.hitVfx++;
+        }
       }
     }
     const last = hitSoundAt.get(castKey);
@@ -175,6 +233,40 @@ export function createWeaponFeel(opts) {
     return true;
   }
 
+
+  // 手砲砲彈抵達：weapon_impact 帶 source（attack／right）與 castId，普攻與右鍵砲彈的爆炸因此分開。
+  // 同一次施放的同一發只爆一次；右鍵三連砲共用 castId，用抵達順序當 shotIndex。
+  const impactSeen = new Map();
+  const shotIndex = new Map();
+  function onImpact(m) {
+    if (!m || m.kind !== 'cannon') return false;
+    const wk = 'demon_cannon';
+    const move = m.source === 'right' ? 'right' : m.source === 'ultimate' ? 'ultimate' : 'attack';
+    if (move === 'ultimate') return false; // Q 的爆炸由大招特效自己排程
+    const cfg = row(wk, move);
+    if (!cfg) return false;
+    const now = performance.now();
+    const castKey = m.castId != null ? String(m.castId) : 'x' + (m.ownerId || '');
+    const key = castKey + '|' + move + '|' + Math.round((m.x || 0) * 10) + '|' + Math.round((m.z || 0) * 10);
+    if (impactSeen.has(key) && now - impactSeen.get(key) < 120) return true;
+    remember(impactSeen, key, now);
+    let idx = 0;
+    if (move === 'right') {
+      idx = shotIndex.get(castKey) || 0;
+      shotIndex.set(castKey, idx + 1);
+      if (shotIndex.size > 200) shotIndex.clear();
+    }
+    if (ready && vfx) {
+      vfx.setLevel(level());
+      vfx.hit({ weaponKey: wk, ownerId: m.ownerId, x: m.x, z: m.z, radius: m.radius, hits: Array.isArray(m.hits) ? m.hits : [] }, {
+        source: move === 'right' ? 'skill' : 'attack', shotIndex: idx, local: String(m.ownerId) === String(getLocalId()),
+      });
+      stats.hitVfx++;
+    }
+    samplePeaks();
+    return true;
+  }
+
   function update(dt, camera) {
     if (!ready || !vfx) return;
     const lv = level();
@@ -183,13 +275,18 @@ export function createWeaponFeel(opts) {
     samplePeaks();
   }
 
+  function recoilOf(weaponKey, move) {
+    const cfg = row(weaponKey, move);
+    return cfg && cfg.recoil ? cfg.recoil : 0;
+  }
+
   function swingTiming(weaponKey, move) {
     const cfg = row(weaponKey, move);
     return cfg ? { anticipation: cfg.anticipation, recovery: cfg.recovery } : null;
   }
 
   return {
-    loading, handles, onCast, onHit, update, swingTiming,
+    loading, handles, onCast, onHit, onImpact, update, swingTiming, recoilOf,
     stats: () => ({ ...stats, vfx: vfx ? vfx.getStats() : null, level: level() }),
     vfxStats: () => (vfx ? vfx.getStats() : null),
     clear: () => { if (vfx) vfx.clear(); },

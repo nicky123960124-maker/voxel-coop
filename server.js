@@ -53,6 +53,7 @@ import {
   plantCoreEffectivePower, plantCoreAceMechanicMult,
   applyWeaponDrawToBag, identifyMagicCore,
   upgradeWeaponCore, enhanceWeaponVfx, awakenWeaponCore, transmogWeaponCore, getWeaponEffectiveStats,
+  WEAPON_ATTACK_CONFIG, weaponProjectileSpeed,
 } from './shared/plant-cores.js';
 import {
   MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MEDALS, ACHIEVEMENTS,
@@ -166,7 +167,8 @@ let acidZones = []; // 🧪 天空砲 C 腐蝕酸池
 let dropPods = [];  // 📦 天空砲 D 迷你空投機槍艙
 let weaponSummons = [];    // 🐛 蟲群法杖友軍小蟲
 let weaponBoomerangs = []; // 🪃 光刃迴力標
-let weaponFireZones = [];  // 🔥 魔焰炸彈地面火焰
+let weaponFireZones = [];
+let weaponShots = []; // 💣🚀 20261229r 飛行中的武器投射物（炸彈、砲彈、弩箭、弓箭），抵達才結算  // 🔥 魔焰炸彈地面火焰
 let nextWeaponEntId = 1;
 let towers = [];
 let auraBuffs = new Map();
@@ -346,7 +348,7 @@ function initWorld() {
   game.activeSpawners = []; game.totalMobs = 0; game.coreHp = MAX_CORE_HP; game.coreMaxHp = MAX_CORE_HP;
   game.floorQuota = FLOOR_START_QUOTA; game.floorQuotaMax = FLOOR_MAX_QUOTA;
   game.waveDrafts = new Map(); game.frostDomainSlow = 0; game.extraTeamTowerCap = 0; game.waveHadBoss = false; game.comboStats = {};
-  mobs = []; electricFields = []; skyShells = []; burnZones = []; acidZones = []; dropPods = []; weaponSummons = []; weaponBoomerangs = []; weaponFireZones = []; clearPendingProjectiles(); towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
+  mobs = []; electricFields = []; skyShells = []; burnZones = []; acidZones = []; dropPods = []; weaponSummons = []; weaponBoomerangs = []; weaponFireZones = []; weaponShots.length = 0; clearPendingProjectiles(); towers = []; towerById.clear(); soldiers = []; lootDrops = []; auraBuffs = new Map(); auraVersion++;
   towerDamageLog.clear(); offlineOwners.clear();
   resetWaveQuotas();
   game.endlessWave = 0; game.nextWaveIn = 0; game.endlessBossKillCount = 0;
@@ -3904,6 +3906,54 @@ function tickWeaponEntities(dt) {
   }
 }
 
+// 🎯 20261229r 準心瞄準：客戶端送來準心射線的落點 aim{x,z}，伺服器換算成「從玩家指向落點」的水平方向與距離，並限制在射程內
+function resolveWeaponAim(p, msg, maxRange) {
+  const a = msg && msg.aim;
+  if (!a || !Number.isFinite(Number(a.x)) || !Number.isFinite(Number(a.z))) return null;
+  const dx = Number(a.x) - p.x, dz = Number(a.z) - p.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.35) return null; // 落點幾乎在腳下：沿用角色面向
+  const dist = Math.max(1.2, Math.min(maxRange, d));
+  return { dx: dx / d, dz: dz / d, dist, x: p.x + (dx / d) * dist, z: p.z + (dz / d) * dist };
+}
+ // 💣🚀 飛行中的武器投射物（炸彈），抵達才結算
+function detonateWeaponBomb(b) {
+  const tx = b.tx, tz = b.tz;
+  const hits = [];
+  withWeaponHit({ sx: tx, sz: tz, charged: false }, () => {
+    for (const m of [...mobs]) {
+      if (m._dead) continue;
+      if (Math.hypot(m.x - tx, m.z - tz) <= b.aoeR + mobRadius(m) * 0.5) {
+        const crit = b.critChance > 0 && Math.random() < b.critChance;
+        const dmg = Math.max(1, Math.round(b.dmgBase * (crit ? PLAYER_CRIT_MULT : 1)));
+        damageMob(b.ownerId, m, dmg, crit, 0, 'weapon_bomb', true);
+        hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+      }
+    }
+  });
+  if (weaponFireZones.length < 18) {
+    weaponFireZones.push({ id: nextWeaponEntId++, ownerId: b.ownerId, x: tx, z: tz, r: b.aoeR * 0.9, left: b.fireDur, tickCd: 0.35, tickDmg: b.tickDmg, rarity: b.rarity });
+  }
+  if (b.awakened && weaponFireZones.length < 18) {
+    for (const sgn of [-1, 1]) {
+      const ex = tx + (-b.dz) * sgn * 2.2, ez = tz + b.dx * sgn * 2.2;
+      weaponFireZones.push({ id: nextWeaponEntId++, ownerId: b.ownerId, x: ex, z: ez, r: b.aoeR * 0.62, left: b.fireDur * 0.75, tickCd: 0.4, tickDmg: Math.round(b.tickDmg * 0.7), rarity: b.rarity });
+    }
+  }
+  broadcast({ type: 'weapon_impact', kind: 'bomb', ownerId: b.ownerId, x: r2(tx), z: r2(tz), radius: +b.aoeR.toFixed(2), hits });
+  if (hits.length) { const owner = players.get(b.ownerId); if (owner) triggerWarGod(owner); }
+}
+function tickWeaponShots(dt) {
+  for (let i = weaponShots.length - 1; i >= 0; i--) {
+    const b = weaponShots[i];
+    b.left -= dt;
+    if (b.left > 0) continue;
+    weaponShots.splice(i, 1);
+    if (game.phase !== 'combat') continue;
+    try { if (typeof b.run === 'function') b.run(); else detonateWeaponBomb(b); } catch (e) { console.error('weapon shot', e); }
+  }
+}
+
 function useWeaponAttack(p, msg) {
   if (game.phase !== 'combat' || game.gameover) return;
   const w = equippedWeaponOf(p);
@@ -3917,7 +3967,7 @@ function useWeaponAttack(p, msg) {
 
   const dir = vec(msg && msg.dir);
   const flatLen = dir ? Math.hypot(dir.x || 0, dir.z || 0) : 0;
-  const flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
+  let flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
   const charge = Math.max(0, Math.min(1, Number(msg && msg.charge) || 0));
 
   const waveScale = 1 + Math.max(0, (game.endlessWave || 1) - 1) * 0.08;
@@ -3947,6 +3997,12 @@ function useWeaponAttack(p, msg) {
   };
 
   const wk = w.weaponKey;
+  const aimPt = ['demon_cannon', 'demon_bomb', 'insect_crossbow', 'insect_staff', 'alien_boomerang', 'sky_bow'].includes(wk) ? resolveWeaponAim(p, msg, wk === 'sky_bow' ? st.range * 1.15 : st.range) : null;
+  if (aimPt) {
+    flat = { x: aimPt.dx, y: 0, z: aimPt.dz };
+    fx.dir = { x: r2(flat.x), z: r2(flat.z) };
+    fx.aimed = true;
+  }
   const _prevWpnCtx = _wpnHitCtx;
   _wpnHitCtx = { sx: p.x, sz: p.z, charged: charge >= 0.45 };
   try {
@@ -3970,8 +4026,10 @@ function useWeaponAttack(p, msg) {
     fx.awakenedProc = isAwk;
     hitOresAndAirdropsBySkill(p, range + 1.0, flat, halfAng);
   } else if (wk === 'demon_cannon') {
-    let hitX = p.x + flat.x * st.range, hitZ = p.z + flat.z * st.range;
-    let bestT = st.range;
+    // 20261229r：砲彈沿「玩家 → 準心落點」方向飛行；瞄準距離內遇到第一隻怪就在該處爆炸，否則飛到準心落點（或射程盡頭）爆炸
+    const maxT = aimPt ? aimPt.dist : st.range;
+    let hitX = p.x + flat.x * maxT, hitZ = p.z + flat.z * maxT;
+    let bestT = maxT;
     for (const m of mobs) {
       if (m._dead) continue;
       const dx = m.x - p.x, dz = m.z - p.z;
@@ -3982,43 +4040,52 @@ function useWeaponAttack(p, msg) {
     }
     const isAwk = st.awakened && (p._weaponSwingCount % 3 === 0);
     const aoeR = (def.aoeRadius || 2.8) * st.areaMult * (isAwk ? 1.25 : 1);
-    for (const m of [...mobs]) {
-      if (m._dead) continue;
-      if (Math.hypot(m.x - hitX, m.z - hitZ) <= aoeR + mobRadius(m) * 0.5) {
-        const { dmg, crit } = rollDmg(isAwk ? 1.45 : 1);
-        damageMob(p.id, m, dmg, crit, 0, 'weapon_cannon', true);
-        if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 2.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(6, Math.round(dmg * 0.25))); m.burnBy = p.id; }
-        fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
-      }
-    }
+    const flight = Math.max(0.06, bestT / weaponProjectileSpeed('demon_cannon', 30));
+    const ownerId = p.id;
+    const run = () => {
+      const hits = [];
+      withWeaponHit({ sx: hitX, sz: hitZ, charged: false }, () => {
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          if (Math.hypot(m.x - hitX, m.z - hitZ) <= aoeR + mobRadius(m) * 0.5) {
+            const { dmg, crit } = rollDmg(isAwk ? 1.45 : 1);
+            damageMob(ownerId, m, dmg, crit, 0, 'weapon_cannon', true);
+            if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 2.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(6, Math.round(dmg * 0.25))); m.burnBy = ownerId; }
+            hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+          }
+        }
+      });
+      broadcast({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(hitX), z: r2(hitZ), radius: +aoeR.toFixed(2), hits });
+      const owner = players.get(ownerId);
+      if (hits.length && owner) triggerWarGod(owner);
+    };
+    if (weaponShots.length < 48) weaponShots.push({ kind: 'cannon', left: flight, run }); else run();
     fx.tx = r2(hitX); fx.tz = r2(hitZ); fx.radius = +aoeR.toFixed(2); fx.awakenedProc = isAwk;
+    fx.flight = +flight.toFixed(3); fx.delayed = true;
     hitOresAndAirdropsBySkill(p, 5.0, flat, Math.PI * 0.4);
   } else if (wk === 'demon_bomb') {
-    const throwDist = Math.min(st.range, Math.max(4.5, Number(msg && msg.dist) || st.range * 0.72));
-    const tx = p.x + flat.x * throwDist, tz = p.z + flat.z * throwDist;
-    _wpnHitCtx = { sx: tx, sz: tz, charged: false };
-    const aoeR = (def.aoeRadius || 3.1) * st.areaMult;
-    for (const m of [...mobs]) {
-      if (m._dead) continue;
-      if (Math.hypot(m.x - tx, m.z - tz) <= aoeR + mobRadius(m) * 0.5) {
-        const { dmg, crit } = rollDmg(1);
-        damageMob(p.id, m, dmg, crit, 0, 'weapon_bomb', true);
-        fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
-      }
+    // 20261229r：落點＝準心射線落點（限制在射程內）；沒帶瞄準資料時沿用舊行為（面向 × 72% 射程）
+    let throwDist, tx, tz;
+    if (aimPt) {
+      throwDist = aimPt.dist; tx = aimPt.x; tz = aimPt.z;
+    } else {
+      throwDist = Math.min(st.range, Math.max(4.5, Number(msg && msg.dist) || st.range * 0.72));
+      tx = p.x + flat.x * throwDist; tz = p.z + flat.z * throwDist;
     }
+    const aoeR = (def.aoeRadius || 3.1) * st.areaMult;
     const fireDur = (def.fireDur || 3.2) + st.vfxTier * 0.5 + (st.isMythic ? 0.8 : 0);
     const tickDmg = Math.max(5, Math.round(st.baseDmg * waveScale * 0.28));
-    if (weaponFireZones.length < 18) {
-      weaponFireZones.push({ id: nextWeaponEntId++, ownerId: p.id, x: tx, z: tz, r: aoeR * 0.9, left: fireDur, tickCd: 0.35, tickDmg, rarity: w.rarity });
-    }
-    if (st.awakened && weaponFireZones.length < 18) {
-      for (const sgn of [-1, 1]) {
-        const ex = tx + (-flat.z) * sgn * 2.2, ez = tz + flat.x * sgn * 2.2;
-        weaponFireZones.push({ id: nextWeaponEntId++, ownerId: p.id, x: ex, z: ez, r: aoeR * 0.62, left: fireDur * 0.75, tickCd: 0.4, tickDmg: Math.round(tickDmg * 0.7), rarity: w.rarity });
-      }
-      fx.awakenedProc = true;
+    const flight = (() => { const pc = WEAPON_ATTACK_CONFIG.demon_bomb.projectile; return Math.max(pc.flightMin, Math.min(pc.flightMax, pc.flightBase + throwDist * pc.flightPerUnit)); })();
+    const dmgBase = st.baseDmg * waveScale * (p.dmgMult || 1) * weaponBuffMult(p);
+    if (weaponShots.length < 24) {
+      weaponShots.push({ kind: 'bomb', ownerId: p.id, sx: p.x, sz: p.z, tx, tz, dx: flat.x, dz: flat.z, left: flight, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: st.awakened, rarity: w.rarity });
+    } else {
+      detonateWeaponBomb({ ownerId: p.id, tx, tz, dx: flat.x, dz: flat.z, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: st.awakened, rarity: w.rarity });
     }
     fx.tx = r2(tx); fx.tz = r2(tz); fx.radius = +aoeR.toFixed(2); fx.fireDur = +fireDur.toFixed(1);
+    fx.flight = +flight.toFixed(3); fx.arc = +(() => { const pc = WEAPON_ATTACK_CONFIG.demon_bomb.projectile; return pc.arcBase + throwDist * pc.arcPerUnit; })().toFixed(2);
+    fx.awakenedProc = st.awakened;
+    fx.delayed = true;
     hitOresAndAirdropsBySkill(p, 5.0, flat, Math.PI * 0.4);
   } else if (wk === 'insect_staff') {
     const maxCap = (def.summonMax || 3) + (st.isMythic ? 1 : 0) + (st.awakened ? 1 : 0);
@@ -4055,14 +4122,21 @@ function useWeaponAttack(p, msg) {
     }
     fx.summons = spawned;
     fx.awakenedProc = st.awakened;
+    fx.tx = r2(p.x + flat.x * (aimPt ? Math.min(st.range, Math.max(3, aimPt.dist)) : 4.5));
+    fx.tz = r2(p.z + flat.z * (aimPt ? Math.min(st.range, Math.max(3, aimPt.dist)) : 4.5));
+    fx.flight = 0.22;
   } else if (wk === 'insect_crossbow') {
+    // 20261229r：弩箭沿準心方向飛行，飛到命中點才結算毒爆
     const isVolley = st.awakened && (p._weaponSwingCount % 4 === 0);
     const angles = isVolley ? [-0.16, 0, 0.16] : [0];
     const aoeR = (def.aoeRadius || 1.85) * st.areaMult;
+    const maxT = aimPt ? Math.min(st.range, Math.max(aimPt.dist, 0)) : st.range;
     fx.bolts = [];
+    const ownerId = p.id;
+    let maxFlight = 0;
     for (const ang of angles) {
-      const c = Math.cos(ang), s = Math.sin(ang);
-      const dx0 = flat.x * c - flat.z * s, dz0 = flat.x * s + flat.z * c;
+      const c = Math.cos(ang), s2 = Math.sin(ang);
+      const dx0 = flat.x * c - flat.z * s2, dz0 = flat.x * s2 + flat.z * c;
       let hitX = p.x + dx0 * st.range, hitZ = p.z + dz0 * st.range, bestT = st.range, hitMob = null;
       for (const m of mobs) {
         if (m._dead) continue;
@@ -4072,23 +4146,38 @@ function useWeaponAttack(p, msg) {
         const perp = Math.abs(dx * (-dz0) + dz * dx0);
         if (perp <= 0.95 + mobRadius(m) * 0.45) { bestT = proj; hitX = m.x; hitZ = m.z; hitMob = m; }
       }
-      fx.bolts.push({ tx: r2(hitX), tz: r2(hitZ), hit: !!hitMob });
+      // 瞄準地面且比射程近、途中沒怪：弩箭落在準心指向的距離
+      if (!hitMob && aimPt && aimPt.dist < bestT) { bestT = aimPt.dist; hitX = p.x + dx0 * bestT; hitZ = p.z + dz0 * bestT; }
+      const flight = Math.max(0.05, bestT / weaponProjectileSpeed('insect_crossbow', 42));
+      maxFlight = Math.max(maxFlight, flight);
+      fx.bolts.push({ tx: r2(hitX), tz: r2(hitZ), hit: !!hitMob, flight: +flight.toFixed(3), dx: r2(dx0), dz: r2(dz0) });
       if (hitMob) {
-        for (const m of [...mobs]) {
-          if (m._dead) continue;
-          if (Math.hypot(m.x - hitX, m.z - hitZ) <= aoeR + mobRadius(m) * 0.45) {
-            const { dmg, crit } = rollDmg(m === hitMob ? 1 : 0.65);
-            damageMob(p.id, m, dmg, crit, 0, 'weapon_crossbow', true);
-            m.poisonLeft = Math.max(m.poisonLeft || 0, 3.0);
-            m.poisonDps = Math.max(m.poisonDps || 0, Math.max(5, Math.round(dmg * 0.28)));
-            m.poisonBy = p.id;
-            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
-          }
-        }
+        const target = hitMob;
+        const run = () => {
+          const hits = [];
+          withWeaponHit({ sx: hitX, sz: hitZ, charged: false }, () => {
+            for (const m of [...mobs]) {
+              if (m._dead) continue;
+              if (Math.hypot(m.x - hitX, m.z - hitZ) <= aoeR + mobRadius(m) * 0.45) {
+                const { dmg, crit } = rollDmg(m === target ? 1 : 0.65);
+                damageMob(ownerId, m, dmg, crit, 0, 'weapon_crossbow', true);
+                m.poisonLeft = Math.max(m.poisonLeft || 0, 3.0);
+                m.poisonDps = Math.max(m.poisonDps || 0, Math.max(5, Math.round(dmg * 0.28)));
+                m.poisonBy = ownerId;
+                hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+              }
+            }
+          });
+          broadcast({ type: 'weapon_impact', kind: 'bolt', ownerId, x: r2(hitX), z: r2(hitZ), radius: +aoeR.toFixed(2), hits });
+          const owner = players.get(ownerId);
+          if (hits.length && owner) triggerWarGod(owner);
+        };
+        if (weaponShots.length < 48) weaponShots.push({ kind: 'bolt', left: flight, run }); else run();
       }
     }
     fx.radius = +aoeR.toFixed(2);
     fx.awakenedProc = isVolley;
+    fx.flight = +maxFlight.toFixed(3); fx.delayed = true;
     hitOresAndAirdropsBySkill(p, 5.0, flat, Math.PI * 0.35);
   } else if (wk === 'dragon_sword') {
     const charged = charge >= 0.45;
@@ -4195,7 +4284,7 @@ function useWeaponAttack(p, msg) {
       dz: flat.z,
       traveled: 0,
       maxDist: st.range,
-      speed: 23,
+      speed: weaponProjectileSpeed('alien_boomerang', 23),
       hitR: 1.35 * st.areaMult,
       dmg,
       returning: false,
@@ -4212,6 +4301,7 @@ function useWeaponAttack(p, msg) {
     fx.awakenedProc = st.awakened;
     hitOresAndAirdropsBySkill(p, 5.0, flat, Math.PI * 0.35);
   } else if (wk === 'sky_bow') {
+    // 20261229r：箭沿準心方向飛行，飛到每隻怪的位置時才結算該隻的傷害
     const charged = charge >= 0.45;
     const range = st.range * (charged ? 1.15 : 0.85);
     const maxPierce = charged ? 99 : 2;
@@ -4228,31 +4318,53 @@ function useWeaponAttack(p, msg) {
     }
     candidates.sort((a, b) => a.proj - b.proj);
     let endX = p.x + flat.x * range, endZ = p.z + flat.z * range;
-    for (let i = 0; i < Math.min(maxPierce, candidates.length); i++) {
+    const ownerId = p.id;
+    const hitIds = [];
+    const schedule = (left, run) => { if (weaponShots.length < 64) weaponShots.push({ kind: 'arrow', left, run }); else run(); };
+    const n = Math.min(maxPierce, candidates.length);
+    for (let i = 0; i < n; i++) {
       const m = candidates[i].m;
       if (m._dead) continue;
       const decay = (st.isMythic || charged) ? 1 : Math.max(0.75, 1 - i * 0.12);
-      const { dmg, crit } = rollDmg(mult * decay);
-      damageMob(p.id, m, dmg, crit || charged, 0, 'weapon_bow', true);
-      fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit: crit || charged });
+      const flight = Math.max(0.04, candidates[i].proj / weaponProjectileSpeed('sky_bow', 52));
+      hitIds.push(m.id);
+      schedule(flight, () => {
+        if (m._dead) return;
+        const hits = [];
+        withWeaponHit({ sx: p.x, sz: p.z, charged }, () => {
+          const { dmg, crit } = rollDmg(mult * decay);
+          damageMob(ownerId, m, dmg, crit || charged, 0, 'weapon_bow', true);
+          hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit: crit || charged });
+        });
+        const owner = players.get(ownerId);
+        if (owner) triggerWarGod(owner);
+      });
       if (!charged && i === maxPierce - 1) { endX = m.x; endZ = m.z; }
     }
     if (st.awakened && charged) {
+      const gust = [];
       for (const m of [...mobs]) {
-        if (m._dead || fx.hits.some((h) => h.id === m.id)) continue;
+        if (m._dead || hitIds.includes(m.id)) continue;
         const dx = m.x - p.x, dz = m.z - p.z;
         const proj = dx * flat.x + dz * flat.z;
         if (proj < 0 || proj > range) continue;
         const perp = Math.abs(dx * (-flat.z) + dz * flat.x);
-        if (perp <= width + 1.4) {
-          const { dmg, crit } = rollDmg(0.65);
-          damageMob(p.id, m, dmg, crit, 0, 'weapon_bow_gust', true);
-          fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
-        }
+        if (perp <= width + 1.4) gust.push({ m, proj });
+      }
+      for (const g of gust) {
+        schedule(Math.max(0.04, g.proj / weaponProjectileSpeed('sky_bow', 52)), () => {
+          if (g.m._dead) return;
+          withWeaponHit({ sx: p.x, sz: p.z, charged }, () => {
+            const { dmg, crit } = rollDmg(0.65);
+            damageMob(ownerId, g.m, dmg, crit, 0, 'weapon_bow_gust', true);
+          });
+        });
       }
       fx.awakenedProc = true;
     }
-    fx.tx = r2(endX); fx.tz = r2(endZ); fx.charged = charged; fx.pierceCount = fx.hits.length;
+    const endDist = Math.hypot(endX - p.x, endZ - p.z);
+    fx.tx = r2(endX); fx.tz = r2(endZ); fx.charged = charged; fx.pierceCount = hitIds.length;
+    fx.flight = +(Math.max(0.04, endDist / weaponProjectileSpeed('sky_bow', 52))).toFixed(3); fx.delayed = true;
     hitOresAndAirdropsBySkill(p, 5.5, flat, Math.PI * 0.3);
   } else if (wk === 'sky_spear') {
     const range = st.range * (1 + st.vfxTier * 0.06);
@@ -12030,7 +12142,7 @@ function runRoomTick() {
     if (game.activeSpawners.some((sp) => !sp.queue.length)) game.activeSpawners = game.activeSpawners.filter((sp) => sp.queue.length);
   }
 
-  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); healTileTick(sdt, Date.now()); tickBranchEntities(sdt); tickWeaponEntities(sdt); waveDraftTick(); }
+  if (!game.gameover) { soldierTick(sdt); summonerTick(sdt); minerTick(sdt); healTileTick(sdt, Date.now()); tickBranchEntities(sdt); tickWeaponEntities(sdt); tickWeaponShots(sdt); waveDraftTick(); }
   const alivePlayers = [...players.values()].filter((p) => p.hp > 0);
   const charmedBlockCount = new Map(); // 本 tick 每個魅惑路障已擋住的敵人數
   tickNewMobs(sdt);

@@ -7,6 +7,7 @@ import {
   TOWER_NO_ANTI_AIR, BOSS_AFFIXES,
   RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_MOBS, RACIAL_MOB_KEYS,
 } from '/shared/world.js';
+import { WEAPON_DEFS as CODEX_WEAPON_DEFS, WEAPON_CODEX, WEAPON_CODEX_CORE_NAMES, WEAPON_CODEX_RIGHT_SKILL_NOTE } from '/shared/plant-cores.js';
 import { buildRacialMobModel } from '/racial-mobs-3d.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,7 +36,8 @@ root.className = 'hidden';
 root.innerHTML = '<div class="cxCard" role="dialog" aria-label="圖鑑">'
   + '<div class="cxHead"><div class="cxTitle">📖 地球植物保衛戰圖鑑</div>'
   + '<div class="cxTabs"><button type="button" class="cxTab active" data-cxtab="towers">🏰 防禦塔 (' + LOADOUT_TOWERS.length + ')</button>'
-  + '<button type="button" class="cxTab" data-cxtab="mobs">👾 五大種族怪物 (' + RACIAL_MOB_KEYS.length + ')</button></div>'
+  + '<button type="button" class="cxTab" data-cxtab="mobs">👾 五大種族怪物 (' + RACIAL_MOB_KEYS.length + ')</button>'
+  + '<button type="button" class="cxTab" data-cxtab="weapons">🗡️ 武器 (11)</button></div>'
   + '<div class="cxHeadHint">按 <kbd>K</kbd> 或 <kbd>Esc</kbd> 關閉</div>'
   + '<button type="button" class="cxClose" id="codexCloseBtn" title="關閉圖鑑">✕ 關閉</button></div>'
   + '<div class="cxBody"><div class="cxList" id="codexList"></div><div class="cxDetail" id="codexDetail"></div></div></div>';
@@ -52,6 +54,50 @@ document.body.appendChild(btn);
 let tab = 'towers';
 let selTower = LOADOUT_TOWERS[0];
 let selMob = 'demon_imp';
+let selWeapon = 'wooden_stick';
+const WEAPON_ORDER = Object.keys(WEAPON_CODEX).sort((a, b) => WEAPON_CODEX[a].order - WEAPON_CODEX[b].order);
+function ownedWeaponKeys() {
+  // 以伺服器同步到本機的武器背包（meta.plantCores）判斷是否拿過；小木棒人人都有
+  const set = new Set(['wooden_stick']);
+  try {
+    const list = typeof window.__voxelOwnedWeapons === 'function' ? window.__voxelOwnedWeapons() : [];
+    for (const k of list || []) if (CODEX_WEAPON_DEFS[k]) set.add(k);
+  } catch (_) {}
+  return set;
+}
+function weaponIconHtml(k, owned, size) {
+  return '<img class="cxWIco' + (owned ? '' : ' locked') + '" src="/ui/weapons/' + k + '.png" width="' + size + '" height="' + size + '" alt="" draggable="false">';
+}
+function weaponListHtml() {
+  const owned = ownedWeaponKeys();
+  let out = '<div class="cxGroup">🗡️ 玩家武器（已擁有 ' + WEAPON_ORDER.filter((k) => owned.has(k)).length + ' / ' + WEAPON_ORDER.length + '）</div>';
+  for (const k of WEAPON_ORDER) {
+    const d = CODEX_WEAPON_DEFS[k], c = WEAPON_CODEX[k];
+    const has = owned.has(k);
+    out += '<button type="button" class="cxItem' + (k === selWeapon ? ' sel' : '') + (has ? '' : ' cxWLocked') + '" data-cxweapon="' + k + '">'
+      + '<span class="cxItemIco">' + weaponIconHtml(k, has, 36) + '</span>'
+      + '<span class="cxItemTxt"><b>' + (has ? esc(d.name) : '？？？') + '</b><small>' + esc(c.raceLabel) + ' · ' + esc(c.attack) + (has ? '' : ' · 🔒') + '</small></span></button>';
+  }
+  return out;
+}
+function weaponDetailHtml(k) {
+  const d = CODEX_WEAPON_DEFS[k] || CODEX_WEAPON_DEFS.wooden_stick;
+  const c = WEAPON_CODEX[k] || WEAPON_CODEX.wooden_stick;
+  const has = ownedWeaponKeys().has(k);
+  const core = WEAPON_CODEX_CORE_NAMES[d.race] || '';
+  const obtain = d.starter ? '新手起始武器，每位玩家都擁有。' : ('魔核開獎可獲得' + (core ? '（' + core + '）' : ''));
+  return '<div class="cxDHead cxWHead">'
+    + '<div class="cxWBig' + (has ? '' : ' locked') + '" style="--wc:' + (d.color || '#94a3b8') + '">' + weaponIconHtml(k, has, 112) + '</div>'
+    + '<div class="cxDTitle"><div class="cxDName">' + (has ? esc(d.name) : '？？？') + (has ? '' : ' <span class="cxWLockTag">🔒 尚未獲得</span>') + '</div>'
+    + '<div class="cxDSub"><span class="cxBadge">' + (d.starter ? '🌱 ' : '') + esc(c.raceLabel) + '</span><span class="cxBadge">' + esc(c.attack) + '</span>'
+    + '<span class="cxBadge ' + (has ? 'cxWOwned' : 'cxWMissing') + '">' + (has ? '✔ 已擁有' : '未擁有') + '</span></div></div></div>'
+    + '<section class="cxBlock"><h3 class="cxSec">🎯 定位</h3><p class="cxDesc">' + esc(c.role) + '</p></section>'
+    + '<section class="cxBlock"><h3 class="cxSec">🖱️ 右鍵專屬技能 <span class="cxWSkillNote">🔒 ' + esc(WEAPON_CODEX_RIGHT_SKILL_NOTE) + '</span></h3><p class="cxDesc">' + esc(c.rightSkill) + '</p>' + (c.chargeNote ? '<p class="cxMuted">⚡ 左鍵蓄力：' + esc(c.chargeNote) + '</p>' : '') + '</section>'
+    + '<section class="cxBlock"><h3 class="cxSec">📊 基本數值</h3><p class="cxMuted">攻擊間隔 <b>' + d.cd.toFixed(2) + ' 秒</b> ｜ 範圍／射程 <b>' + d.range + ' 格</b> ｜ 基礎傷害 <b>' + d.baseDmg + '</b>' + (d.chargeable ? ' ｜ ⚡ 可蓄力' : '') + '</p></section>'
+    + '<section class="cxBlock"><h3 class="cxSec">🎁 取得方式</h3><p class="cxDesc">' + esc(obtain) + '</p>'
+    + (has ? '' : '<p class="cxMuted">獲得後會顯示武器圖示與名稱。</p>') + '</section>';
+}
+
 let mobFilter = 'all';
 let isOpen = false;
 
@@ -269,8 +315,8 @@ function render() {
   root.querySelectorAll('.cxTab').forEach((t) => t.classList.toggle('active', t.dataset.cxtab === tab));
   const list = root.querySelector('#codexList');
   const detail = root.querySelector('#codexDetail');
-  list.innerHTML = tab === 'towers' ? towerListHtml() : mobListHtml();
-  detail.innerHTML = tab === 'towers' ? towerDetailHtml(selTower) : mobDetailHtml(selMob);
+  list.innerHTML = tab === 'towers' ? towerListHtml() : tab === 'weapons' ? weaponListHtml() : mobListHtml();
+  detail.innerHTML = tab === 'towers' ? towerDetailHtml(selTower) : tab === 'weapons' ? weaponDetailHtml(selWeapon) : mobDetailHtml(selMob);
   detail.scrollTop = 0;
   if (tab === 'mobs') mountMob3dPreview(selMob);
   else stopMob3dPreview();
@@ -310,6 +356,7 @@ root.addEventListener('click', (e) => {
   if (t.id === 'codexCloseBtn') { closeCodex(); return; }
   if (t.dataset.cxtab) { tab = t.dataset.cxtab; render(); return; }
   if (t.dataset.cxtower) { selTower = t.dataset.cxtower; render(); return; }
+  if (t.dataset.cxweapon) { selWeapon = t.dataset.cxweapon; render(); return; }
   if (t.dataset.cxmob) { selMob = t.dataset.cxmob; render(); return; }
   if (t.dataset.cxmf) {
     mobFilter = t.dataset.cxmf;

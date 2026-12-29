@@ -128,3 +128,18 @@
 .cxGroup { color: #e6b85c !important; }
 .cxItem { background: rgba(54,43,34,.6) !important; color: #f5efe2 !important; }
 .cxItem.sel { border-color: #e6b85c !important; background: linear-gradient(90deg, rgba(125,91,45,.55), rgba(74,52,24,.45)) !important; }
+
+/* 🗡️ 20261229r 圖鑑武器分頁 */
+.cxWIco { image-rendering: pixelated; image-rendering: crisp-edges; object-fit: contain; display: block; }
+.cxWIco.locked { filter: brightness(0) opacity(0.78); }
+.cxItem.cxWLocked .cxItemTxt b { color: #94a3b8; letter-spacing: .12em; }
+.cxWBig { width: 136px; height: 136px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 12px;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--wc) 28%, #0f172a), #070b16 78%); border: 2px solid color-mix(in srgb, var(--wc) 60%, #334155);
+  box-shadow: inset 0 0 0 2px rgba(15,23,42,.8), 0 6px 18px rgba(0,0,0,.45); }
+.cxWBig.locked { background: radial-gradient(circle at 50% 42%, #1e293b, #070b16 78%); border-color: #475569; }
+.cxWLockTag { font-size: 13px; color: #fca5a5; font-weight: 800; margin-left: 8px; vertical-align: middle; }
+.cxBadge.cxWOwned { background: rgba(22, 101, 52, .75); border-color: #4ade80; color: #dcfce7; }
+.cxBadge.cxWMissing { background: rgba(71, 85, 105, .7); border-color: #94a3b8; color: #e2e8f0; }
+.cxWHead { margin-bottom: 6px; }
+
+.cxWSkillNote { font-size: 12px; font-weight: 800; color: #fde68a; background: rgba(120,83,20,.55); border: 1px solid #e6b85c; border-radius: 999px; padding: 1px 9px; margin-left: 8px; vertical-align: middle; }

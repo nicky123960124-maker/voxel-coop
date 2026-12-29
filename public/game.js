@@ -1849,7 +1849,7 @@ function animatePlayer(p, moving, dt) {
     p.voxelWeaponMesh.userData.animate(performance.now() * 0.001);
   }
   p.parts.armR.rotation.x = -Math.PI / 2;
-  p.swing = Math.max(0, p.swing - dt * 3.5);
+  p.swing = Math.max(0, p.swing - dt * weaponSwingRate(p, 3.5));
   applyWeaponActionAnim(p, moving, s);
 }
 
@@ -3459,10 +3459,10 @@ function syncWeaponFireZones(list) {
         const a = (Math.PI * 2 * i) / 5;
         const rad = (f.r || 2.5) * 0.48;
         const fl = new THREE.Mesh(
-          new THREE.BoxGeometry(0.32, 0.35, 0.32),
+          new THREE.BoxGeometry(0.36, 0.95, 0.36),
           new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xe8622a : 0xffb347, transparent: true, opacity: 0.55 })
         );
-        fl.position.set(Math.cos(a) * rad, 0.18, Math.sin(a) * rad);
+        fl.position.set(Math.cos(a) * rad, 0.48, Math.sin(a) * rad);
         g.add(fl);
       }
       g.position.set(f.x, FLOOR_Y + 0.08, f.z);
@@ -5828,7 +5828,21 @@ function spawnUpgradePillar(x, y, z) {
     grp.rotation.y += 0.08;
   });
 }
+
+// 20261229r 攻擊動作速度跟著武器冷卻走：動作在冷卻的 85% 內播完，避免動畫沒播完就打出下一擊
+function weaponSwingRate(p, baseRate) {
+  try {
+    const info = p && p.equippedWeaponInfo;
+    const key = info && (info.weaponKey || info.appearanceKey);
+    const def = key && PLANT_WEAPON_DEFS[key];
+    if (!def) return baseRate;
+    const cd = getWeaponEffectiveStats(info).cd || def.cd;
+    return Math.max(baseRate, 1 / Math.max(0.08, cd * 0.85));
+  } catch (_) { return baseRate; }
+}
+
 function updateWeaponFx(dt) {
+  updateWeaponProjectiles(dt);
   for (let i = fxRings.length - 1; i >= 0; i--) {
     const r = fxRings[i]; r.t += dt;
     const k = Math.min(1, r.t / r.dur);
@@ -5861,6 +5875,139 @@ function myEquippedWeapon() {
   return { id: 'wp_starter_wooden_stick', weaponKey: STARTER_WEAPON_KEY, appearanceKey: STARTER_WEAPON_KEY, name: '小木棒', rarity: 'common', level: 1, vfxTier: 0, awakened: false, transmogKey: '' };
 }
 
+
+// ---------- 🎯 20261229r 準心瞄準與武器投射物 ----------
+const _cxRay = new THREE.Raycaster();
+const _cxNdc = new THREE.Vector2(0, 0);
+// 從鏡頭穿過畫面中央準心射出射線：先看有沒有打到怪物，再看打到地面，否則取遠處一點；最後限制在 maxRange 內
+function crosshairAimPoint(maxRange = 18) {
+  camera.updateMatrixWorld();
+  _cxRay.setFromCamera(_cxNdc, camera);
+  const o = _cxRay.ray.origin, d = _cxRay.ray.direction;
+  let bestT = Infinity, hit = null;
+  for (const mv of mobViews.values()) {
+    const g = mv && mv.group;
+    if (!g || !g.visible) continue;
+    const cx = g.position.x, cy = g.position.y + 0.9, cz = g.position.z;
+    const ox = o.x - cx, oy = o.y - cy, oz = o.z - cz, R = 1.2;
+    const b = ox * d.x + oy * d.y + oz * d.z;
+    const c = ox * ox + oy * oy + oz * oz - R * R;
+    const disc = b * b - c;
+    if (disc < 0) continue;
+    const t = -b - Math.sqrt(disc);
+    if (t > 0.3 && t < bestT) { bestT = t; hit = { x: cx, y: g.position.y, z: cz, kind: 'mob' }; }
+  }
+  if (d.y < -0.0001) {
+    const tMax = Math.min(bestT, 140);
+    let prevT = 0.3;
+    for (let t = 0.3; t < tMax; t += 0.3) {
+      const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+      if (y <= heightAt(x, z)) {
+        let lo = prevT, hi = t;
+        for (let k = 0; k < 8; k++) { const mid = (lo + hi) / 2; const my = o.y + d.y * mid; if (my <= heightAt(o.x + d.x * mid, o.z + d.z * mid)) hi = mid; else lo = mid; }
+        const hx = o.x + d.x * hi, hz = o.z + d.z * hi;
+        if (hi < bestT) { bestT = hi; hit = { x: hx, y: heightAt(hx, hz), z: hz, kind: 'ground' }; }
+        break;
+      }
+      prevT = t;
+    }
+  }
+  if (!hit) {
+    const t = 60;
+    const x = o.x + d.x * t, z = o.z + d.z * t;
+    hit = { x, y: heightAt(x, z), z, kind: 'far' };
+  }
+  const px = me.pos.x, pz = me.pos.z;
+  const dx = hit.x - px, dz = hit.z - pz, dist = Math.hypot(dx, dz);
+  if (dist > maxRange) { hit = { x: px + dx / dist * maxRange, y: hit.y, z: pz + dz / dist * maxRange, kind: hit.kind, clamped: true }; }
+  return hit;
+}
+
+const weaponProjectiles = [];
+function wpMesh(kind, charged) {
+  let mesh;
+  if (kind === 'bomb') {
+    mesh = new THREE.Group();
+    mesh.add(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), new THREE.MeshLambertMaterial({ color: 0x3a2230, emissive: 0x7a2a10, emissiveIntensity: 0.6 })));
+    const halo = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.84), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.28, depthWrite: false }));
+    mesh.add(halo);
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+    fuse.position.y = 0.32; mesh.add(fuse);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.5), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    mesh.add(band);
+  } else if (kind === 'cannon') {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), new THREE.MeshBasicMaterial({ color: 0xff9a24 }));
+  } else if (kind === 'bolt') {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.1), new THREE.MeshBasicMaterial({ color: 0xb8ff3a }));
+  } else if (kind === 'arrow') {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(charged ? 0.24 : 0.16, charged ? 0.24 : 0.16, charged ? 1.9 : 1.4), new THREE.MeshBasicMaterial({ color: charged ? 0xa8dcff : 0xe8f6ff }));
+  } else {
+    mesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0xa8e84a }));
+  }
+  return mesh;
+}
+function spawnWeaponProjectile(kind, sx, sy, sz, tx, ty, tz, dur, opts = {}) {
+  if (weaponProjectiles.length > 60) return;
+  const mesh = wpMesh(kind, !!opts.charged);
+  mesh.position.set(sx, sy, sz);
+  if (kind !== 'bomb') mesh.lookAt(tx, ty, tz);
+  scene.add(mesh);
+  weaponProjectiles.push({ mesh, kind, sx, sy, sz, tx, ty, tz, dur: Math.max(0.05, dur), t: 0, arc: opts.arc || 0, spin: kind === 'bomb' || kind === 'summon', radius: opts.radius || 2.5 });
+}
+function disposeWpMesh(mesh) {
+  scene.remove(mesh);
+  mesh.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+}
+function updateWeaponProjectiles(dt) {
+  for (let i = weaponProjectiles.length - 1; i >= 0; i--) {
+    const p = weaponProjectiles[i];
+    p.t += dt;
+    const k = Math.min(1, p.t / p.dur);
+    p.mesh.position.set(p.sx + (p.tx - p.sx) * k, p.sy + (p.ty - p.sy) * k + (p.arc ? 4 * p.arc * k * (1 - k) : 0), p.sz + (p.tz - p.sz) * k);
+    if (p.spin) { p.mesh.rotation.x += dt * 9; p.mesh.rotation.z += dt * 6; }
+    if (k >= 1) {
+      if (p.kind === 'bomb') { burst(p.tx, p.ty + 0.5, p.tz, 0xe8622a, 12, 4.2); burst(p.tx, p.ty + 0.8, p.tz, 0xffb347, 7, 3.2); }
+      else if (p.kind === 'cannon') { burst(p.tx, p.ty, p.tz, 0xf2843a, 9, 3.6); }
+      else if (p.kind === 'bolt') { burst(p.tx, p.ty, p.tz, 0x84cc16, 4, 2.2); }
+      else if (p.kind === 'summon') { burst(p.tx, p.ty, p.tz, 0xa8e84a, 6, 2.4); }
+      disposeWpMesh(p.mesh);
+      weaponProjectiles.splice(i, 1);
+    }
+  }
+}
+function weaponFxProjectiles(m) {
+  const wk = m.weaponKey;
+  const dx = m.dir ? m.dir.x : 0, dz = m.dir ? m.dir.z : 1;
+  const y0 = (m.y ?? FLOOR_Y) + 1.15;
+  if (wk === 'demon_bomb' && m.tx !== undefined) {
+    spawnWeaponProjectile('bomb', m.x + dx * 0.5, y0 + 0.3, m.z + dz * 0.5, m.tx, FLOOR_Y + 0.25, m.tz, m.flight || 0.6, { arc: m.arc || 3 });
+    return true;
+  }
+  if (wk === 'demon_cannon' && m.tx !== undefined) {
+    spawnWeaponProjectile('cannon', m.x + dx * 0.9, y0, m.z + dz * 0.9, m.tx, y0, m.tz, m.flight || 0.3);
+    return true;
+  }
+  if (wk === 'insect_crossbow') {
+    for (const b of (m.bolts || [])) {
+      const bx = b.dx ?? dx, bz = b.dz ?? dz;
+      spawnWeaponProjectile('bolt', m.x + bx * 0.9, y0, m.z + bz * 0.9, b.tx, y0, b.tz, b.flight || 0.25);
+    }
+    return true;
+  }
+  if (wk === 'sky_bow' && m.tx !== undefined) {
+    spawnWeaponProjectile('arrow', m.x + dx * 0.8, y0, m.z + dz * 0.8, m.tx, y0, m.tz, m.flight || 0.3, { charged: !!m.charged });
+    return true;
+  }
+  if (wk === 'insect_staff' && m.tx !== undefined) {
+    spawnWeaponProjectile('summon', m.x + dx * 0.8, y0 + 0.2, m.z + dz * 0.8, m.tx, FLOOR_Y + 0.6, m.tz, m.flight || 0.22);
+    return true;
+  }
+  return false;
+}
+function handleWeaponImpact(m) {
+  if (!m || m.kind === 'bomb' || m.kind === 'cannon' || m.kind === 'bolt') return; // 爆點特效由投射物抵達時播放，避免重複
+}
+
 function useWeaponAttackClient(charge = 0) {
   const now = performance.now();
   if (hub.phase !== 'combat') { if (hubActive()) tryHubSwing(); return; }
@@ -5873,7 +6020,9 @@ function useWeaponAttackClient(charge = 0) {
   const dir = forwardFlat();
   me.yaw = camYaw + Math.PI;
   if (avatar) avatar.group.rotation.y = me.yaw;
-  send({ type: 'weapon_attack', origin, dir, charge: +Math.max(0, Math.min(1, charge)).toFixed(2) });
+  const aimRange = Math.max(4, (eff.range || 12) * (w.weaponKey === 'sky_bow' ? 1.15 : 1));
+  const aim = crosshairAimPoint(aimRange);
+  send({ type: 'weapon_attack', origin, dir, charge: +Math.max(0, Math.min(1, charge)).toFixed(2), aim: { x: +aim.x.toFixed(2), y: +aim.y.toFixed(2), z: +aim.z.toFixed(2) } });
   if (avatar) avatar.swing = 1;
 }
 
@@ -5907,6 +6056,7 @@ function handleWeaponFx(m) {
   else audio.playSfx('blade', { level: 2 });
 
   // 柔和方塊體素特效
+  if (weaponFxProjectiles(m)) return;
   if (wk === 'wooden_stick') {
     burst(m.x + dx * 1.8, y0, m.z + dz * 1.8, 0xdca25c, 5, 2.2);
   } else if (wk === 'demon_cannon') {
@@ -6540,6 +6690,10 @@ function handle(m) {
       if (m.soldiers) syncSoldiers(m.soldiers);
       if (m.jets !== undefined) syncJets(m.jets);
       if (m.dropPods !== undefined) syncDropPods(m.dropPods);
+      // 20261229r 修正：迴力標、召喚蟲、炸彈火焰區原本只在 welcome 同步，戰鬥中的 state 沒接，所以畫面上一直看不到
+      if (m.weaponSummons !== undefined) syncWeaponSummons(m.weaponSummons);
+      if (m.weaponBoomerangs !== undefined) syncWeaponBoomerangs(m.weaponBoomerangs);
+      if (m.weaponFireZones !== undefined) syncWeaponFireZones(m.weaponFireZones);
       applyGame(m);
       syncBossMusic(false);
       $('onlineText').textContent = m.players.length;
@@ -6799,6 +6953,7 @@ function handle(m) {
     case 'equip_rejected': case 'sell_rejected': showMsg(m.reason); break;
     case 'hub_swing_fx': handleHubSwingFx(m); break;
     case 'weapon_fx': handleWeaponFx(m); break;
+    case 'weapon_impact': handleWeaponImpact(m); break;
     case 'weapon_cd': {
       me.weaponCdEnd = performance.now() + (Number(m.left) || 0);
       if (m.cd) me.weaponCdTotal = m.cd * 1000;
@@ -8518,6 +8673,7 @@ function applyMeta(m) {
   if (m.magicCores !== undefined) meta.magicCores = m.magicCores || {};
   if (m.corePity !== undefined) meta.corePity = Math.max(0, Number(m.corePity) || 0);
   if (Array.isArray(m.plantCores)) meta.plantCores = m.plantCores;
+  window.__voxelOwnedWeapons = () => (Array.isArray(meta.plantCores) ? meta.plantCores : []).map((c) => c && c.weaponKey).filter(Boolean);
   if (m.equippedPlantCoreId !== undefined) meta.equippedPlantCoreId = m.equippedPlantCoreId || '';
   if (m.towerPlantCores !== undefined) meta.towerPlantCores = normalizeTowerPlantCores(m.towerPlantCores, meta.plantCores || [], meta.equippedPlantCoreId || '');
   if (m.bossCosmetics !== undefined) meta.bossCosmetics = m.bossCosmetics || { owned: {}, equipped: {} };
@@ -13558,7 +13714,7 @@ function renderExpeditionMapSelect() {
 
   const html = '<div class="archDetailTitleRow"><h3 class="archDrawerTitle' + (endless ? ' endless' : sel && sel.isGolden ? ' golden' : '') + '">' + st.icon + ' ' + esc(st.name) + '</h3>'
     + '<div class="archDetailTags">' + expTags(sid, cleared, recId) + (sel && sel.isGolden ? '<span class="expTag golden">👑 雙倍懸賞</span>' : '') + '</div></div>'
-    + '<div class="archShot" style="--race-c:' + raceColor + '"><img src="/ui/maps/' + sid + '.webp?v=20261229q" alt="' + esc(st.name) + '實拍圖" />'
+    + '<div class="archShot" style="--race-c:' + raceColor + '"><img src="/ui/maps/' + sid + '.webp?v=20261229r" alt="' + esc(st.name) + '實拍圖" />'
     + '<span class="archShotMeta">' + (endless ? '♾️ 無限波次' : '🌊 ' + esc((sel && sel.waves) || st.waves || 30) + ' 波・' + routes + ' 路出怪') + '</span></div>'
     + '<div class="archEnemyInfo"><div><span>Boss</span><b><img src="/ui/icons/tp_boss.png" alt="" />' + esc(st.bossName || (sel && sel.bossName) || '未知領主') + '</b></div>'
     + '<div><span>種族</span><b>' + (race ? race.icon + ' ' + esc(race.name) : '🌀 五大種族輪替') + '</b></div></div>'

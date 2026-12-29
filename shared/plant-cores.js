@@ -204,7 +204,7 @@ export const WEAPON_DEFS = {
     icon: '🪵',
     color: '#c29b61',
     palette: { primary: 0x9a6b3e, secondary: 0x6f4826, accent: 0xd6b07c, glow: 0xfde68a },
-    cd: 0.55,
+    cd: 0.407,
     range: 3.8,
     baseDmg: 22,
     chargeable: false,
@@ -227,7 +227,7 @@ export const WEAPON_DEFS = {
     icon: '🔫',
     color: '#f97316',
     palette: { primary: 0x3b1f2b, secondary: 0xea580c, accent: 0xfbbf24, glow: 0xff6b35 },
-    cd: 0.78,
+    cd: 0.661,
     range: 14.5,
     baseDmg: 56,
     aoeRadius: 2.8,
@@ -251,7 +251,7 @@ export const WEAPON_DEFS = {
     icon: '💣',
     color: '#fb7185',
     palette: { primary: 0x2c1a24, secondary: 0xdc2626, accent: 0xf97316, glow: 0xfda4af },
-    cd: 1.15,
+    cd: 0.898,
     range: 13.0,
     baseDmg: 48,
     aoeRadius: 3.1,
@@ -276,7 +276,7 @@ export const WEAPON_DEFS = {
     icon: '🪄',
     color: '#4ade80',
     palette: { primary: 0x3b4d2b, secondary: 0x22c55e, accent: 0xa3e635, glow: 0x86efac },
-    cd: 1.45,
+    cd: 1.115,
     range: 10.0,
     baseDmg: 26,
     summonCount: 2,
@@ -302,13 +302,13 @@ export const WEAPON_DEFS = {
     icon: '🏹',
     color: '#84cc16',
     palette: { primary: 0x2f3e26, secondary: 0x65a30d, accent: 0xbef264, glow: 0x4ade80 },
-    cd: 0.34,
+    cd: 0.252,
     range: 15.0,
     baseDmg: 30,
     aoeRadius: 1.85,
     chargeable: false,
     summary: '高射速連發手弩，弩箭命中引發小型毒爆並持續中毒。',
-    skillDesc: '0.34 秒極速連發毒箭，命中產生 1.85 格毒爆＋3 秒毒素持續傷害。',
+    skillDesc: '0.25 秒極速連發毒箭，命中產生 1.85 格毒爆＋3 秒毒素持續傷害。',
     mythicDesc: '神話特效：毒爆範圍更大並綻放螢光孢子碎粒。',
     awakenName: '三連毒矢雨',
     awakenDesc: '每第 4 發自動改射 3 支扇形毒爆連弩箭，瞬間覆蓋整群敵人。',
@@ -326,7 +326,7 @@ export const WEAPON_DEFS = {
     icon: '⚔️',
     color: '#fbbf24',
     palette: { primary: 0x4a2c40, secondary: 0xd97706, accent: 0xfef08a, glow: 0xf59e0b },
-    cd: 0.85,
+    cd: 0.708,
     range: 4.6,
     baseDmg: 66,
     chargeable: true,
@@ -349,7 +349,7 @@ export const WEAPON_DEFS = {
     icon: '🛡️',
     color: '#f59e0b',
     palette: { primary: 0x5c3a21, secondary: 0xb45309, accent: 0xfde68a, glow: 0xfbbf24 },
-    cd: 1.25,
+    cd: 1.078,
     range: 4.6,
     baseDmg: 42,
     blockDur: 1.8,
@@ -374,7 +374,7 @@ export const WEAPON_DEFS = {
     icon: '💠',
     color: '#38bdf8',
     palette: { primary: 0x1e293b, secondary: 0x0284c7, accent: 0x67e8f9, glow: 0x22d3ee },
-    cd: 1.20,
+    cd: 0.938,
     range: 7.2,
     baseDmg: 24,
     buffDur: 6.0,
@@ -400,7 +400,7 @@ export const WEAPON_DEFS = {
     icon: '🪃',
     color: '#22d3ee',
     palette: { primary: 0x1e1b4b, secondary: 0x06b6d4, accent: 0xa5f3fc, glow: 0x38bdf8 },
-    cd: 0.90,
+    cd: 0.682,
     range: 12.5,
     baseDmg: 44,
     chargeable: false,
@@ -423,7 +423,7 @@ export const WEAPON_DEFS = {
     icon: '🏹',
     color: '#e2e8f0',
     palette: { primary: 0x475569, secondary: 0x94a3b8, accent: 0xf8fafc, glow: 0x7dd3fc },
-    cd: 0.72,
+    cd: 0.563,
     range: 18.5,
     baseDmg: 58,
     chargeable: true,
@@ -446,7 +446,7 @@ export const WEAPON_DEFS = {
     icon: '🔱',
     color: '#7dd3fc',
     palette: { primary: 0x334155, secondary: 0x38bdf8, accent: 0xe0f2fe, glow: 0xbae6fd },
-    cd: 0.65,
+    cd: 0.493,
     range: 5.8,
     baseDmg: 52,
     slowDur: 2.5,
@@ -1035,4 +1035,46 @@ export function createPlantCore(weaponKey, rarity = 'rare', rng = Math.random) {
 }
 export function upgradePlantCore(weapon, materials) {
   return upgradeWeaponCore(weapon, materials);
+}
+
+// 📖 20261229r 圖鑑「武器」分頁文字（集中管理，之後要改文字只要改這裡）
+// rightSkill：右鍵專屬技能（已定案，尚未實作；武器進階一階解鎖）
+export const WEAPON_CODEX_RIGHT_SKILL_NOTE = '武器進階一階解鎖';
+export const WEAPON_CODEX = {
+  wooden_stick: { order: 1, raceLabel: '新手', attack: '近戰', role: '新手起始武器，輕敲讓普通怪物頓一下，安全又好上手。', rightSkill: '大力一棒，擊退怪物' },
+  demon_cannon: { order: 2, raceLabel: '魔焰', attack: '遠程・手砲', role: '射出魔焰砲彈，命中後小範圍爆炸並灼燒，適合清一小群怪。', rightSkill: '連發 3 顆火焰砲彈' },
+  demon_bomb: { order: 3, raceLabel: '魔焰', attack: '投擲', role: '朝準心落點拋出燃燒炸彈，落地爆炸並留下持續燃燒的火焰區。', rightSkill: '一次丟出 3 顆散開的燃燒彈' },
+  insect_staff: { order: 4, raceLabel: '蟲群', attack: '召喚', role: '朝準心方向放出召喚光彈，喚出小蟲自動追咬附近的怪物。', rightSkill: '一次召喚一群蟲大軍' },
+  insect_crossbow: { order: 5, raceLabel: '蟲群', attack: '遠程・連弩', role: '高射速連發毒弩箭，命中引發小範圍毒爆並使怪物中毒。', rightSkill: '扇形一次射出 5 支毒箭' },
+  dragon_sword: { order: 6, raceLabel: '古龍', attack: '近戰・重劍', role: '厚重的大範圍斬擊，適合站在怪群前正面迎擊。', rightSkill: '龍鱗旋風斬，攻擊周圍一圈', chargeNote: '左鍵長按蓄力（約 0.65 秒蓄滿），放開釋放 6.4 格、210° 的龍鱗重斬，傷害最高 +80%。' },
+  dragon_shield: { order: 7, raceLabel: '古龍', attack: '防禦・盾擊', role: '舉盾減傷 70%，同時震退並緩速周圍的怪物。', rightSkill: '舉盾衝鋒，撞飛前方的怪' },
+  alien_amplifier: { order: 8, raceLabel: '星界', attack: '輔助・增幅', role: '展開光圈，讓附近的防禦塔攻速與傷害提升，並電擊周圍敵人。', rightSkill: '短時間讓附近的塔攻速大增' },
+  alien_boomerang: { order: 9, raceLabel: '星界', attack: '遠程・迴力標', role: '朝準心方向擲出光刃，去程與回程各切割一次路徑上的怪物。', rightSkill: '丟出大型光刃，在空中多繞幾圈' },
+  sky_bow: { order: 10, raceLabel: '雲翼', attack: '遠程・弓箭', role: '遠距離射箭，蓄力後可貫穿一整排怪物。', rightSkill: '蓄力射出貫穿一整排的巨箭', chargeNote: '左鍵輕點射出穿透 2 隻的風箭；長按蓄力（約 0.65 秒蓄滿）射出更遠的貫穿長箭，傷害最高 +95%。' },
+  sky_spear: { order: 11, raceLabel: '雲翼', attack: '近戰・長槍', role: '長距離直線突刺，貫穿前方怪物並附加寒霜緩速。', rightSkill: '往前突進，凍住沿途所有怪' },
+};
+export const WEAPON_CODEX_CORE_NAMES = { demon: '魔焰魔核', insect: '蟲群魔核', dragon: '古龍魔核', alien: '星界魔核', sky: '雲翼魔核' };
+
+// ⚔️ 20261229r 武器攻擊集中設定：每把武器一份（冷卻、傷害、投射物）。
+// 冷卻與基礎傷害以 WEAPON_DEFS 為準（這裡同步引用），投射物參數由伺服器與客戶端共用，之後新增右鍵技能時在同一份設定加 rightSkill 欄位即可。
+export const WEAPON_ATTACK_CONFIG = {
+  wooden_stick:     { projectile: null },
+  demon_cannon:     { projectile: { kind: 'cannon', speed: 30, aim: true, delayHit: true } },
+  demon_bomb:       { projectile: { kind: 'bomb', arc: true, aim: true, delayHit: true, flightBase: 0.26, flightPerUnit: 0.048, flightMin: 0.32, flightMax: 0.95, arcBase: 1.6, arcPerUnit: 0.22 } },
+  insect_staff:     { projectile: { kind: 'summon', speed: 0, aim: true, visualFlight: 0.22 } },
+  insect_crossbow:  { projectile: { kind: 'bolt', speed: 42, aim: true, delayHit: true } },
+  dragon_sword:     { projectile: null },
+  dragon_shield:    { projectile: null },
+  alien_amplifier:  { projectile: null },
+  alien_boomerang:  { projectile: { kind: 'boomerang', speed: 23, aim: true, delayHit: true } },
+  sky_bow:          { projectile: { kind: 'arrow', speed: 52, aim: true, delayHit: true } },
+  sky_spear:        { projectile: null },
+};
+for (const k of Object.keys(WEAPON_ATTACK_CONFIG)) {
+  const d = WEAPON_DEFS[k];
+  Object.assign(WEAPON_ATTACK_CONFIG[k], { key: k, cd: d.cd, baseDmg: d.baseDmg, range: d.range, chargeable: !!d.chargeable });
+}
+export function weaponProjectileSpeed(key, fallback = 30) {
+  const p = WEAPON_ATTACK_CONFIG[key] && WEAPON_ATTACK_CONFIG[key].projectile;
+  return p && p.speed ? p.speed : fallback;
 }

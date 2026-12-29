@@ -81,6 +81,17 @@ for (const u of [
 }
 passed++; console.log('PASS - static routes serve difficulty badges & map thumbnails (200)');
 
+const mapStyles = await (await fetch('http://127.0.0.1:' + port + '/ui-pixel.css')).text();
+check('archipelago selection serves right-side drawer, difficulty, drops and launch styles', () => {
+  assert.match(mapStyles, /#missionDetailPanel\.archipelago-drawer\.px-panel\s*\{[^}]*position:\s*absolute;[^}]*right:\s*4px;/);
+  assert.match(mapStyles, /#missionBoardWrap\.drawer-open \.archipelagoIslands,\s*#missionBoardWrap\.drawer-open \.archipelagoRoutes\s*\{[^}]*right:/);
+  assert.match(mapStyles, /#missionDetailPanel \.archDrawerScroll\s*\{[^}]*overflow-y:\s*auto;/);
+  for (const selector of ['.expDiffRow', '.expDiffBtn', '.archShot', '.archDrops', '#expLaunchBtn', '#harvestModal']) {
+    assert.ok(mapStyles.includes(selector), 'missing expedition style: ' + selector);
+  }
+  assert.match(mapStyles, /\.lobbyPane\[data-pane="stages"\], \.lobbyPane\[data-pane="stages"\] \* \{ font-family: 'Noto Sans TC'/);
+});
+
 class Client {
   constructor(name) { this.name = name; this.msgs = []; this.id = null; this.roomCode = null; }
   async connect() {
@@ -241,24 +252,26 @@ const st2 = await A.waitFor((m) => m.type === 'stage_started', 7500);
 assert.equal(st2.stage, 'spore_jungle');
 assert.equal(st2.stageDifficulty, 'hell');
 assert.equal(st2.crop.seedId, 'hell');
-// Verify actual runtime mob HP scales with hell difficulty (5.5x normal)
+// Verify actual runtime mob HP scales with hell difficulty (5.5x normal).
+// Use the same non-elite monster in both runs so random wave spawns cannot skew the comparison.
 await A.waitFor((m) => m.type === 'challenge_started', 5000);
-await sleep(1400);
+async function spawnedTestHp() {
+  A.send({ type: 'debug_spawn_mob', kind: 'golden_slime', wave: 1, x: 0, z: 0, still: true });
+  const res = await A.waitFor((m) => m.type === 'debug_spawned', 3000);
+  assert.ok(res.mob, 'debug monster spawned');
+  assert.equal(res.mob.kind, 'golden_slime');
+  return res.mob.maxHp;
+}
 A.clear();
-A.send({ type: 'debug_map' });
-const dmHell = await A.waitFor((m) => m.type === 'debug_map', 3000);
-const hellHp = dmHell.mobs && dmHell.mobs.length ? Math.max(...dmHell.mobs.map((m) => m.hp)) : 0;
+const hellHp = await spawnedTestHp();
 A.send({ type: 'return_hub' });
 await A.waitFor((m) => m.type === 'hub_returned', 3000);
 A.clear();
 A.send({ type: 'select_stage', stage: 'spore_jungle', difficulty: 'normal' });
 await A.waitFor((m) => m.type === 'stage_started', 7500);
 await A.waitFor((m) => m.type === 'challenge_started', 5000);
-await sleep(1400);
 A.clear();
-A.send({ type: 'debug_map' });
-const dmNorm = await A.waitFor((m) => m.type === 'debug_map', 3000);
-const normHp = dmNorm.mobs && dmNorm.mobs.length ? Math.max(...dmNorm.mobs.map((m) => m.hp)) : 0;
+const normHp = await spawnedTestHp();
 assert.ok(hellHp > 0 && normHp > 0 && hellHp / normHp >= 4.0, 'hell mob HP (' + hellHp + ') must scale strongly vs normal (' + normHp + ')');
 passed++; console.log('PASS - runtime mob HP scales with chosen difficulty (hell=' + hellHp + ' vs normal=' + normHp + ')');
 

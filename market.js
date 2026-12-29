@@ -12,7 +12,7 @@ import {
   MAGIC_CORES, MAGIC_CORE_KEYS, normalizeMagicCores,
   CORE_MATERIALS, CORE_MATERIAL_KEYS, normalizeMaterials,
   BOSS_COSMETICS, BOSS_COSMETIC_KEYS, normalizeBossCosmetics,
-  PLANT_CORE_DEFS, PLANT_CORE_MAX_BAG, normalizePlantCores, normalizeEquippedPlantCoreId,
+  PLANT_CORE_DEFS, PLANT_CORE_MAX_BAG, WEAPON_DEFS, STARTER_WEAPON_KEY, normalizePlantCore, normalizePlantCores, normalizeEquippedPlantCoreId,
 } from './shared/plant-cores.js';
 
 export const MARKET_ALLOWED_KINDS = ['magic_core', 'core_material', 'plant_core', 'boss_cosmetic'];
@@ -164,9 +164,9 @@ export function itemKeyOf(itemKind, itemData) {
     return `${tpl}:${rar}`;
   }
   if (itemKind === 'plant_core') {
-    const tt = (itemData && itemData.towerType) || 'mg';
+    const wk = (itemData && (itemData.weaponKey || itemData.towerType)) || 'demon_cannon';
     const rar = (itemData && itemData.rarity) || 'rare';
-    return `${tt}:${rar}`;
+    return `${wk}:${rar}`;
   }
   const key = (itemData && (itemData.key || itemData.templateId || itemData.id)) || 'item';
   const rar = (itemData && itemData.rarity) || 'uncommon';
@@ -259,7 +259,7 @@ export function getRecentMarketSales(limit = 12, now = Date.now()) {
     const base = String(itemKey || '').split(':')[0];
     const defs = itemKind === 'magic_core' ? MAGIC_CORES : itemKind === 'core_material' ? CORE_MATERIALS : itemKind === 'boss_cosmetic' ? BOSS_COSMETICS : null;
     if (defs && defs[base]) return defs[base].name;
-    if (itemKind === 'plant_core' && TOWER_DEFS[base]) return TOWER_DEFS[base].name + '植核';
+    if (itemKind === 'plant_core' && WEAPON_DEFS[base]) return WEAPON_DEFS[base].name;
     return base;
   };
   for (const [bk, list] of Object.entries(st.recentSales || {})) {
@@ -418,14 +418,18 @@ function takeListingItemFromMeta(meta, itemKind, cleanId, rawQty = 1) {
     const cores = normalizePlantCores(meta.plantCores);
     const eqId = normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, cores);
     const idx = cores.findIndex((c) => c.id === cleanId);
-    if (idx < 0) return { ok: false, error: '找不到該顆植核' };
-    if (cores[idx].id === eqId) return { ok: false, error: '目前裝備中的王牌植核不能上架，請先卸下' };
+    if (idx < 0) return { ok: false, error: '找不到該把武器植核' };
     const c = cores[idx];
+    const wDef = WEAPON_DEFS[c.weaponKey];
+    if (!wDef || !wDef.tradeable || c.weaponKey === STARTER_WEAPON_KEY) {
+      return { ok: false, error: '小木棒是新手初始武器，不可上架交易' };
+    }
+    if (c.id === eqId) return { ok: false, error: '目前裝備中的武器不能上架，請先切換其他武器' };
     return {
       ok: true,
-      itemData: { ...c, traits: (c.traits || []).map((t) => ({ ...t })), records: { ...(c.records || {}) } },
+      itemData: { ...c },
       quantity: 1,
-      commit: () => { cores.splice(idx, 1); meta.plantCores = cores; meta.equippedPlantCoreId = normalizeEquippedPlantCoreId(eqId, cores); },
+      commit: () => { cores.splice(idx, 1); meta.plantCores = normalizePlantCores(cores); meta.equippedPlantCoreId = normalizeEquippedPlantCoreId(eqId, meta.plantCores); },
     };
   }
   if (itemKind === 'boss_cosmetic') {
@@ -483,9 +487,11 @@ function grantListingItemToMeta(meta, itemKind, itemData, quantity = 1, ignoreCa
   if (itemKind === 'plant_core') {
     const cores = normalizePlantCores(meta.plantCores);
     if (!ignoreCap && cores.length >= PLANT_CORE_MAX_BAG) {
-      return { ok: false, error: `植核背包已滿（${PLANT_CORE_MAX_BAG} 顆），請先清出空間` };
+      return { ok: false, error: `武器植核背包已滿（${PLANT_CORE_MAX_BAG} 把），請先清出空間` };
     }
-    cores.push({ ...itemData });
+    const nw = normalizePlantCore(itemData);
+    if (!nw) return { ok: false, error: '武器植核資料異常' };
+    cores.push(nw);
     meta.plantCores = cores;
     return { ok: true };
   }
@@ -571,11 +577,12 @@ export function getMyMarketState(accountKey, profile) {
         recentAvgPrice: getRecentAvgPrice('core_material', ik),
       });
     }
-    // 未裝備的植核
+    // 未裝備且可交易的武器植核（排除小木棒）
     const cores = normalizePlantCores(profile.plantCores);
     const eqCoreId = normalizeEquippedPlantCoreId(profile.equippedPlantCoreId, cores);
     for (const c of cores) {
       if (c.id === eqCoreId) continue;
+      if (c.weaponKey === STARTER_WEAPON_KEY || !WEAPON_DEFS[c.weaponKey]?.tradeable) continue;
       const ik = itemKeyOf('plant_core', c);
       tradableItems.push({
         itemKind: 'plant_core',

@@ -1,4 +1,4 @@
-// 共用模組：四大塔分類、四大核心材料、五大種族魔核鑑定（含 10 抽保底）、13 座塔改寫機制植核（含 3 塔連動詞條、洗鍊、繼承）、Boss 3D 塔飾品
+// 共用模組：四大塔分類、四大核心材料、五大種族魔核鑑定（含 10 抽保底）、11 把玩家武器植核（重複轉經驗、4 種素材養成）、Boss 3D 塔飾品
 // Node 伺服器與瀏覽器共用（純 ESM，無 Node 專用相依）
 
 export const TOWER_CATEGORIES = {
@@ -56,7 +56,7 @@ export const CORE_MATERIALS = {
     icon: '💧',
     rarity: 'uncommon',
     color: '#34d399',
-    desc: '點選防禦塔科技樹「內圈基礎分枝」（未嵌植核即可點選）。',
+    desc: '用於武器植核升級（提升招式流暢度與效果）與防禦塔基礎科技。',
   },
   refine_dust: {
     key: 'refine_dust',
@@ -64,7 +64,7 @@ export const CORE_MATERIALS = {
     icon: '✨',
     rarity: 'rare',
     color: '#38bdf8',
-    desc: '點選「植核專屬外圈分枝」與重洗植核副詞條。',
+    desc: '用於武器特效強化（提升華麗度與招式範圍／持續時間）與防禦塔進階科技。',
   },
   lord_essence: {
     key: 'lord_essence',
@@ -72,7 +72,7 @@ export const CORE_MATERIALS = {
     icon: '👑',
     rarity: 'epic',
     color: '#c084fc',
-    desc: '點選防禦塔科技樹最外圍「終極大節點」（需嵌入 ★3 以上植核）。',
+    desc: '用於武器覺醒（解鎖終極覺醒招式與覺醒外觀）與防禦塔終極科技。',
   },
   lock_seal: {
     key: 'lock_seal',
@@ -80,7 +80,7 @@ export const CORE_MATERIALS = {
     icon: '🔒',
     rarity: 'legendary',
     color: '#fbbf24',
-    desc: '重洗植核副詞條時鎖定 1 條心儀詞條不被洗掉。',
+    desc: '用於武器幻化（將已擁有的武器外觀套用到另一把武器上）。',
   },
 };
 
@@ -165,7 +165,309 @@ export function normalizeBossCosmetics(raw) {
   return { owned, equipped };
 }
 
-// ---------------- 五大種族魔核 ----------------
+// ---------------- 11 把玩家武器植核 ----------------
+export const PLANT_CORE_MAX_BAG = 80;
+export const PLANT_CORE_MAX_LEVEL = 10;
+export const PLANT_CORE_MAX_STARS = 5; // 保留常數相容舊匯入
+export const WEAPON_MAX_LEVEL = 10;
+export const WEAPON_MAX_VFX_TIER = 3;
+export const WEAPON_AWAKEN_COST = 3;   // 領主精魄 ×3
+export const WEAPON_TRANSMOG_COST = 1; // 鎖定印記 ×1
+export const STARTER_WEAPON_KEY = 'wooden_stick';
+export const STARTER_WEAPON_ID = 'wp_starter_wooden_stick';
+
+export const PLANT_CORE_RARITIES = {
+  rare:      { key: 'rare',      name: '稀有', color: '#38bdf8', rank: 1, skillMult: 1.00, vfxLevel: 1 },
+  epic:      { key: 'epic',      name: '史詩', color: '#c084fc', rank: 2, skillMult: 1.12, vfxLevel: 2 },
+  legendary: { key: 'legendary', name: '傳說', color: '#fbbf24', rank: 3, skillMult: 1.25, vfxLevel: 3 },
+  mythic:    { key: 'mythic',    name: '神話', color: '#fb7185', rank: 4, skillMult: 1.40, vfxLevel: 4 },
+};
+
+export const WEAPON_RARITIES = {
+  common: { key: 'common', name: '初始', color: '#94a3b8', rank: 0, skillMult: 1.00, vfxLevel: 0 },
+  ...PLANT_CORE_RARITIES,
+};
+
+export const PLANT_CORE_RARITY_KEYS = Object.keys(PLANT_CORE_RARITIES);
+
+export const WEAPON_DEFS = {
+  wooden_stick: {
+    key: 'wooden_stick',
+    name: '小木棒',
+    race: 'starter',
+    raceName: '初始',
+    magicCore: '',
+    category: 'melee',
+    categoryName: '近戰',
+    tradeable: false,
+    starter: true,
+    icon: '🪵',
+    color: '#c29b61',
+    palette: { primary: 0x9a6b3e, secondary: 0x6f4826, accent: 0xd6b07c, glow: 0xfde68a },
+    cd: 0.55,
+    range: 3.8,
+    baseDmg: 22,
+    chargeable: false,
+    summary: '新手初始武器，輕擊命中可讓普通怪物短暫頓一下（硬直 0.3 秒）。',
+    skillDesc: '前方 120° 輕擊揮棒，命中使普通怪短暫頓一下（遵守 22%／Boss 30% 最低移速）。',
+    mythicDesc: '初始基礎武器，人人皆有、不可交易。',
+    awakenName: '大地重敲',
+    awakenDesc: '每第 3 擊釋放震地重敲，擴大範圍並讓周圍怪物一併頓一下。',
+  },
+  demon_cannon: {
+    key: 'demon_cannon',
+    name: '魔焰手砲',
+    race: 'demon',
+    raceName: '魔族',
+    magicCore: 'demon_core',
+    category: 'cannon',
+    categoryName: '手砲',
+    tradeable: true,
+    starter: false,
+    icon: '🔫',
+    color: '#f97316',
+    palette: { primary: 0x3b1f2b, secondary: 0xea580c, accent: 0xfbbf24, glow: 0xff6b35 },
+    cd: 0.78,
+    range: 14.5,
+    baseDmg: 56,
+    aoeRadius: 2.8,
+    chargeable: false,
+    summary: '噴射高熱魔焰砲彈，命中產生小範圍火焰爆炸並附帶灼燒。',
+    skillDesc: '發射魔焰砲彈，落地或命中時炸開 2.8 格範圍火焰傷害＋2 秒灼燒。',
+    mythicDesc: '神話特效：砲彈爆炸範圍擴大 25% 並濺射熔岩火花。',
+    awakenName: '煉獄連轟',
+    awakenDesc: '每第 3 發砲彈化為雙重爆裂熔岩彈，附帶二次衝擊波。',
+  },
+  demon_bomb: {
+    key: 'demon_bomb',
+    name: '魔焰炸彈',
+    race: 'demon',
+    raceName: '魔族',
+    magicCore: 'demon_core',
+    category: 'throw',
+    categoryName: '投擲',
+    tradeable: true,
+    starter: false,
+    icon: '💣',
+    color: '#fb7185',
+    palette: { primary: 0x2c1a24, secondary: 0xdc2626, accent: 0xf97316, glow: 0xfda4af },
+    cd: 1.15,
+    range: 13.0,
+    baseDmg: 48,
+    aoeRadius: 3.1,
+    fireDur: 3.2,
+    chargeable: false,
+    summary: '拋物線投擲燃燒炸彈，炸裂後在地面留下短暫燃燒火區。',
+    skillDesc: '拋出魔焰炸彈，命中造成 3.1 格爆炸並留下 3.2 秒地面火焰持續灼傷。',
+    mythicDesc: '神話特效：火區持續更久並伴隨高溫焰柱。',
+    awakenName: '焦土子母彈',
+    awakenDesc: '落地時額外分裂 2 顆小型餘燼彈，擴大地面燃燒範圍。',
+  },
+  insect_staff: {
+    key: 'insect_staff',
+    name: '蟲群法杖',
+    race: 'insect',
+    raceName: '蟲族',
+    magicCore: 'insect_core',
+    category: 'summon',
+    categoryName: '召喚',
+    tradeable: true,
+    starter: false,
+    icon: '🪄',
+    color: '#4ade80',
+    palette: { primary: 0x3b4d2b, secondary: 0x22c55e, accent: 0xa3e635, glow: 0x86efac },
+    cd: 1.45,
+    range: 10.0,
+    baseDmg: 26,
+    summonCount: 2,
+    summonMax: 3,
+    summonDur: 13.0,
+    chargeable: false,
+    summary: '召喚 2～3 隻忠誠小蟲主動追擊並啃咬附近怪物。',
+    skillDesc: '每次揮杖喚出 2 隻毒牙小蟲（場上上限 3 隻，存在 13 秒），自動追怪攻擊。',
+    mythicDesc: '神話特效：小蟲帶翠綠毒霧光環，單次最多維持 4 隻並附毒。',
+    awakenName: '母巢狂潮',
+    awakenDesc: '每次召喚額外喚出一隻強化巨蟲，攻速更快且啃咬範圍更大。',
+  },
+  insect_crossbow: {
+    key: 'insect_crossbow',
+    name: '毒爆連弩',
+    race: 'insect',
+    raceName: '蟲族',
+    magicCore: 'insect_core',
+    category: 'crossbow',
+    categoryName: '連弩',
+    tradeable: true,
+    starter: false,
+    icon: '🏹',
+    color: '#84cc16',
+    palette: { primary: 0x2f3e26, secondary: 0x65a30d, accent: 0xbef264, glow: 0x4ade80 },
+    cd: 0.34,
+    range: 15.0,
+    baseDmg: 30,
+    aoeRadius: 1.85,
+    chargeable: false,
+    summary: '高射速連發手弩，弩箭命中引發小型毒爆並持續中毒。',
+    skillDesc: '0.34 秒極速連發毒箭，命中產生 1.85 格毒爆＋3 秒毒素持續傷害。',
+    mythicDesc: '神話特效：毒爆範圍更大並綻放螢光孢子碎粒。',
+    awakenName: '三連毒矢雨',
+    awakenDesc: '每第 4 發自動改射 3 支扇形毒爆連弩箭，瞬間覆蓋整群敵人。',
+  },
+  dragon_sword: {
+    key: 'dragon_sword',
+    name: '龍鱗重劍',
+    race: 'dragon',
+    raceName: '龍族',
+    magicCore: 'dragon_core',
+    category: 'melee',
+    categoryName: '重劍',
+    tradeable: true,
+    starter: false,
+    icon: '⚔️',
+    color: '#fbbf24',
+    palette: { primary: 0x4a2c40, secondary: 0xd97706, accent: 0xfef08a, glow: 0xf59e0b },
+    cd: 0.85,
+    range: 4.6,
+    baseDmg: 66,
+    chargeable: true,
+    summary: '厚重古龍巨劍，長按蓄力可斬出超大範圍龍焰弧斬。',
+    skillDesc: '輕點快速大弧斬；長按蓄力釋放 6.4 格 210° 龍鱗重斬（+65% 傷害）。',
+    mythicDesc: '神話特效：蓄力斬帶金紫龍息殘影與更寬劍氣。',
+    awakenName: '古龍裂空波',
+    awakenDesc: '蓄力斬額外向前劈出一道 11 格穿透龍氣斬波。',
+  },
+  dragon_shield: {
+    key: 'dragon_shield',
+    name: '龍鱗巨盾',
+    race: 'dragon',
+    raceName: '龍族',
+    magicCore: 'dragon_core',
+    category: 'shield',
+    categoryName: '巨盾',
+    tradeable: true,
+    starter: false,
+    icon: '🛡️',
+    color: '#f59e0b',
+    palette: { primary: 0x5c3a21, secondary: 0xb45309, accent: 0xfde68a, glow: 0xfbbf24 },
+    cd: 1.25,
+    range: 4.6,
+    baseDmg: 42,
+    blockDur: 1.8,
+    blockReduce: 0.70,
+    chargeable: false,
+    summary: '舉起龍鱗盾大幅擋傷，並爆發反擊震波擊退周圍怪物。',
+    skillDesc: '舉盾 1.8 秒減傷 70%，同時震退 4.6 格內普通怪並附加短暫緩速。',
+    mythicDesc: '神話特效：金鱗護盾光罩更穩固，反擊震波範圍加大並微幅回血。',
+    awakenName: '不朽龍壁反震',
+    awakenDesc: '反擊震波升級為雙重金環衝擊，附加 2 秒破甲易傷（+15%）。',
+  },
+  alien_amplifier: {
+    key: 'alien_amplifier',
+    name: '星界增幅器',
+    race: 'alien',
+    raceName: '外星族',
+    magicCore: 'alien_core',
+    category: 'support',
+    categoryName: '增幅',
+    tradeable: true,
+    starter: false,
+    icon: '💠',
+    color: '#38bdf8',
+    palette: { primary: 0x1e293b, secondary: 0x0284c7, accent: 0x67e8f9, glow: 0x22d3ee },
+    cd: 1.20,
+    range: 7.2,
+    baseDmg: 24,
+    buffDur: 6.0,
+    buffHaste: 0.24,
+    buffDmg: 0.16,
+    chargeable: false,
+    summary: '展開星界共鳴光圈，替玩家周圍的防禦塔大幅提升攻速與傷害。',
+    skillDesc: '以自身為中心展開 7.2 格青色光圈，範圍內防禦塔攻速 +24%、傷害 +16%（持續 6 秒）。',
+    mythicDesc: '神話特效：星界光圈半徑再擴大 1.6 格並附帶雷射脈衝掃描。',
+    awakenName: '超頻星陣',
+    awakenDesc: '啟動時同時釋放星界脈衝電弧打擊範圍內敵人，並額外延長塔增益 2 秒。',
+  },
+  alien_boomerang: {
+    key: 'alien_boomerang',
+    name: '光刃迴力標',
+    race: 'alien',
+    raceName: '外星族',
+    magicCore: 'alien_core',
+    category: 'boomerang',
+    categoryName: '迴力標',
+    tradeable: true,
+    starter: false,
+    icon: '🪃',
+    color: '#22d3ee',
+    palette: { primary: 0x1e1b4b, secondary: 0x06b6d4, accent: 0xa5f3fc, glow: 0x38bdf8 },
+    cd: 0.90,
+    range: 12.5,
+    baseDmg: 44,
+    chargeable: false,
+    summary: '擲出高速旋轉光刃飛出再飛回，去程與回程皆會切割路徑上的怪物。',
+    skillDesc: '向前擲出 12.5 格旋轉光刃，去程與回程各造成一次穿透切割傷害。',
+    mythicDesc: '神話特效：光刃尺寸加大、軌跡拖出霓虹星塵並在折返點短暫盤旋。',
+    awakenName: '雙星折返刃',
+    awakenDesc: '折返頂點爆發星界十字斬，對周圍 3 格敵人造成額外切割。',
+  },
+  sky_bow: {
+    key: 'sky_bow',
+    name: '疾風長弓',
+    race: 'sky',
+    raceName: '天空族',
+    magicCore: 'sky_core',
+    category: 'bow',
+    categoryName: '長弓',
+    tradeable: true,
+    starter: false,
+    icon: '🏹',
+    color: '#e2e8f0',
+    palette: { primary: 0x475569, secondary: 0x94a3b8, accent: 0xf8fafc, glow: 0x7dd3fc },
+    cd: 0.72,
+    range: 18.5,
+    baseDmg: 58,
+    chargeable: true,
+    summary: '長按蓄力拉弓，射出高速疾風穿甲箭貫穿一整排怪物。',
+    skillDesc: '輕點射出 2 穿透風箭；長按蓄力射出 18.5 格全直線貫穿疾風長箭（+75% 傷害）。',
+    mythicDesc: '神話特效：蓄力穿甲箭挾帶螺旋氣流與羽毛粒子，穿透傷害不衰減。',
+    awakenName: '天穹裂風箭',
+    awakenDesc: '蓄力射擊沿途留下疾風氣流震波，對兩側敵人一併造成風刃傷害。',
+  },
+  sky_spear: {
+    key: 'sky_spear',
+    name: '寒霜長槍',
+    race: 'sky',
+    raceName: '天空族',
+    magicCore: 'sky_core',
+    category: 'spear',
+    categoryName: '長槍',
+    tradeable: true,
+    starter: false,
+    icon: '🔱',
+    color: '#7dd3fc',
+    palette: { primary: 0x334155, secondary: 0x38bdf8, accent: 0xe0f2fe, glow: 0xbae6fd },
+    cd: 0.65,
+    range: 5.8,
+    baseDmg: 52,
+    slowDur: 2.5,
+    chargeable: false,
+    summary: '長距離直線突刺，貫穿前方怪物並附加寒霜緩速。',
+    skillDesc: '前方 5.8 格直線寒霜突刺，貫穿路徑怪物並施加 2.5 秒緩速（嚴守最低移速下限）。',
+    mythicDesc: '神話特效：槍尖迸發冰晶衝擊，突刺更遠且命中留下霜雪微粒。',
+    awakenName: '極光三連刺',
+    awakenDesc: '突刺末端爆發冰錐扇形飛濺，額外緩速並傷害前方敵群。',
+  },
+};
+
+export const WEAPON_KEYS = Object.keys(WEAPON_DEFS);
+
+// 經驗門檻（到達 Lv.L 所需累計經驗）
+export const WEAPON_EXP_TABLE = [0, 0, 80, 180, 320, 500, 720, 980, 1280, 1620, 2000];
+export const WEAPON_DUPLICATE_EXP = { common: 40, rare: 80, epic: 150, legendary: 260, mythic: 420 };
+export const WEAPON_UPGRADE_DEW_COSTS = [0, 2, 3, 4, 5, 6, 8, 10, 12, 15]; // Lv.1->2 用 [1]=2 ... Lv.9->10 用 [9]=15
+export const WEAPON_ENHANCE_DUST_COSTS = [3, 6, 10]; // vfxTier 0->1, 1->2, 2->3
+
+// ---------------- 五大種族魔核（每種族對應 2 把武器） ----------------
 export const MAGIC_CORE_PITY_MAX = 10;
 
 export const MAGIC_CORES = {
@@ -177,9 +479,10 @@ export const MAGIC_CORES = {
     raceName: '魔族',
     rarity: 'rare',
     color: '#f97316',
-    towers: ['flamethrower', 'cannon', 'charm'],
+    weapons: ['demon_cannon', 'demon_bomb'],
+    towers: [],
     cosmetic: 'cosmetic_demon_horns',
-    desc: '來自魔族領主與熔岩魔物；可鑑定出噴火槍／加農砲／迷惑塔植核、魔焰雙角冠或核心材料。',
+    desc: '來自魔族領主與熔岩魔物；可鑑定出「魔焰手砲／魔焰炸彈」武器植核、魔焰雙角冠或核心材料。',
   },
   insect_core: {
     key: 'insect_core',
@@ -189,9 +492,10 @@ export const MAGIC_CORES = {
     raceName: '蟲族',
     rarity: 'rare',
     color: '#4ade80',
-    towers: ['mg', 'spikes', 'summoner'],
+    weapons: ['insect_staff', 'insect_crossbow'],
+    towers: [],
     cosmetic: 'cosmetic_insect_crest',
-    desc: '來自蟲群巢穴；可鑑定出機槍塔／地刺／召喚塔植核、蟲群甲殼羽冠或核心材料。',
+    desc: '來自蟲群巢穴；可鑑定出「蟲群法杖／毒爆連弩」武器植核、蟲群甲殼羽冠或核心材料。',
   },
   dragon_core: {
     key: 'dragon_core',
@@ -201,9 +505,10 @@ export const MAGIC_CORES = {
     raceName: '龍族',
     rarity: 'epic',
     color: '#fbbf24',
-    towers: ['barracks', 'sniper'],
+    weapons: ['dragon_sword', 'dragon_shield'],
+    towers: [],
     cosmetic: 'cosmetic_dragon_crest',
-    desc: '來自古龍祭壇強敵；可鑑定出英雄塔／狙擊雷射塔植核、古龍金鱗王冠或核心材料。',
+    desc: '來自古龍祭壇強敵；可鑑定出「龍鱗重劍／龍鱗巨盾」武器植核、古龍金鱗王冠或核心材料。',
   },
   alien_core: {
     key: 'alien_core',
@@ -213,9 +518,10 @@ export const MAGIC_CORES = {
     raceName: '外星族',
     rarity: 'epic',
     color: '#38bdf8',
-    towers: ['tesla', 'aura', 'miner'],
+    weapons: ['alien_amplifier', 'alien_boomerang'],
+    towers: [],
     cosmetic: 'cosmetic_alien_halo',
-    desc: '來自重力晶域入侵者；可鑑定出磁暴雷電塔／光環輔助塔／挖礦塔植核、星界幾何浮標或核心材料。',
+    desc: '來自重力晶域入侵者；可鑑定出「星界增幅器／光刃迴力標」武器植核、星界幾何浮標或核心材料。',
   },
   sky_core: {
     key: 'sky_core',
@@ -225,9 +531,10 @@ export const MAGIC_CORES = {
     raceName: '天空族',
     rarity: 'rare',
     color: '#e2e8f0',
-    towers: ['sky_cannon', 'ice'],
+    weapons: ['sky_bow', 'sky_spear'],
+    towers: [],
     cosmetic: 'cosmetic_sky_wings',
-    desc: '來自高空雲島翼族；可鑑定出天空砲／寒冰塔植核、雲翼白金聖羽或核心材料。',
+    desc: '來自高空雲島翼族；可鑑定出「疾風長弓／寒霜長槍」武器植核、雲翼白金聖羽或核心材料。',
   },
 };
 
@@ -245,21 +552,20 @@ export function normalizeCorePity(v) {
   return Math.max(0, Math.min(MAGIC_CORE_PITY_MAX - 1, Math.round(Number(v) || 0)));
 }
 
-// 既有地圖的種族魔核掉落權重（供第 6 批五大種族生態圖無縫銜接）
 export const STAGE_MAGIC_CORE_WEIGHTS = {
-  plains:      [['insect_core', 55], ['sky_core', 25], ['demon_core', 20]],
-  tundra:      [['sky_core', 45], ['dragon_core', 35], ['alien_core', 20]],
-  hell:        [['demon_core', 55], ['dragon_core', 30], ['alien_core', 15]],
-  sky_islands: [['sky_core', 65], ['alien_core', 20], ['insect_core', 15]],
-  canyon:      [['dragon_core', 50], ['demon_core', 30], ['insect_core', 20]],
-  ruins:       [['alien_core', 55], ['dragon_core', 25], ['sky_core', 20]],
-  boss_rush:   [['demon_core', 20], ['insect_core', 20], ['dragon_core', 20], ['alien_core', 20], ['sky_core', 20]],
+  plains:          [['insect_core', 55], ['sky_core', 25], ['demon_core', 20]],
+  tundra:          [['sky_core', 45], ['dragon_core', 35], ['alien_core', 20]],
+  hell:            [['demon_core', 55], ['dragon_core', 30], ['alien_core', 15]],
+  sky_islands:     [['sky_core', 65], ['alien_core', 20], ['insect_core', 15]],
+  canyon:          [['dragon_core', 50], ['demon_core', 30], ['insect_core', 20]],
+  ruins:           [['alien_core', 55], ['dragon_core', 25], ['sky_core', 20]],
+  boss_rush:       [['demon_core', 20], ['insect_core', 20], ['dragon_core', 20], ['alien_core', 20], ['sky_core', 20]],
   lava_rift:       [['demon_core', 100]],
   spore_jungle:    [['insect_core', 100]],
   dragon_altar:    [['dragon_core', 100]],
   gravity_crystal: [['alien_core', 100]],
   cloud_islands:   [['sky_core', 100]],
-  endless:     [['demon_core', 20], ['insect_core', 20], ['dragon_core', 20], ['alien_core', 20], ['sky_core', 20]],
+  endless:         [['demon_core', 20], ['insect_core', 20], ['dragon_core', 20], ['alien_core', 20], ['sky_core', 20]],
 };
 
 export function pickStageMagicCore(stageId, rng = Math.random) {
@@ -274,475 +580,414 @@ export function pickStageMagicCore(stageId, rng = Math.random) {
   return weights[0][0];
 }
 
-// ---------------- 13 座塔改寫機制植核 ----------------
-export const PLANT_CORE_MAX_BAG = 80;
-export const PLANT_CORE_MAX_LEVEL = 10;
-export const PLANT_CORE_MAX_STARS = 5;
-export const PLANT_CORE_STAR_COSTS = { 1: 1, 2: 1, 3: 2, 4: 2 }; // 升星所需「同塔重複植核」數量
-
-export const PLANT_CORE_RARITIES = {
-  rare:      { key: 'rare',      name: '稀有', color: '#38bdf8', rank: 1, traits: 1, powerMin: 0.92, powerMax: 1.05 },
-  epic:      { key: 'epic',      name: '史詩', color: '#c084fc', rank: 2, traits: 2, powerMin: 1.02, powerMax: 1.16 },
-  legendary: { key: 'legendary', name: '傳說', color: '#fbbf24', rank: 3, traits: 2, powerMin: 1.12, powerMax: 1.28 },
-  mythic:    { key: 'mythic',    name: '神話', color: '#fb7185', rank: 4, traits: 3, powerMin: 1.24, powerMax: 1.42 },
-};
-
-export const PLANT_CORE_RARITY_KEYS = Object.keys(PLANT_CORE_RARITIES);
-
-export const PLANT_CORE_DEFS = {
-  mg: {
-    towerType: 'mg',
-    race: 'insect',
-    name: '過熱轉輪核',
-    icon: '⚙️',
-    mechanicKey: 'mg_overheat',
-    summary: '持續開火累積熱能提升攻速（最高 +45%），滿熱觸發短暫穿甲連射（+25% 傷害）。',
-  },
-  cannon: {
-    towerType: 'cannon',
-    race: 'demon',
-    name: '引力奇點核',
-    icon: '🌀',
-    mechanicKey: 'cannon_singularity',
-    summary: '砲彈落地將半徑 2.6 格內普通怪微拉聚攏至爆心再造成爆炸傷害。',
-  },
-  sniper: {
-    towerType: 'sniper',
-    race: 'dragon',
-    name: '處決折射核',
-    icon: '🎯',
-    mechanicKey: 'sniper_execute_refract',
-    summary: '對低血量（<30%）目標傷害 +45%，並將擊殺溢出傷害折射至最近敵人。',
-  },
-  tesla: {
-    towerType: 'tesla',
-    race: 'alien',
-    name: '電網共振核',
-    icon: '⚡',
-    mechanicKey: 'tesla_grid_resonance',
-    summary: '連鎖閃電額外跳躍 +2 目標，並使命中目標感電易傷 +15%（持續 3 秒）。',
-  },
-  sky_cannon: {
-    towerType: 'sky_cannon',
-    race: 'sky',
-    name: '軌道信標核',
-    icon: '🛰️',
-    mechanicKey: 'sky_orbital_beacon',
-    summary: '每 3 發召喚一次高空軌道標記打擊，對落點小範圍造成 1.45× 額外爆發。',
-  },
-  flamethrower: {
-    towerType: 'flamethrower',
-    race: 'demon',
-    name: '煉獄焦土核',
-    icon: '🔥',
-    mechanicKey: 'flame_scorched_earth',
-    summary: '噴火在地面留下持續 3 秒的焦土火帶，持續灼燒經過的敵人。',
-  },
-  barracks: {
-    towerType: 'barracks',
-    race: 'dragon',
-    name: '不朽戰神核',
-    icon: '🛡️',
-    mechanicKey: 'hero_undying_roar',
-    summary: '英雄生命 +35% 與護甲減傷 20%；瀕死觸發不朽怒吼（回血 35%＋範圍震暈，每波限 1 次）。',
-  },
-  summoner: {
-    towerType: 'summoner',
-    race: 'insect',
-    name: '軍團統帥核',
-    icon: '⚔️',
-    mechanicKey: 'summoner_legion',
-    summary: '召喚上限 +1，且召出友軍獲得 +25% 攻速與 +40% 存續時間延長。',
-  },
-  spikes: {
-    towerType: 'spikes',
-    race: 'insect',
-    name: '連鎖雷區核',
-    icon: '💥',
-    mechanicKey: 'spikes_chain_mine',
-    summary: '敵人踩踏地刺時觸發連鎖震盪波及相鄰 2.4 格敵人並附加破甲易傷 +15%。',
-  },
-  ice: {
-    towerType: 'ice',
-    race: 'sky',
-    name: '極寒碎冰核',
-    icon: '❄️',
-    mechanicKey: 'ice_shatter',
-    summary: '對已緩速敵人疊加寒霜印記，滿 3 層觸發碎冰範圍爆發（嚴守緩速下限）。',
-  },
-  charm: {
-    towerType: 'charm',
-    race: 'demon',
-    name: '傀儡教主核',
-    icon: '💜',
-    mechanicKey: 'charm_puppet_shield',
-    summary: '被魅惑路障獲得 40% 減傷護盾（扛更久），路障結束時對周圍施加短暫緩速（維持卡位防禦定位）。',
-  },
-  aura: {
-    towerType: 'aura',
-    race: 'alien',
-    name: '超頻中樞核',
-    icon: '💠',
-    mechanicKey: 'aura_overclock_hub',
-    summary: '光環範圍內同時存在 2 座以上不同類別塔時，額外賦予全體 +12% 攻速與 +10% 傷害。',
-  },
-  miner: {
-    towerType: 'miner',
-    race: 'alien',
-    name: '黃金大亨核',
-    icon: '💰',
-    mechanicKey: 'miner_tycoon',
-    summary: '每波產出額外 +30% 金幣分紅，開採時有機率額外掉出微量市場幣或金幣爆發。',
-  },
-};
-
-function genPlantCoreId(rng = Math.random) {
-  return 'pc_' + Date.now().toString(36) + '_' + Math.floor(rng() * 1e9).toString(36);
+// ---------------- 武器實例建立與正規化 ----------------
+function genWeaponId(rng = Math.random) {
+  return 'wp_' + Date.now().toString(36) + '_' + Math.floor(rng() * 1e9).toString(36);
 }
 
-function round2(n) {
-  return Math.round(n * 100) / 100;
-}
-
-const STAT_LABELS = {
-  dmg: '傷害',
-  rate: '攻速',
-  range: '射程',
-  crit: '暴擊率',
-  gold: '波末產金',
-};
-
-function formatTraitDesc(t) {
-  const pct = Math.round((Number(t.value) || 0) * 100);
-  const statLabel = STAT_LABELS[t.stat] || '傷害';
-  if (t.kind === 'synergy_tower') {
-    const tn = TOWER_SHORT_NAMES[t.targetTower] || t.targetTower;
-    return `3塔連動：陣容含「${tn}」時，本王牌${statLabel} +${pct}%`;
-  }
-  if (t.kind === 'synergy_category') {
-    const cat = TOWER_CATEGORIES[t.targetCategory];
-    const cn = cat ? cat.name : t.targetCategory;
-    return `3塔連動：陣容含${cn}類塔時，本王牌${statLabel} +${pct}%`;
-  }
-  return `王牌${statLabel} +${pct}%`;
-}
-
-const SYNERGY_PARTNERS = {
-  mg: ['ice', 'aura', 'miner', 'barracks'],
-  cannon: ['ice', 'charm', 'aura', 'spikes'],
-  sniper: ['aura', 'ice', 'barracks', 'tesla'],
-  tesla: ['ice', 'aura', 'cannon', 'spikes'],
-  sky_cannon: ['aura', 'ice', 'miner', 'sniper'],
-  flamethrower: ['ice', 'charm', 'spikes', 'barracks'],
-  barracks: ['aura', 'ice', 'summoner', 'sniper'],
-  summoner: ['aura', 'ice', 'barracks', 'miner'],
-  spikes: ['ice', 'charm', 'flamethrower', 'cannon'],
-  ice: ['mg', 'cannon', 'sniper', 'tesla'],
-  charm: ['cannon', 'flamethrower', 'spikes', 'aura'],
-  aura: ['mg', 'sniper', 'tesla', 'barracks'],
-  miner: ['mg', 'sky_cannon', 'aura', 'ice'],
-};
-
-export function rollSingleTrait(towerType, rarity, rng = Math.random, preferSynergy = false) {
-  const rInfo = PLANT_CORE_RARITIES[rarity] || PLANT_CORE_RARITIES.rare;
-  const rank = rInfo.rank;
-  const isMiner = towerType === 'miner';
-  const isAura = towerType === 'aura';
-
-  const rollKind = preferSynergy
-    ? (rng() < 0.6 ? 'synergy_tower' : 'synergy_category')
-    : (rng() < 0.42 ? 'synergy_tower' : rng() < 0.72 ? 'synergy_category' : 'stat');
-
-  const statPool = isMiner
-    ? ['gold', 'range']
-    : isAura
-      ? ['range', 'rate', 'dmg']
-      : ['dmg', 'rate', 'crit', 'range'];
-  const stat = statPool[Math.floor(rng() * statPool.length)];
-
-  // Value scales cleanly by rarity & synergy condition
-  const baseByStat = {
-    dmg:   [0.08, 0.12, 0.16, 0.22],
-    rate:  [0.07, 0.10, 0.14, 0.19],
-    crit:  [0.05, 0.08, 0.11, 0.15],
-    range: [0.06, 0.09, 0.12, 0.16],
-    gold:  [0.10, 0.15, 0.20, 0.28],
-  };
-  let val = (baseByStat[stat] || baseByStat.dmg)[Math.min(3, rank - 1)];
-  if (rollKind === 'synergy_tower') val *= 1.25;
-  else if (rollKind === 'synergy_category') val *= 1.12;
-  val = round2(val * (0.9 + rng() * 0.22));
-
-  const trait = {
-    id: 'tr_' + Math.floor(rng() * 1e9).toString(36),
-    kind: rollKind,
-    stat,
-    value: val,
-    inherited: false,
-  };
-
-  if (rollKind === 'synergy_tower') {
-    const partners = SYNERGY_PARTNERS[towerType] || ALL_TOWER_TYPES.filter((t) => t !== towerType);
-    trait.targetTower = partners[Math.floor(rng() * partners.length)];
-  } else if (rollKind === 'synergy_category') {
-    const myCat = getTowerCategory(towerType);
-    const otherCats = TOWER_CATEGORY_ORDER.filter((c) => c !== myCat);
-    trait.targetCategory = otherCats[Math.floor(rng() * otherCats.length)];
-  }
-  trait.desc = formatTraitDesc(trait);
-  return trait;
-}
-
-export function createPlantCore(towerType, rarity = 'rare', rng = Math.random) {
-  const tKey = PLANT_CORE_DEFS[towerType] ? towerType : 'mg';
-  const rKey = PLANT_CORE_RARITIES[rarity] ? rarity : 'rare';
-  const def = PLANT_CORE_DEFS[tKey];
-  const rInfo = PLANT_CORE_RARITIES[rKey];
-  const basePower = round2(rInfo.powerMin + rng() * (rInfo.powerMax - rInfo.powerMin));
-  const traits = [];
-  for (let i = 0; i < rInfo.traits; i++) {
-    // Guarantee at least 1 3-tower synergy trait on every plant core!
-    traits.push(rollSingleTrait(tKey, rKey, rng, i === 0));
-  }
+export function createStarterWeapon() {
+  const def = WEAPON_DEFS[STARTER_WEAPON_KEY];
   return {
-    id: genPlantCoreId(rng),
-    towerType: tKey,
+    id: STARTER_WEAPON_ID,
+    kind: 'weapon',
+    weaponKey: STARTER_WEAPON_KEY,
     race: def.race,
     name: def.name,
-    rarity: rKey,
+    rarity: 'common',
     level: 1,
-    stars: 1,
-    basePower,
-    traits,
-    records: { totalDamage: 0, totalKills: 0, matchesUsed: 0 },
+    exp: 0,
+    vfxTier: 0,
+    awakened: false,
+    transmogKey: '',
     createdAt: Date.now(),
+  };
+}
+
+export function createWeaponCore(weaponKey, rarity = 'rare', rng = Math.random) {
+  const def = WEAPON_DEFS[weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
+  if (def.starter) return createStarterWeapon();
+  const rar = PLANT_CORE_RARITIES[rarity] ? rarity : 'rare';
+  return {
+    id: genWeaponId(rng),
+    kind: 'weapon',
+    weaponKey: def.key,
+    race: def.race,
+    name: def.name,
+    rarity: rar,
+    level: 1,
+    exp: 0,
+    vfxTier: 0,
+    awakened: false,
+    transmogKey: '',
+    createdAt: Date.now(),
+  };
+}
+
+export function isLegacyTowerCore(raw) {
+  if (!raw || typeof raw !== 'object') return false;
+  if (raw.kind === 'weapon' && typeof raw.weaponKey === 'string' && WEAPON_DEFS[raw.weaponKey]) return false;
+  if (typeof raw.weaponKey === 'string' && WEAPON_DEFS[raw.weaponKey]) return false;
+  return typeof raw.towerType === 'string' && raw.towerType.length > 0;
+}
+
+export function legacyCoreRefundMaterials(raw) {
+  const rar = (raw && raw.rarity) || 'rare';
+  const baseMap = {
+    rare:      { tree_dew: 4,  refine_dust: 2,  lord_essence: 0, lock_seal: 0 },
+    epic:      { tree_dew: 8,  refine_dust: 4,  lord_essence: 1, lock_seal: 0 },
+    legendary: { tree_dew: 14, refine_dust: 8,  lord_essence: 2, lock_seal: 1 },
+    mythic:    { tree_dew: 22, refine_dust: 14, lord_essence: 4, lock_seal: 2 },
+  };
+  const base = baseMap[rar] || baseMap.rare;
+  const lv = Math.max(1, Math.min(10, Math.round(Number(raw && raw.level) || 1)));
+  const stars = Math.max(1, Math.min(5, Math.round(Number(raw && raw.stars) || 1)));
+  return {
+    tree_dew: base.tree_dew + (lv - 1) * 2 + (stars - 1) * 3,
+    refine_dust: base.refine_dust + (lv - 1) * 1 + (stars - 1) * 2,
+    lord_essence: base.lord_essence + (stars >= 3 ? 1 : 0) + (stars >= 5 ? 1 : 0),
+    lock_seal: base.lock_seal,
   };
 }
 
 export function normalizePlantCore(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const tKey = typeof raw.towerType === 'string' && PLANT_CORE_DEFS[raw.towerType] ? raw.towerType : null;
-  if (!tKey) return null;
-  const def = PLANT_CORE_DEFS[tKey];
-  const rKey = typeof raw.rarity === 'string' && PLANT_CORE_RARITIES[raw.rarity] ? raw.rarity : 'rare';
-  const rInfo = PLANT_CORE_RARITIES[rKey];
-  const id = typeof raw.id === 'string' && raw.id.length >= 3 && raw.id.length <= 64 ? raw.id : genPlantCoreId();
-  const level = Math.max(1, Math.min(PLANT_CORE_MAX_LEVEL, Math.round(Number(raw.level) || 1)));
-  const stars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(raw.stars) || 1)));
-  const bp = Number(raw.basePower);
-  const basePower = Number.isFinite(bp) && bp > 0.5 && bp < 3 ? round2(bp) : rInfo.powerMin;
-  const rawTraits = Array.isArray(raw.traits) ? raw.traits.slice(0, 3) : [];
-  const traits = rawTraits.filter((t) => t && typeof t === 'object' && STAT_LABELS[t.stat]).map((t) => {
-    const clean = {
-      id: typeof t.id === 'string' && t.id ? t.id.slice(0, 32) : 'tr_' + Math.floor(Math.random() * 1e9).toString(36),
-      kind: (t.kind === 'synergy_tower' || t.kind === 'synergy_category') ? t.kind : 'stat',
-      stat: t.stat,
-      value: Math.max(0.01, Math.min(0.6, round2(Number(t.value) || 0.08))),
-      inherited: !!t.inherited,
-    };
-    if (clean.kind === 'synergy_tower' && typeof t.targetTower === 'string' && TOWER_SHORT_NAMES[t.targetTower]) {
-      clean.targetTower = t.targetTower;
-    } else if (clean.kind === 'synergy_tower') {
-      clean.kind = 'stat';
-    }
-    if (clean.kind === 'synergy_category' && typeof t.targetCategory === 'string' && TOWER_CATEGORIES[t.targetCategory]) {
-      clean.targetCategory = t.targetCategory;
-    } else if (clean.kind === 'synergy_category') {
-      clean.kind = 'stat';
-    }
-    clean.desc = formatTraitDesc(clean);
-    return clean;
-  });
-  const rec = raw.records && typeof raw.records === 'object' ? raw.records : {};
+  const wk = typeof raw.weaponKey === 'string' && WEAPON_DEFS[raw.weaponKey] ? raw.weaponKey : null;
+  if (!wk) return null; // 舊塔植核會由遷移函式處理，正規化時不保留
+  const def = WEAPON_DEFS[wk];
+  const isStarter = !!def.starter;
+  const rar = isStarter ? 'common' : (PLANT_CORE_RARITIES[raw.rarity] ? raw.rarity : 'rare');
+  const level = Math.max(1, Math.min(WEAPON_MAX_LEVEL, Math.round(Number(raw.level) || 1)));
+  const minExp = WEAPON_EXP_TABLE[level] || 0;
+  const exp = Math.max(minExp, Math.min(99999, Math.round(Number(raw.exp) || minExp)));
+  const vfxTier = Math.max(0, Math.min(WEAPON_MAX_VFX_TIER, Math.round(Number(raw.vfxTier) || 0)));
+  const transmogKey = (typeof raw.transmogKey === 'string' && WEAPON_DEFS[raw.transmogKey] && raw.transmogKey !== wk) ? raw.transmogKey : '';
   return {
-    id,
-    towerType: tKey,
+    id: isStarter ? STARTER_WEAPON_ID : ((typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim().slice(0, 48) : genWeaponId()),
+    kind: 'weapon',
+    weaponKey: wk,
     race: def.race,
     name: def.name,
-    rarity: rKey,
+    rarity: rar,
     level,
-    stars,
-    basePower,
-    traits,
-    records: {
-      totalDamage: Math.max(0, Math.round(Number(rec.totalDamage) || 0)),
-      totalKills: Math.max(0, Math.round(Number(rec.totalKills) || 0)),
-      matchesUsed: Math.max(0, Math.round(Number(rec.matchesUsed) || 0)),
-    },
+    exp,
+    vfxTier,
+    awakened: !!raw.awakened,
+    transmogKey,
     createdAt: Number(raw.createdAt) || Date.now(),
   };
 }
 
+export function ensureStarterWeapon(cores) {
+  const arr = Array.isArray(cores) ? [...cores] : [];
+  const hasStarter = arr.some((c) => c && c.weaponKey === STARTER_WEAPON_KEY);
+  if (!hasStarter) arr.unshift(createStarterWeapon());
+  return arr;
+}
+
 export function normalizePlantCores(arr) {
-  if (!Array.isArray(arr)) return [];
-  const seen = new Set();
+  if (!Array.isArray(arr)) return [createStarterWeapon()];
   const out = [];
-  for (const raw of arr) {
-    const c = normalizePlantCore(raw);
-    if (!c || seen.has(c.id)) continue;
-    seen.add(c.id);
-    out.push(c);
+  const seenIds = new Set();
+  for (const item of arr) {
+    const n = normalizePlantCore(item);
+    if (!n || seenIds.has(n.id)) continue;
+    seenIds.add(n.id);
+    out.push(n);
     if (out.length >= PLANT_CORE_MAX_BAG) break;
   }
-  return out;
+  return ensureStarterWeapon(out);
 }
 
 export function normalizeEquippedPlantCoreId(id, plantCores) {
-  if (typeof id !== 'string' || !id) return '';
-  if (!Array.isArray(plantCores)) return '';
-  return plantCores.some((c) => c && c.id === id) ? id : '';
-}
-
-export function normalizeTowerPlantCores(raw, plantCores, fallbackEquippedId = '') {
-  const out = {};
   const list = Array.isArray(plantCores) ? plantCores : [];
-  const byId = new Map(list.filter((c) => c && c.id).map((c) => [c.id, c]));
-  if (raw && typeof raw === 'object') {
-    for (const [tk, cid] of Object.entries(raw)) {
-      if (!PLANT_CORE_DEFS[tk] || typeof cid !== 'string' || !cid) continue;
-      const c = byId.get(cid);
-      if (c && c.towerType === tk) out[tk] = cid;
+  const s = typeof id === 'string' ? id.trim() : '';
+  if (s && list.some((c) => c && c.id === s)) return s;
+  const starter = list.find((c) => c && c.weaponKey === STARTER_WEAPON_KEY);
+  return starter ? starter.id : (list[0] ? list[0].id : STARTER_WEAPON_ID);
+}
+
+// 塔身已不再嵌入植核，一律正規化為空物件
+export function normalizeTowerPlantCores() {
+  return {};
+}
+
+// 冪等遷移：把既有玩家的舊塔植核換算成材料退還，並確保拿到小木棒
+export function migrateLegacyPlantCores(profile) {
+  if (!profile || typeof profile !== 'object') return { changed: false, convertedCount: 0, refund: normalizeMaterials({}) };
+  const rawList = Array.isArray(profile.plantCores) ? profile.plantCores : (Array.isArray(profile.plant_cores) ? profile.plant_cores : []);
+  const refund = normalizeMaterials({});
+  let convertedCount = 0;
+  const kept = [];
+
+  for (const item of rawList) {
+    if (isLegacyTowerCore(item)) {
+      const r = legacyCoreRefundMaterials(item);
+      for (const mk of CORE_MATERIAL_KEYS) refund[mk] += r[mk] || 0;
+      convertedCount++;
+    } else {
+      const nw = normalizePlantCore(item);
+      if (nw) kept.push(nw);
     }
   }
-  // 相容舊存檔：若尚未有各塔嵌核表但有舊 equippedPlantCoreId，自動同步進該塔插槽
-  if (!Object.keys(out).length && typeof fallbackEquippedId === 'string' && fallbackEquippedId) {
-    const fc = byId.get(fallbackEquippedId);
-    if (fc && PLANT_CORE_DEFS[fc.towerType]) out[fc.towerType] = fc.id;
+
+  const hadTowerSocket = profile.towerPlantCores && typeof profile.towerPlantCores === 'object' && Object.keys(profile.towerPlantCores).length > 0;
+  const hadTowerSocketSnake = profile.tower_plant_cores && typeof profile.tower_plant_cores === 'object' && Object.keys(profile.tower_plant_cores).length > 0;
+  const hadStarterBefore = kept.some((c) => c.weaponKey === STARTER_WEAPON_KEY);
+  const nextCores = normalizePlantCores(kept);
+  const prevEq = profile.equippedPlantCoreId || profile.equipped_plant_core_id || '';
+  const nextEq = normalizeEquippedPlantCoreId(prevEq, nextCores);
+
+  let changed = convertedCount > 0 || !hadStarterBefore || prevEq !== nextEq || hadTowerSocket || hadTowerSocketSnake;
+
+  if (convertedCount > 0) {
+    const mats = normalizeMaterials(profile.materials);
+    for (const mk of CORE_MATERIAL_KEYS) mats[mk] = Math.min(99999, mats[mk] + refund[mk]);
+    profile.materials = mats;
   }
-  return out;
-}
 
-export function plantCoreStarCost(stars) {
-  const s = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(stars) || 1)));
-  if (s >= PLANT_CORE_MAX_STARS) return 0;
-  return PLANT_CORE_STAR_COSTS[s] || 2;
-}
-
-export function plantCoreAceMechanicMult(core) {
-  if (!core) return 1;
-  const stars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(core.stars) || 1)));
-  return stars >= 5 ? 1.35 : 1;
-}
-
-export function starUpPlantCore(targetCore, fodderCores) {
-  if (!targetCore) return { ok: false, error: '找不到目標植核' };
-  const curStars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(targetCore.stars) || 1)));
-  if (curStars >= PLANT_CORE_MAX_STARS) return { ok: false, error: '已達最高 ★5 滿星' };
-  const need = plantCoreStarCost(curStars);
-  const fodders = Array.isArray(fodderCores) ? fodderCores : [];
-  if (fodders.length !== need) {
-    return { ok: false, error: `升星至 ★${curStars + 1} 需要 ${need} 顆「同防禦塔」重複植核（目前已選 ${fodders.length} 顆）` };
-  }
-  const seen = new Set([targetCore.id]);
-  const consumedIds = [];
-  for (const f of fodders) {
-    if (!f || !f.id) return { ok: false, error: '無效的升星素材植核' };
-    if (seen.has(f.id)) return { ok: false, error: '不可重複選取同一顆植核或選取主植核本身' };
-    if (f.towerType !== targetCore.towerType) {
-      return { ok: false, error: `升星素材必須為同塔（${TOWER_SHORT_NAMES[targetCore.towerType] || targetCore.towerType}）植核` };
+  if (changed) {
+    if ('plant_cores' in profile) {
+      profile.plant_cores = nextCores;
+      profile.equipped_plant_core_id = nextEq;
+      profile.tower_plant_cores = {};
+    } else {
+      profile.plantCores = nextCores;
+      profile.equippedPlantCoreId = nextEq;
+      profile.towerPlantCores = {};
     }
-    seen.add(f.id);
-    consumedIds.push(f.id);
   }
-  const nextStars = curStars + 1;
-  const next = { ...targetCore, stars: nextStars };
-  return { ok: true, core: next, nextStars, consumedIds, need };
+  return { changed, convertedCount, refund };
 }
 
-export function plantCoreEffectivePower(core) {
-  if (!core) return 1;
-  const lv = Math.max(1, Math.min(PLANT_CORE_MAX_LEVEL, Number(core.level) || 1));
-  const stars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(core.stars) || 1)));
-  const bp = Number(core.basePower) || 1;
-  return round2(bp * (1 + (lv - 1) * 0.06) * (1 + (stars - 1) * 0.08));
+// ---------------- 經驗與成長 ----------------
+export function weaponLevelFromExp(exp) {
+  const e = Math.max(0, Math.floor(Number(exp) || 0));
+  let lv = 1;
+  for (let i = 2; i <= WEAPON_MAX_LEVEL; i++) {
+    if (e >= WEAPON_EXP_TABLE[i]) lv = i;
+    else break;
+  }
+  return lv;
 }
 
-// 評估植核在該玩家 3 塔出戰陣容下的實際生效加成
-export function evaluatePlantCoreBonuses(core, playerLoadout = []) {
-  const out = {
-    effectivePower: 1,
-    dmgMult: 1,
-    rateMult: 1,
-    rangeMult: 1,
-    critBonus: 0,
-    goldMult: 1,
-    activeTraitIds: [],
+export function weaponNextLevelExp(level) {
+  const lv = Math.max(1, Math.min(WEAPON_MAX_LEVEL, Math.round(Number(level) || 1)));
+  if (lv >= WEAPON_MAX_LEVEL) return WEAPON_EXP_TABLE[WEAPON_MAX_LEVEL];
+  return WEAPON_EXP_TABLE[lv + 1];
+}
+
+export function addWeaponExp(weapon, expGain) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '無效的武器' };
+  const gain = Math.max(0, Math.round(Number(expGain) || 0));
+  const levelBefore = w.level;
+  const nextExp = Math.min(99999, (w.exp || 0) + gain);
+  const nextLevel = Math.max(w.level, weaponLevelFromExp(nextExp));
+  return {
+    ok: true,
+    weapon: { ...w, exp: nextExp, level: nextLevel },
+    expGain: gain,
+    levelBefore,
+    levelAfter: nextLevel,
+    leveledUp: nextLevel > levelBefore,
   };
-  if (!core) return out;
-  const loadout = Array.isArray(playerLoadout) ? playerLoadout : [];
-  const loadoutSet = new Set(loadout);
-  const loadoutCats = new Set(loadout.map((t) => getTowerCategory(t)));
-
-  const eff = plantCoreEffectivePower(core);
-  out.effectivePower = eff;
-  // Base power grants a clean scaling boost to primary output
-  if (core.towerType === 'miner') {
-    out.goldMult *= eff;
-  } else if (core.towerType === 'aura') {
-    out.rangeMult *= 1 + (eff - 1) * 0.5;
-  } else {
-    out.dmgMult *= eff;
-  }
-
-  for (const t of (core.traits || [])) {
-    let active = false;
-    if (t.kind === 'stat') active = true;
-    else if (t.kind === 'synergy_tower') active = loadoutSet.has(t.targetTower);
-    else if (t.kind === 'synergy_category') active = loadoutCats.has(t.targetCategory);
-    if (!active) continue;
-    out.activeTraitIds.push(t.id);
-    if (t.stat === 'dmg') out.dmgMult *= (1 + t.value);
-    else if (t.stat === 'rate') out.rateMult *= (1 + t.value);
-    else if (t.stat === 'range') out.rangeMult *= (1 + t.value);
-    else if (t.stat === 'crit') out.critBonus += t.value;
-    else if (t.stat === 'gold') out.goldMult *= (1 + t.value);
-  }
-  return out;
 }
 
-// ---------------- 魔核鑑定（含 10 抽保底史詩+植核、零垃圾產出） ----------------
+export function applyWeaponDrawToBag(cores, newWeapon) {
+  const list = normalizePlantCores(cores);
+  const nw = normalizePlantCore(newWeapon);
+  if (!nw) return { cores: list, duplicate: false, targetWeapon: null };
+  const idx = list.findIndex((c) => c.weaponKey === nw.weaponKey);
+  if (idx < 0) {
+    const next = [...list, nw];
+    return { cores: next, duplicate: false, targetWeapon: nw, expGain: 0, levelBefore: 1, levelAfter: 1, rarityUpgraded: false };
+  }
+  const existing = list[idx];
+  const expGain = WEAPON_DUPLICATE_EXP[nw.rarity] || 80;
+  const expRes = addWeaponExp(existing, expGain);
+  const oldRank = (WEAPON_RARITIES[existing.rarity] || WEAPON_RARITIES.common).rank;
+  const newRank = (WEAPON_RARITIES[nw.rarity] || WEAPON_RARITIES.rare).rank;
+  const rarityUpgraded = newRank > oldRank;
+  const merged = {
+    ...expRes.weapon,
+    rarity: rarityUpgraded ? nw.rarity : existing.rarity,
+  };
+  const next = list.slice();
+  next[idx] = merged;
+  return {
+    cores: next,
+    duplicate: true,
+    targetWeapon: merged,
+    expGain,
+    levelBefore: expRes.levelBefore,
+    levelAfter: expRes.levelAfter,
+    rarityUpgraded,
+  };
+}
+
+// 1. 生命樹露：武器升級
+export function weaponUpgradeCost(level) {
+  const lv = Math.max(1, Math.min(WEAPON_MAX_LEVEL, Math.round(Number(level) || 1)));
+  if (lv >= WEAPON_MAX_LEVEL) return 0;
+  return WEAPON_UPGRADE_DEW_COSTS[lv] || 15;
+}
+
+export function upgradeWeaponCore(weapon, materials) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  if (w.level >= WEAPON_MAX_LEVEL) return { ok: false, error: '此武器已達最高等級 Lv.' + WEAPON_MAX_LEVEL };
+  const mats = normalizeMaterials(materials);
+  const cost = weaponUpgradeCost(w.level);
+  if ((mats.tree_dew || 0) < cost) return { ok: false, error: '生命樹露不足（需要 ' + cost + '）' };
+  mats.tree_dew -= cost;
+  const nextLevel = w.level + 1;
+  const nextExp = Math.max(w.exp || 0, WEAPON_EXP_TABLE[nextLevel] || 0);
+  return {
+    ok: true,
+    weapon: { ...w, level: nextLevel, exp: nextExp },
+    materials: mats,
+    cost: { tree_dew: cost },
+  };
+}
+
+// 2. 精煉微塵：特效強化
+export function weaponEnhanceCost(vfxTier) {
+  const t = Math.max(0, Math.min(WEAPON_MAX_VFX_TIER, Math.round(Number(vfxTier) || 0)));
+  if (t >= WEAPON_MAX_VFX_TIER) return 0;
+  return WEAPON_ENHANCE_DUST_COSTS[t] || 10;
+}
+
+export function enhanceWeaponVfx(weapon, materials) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  if (w.vfxTier >= WEAPON_MAX_VFX_TIER) return { ok: false, error: '特效強化已達最高階 +' + WEAPON_MAX_VFX_TIER };
+  const mats = normalizeMaterials(materials);
+  const cost = weaponEnhanceCost(w.vfxTier);
+  if ((mats.refine_dust || 0) < cost) return { ok: false, error: '精煉微塵不足（需要 ' + cost + '）' };
+  mats.refine_dust -= cost;
+  return {
+    ok: true,
+    weapon: { ...w, vfxTier: w.vfxTier + 1 },
+    materials: mats,
+    cost: { refine_dust: cost },
+  };
+}
+
+// 3. 領主精魄：武器覺醒
+export function awakenWeaponCore(weapon, materials) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  if (w.awakened) return { ok: false, error: '此武器已經完成覺醒' };
+  const mats = normalizeMaterials(materials);
+  const cost = WEAPON_AWAKEN_COST;
+  if ((mats.lord_essence || 0) < cost) return { ok: false, error: '領主精魄不足（需要 ' + cost + '）' };
+  mats.lord_essence -= cost;
+  return {
+    ok: true,
+    weapon: { ...w, awakened: true },
+    materials: mats,
+    cost: { lord_essence: cost },
+  };
+}
+
+// 4. 鎖定印記：幻化（將另一把已擁有武器的外觀套到此武器；傳空字串免費還原）
+export function transmogWeaponCore(weapon, targetWeaponKey, ownedCores, materials) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  const tk = String(targetWeaponKey || '').trim();
+  const mats = normalizeMaterials(materials);
+  if (!tk || tk === w.weaponKey) {
+    return { ok: true, weapon: { ...w, transmogKey: '' }, materials: mats, cost: { lock_seal: 0 } };
+  }
+  if (!WEAPON_DEFS[tk]) return { ok: false, error: '無效的幻化目標外觀' };
+  const owned = Array.isArray(ownedCores) ? ownedCores : [];
+  if (!owned.some((c) => c && c.weaponKey === tk)) return { ok: false, error: '尚未擁有該武器外觀，無法幻化' };
+  if (w.transmogKey === tk) return { ok: false, error: '目前已經套用此外觀' };
+  const cost = WEAPON_TRANSMOG_COST;
+  if ((mats.lock_seal || 0) < cost) return { ok: false, error: '鎖定印記不足（需要 ' + cost + '）' };
+  mats.lock_seal -= cost;
+  return {
+    ok: true,
+    weapon: { ...w, transmogKey: tk },
+    materials: mats,
+    cost: { lock_seal: cost },
+  };
+}
+
+// 武器戰鬥有效參數（成長以流暢度、招式範圍、特效與覺醒技為主，不與科技樹重複堆純數值）
+export function getWeaponEffectiveStats(weapon) {
+  const w = normalizePlantCore(weapon) || createStarterWeapon();
+  const def = WEAPON_DEFS[w.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
+  const rDef = WEAPON_RARITIES[w.rarity] || WEAPON_RARITIES.common;
+  const lv = w.level || 1;
+  const vfxTier = w.vfxTier || 0;
+  const isMythic = w.rarity === 'mythic';
+  const isLegendaryPlus = rDef.rank >= 3;
+  // 等級主要縮短冷卻（每級 -2.5%，最高 -22.5%）與小幅強化招式倍率（每級 +3%）
+  const cdMult = Math.max(0.74, 1 - (lv - 1) * 0.025);
+  const skillMult = +(rDef.skillMult * (1 + (lv - 1) * 0.03)).toFixed(3);
+  const areaMult = +(1 + vfxTier * 0.10 + (isMythic ? 0.18 : (isLegendaryPlus ? 0.08 : 0))).toFixed(3);
+  return {
+    weaponKey: def.key,
+    appearanceKey: w.transmogKey && WEAPON_DEFS[w.transmogKey] ? w.transmogKey : def.key,
+    rarity: w.rarity,
+    rarityRank: rDef.rank,
+    level: lv,
+    vfxTier,
+    vfxLevel: (rDef.vfxLevel || 0) + vfxTier + (w.awakened ? 1 : 0),
+    awakened: !!w.awakened,
+    isMythic,
+    isLegendaryPlus,
+    cd: +(def.cd * cdMult).toFixed(3),
+    range: +(def.range * (1 + vfxTier * 0.05 + (isMythic ? 0.08 : 0))).toFixed(2),
+    baseDmg: Math.round(def.baseDmg * skillMult),
+    skillMult,
+    areaMult,
+  };
+}
+
+// ---------------- 魔核鑑定（開出武器植核 / Boss 飾品 / 材料） ----------------
+function rollRarity(isPity, rng = Math.random, appraiseChance = 0) {
+  const boost = Math.max(0, Math.min(0.20, Number(appraiseChance) || 0));
+  const r = rng();
+  if (isPity) {
+    if (r < 0.12 + boost * 0.35) return 'mythic';
+    if (r < 0.42 + boost * 0.70) return 'legendary';
+    return 'epic';
+  }
+  if (r < 0.04 + boost * 0.25) return 'mythic';
+  if (r < 0.16 + boost * 0.60) return 'legendary';
+  if (r < 0.46 + boost * 0.90) return 'epic';
+  return 'rare';
+}
+
 export function identifyMagicCore({ coreKey, corePity = 0, rng = Math.random, appraiseChance = 0 }) {
   const def = MAGIC_CORES[coreKey];
   if (!def) return { ok: false, error: '無效的魔核類型' };
 
   const curPity = normalizeCorePity(corePity);
-  const hitPity = curPity >= MAGIC_CORE_PITY_MAX - 1;
-
-  // 1) 保底觸發：100% 出該種族對應塔的史詩／傳說／神話植核
-  if (hitPity) {
-    const towerType = def.towers[Math.floor(rng() * def.towers.length)];
-    const rRoll = rng();
-    const rarity = rRoll < 0.07 ? 'mythic' : rRoll < 0.35 ? 'legendary' : 'epic';
-    const plantCore = createPlantCore(towerType, rarity, rng);
-    return {
-      ok: true,
-      resultKind: 'plant_core',
-      pityTriggered: true,
-      nextPity: 0,
-      plantCore,
-    };
-  }
-
+  const willPity = curPity + 1 >= MAGIC_CORE_PITY_MAX;
   const roll = rng();
-  // 2) 62% 機率出該種族對應塔的植核
-  if (roll < 0.62) {
-    const towerType = def.towers[Math.floor(rng() * def.towers.length)];
-    const rRoll = rng();
-    const app = Math.max(0, Math.min(0.45, Number(appraiseChance) || 0));
-    const rarity = rRoll < (0.03 + app * 0.15) ? 'mythic' : rRoll < (0.14 + app * 0.45) ? 'legendary' : rRoll < (0.42 + app) ? 'epic' : 'rare';
-    const plantCore = createPlantCore(towerType, rarity, rng);
-    const isHigh = rarity === 'epic' || rarity === 'legendary' || rarity === 'mythic';
+
+  // 10 抽保底：必定開出史詩以上武器植核
+  if (willPity || roll < 0.62) {
+    const pool = def.weapons && def.weapons.length ? def.weapons : ['demon_cannon'];
+    const weaponKey = pool[Math.floor(rng() * pool.length) % pool.length];
+    const rarity = rollRarity(willPity, rng, appraiseChance);
+    const weapon = createWeaponCore(weaponKey, rarity, rng);
+    const hitHigh = rarity === 'epic' || rarity === 'legendary' || rarity === 'mythic';
     return {
       ok: true,
       resultKind: 'plant_core',
-      pityTriggered: false,
-      nextPity: isHigh ? 0 : Math.min(MAGIC_CORE_PITY_MAX - 1, curPity + 1),
-      plantCore,
+      pityTriggered: willPity,
+      nextPity: hitHigh ? 0 : Math.min(MAGIC_CORE_PITY_MAX - 1, curPity + 1),
+      plantCore: weapon,
+      weapon,
     };
   }
 
-  // 3) 8% 機率出該種族 Boss 專屬 3D 塔飾品
-  if (roll < 0.70) {
+  // 8% Boss 3D 塔飾品（純外觀）
+  if (roll < 0.70 && BOSS_COSMETICS[def.cosmetic]) {
     return {
       ok: true,
       resultKind: 'boss_cosmetic',
@@ -753,143 +998,41 @@ export function identifyMagicCore({ coreKey, corePity = 0, rng = Math.random, ap
     };
   }
 
-  // 4) 30% 機率出實用核心材料包（絕無垃圾）
-  const matRoll = rng();
-  const materials = {};
-  if (matRoll < 0.42) {
-    materials.tree_dew = 2 + Math.floor(rng() * 3); // 2~4
-    materials.refine_dust = 1;
-  } else if (matRoll < 0.76) {
-    materials.refine_dust = 2 + Math.floor(rng() * 2); // 2~3
-    materials.tree_dew = 1;
-  } else if (matRoll < 0.92) {
-    materials.lord_essence = 1;
-    materials.tree_dew = 2;
+  // 30% 核心材料包
+  const mats = {};
+  const mRoll = rng();
+  if (mRoll < 0.45) {
+    mats.tree_dew = 4 + Math.floor(rng() * 4);
+    mats.refine_dust = 1 + Math.floor(rng() * 2);
+  } else if (mRoll < 0.80) {
+    mats.refine_dust = 3 + Math.floor(rng() * 3);
+    mats.tree_dew = 2 + Math.floor(rng() * 3);
+  } else if (mRoll < 0.94) {
+    mats.lord_essence = 1 + (rng() < 0.35 ? 1 : 0);
+    mats.refine_dust = 2;
   } else {
-    materials.lock_seal = 1;
-    materials.refine_dust = 1;
+    mats.lock_seal = 1;
+    mats.refine_dust = 2;
   }
   return {
     ok: true,
     resultKind: 'materials',
     pityTriggered: false,
     nextPity: Math.min(MAGIC_CORE_PITY_MAX - 1, curPity + 1),
-    materials,
-  };
-}
-
-// ---------------- 植核養成：升級 / 洗鍊 / 繼承 ----------------
-export function plantCoreUpgradeCost(level) {
-  const lv = Math.max(1, Math.min(PLANT_CORE_MAX_LEVEL, Math.round(Number(level) || 1)));
-  return { tree_dew: lv * 2 };
-}
-
-export function upgradePlantCore(core, materials) {
-  if (!core) return { ok: false, error: '找不到植核' };
-  if (core.level >= PLANT_CORE_MAX_LEVEL) return { ok: false, error: `植核已達最高等級 Lv.${PLANT_CORE_MAX_LEVEL}` };
-  const cost = plantCoreUpgradeCost(core.level);
-  const mats = normalizeMaterials(materials);
-  if (mats.tree_dew < cost.tree_dew) {
-    return { ok: false, error: `生命樹露不足（需要 ${cost.tree_dew} 滴，目前 ${mats.tree_dew} 滴）` };
-  }
-  mats.tree_dew -= cost.tree_dew;
-  const updated = { ...core, level: core.level + 1 };
-  return { ok: true, cost, core: updated, materials: mats };
-}
-
-export function rerollPlantCore(core, materials, lockTraitIndex = -1, rng = Math.random, smithDiscount = 0) {
-  if (!core) return { ok: false, error: '找不到植核' };
-  const mats = normalizeMaterials(materials);
-  const hasLock = Number.isInteger(lockTraitIndex) && lockTraitIndex >= 0 && lockTraitIndex < (core.traits || []).length;
-  const disc = Math.max(0, Math.min(0.5, Number(smithDiscount) || 0));
-  const cost = { refine_dust: Math.max(1, Math.round(2 * (1 - disc))), lock_seal: hasLock ? 1 : 0 };
-  if (mats.refine_dust < cost.refine_dust) {
-    return { ok: false, error: `精煉微塵不足（需要 ${cost.refine_dust}，目前 ${mats.refine_dust}）` };
-  }
-  if (hasLock && mats.lock_seal < cost.lock_seal) {
-    return { ok: false, error: `鎖定印記不足（需要 ${cost.lock_seal}，目前 ${mats.lock_seal}）` };
-  }
-  mats.refine_dust -= cost.refine_dust;
-  mats.lock_seal -= cost.lock_seal;
-
-  const rInfo = PLANT_CORE_RARITIES[core.rarity] || PLANT_CORE_RARITIES.rare;
-  const newBasePower = round2(rInfo.powerMin + rng() * (rInfo.powerMax - rInfo.powerMin));
-  const targetCount = Math.max(rInfo.traits, (core.traits || []).length);
-  const newTraits = [];
-  for (let i = 0; i < targetCount; i++) {
-    if (hasLock && i === lockTraitIndex) {
-      newTraits.push({ ...core.traits[i] });
-    } else {
-      newTraits.push(rollSingleTrait(core.towerType, core.rarity, rng, i === 0 && !hasLock));
-    }
-  }
-  // 嚴格保留 id、level、records（歷史戰績）！
-  const updated = {
-    ...core,
-    basePower: newBasePower,
-    traits: newTraits,
-    records: { ...(core.records || { totalDamage: 0, totalKills: 0, matchesUsed: 0 }) },
-  };
-  return { ok: true, cost, core: updated, materials: mats };
-}
-
-export function inheritPlantCore(mainCore, donorCore, materials, opts = {}) {
-  if (!mainCore || !donorCore) return { ok: false, error: '請選擇主植核與副植核' };
-  if (mainCore.id === donorCore.id) return { ok: false, error: '主植核與副植核不能是同一顆' };
-  if (mainCore.towerType !== donorCore.towerType) return { ok: false, error: '只能同防禦塔類型的植核之間進行繼承' };
-
-  const mats = normalizeMaterials(materials);
-  const needEssence = donorCore.rarity === 'mythic' ? 3 : 2;
-  if (mats.lord_essence < needEssence) {
-    return { ok: false, error: `領主精魄不足（需要 ${needEssence}，目前 ${mats.lord_essence}）` };
-  }
-
-  const mainR = PLANT_CORE_RARITIES[mainCore.rarity] || PLANT_CORE_RARITIES.rare;
-  const donorR = PLANT_CORE_RARITIES[donorCore.rarity] || PLANT_CORE_RARITIES.rare;
-  const donorTraitIndex = Number.isInteger(opts.donorTraitIndex) ? opts.donorTraitIndex : -1;
-  const replaceTraitIndex = Number.isInteger(opts.replaceTraitIndex) ? opts.replaceTraitIndex : -1;
-  const hasTraitTransfer = donorTraitIndex >= 0 && Array.isArray(donorCore.traits) && !!donorCore.traits[donorTraitIndex];
-
-  if (donorR.rank <= mainR.rank && !hasTraitTransfer && donorCore.level <= mainCore.level) {
-    return { ok: false, error: '副植核沒有更高的稀有度、等級或可繼承詞條' };
-  }
-
-  mats.lord_essence -= needEssence;
-  const nextRarity = donorR.rank > mainR.rank ? donorCore.rarity : mainCore.rarity;
-  const nextRInfo = PLANT_CORE_RARITIES[nextRarity];
-  const nextLevel = Math.max(mainCore.level, donorCore.level);
-  const nextBasePower = donorR.rank > mainR.rank
-    ? Math.max(mainCore.basePower, donorCore.basePower)
-    : Math.max(mainCore.basePower, round2((mainCore.basePower + donorCore.basePower) / 2));
-
-  const nextTraits = (mainCore.traits || []).map((t) => ({ ...t }));
-  if (hasTraitTransfer) {
-    const incoming = { ...donorCore.traits[donorTraitIndex], inherited: true };
-    if (replaceTraitIndex >= 0 && replaceTraitIndex < nextTraits.length) {
-      nextTraits[replaceTraitIndex] = incoming;
-    } else if (nextTraits.length < nextRInfo.traits) {
-      nextTraits.push(incoming);
-    } else if (nextTraits.length > 0) {
-      nextTraits[nextTraits.length - 1] = incoming;
-    } else {
-      nextTraits.push(incoming);
-    }
-  }
-
-  // 嚴格保留主植核的 id 與歷史戰績 records！
-  const updatedMain = {
-    ...mainCore,
-    rarity: nextRarity,
-    level: nextLevel,
-    basePower: nextBasePower,
-    traits: nextTraits,
-    records: { ...(mainCore.records || { totalDamage: 0, totalKills: 0, matchesUsed: 0 }) },
-  };
-  return {
-    ok: true,
-    cost: { lord_essence: needEssence },
-    core: updatedMain,
-    consumedDonorId: donorCore.id,
     materials: mats,
   };
+}
+
+// ---------------- 相容舊匯出（防禦塔不再套用植核效果） ----------------
+export const PLANT_CORE_DEFS = {};
+export function plantCoreAceMechanicMult() { return 1; }
+export function plantCoreEffectivePower() { return 1; }
+export function evaluatePlantCoreBonuses() {
+  return { mult: 1, atkMult: 1, speedMult: 1, rangeMult: 1, critAdd: 0, goldMult: 1, activeSynergies: [] };
+}
+export function createPlantCore(weaponKey, rarity = 'rare', rng = Math.random) {
+  return createWeaponCore(weaponKey, rarity, rng);
+}
+export function upgradePlantCore(weapon, materials) {
+  return upgradeWeaponCore(weapon, materials);
 }

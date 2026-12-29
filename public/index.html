@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229g" />
-<link rel="stylesheet" href="/codex.css?v=20261229g" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229g" />
+<link rel="stylesheet" href="/style.css?v=20261229h" />
+<link rel="stylesheet" href="/codex.css?v=20261229h" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229h" />
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229g", "/audio.js": "/audio.js?v=20261229g", "/icons.js": "/icons.js?v=20261229g", "/avatar-models.js": "/avatar-models.js?v=20261229g", "/player-outfits.js": "/player-outfits.js?v=20261229g", "/shop-3d.js": "/shop-3d.js?v=20261229g", "/shared/progression.js": "/shared/progression.js?v=20261229g", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229g", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229g", "/profile-ui.js": "/profile-ui.js?v=20261229g", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229g", "/stage-intro.js": "/stage-intro.js?v=20261229g", "/soldier-models.js": "/soldier-models.js?v=20261229g", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229g", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229g", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229g", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229g", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229g", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229g", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229g", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229g" } }
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229h", "/audio.js": "/audio.js?v=20261229h", "/icons.js": "/icons.js?v=20261229h", "/avatar-models.js": "/avatar-models.js?v=20261229h", "/player-outfits.js": "/player-outfits.js?v=20261229h", "/shop-3d.js": "/shop-3d.js?v=20261229h", "/shared/progression.js": "/shared/progression.js?v=20261229h", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229h", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229h", "/profile-ui.js": "/profile-ui.js?v=20261229h", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229h", "/stage-intro.js": "/stage-intro.js?v=20261229h", "/soldier-models.js": "/soldier-models.js?v=20261229h", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229h", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229h", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229h", "/weapon-models.js": "/weapon-models.js?v=20261229h", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229h", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229h", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229h", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229h", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229h" } }
 </script>
 </head>
 <body>
@@ -48,7 +48,7 @@
   </div>
 
   <div class="panel glass top-left">
-    <div class="row uiClassRow" id="uiClassRow" data-ui-tip="目前職業"><span class="uiClassIco" id="uiClassIco"></span><b id="uiClassName">—</b></div>
+    <div class="row uiClassRow" id="uiClassRow" data-ui-tip="目前裝備武器"><span class="uiClassIco" id="uiClassIco"></span><b id="uiClassName">小木棒</b></div>
     <div class="row"><span class="hudIco" data-ico="heart"></span><div class="bar hp"><div id="hpFill"></div></div><b id="hpText">100</b></div>
     <div class="row plvRow" id="plvRow" title="角色等級：戰鬥擊殺、完成波次與通關可獲得經驗（不能用鑽石購買）"><span class="plvBadge" id="plvBadge">Lv.1</span><div class="plvBar"><div id="plvFill"></div></div><span class="plvExp" id="plvExp">0/100</span></div>
     <div class="row goldRow"><span class="hudIco" data-ico="coin"></span><b id="goldText" class="gold">250G</b></div>
@@ -56,7 +56,7 @@
     <div class="row redDiaRow" id="redDiaRow" title="紅鑽：尊榮貨幣，用於尊榮商品與精選禮包；訂閱方案獎勵為紅鑽"><span class="curIco" data-ico="red_diamond"></span><b id="redDiamondText" class="redDia">0</b></div>
     <div class="row marketCoinRow" id="marketCoinRow" title="市場幣：通關關卡、擊敗 Boss、無盡里程碑或在玩家市場售出物品獲得，專用於玩家市場"><span class="mcIco"><img class="px-ico" src="/ui/icons/market_coin.png" alt="" /></span><b id="marketCoinText" class="mcVal">0</b></div>
     <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束「三選一」可選取地板建材，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
-    <div class="row legacyWeapon"><span>武器</span><b id="weaponText">劍士</b><span id="ammoText"></span></div>
+    <div class="row legacyWeapon"><span>武器</span><b id="weaponText">小木棒</b><span id="ammoText"></span></div>
   </div>
 
   <div id="comboHud" class="panel glass comboHud hidden" aria-label="已啟動屬性連攜"></div>
@@ -73,7 +73,7 @@
       <button id="settingsBtn" class="settingsBtn" type="button" title="設定 (Esc)"><span class="hudIco" data-ico="gear"></span><kbd>Esc</kbd></button>
       <button id="hudProfileBtn" type="button" class="hudProfileBtn" title="個人資料／成就／熟練度 (P)"><img class="px-ico" src="/ui/icons/profile.png" alt="" /><span class="pxBtnLbl">資料</span></button>
       <button id="hudMailBtn" type="button" class="hudMailBtn hidden" title="開啟郵件箱"><img class="px-ico" src="/ui/icons/mail.png" alt="" /><span class="pxBtnLbl">郵件</span><span id="hudMailBadge" class="mailBadge hidden">0</span></button>
-      <button id="hudPlantCoreBtn" type="button" class="hudPlantCoreBtn" title="魔核鑑定・13座塔王牌植核・核心材料・Boss 3D 塔飾品（限主城安全島）"><img class="px-ico" src="/ui/icons/plant_core.png" alt="" /><span class="pxBtnLbl">植核</span></button>
+      <button id="hudPlantCoreBtn" type="button" class="hudPlantCoreBtn" title="鐵匠鋪・魔核開獎・11 把玩家武器養成（限主城安全島）"><img class="px-ico" src="/ui/icons/plant_core.png" alt="" /><span class="pxBtnLbl">武器</span></button>
       <button id="hudMarketBtn" type="button" class="hudMarketBtn" title="開啟玩家市場（限主城安全島）"><img class="px-ico" src="/ui/icons/market.png" alt="" /><span class="pxBtnLbl">市場</span><span id="hudMarketBadge" class="mailBadge hidden">0</span></button>
     </div>
     <div class="statPills sub roomBarRow" id="roomHudBar">
@@ -93,11 +93,11 @@
   </div>
   </div>
 
-  <button id="hubClassBtn" type="button" class="hidden">🎭 職業</button>
+  <button id="hubClassBtn" type="button" class="hidden" hidden aria-hidden="true" style="display:none !important"></button>
   <!-- 戰鬥快捷列 -->
   <div id="hotbar" class="hotbar">
-    <button class="slot classSlot" type="button" data-hot="gun" id="slotGun" title="職業武器 [1]">
-      <kbd>1</kbd><span class="slotCd"><i id="slotGunCd"></i></span><span class="slotIco" id="slotGunIco"></span><span class="slotStat"><b id="slotGunLv">劍士 Lv1</b><i id="slotGunAmmo"></i></span>
+    <button class="slot classSlot" type="button" data-hot="gun" id="slotGun" title="裝備武器 [1]（長按可蓄力弓／重劍）">
+      <kbd>1</kbd><span class="slotCd"><i id="slotGunCd"></i></span><span class="slotIco" id="slotGunIco"></span><span class="slotStat"><b id="slotGunLv">小木棒 Lv1</b><i id="slotGunAmmo"></i></span>
     </button>
     <button class="slot" type="button" data-hot="blade" id="slotBlade" title="敲擊升級錘 [2]">
       <kbd>2</kbd><span class="slotIco" id="slotBladeIco"></span><span class="slotStat"><b id="slotBladeLv">升級錘</b></span>
@@ -520,15 +520,15 @@
   <div class="pcModalCard">
     <div class="pcHead">
       <div>
-        <h2 id="plantCoreModalTitle"><img class="pcPxIco" src="/ui/icons/hammer.png" alt="" />鐵匠鋪 · 植核工坊</h2>
-        <div class="pcSub">同塔重複植核升星（★1→★5）・副詞條重洗・五大種族魔核開獎（10 抽保底史詩+）</div>
+        <h2 id="plantCoreModalTitle"><img class="pcPxIco" src="/ui/icons/hammer.png" alt="" />鐵匠鋪 · 武器植核工坊</h2>
+        <div class="pcSub">11 把玩家專屬武器養成（升級・特效・覺醒・幻化）・五大種族魔核開獎（10 抽保底史詩+）</div>
       </div>
       <button id="pcCloseBtn" type="button" class="tradeXBtn" title="關閉 (Esc)"><img src="/ui/icons/btn_close.png" alt="關閉" /></button>
     </div>
     <div id="pcMatBar" class="pcSummaryStrip"></div>
     <div id="pcBanner" class="mktBannerMsg hidden"></div>
     <div class="pcTabs" role="tablist">
-      <button type="button" class="pcTab active" data-pctab="starup" role="tab"><img class="pcPxIco" src="/ui/icons/plant_core.png" alt="" />植核升星</button>
+      <button type="button" class="pcTab active" data-pctab="starup" role="tab"><img class="pcPxIco" src="/ui/icons/plant_core.png" alt="" />武器養成</button>
       <button type="button" class="pcTab" data-pctab="identify" role="tab"><img class="pcPxIco" src="/ui/icons/core.png" alt="" />魔核開獎區</button>
     </div>
     <div id="pcBody" class="pcBody"></div>
@@ -693,7 +693,7 @@
     <input id="nick" maxlength="12" placeholder="帳號 / 名字" autocomplete="username" />
     <input id="pw" type="password" maxlength="64" placeholder="密碼（至少 4 個字）" autocomplete="current-password" />
     <button id="joinBtn">登入並進入主城</button>
-    <div id="diaLoginHint" class="diaLoginHint">🌱 過關後到中央大樹豐收「種族魔核與核心素材」，登入後永久保存並可於鐵匠鋪開獎、嵌入防禦塔星盤</div>
+    <div id="diaLoginHint" class="diaLoginHint">🌱 過關後到中央大樹豐收「種族魔核與核心素材」，登入後永久保存並可於鐵匠鋪開獎、打造與覺醒 11 把專屬武器</div>
     <button id="guestBtn" type="button" class="guestBtn">以訪客身分進入（不儲存紀錄）</button>
     <div id="recordBox" class="recordBox hidden"></div>
     <p id="joinErr" class="err"></p>
@@ -855,13 +855,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229g"></script>
-<script type="module" src="/mount-models.js?v=20261229g"></script>
-<script type="module" src="/crop-models.js?v=20261229g"></script>
-<script src="/sfx-synth.js?v=20261229g"></script>
-<script type="module" src="/game.js?v=20261229g"></script>
-<script src="/ui-proto.js?v=20261229g"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229g"></script>
-<script type="module" src="/codex.js?v=20261229g"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229h"></script>
+<script type="module" src="/mount-models.js?v=20261229h"></script>
+<script type="module" src="/crop-models.js?v=20261229h"></script>
+<script src="/sfx-synth.js?v=20261229h"></script>
+<script type="module" src="/game.js?v=20261229h"></script>
+<script src="/ui-proto.js?v=20261229h"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229h"></script>
+<script type="module" src="/codex.js?v=20261229h"></script>
 </body>
 </html>

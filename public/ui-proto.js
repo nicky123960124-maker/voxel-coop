@@ -152,12 +152,12 @@
 
     const classRow = $('uiClassRow');
     if (classRow) {
-      classRow.setAttribute('data-ui-tip', '目前職業（在主城點擊可切換職業）');
+      classRow.setAttribute('data-ui-tip', '目前裝備武器（在主城點擊開啟鐵匠鋪武器工坊）');
       classRow.addEventListener('click', (e) => {
         if (!document.body.classList.contains('uiProtoHub')) return;
         e.stopPropagation();
-        const hb = $('hubClassBtn');
-        if (hb) hb.click();
+        const pb = $('hudPlantCoreBtn');
+        if (pb) pb.click();
       });
     }
 
@@ -195,18 +195,7 @@
     const mcVal = Number(($('marketCoinText')?.textContent || '0').replace(/[^0-9.-]/g, ''));
     $('marketCoinRow')?.classList.toggle('uiZero', !mcVal);
 
-    const wTxt = stripEm($('weaponText')?.textContent || $('slotGunLv')?.textContent || '劍士');
-    const shortClass = wTxt.replace(/\s*Lv\.?\d+.*$/i, '').trim() || '劍士';
-    if (shortClass !== lastClassText) {
-      lastClassText = shortClass;
-      const clsIcoName = /盾/.test(shortClass) ? 'shield_class' : (/工|扳/.test(shortClass) ? 'wrench_class' : 'sword_class');
-      const ucIco = $('uiClassIco');
-      if (ucIco) ucIco.innerHTML = ico(clsIcoName, 'px-ico');
-      const ucName = $('uiClassName');
-      if (ucName && ucName.textContent !== shortClass) ucName.textContent = shortClass;
-      const gunIco = $('slotGunIco');
-      if (gunIco) gunIco.innerHTML = ico(clsIcoName, 'px-ico px-ico-lg');
-    }
+    // 20261229h 武器圖示與名稱改由 game.js 依裝備武器即時更新（不再覆寫成舊職業圖示）
 
     const pb = $('pingBadge');
     if (pb && /^Ping\s+/i.test(pb.textContent || '')) {

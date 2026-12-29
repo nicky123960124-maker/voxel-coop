@@ -2,13 +2,14 @@
 // 20261229g：整個鐵匠鋪換裝深藍灰石板像素框；魔核開獎區重做為「中央鑑定祭壇＋假紫破格翻金＋5 連翻牌」
 import audio from '/audio.js';
 import {
-  TOWER_CATEGORIES, TOWER_SHORT_NAMES, ALL_TOWER_TYPES,
   CORE_MATERIALS,
   MAGIC_CORES, MAGIC_CORE_KEYS, MAGIC_CORE_PITY_MAX,
   BOSS_COSMETICS,
-  PLANT_CORE_DEFS, PLANT_CORE_RARITIES, PLANT_CORE_MAX_STARS,
-  plantCoreStarCost, plantCoreEffectivePower, evaluatePlantCoreBonuses,
-  normalizeTowerPlantCores,
+  PLANT_CORE_RARITIES, WEAPON_RARITIES,
+  WEAPON_DEFS, WEAPON_KEYS, WEAPON_MAX_LEVEL, WEAPON_MAX_VFX_TIER,
+  WEAPON_AWAKEN_COST, WEAPON_TRANSMOG_COST, STARTER_WEAPON_KEY,
+  WEAPON_EXP_TABLE, weaponNextLevelExp, weaponUpgradeCost, weaponEnhanceCost,
+  getWeaponEffectiveStats,
 } from '/shared/plant-cores.js';
 
 function esc(str) {
@@ -21,17 +22,14 @@ function escAttr(str) {
   return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
 
-function corePxImgHtml(towerType, rarity, size = 36) {
-  const rDef = PLANT_CORE_RARITIES[rarity] || PLANT_CORE_RARITIES.rare;
+function corePxImgHtml(weaponKey, rarity, size = 36, awakened = false) {
+  const rDef = WEAPON_RARITIES[rarity] || PLANT_CORE_RARITIES[rarity] || WEAPON_RARITIES.rare;
   const rk = rDef.key || 'rare';
-  const tk = PLANT_CORE_DEFS[towerType] ? towerType : 'mg';
-  return '<span class="corePxWrap rar-' + esc(rk) + '" style="--rc:' + rDef.color + ';--csz:' + size + 'px"><img class="corePxIcon" src="/ui/cores/' + esc(tk) + '.png" alt="" /></span>';
+  const wk = WEAPON_DEFS[weaponKey] ? weaponKey : STARTER_WEAPON_KEY;
+  return '<span class="corePxWrap rar-' + esc(rk) + (awakened ? ' is-awakened' : '') + '" style="--rc:' + rDef.color + ';--csz:' + size + 'px"><img class="corePxIcon" style="image-rendering:pixelated" src="/ui/weapons/' + esc(wk) + '.png" alt="" /></span>';
 }
 
-function starIcons(stars) {
-  const s = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(stars) || 1)));
-  return '★'.repeat(s) + '☆'.repeat(PLANT_CORE_MAX_STARS - s);
-}
+function starIcons() { return ''; }
 
 const pxIco = (src, cls = '') => '<img class="pcPxIco ' + cls + '" src="' + src + '" alt="" />';
 const matIco = (k, cls = '') => pxIco('/ui/items/' + esc(k) + '.png', cls);
@@ -219,14 +217,18 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const rDef = PLANT_CORE_RARITIES[rk] || PLANT_CORE_RARITIES.rare;
     if (r.resultKind === 'plant_core' && r.plantCore) {
       const c = r.plantCore;
+      const wDef = WEAPON_DEFS[c.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
+      const dupLine = r.duplicate
+        ? ('重複轉經驗 +' + (r.expGain || 80) + ' EXP' + (r.levelAfter > r.levelBefore ? ('（升級 Lv.' + r.levelBefore + ' → Lv.' + r.levelAfter + '！）') : '') + (r.rarityUpgraded ? '・稀有度晉升！' : ''))
+        : (wDef.categoryName + '武器・' + wDef.summary);
       return {
-        rk, color: rDef.color, rarName: rDef.name, kind: '植核',
-        img: corePxImgHtml(c.towerType, c.rarity, 84),
-        smallImg: corePxImgHtml(c.towerType, c.rarity, 44),
-        name: c.name, stars: c.stars || 1,
-        sub: (TOWER_SHORT_NAMES[c.towerType] || c.towerType) + '・基礎倍率 ×' + c.basePower,
-        traits: (c.traits || []).map((t) => t.desc),
-        coreId: c.id, towerType: c.towerType,
+        rk, color: rDef.color, rarName: rDef.name, kind: r.duplicate ? '重複武器→經驗' : '玩家武器',
+        img: corePxImgHtml(c.weaponKey, c.rarity, 84, c.awakened),
+        smallImg: corePxImgHtml(c.weaponKey, c.rarity, 44, c.awakened),
+        name: wDef.name, stars: 0,
+        sub: dupLine,
+        traits: r.duplicate ? [] : [wDef.skillDesc],
+        coreId: c.id, weaponKey: c.weaponKey,
         pity: !!r.pityTriggered,
       };
     }
@@ -264,7 +266,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       + '<div class="gaResSub">' + esc(info.sub) + '</div>'
       + (info.traits.length ? '<div class="gaResTraits">' + info.traits.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '')
       + '<div class="gaResBtns">'
-      + (info.coreId ? '<button type="button" class="pcBtnSec" data-pc-jump-socket="' + esc(info.coreId) + '" data-pc-jump-tower="' + esc(info.towerType) + '">' + pxIco('/ui/icons/plant_core.png') + '嵌入該塔星盤</button>' : '')
+      + (info.coreId ? '<button type="button" class="pcBtnSec" data-pc-equip="' + esc(info.coreId) + '">立即裝備</button><button type="button" class="pcBtnSec" data-pc-goto-weapon="' + esc(info.coreId) + '">前往養成</button>' : '')
       + '<button type="button" class="pcBtnPri" data-ga-again="1" ' + (n >= 1 ? '' : 'disabled') + '>' + (n >= 1 ? '再抽 1 顆' : '再抽 1 顆（不足）') + '</button>'
       + '<button type="button" class="pcBtnSec" data-ga-back="1">收下</button>'
       + '</div></div></div>';
@@ -338,23 +340,23 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const app = Math.max(0, Math.min(0.45, Number(st.appraiseChance) || 0));
     const pMyth = 0.03 + app * 0.15, pLeg = 0.14 + app * 0.45, pEpic = 0.42 + app;
     const rarLine = '稀有 ' + pct(1 - pEpic) + '・史詩 ' + pct(pEpic - pLeg) + '・傳說 ' + pct(pLeg - pMyth) + '・神話 ' + pct(pMyth) + (app > 0 ? '（已含鑑定大師 +' + Math.round(app * 100) + '%）' : '');
-    const towers = def.towers || [];
-    const each = 0.62 / Math.max(1, towers.length);
+    const weapons = def.weapons || [];
+    const each = 0.62 / Math.max(1, weapons.length);
     const cosm = BOSS_COSMETICS[def.cosmetic] || {};
     const mats = [
-      ['tree_dew', '生命樹露為主的材料包', 0.30 * 0.42, '生命樹露 ×2~4 ＋ 精煉微塵 ×1'],
-      ['refine_dust', '精煉微塵為主的材料包', 0.30 * 0.34, '精煉微塵 ×2~3 ＋ 生命樹露 ×1'],
-      ['lord_essence', '含領主精魄的材料包', 0.30 * 0.16, '領主精魄 ×1 ＋ 生命樹露 ×2'],
-      ['lock_seal', '含鎖定印記的材料包', 0.30 * 0.08, '鎖定印記 ×1 ＋ 精煉微塵 ×1'],
+      ['tree_dew', '生命樹露為主的材料包', 0.30 * 0.45, '生命樹露 ×4~7 ＋ 精煉微塵 ×1~2'],
+      ['refine_dust', '精煉微塵為主的材料包', 0.30 * 0.35, '精煉微塵 ×3~5 ＋ 生命樹露 ×2~4'],
+      ['lord_essence', '含領主精魄的材料包', 0.30 * 0.14, '領主精魄 ×1~2 ＋ 精煉微塵 ×2'],
+      ['lock_seal', '含鎖定印記的材料包', 0.30 * 0.06, '鎖定印記 ×1 ＋ 精煉微塵 ×2'],
     ];
-    const pityNote = '第 ' + MAGIC_CORE_PITY_MAX + ' 抽保底時必出此池史詩以上植核';
+    const pityNote = '第 ' + MAGIC_CORE_PITY_MAX + ' 抽保底必出史詩以上武器；重複武器自動轉為該武器經驗！';
     return '<aside class="gaPool">'
-      + '<div class="gaPoolHead"><img class="pcPxIco" src="/ui/items/' + esc(def.key) + '.png" alt="" /><div><b>' + esc(def.name) + '・獎池</b><span>' + esc(def.raceName) + '生態專屬・滑鼠移到圖示看機率</span></div></div>'
-      + '<div class="gaPoolGroup"><div class="gaPoolLabel"><span>可開出植核</span><b>62%</b></div><div class="gaPoolGrid">'
-      + towers.map((t) => {
-        const td = PLANT_CORE_DEFS[t] || {};
-        const tip = '<b>' + esc(td.name || t) + '</b><span>' + esc(TOWER_SHORT_NAMES[t] || t) + '專屬植核・' + esc(def.name) + '獎池</span><span>出現機率 ' + pct(each) + '（植核總計 62% ÷ ' + towers.length + ' 座塔）</span><span>稀有度：' + rarLine + '</span><span class="tipPity">' + pityNote + '</span>';
-        return '<div class="gaPoolItem" tabindex="0" data-tip="' + escAttr(tip) + '">' + corePxImgHtml(t, 'rare', 46) + '<span class="gaPoolName">' + esc(TOWER_SHORT_NAMES[t] || t) + '</span><span class="gaPoolPct">' + pct(each) + '</span></div>';
+      + '<div class="gaPoolHead"><img class="pcPxIco" src="/ui/items/' + esc(def.key) + '.png" alt="" /><div><b>' + esc(def.name) + '・武器獎池</b><span>' + esc(def.raceName) + '專屬 2 把武器・移到圖示看機率</span></div></div>'
+      + '<div class="gaPoolGroup"><div class="gaPoolLabel"><span>可開出武器</span><b>62%</b></div><div class="gaPoolGrid">'
+      + weapons.map((wk) => {
+        const wd = WEAPON_DEFS[wk] || {};
+        const tip = '<b>' + esc(wd.name || wk) + '（' + esc(wd.categoryName || '武器') + '）</b><span>' + esc(wd.summary || '') + '</span><span>出現機率 ' + pct(each) + '（武器總計 62% ÷ ' + weapons.length + ' 把）</span><span>稀有度：' + rarLine + '</span><span class="tipPity">' + pityNote + '</span>';
+        return '<div class="gaPoolItem" tabindex="0" data-tip="' + escAttr(tip) + '">' + corePxImgHtml(wk, 'rare', 46) + '<span class="gaPoolName">' + esc(wd.name || wk) + '</span><span class="gaPoolPct">' + pct(each) + '</span></div>';
       }).join('')
       + '</div></div>'
       + '<div class="gaPoolGroup"><div class="gaPoolLabel"><span>專屬 Boss 塔飾品</span><b>8%</b></div><div class="gaPoolGrid">'
@@ -363,7 +365,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       + '<div class="gaPoolGroup"><div class="gaPoolLabel"><span>核心材料</span><b>30%</b></div><div class="gaPoolGrid mats">'
       + mats.map(([mk, label, p, pack]) => '<div class="gaPoolItem" tabindex="0" data-tip="' + escAttr('<b>' + esc(label) + '</b><span>內容：' + esc(pack) + '</span><span>出現機率 ' + pct(p) + '（材料包總計 30%）</span><span>' + esc((CORE_MATERIALS[mk] || {}).desc || '') + '</span>') + '">' + matIco(mk, 'pool') + '<span class="gaPoolName">' + esc(CORE_MATERIALS[mk].name) + '</span><span class="gaPoolPct">' + pct(p) + '</span></div>').join('')
       + '</div></div>'
-      + '<div class="gaPoolFoot">100% 必出植核、Boss 塔飾品或核心材料，絕無垃圾產出。</div>'
+      + '<div class="gaPoolFoot">100% 必出玩家武器、Boss 塔飾品或武器養成材料；重複武器自動轉經驗升級。</div>'
       + '</aside>';
   }
 
@@ -710,123 +712,136 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   // =====================================================================
   function renderStarUpTab(st) {
     const cores = Array.isArray(st.plantCores) ? st.plantCores : [];
-    const eqId = st.equippedPlantCoreId || '';
-    const tpc = normalizeTowerPlantCores(st.towerPlantCores, cores, eqId);
-    const socketedIds = new Set(Object.values(tpc));
-    const loadout = Array.isArray(st.towerLoadout) ? st.towerLoadout : [];
     const mats = st.materials || {};
-    const disc = Math.max(0, Math.min(0.5, Number(st.smithDiscount) || 0));
-    const dustCost = Math.max(1, Math.round(2 * (1 - disc)));
+    const eqId = st.equippedPlantCoreId || '';
+    const RACES = [
+      ['all', '全部'],
+      ['starter', '初始'],
+      ['demon', '魔族'],
+      ['insect', '蟲族'],
+      ['dragon', '龍族'],
+      ['alien', '星界'],
+      ['sky', '雲翼'],
+    ];
 
-    const towerCounts = {};
-    for (const c of cores) towerCounts[c.towerType] = (towerCounts[c.towerType] || 0) + 1;
-    const ownedTowers = ALL_TOWER_TYPES.filter((t) => (towerCounts[t] || 0) > 0);
-    if (towerFilter !== 'all' && !(towerCounts[towerFilter] > 0)) towerFilter = 'all';
+    const filtered = cores.filter((c) => {
+      const wd = WEAPON_DEFS[c.weaponKey];
+      if (!wd) return false;
+      return towerFilter === 'all' || wd.race === towerFilter;
+    });
+    filtered.sort((a, b) => {
+      const aEq = a.id === eqId ? 1 : 0;
+      const bEq = b.id === eqId ? 1 : 0;
+      if (bEq !== aEq) return bEq - aEq;
+      const ra = (WEAPON_RARITIES[a.rarity] || WEAPON_RARITIES.common).rank;
+      const rb = (WEAPON_RARITIES[b.rarity] || WEAPON_RARITIES.common).rank;
+      if (rb !== ra) return rb - ra;
+      return (b.level || 1) - (a.level || 1);
+    });
 
-    const filterPills = '<div class="pcFilterRow">'
-      + '<button type="button" class="pcFilterPill ' + (towerFilter === 'all' ? 'active' : '') + '" data-pc-filter="all">全部 (' + cores.length + ')</button>'
-      + ownedTowers.map((tk) => '<button type="button" class="pcFilterPill ' + (towerFilter === tk ? 'active' : '') + '" data-pc-filter="' + tk + '"><img class="pcPxIco sm" src="/ui/cores/' + esc(tk) + '.png" alt="" />' + esc(TOWER_SHORT_NAMES[tk] || tk) + ' (' + towerCounts[tk] + ')</button>').join('')
+    if (!filtered.some((c) => c.id === selectedCoreId)) {
+      selectedCoreId = filtered[0]?.id || cores[0]?.id || '';
+    }
+    const sel = cores.find((c) => c.id === selectedCoreId) || filtered[0] || cores[0] || null;
+
+    const filterHtml = '<div class="pcFilterBar">'
+      + RACES.map(([rk, label]) => '<button type="button" class="pcFilterPill ' + (towerFilter === rk ? 'active' : '') + '" data-pc-filter="' + rk + '">' + esc(label) + '</button>').join('')
       + '</div>';
 
-    const visibleCores = towerFilter === 'all' ? cores : cores.filter((c) => c.towerType === towerFilter);
-    if (!visibleCores.length) {
-      return '<div class="pcEmpty">' + pxIco('/ui/icons/plant_core.png', 'big') + '<br>尚未擁有任何防禦塔植核！<br>'
-        + '請切到「<b>魔核開獎區</b>」開啟刷關取得的種族魔核，或前往「<b>玩家市場</b>」向其他玩家收購同名植核。'
-        + '<div style="margin-top:12px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">'
-        + '<button type="button" class="pcBtnPri" data-pc-gotab="identify">' + pxIco('/ui/icons/core.png') + '前往魔核開獎區</button>'
-        + '<button type="button" class="pcBtnSec" data-pc-market="all">' + pxIco('/ui/icons/market.png') + '逛逛玩家市場</button>'
-        + '</div></div>';
-    }
+    const listHtml = filtered.length
+      ? filtered.map((c) => {
+          const wd = WEAPON_DEFS[c.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
+          const rDef = WEAPON_RARITIES[c.rarity] || WEAPON_RARITIES.common;
+          const isEq = c.id === eqId;
+          const appKey = (c.transmogKey && WEAPON_DEFS[c.transmogKey]) ? c.transmogKey : c.weaponKey;
+          return '<div class="pcBagItem ' + (sel && sel.id === c.id ? 'selected' : '') + (isEq ? ' equipped' : '') + '" data-pc-sel="' + esc(c.id) + '" style="--rc:' + rDef.color + '">'
+            + corePxImgHtml(appKey, c.rarity, 40, c.awakened)
+            + '<div class="pcBagMeta">'
+            + '<div class="pcBagName"><b>' + esc(wd.name) + '</b><span class="pcRarTag" style="color:' + rDef.color + '">' + esc(rDef.name) + '</span></div>'
+            + '<div class="pcBagSub">' + esc(wd.categoryName) + '・Lv.' + (c.level || 1) + (c.vfxTier > 0 ? '・特效+' + c.vfxTier : '') + (c.awakened ? '・覺醒' : '') + (isEq ? '・<b class="wpEqTag">裝備中</b>' : '') + '</div>'
+            + '</div></div>';
+        }).join('')
+      : '<div class="pcEmptyList">此分類尚無武器，前往「魔核開獎區」鑑定種族魔核即可獲得！</div>';
 
-    if (!visibleCores.some((c) => c.id === selectedCoreId)) {
-      const preferred = visibleCores.find((c) => c.id === eqId) || visibleCores.find((c) => socketedIds.has(c.id)) || visibleCores[0];
-      selectedCoreId = preferred ? preferred.id : '';
-      selectedFodderIds = [];
-      lockTraitIdx = -1;
-    }
+    let detailHtml = '<div class="pcEmptyDetail">請從左側選擇一把武器進行裝備或養成。</div>';
+    if (sel) {
+      const wd = WEAPON_DEFS[sel.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
+      const rDef = WEAPON_RARITIES[sel.rarity] || WEAPON_RARITIES.common;
+      const eff = getWeaponEffectiveStats(sel);
+      const isEq = sel.id === eqId;
+      const lv = sel.level || 1;
+      const isMaxLv = lv >= WEAPON_MAX_LEVEL;
+      const curBaseExp = WEAPON_EXP_TABLE[lv] || 0;
+      const nextExp = weaponNextLevelExp(lv);
+      const expPct = isMaxLv ? 100 : Math.max(0, Math.min(100, Math.round(((sel.exp || curBaseExp) - curBaseExp) / Math.max(1, nextExp - curBaseExp) * 100)));
+      const upCost = weaponUpgradeCost(lv);
+      const canUp = !isMaxLv && (mats.tree_dew || 0) >= upCost;
 
-    const sel = visibleCores.find((c) => c.id === selectedCoreId) || visibleCores[0];
-    const selStars = Math.max(1, Math.min(PLANT_CORE_MAX_STARS, Math.round(Number(sel.stars) || 1)));
-    const needDups = plantCoreStarCost(selStars);
+      const vfxTier = sel.vfxTier || 0;
+      const isMaxVfx = vfxTier >= WEAPON_MAX_VFX_TIER;
+      const enhCost = weaponEnhanceCost(vfxTier);
+      const canEnh = !isMaxVfx && (mats.refine_dust || 0) >= enhCost;
 
-    const eligibleFodders = cores.filter((c) => c.id !== sel.id && c.towerType === sel.towerType && c.id !== eqId && !socketedIds.has(c.id));
-    selectedFodderIds = selectedFodderIds.filter((fid) => eligibleFodders.some((f) => f.id === fid));
-    if (needDups > 0 && selectedFodderIds.length === 0 && eligibleFodders.length >= needDups) {
-      const sorted = [...eligibleFodders].sort((a, b) => ((a.stars || 1) - (b.stars || 1)) || ((RAR_RANK[a.rarity] || 1) - (RAR_RANK[b.rarity] || 1)));
-      selectedFodderIds = sorted.slice(0, needDups).map((f) => f.id);
-    }
+      const canAwk = !sel.awakened && (mats.lord_essence || 0) >= WEAPON_AWAKEN_COST;
 
-    const listHtml = visibleCores.map((c) => {
-      const rDef = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
-      const isAce = c.id === eqId;
-      const isSock = socketedIds.has(c.id);
-      const isSel = c.id === sel.id;
-      const tName = TOWER_SHORT_NAMES[c.towerType] || c.towerType;
-      return '<div class="pcBagCard ' + (isSel ? 'selected' : '') + ' ' + (isAce ? 'equipped' : '') + '" data-pc-sel="' + esc(c.id) + '" style="--rc:' + rDef.color + '">'
-        + '<div class="pcBagTop"><span class="pcBagRar" style="color:' + rDef.color + '">' + esc(rDef.name) + '</span><span class="pcBagStars">' + starIcons(c.stars || 1) + '</span></div>'
-        + '<div class="pcBagBodyRow">' + corePxImgHtml(c.towerType, c.rarity, 36)
-        + '<div class="pcBagInfoCol"><div class="pcBagName">' + esc(c.name) + '</div><div class="pcBagSub">' + esc(tName) + ' · 倍率 ×' + plantCoreEffectivePower(c) + '</div></div></div>'
-        + '<div class="pcBagTags">'
-        + (isAce ? '<span class="pcEqTag">' + pxIco('/ui/items/lord_essence.png', 'xs') + '出戰王牌</span>' : '')
-        + (isSock ? '<span class="pcSockTag">' + pxIco('/ui/icons/plant_core.png', 'xs') + '已嵌星盤</span>' : '')
-        + '</div></div>';
-    }).join('');
+      const ownedKeys = [...new Set(cores.map((c) => c.weaponKey).filter((k) => WEAPON_DEFS[k]))];
+      const transmogOpts = ['<option value="">原外觀（' + esc(wd.name) + '・免費還原）</option>']
+        .concat(ownedKeys.filter((k) => k !== sel.weaponKey).map((k) => '<option value="' + esc(k) + '" ' + (sel.transmogKey === k ? 'selected' : '') + '>' + esc(WEAPON_DEFS[k].name) + '（' + esc(WEAPON_DEFS[k].categoryName) + '）</option>'))
+        .join('');
 
-    const rDef = PLANT_CORE_RARITIES[sel.rarity] || PLANT_CORE_RARITIES.rare;
-    const tDef = PLANT_CORE_DEFS[sel.towerType] || {};
-    const tName = TOWER_SHORT_NAMES[sel.towerType] || sel.towerType;
-    const isAce = sel.id === eqId;
-    const isSock = tpc[sel.towerType] === sel.id;
-    const evalB = evaluatePlantCoreBonuses(sel, loadout);
-
-    const fodderPickerHtml = selStars >= PLANT_CORE_MAX_STARS
-      ? '<div class="pcStarMaxNote">' + pxIco('/ui/icons/stat_star.png') + '已達最高 ★5 滿星！王牌改寫機制強度 +35% 且 3D 王牌冠散發柔光。</div>'
-      : '<div class="pcStarReqRow"><span>升星至 <b>★' + (selStars + 1) + '</b> 需消耗 <b>' + needDups + '</b> 顆未嵌入的「' + esc(tName) + '」重複植核（可選：' + eligibleFodders.length + ' 顆）</span></div>'
-        + (eligibleFodders.length
-          ? '<div class="pcFodderList">' + eligibleFodders.map((f) => {
-            const fRar = PLANT_CORE_RARITIES[f.rarity] || PLANT_CORE_RARITIES.rare;
-            const picked = selectedFodderIds.includes(f.id);
-            return '<button type="button" class="pcFodderChip ' + (picked ? 'picked' : '') + '" data-pc-fodder="' + esc(f.id) + '" style="--rc:' + fRar.color + '"><span class="pcChk">' + (picked ? '✓' : '') + '</span>' + corePxImgHtml(f.towerType, f.rarity, 22) + esc(fRar.name) + ' ★' + (f.stars || 1) + ' (×' + f.basePower + ')</button>';
-          }).join('') + '</div>'
-          : '<div class="pcFodderEmpty">目前沒有多餘的未嵌入「' + esc(tName) + '」重複植核，可開魔核或至玩家市場收購。</div>')
-        + '<div class="pcStarActions">'
-        + '<button type="button" class="pcBtnPri" data-pc-starup="' + esc(sel.id) + '" ' + (selectedFodderIds.length !== needDups ? 'disabled' : '') + '>' + pxIco('/ui/icons/stat_star.png') + '消耗 ' + needDups + ' 顆同名植核升至 ★' + (selStars + 1) + '</button>'
-        + '<button type="button" class="pcBtnMarket" data-pc-market="' + esc(sel.towerType) + '">' + pxIco('/ui/icons/market.png') + '去玩家市場找同名植核</button>'
+      detailHtml = '<div class="pcDetailCard wpDetailCard" style="--rc:' + rDef.color + '">'
+        + '<div class="pcDetHead">'
+        + corePxImgHtml(eff.appearanceKey, sel.rarity, 64, sel.awakened)
+        + '<div class="pcDetTitle">'
+        + '<div class="pcDetNameRow"><h3>' + esc(wd.name) + '</h3><span class="pcRarBadge" style="border-color:' + rDef.color + ';color:' + rDef.color + '">' + esc(rDef.name) + '</span>'
+        + '<span class="wpCatBadge">' + esc(wd.categoryName) + '</span>'
+        + (sel.awakened ? '<span class="wpAwkBadge">已覺醒</span>' : '')
+        + (sel.transmogKey && WEAPON_DEFS[sel.transmogKey] ? '<span class="wpTmogBadge">幻化：' + esc(WEAPON_DEFS[sel.transmogKey].name) + '</span>' : '')
+        + '</div>'
+        + '<div class="wpExpRow"><span>Lv.' + lv + ' / ' + WEAPON_MAX_LEVEL + '</span><div class="wpExpBar"><i style="width:' + expPct + '%"></i></div><span>' + (isMaxLv ? 'MAX' : ((sel.exp || 0) + '/' + nextExp + ' EXP')) + '</span></div>'
+        + '<div class="pcDetStats">冷卻 <b>' + eff.cd + 's</b>・射程 <b>' + eff.range + '</b>・招式倍率 <b>×' + eff.skillMult + '</b>・特效 <b>+' + vfxTier + '/' + WEAPON_MAX_VFX_TIER + '</b></div>'
+        + '</div>'
+        + '<div class="wpHeadAct">'
+        + (isEq
+          ? '<span class="wpEquippedPill">目前裝備中</span>'
+          : '<button type="button" class="pcBtnPri" data-pc-equip="' + esc(sel.id) + '">裝備此武器</button>')
+        + '</div></div>'
+        + '<div class="pcMechBox">'
+        + '<div class="pcMechDesc"><b>招式：</b>' + esc(wd.skillDesc) + '</div>'
+        + '<div class="pcMechDesc wpSubDesc"><b>覺醒技【' + esc(wd.awakenName) + '】：</b>' + esc(wd.awakenDesc) + (sel.awakened ? ' <span class="wpOnTag">已解鎖</span>' : ' <span class="wpOffTag">未覺醒</span>') + '</div>'
+        + '</div>'
+        + '<div class="wpGrowthGrid">'
+        + '<div class="wpGrowCard">'
+        + '<div class="wpGrowTitle">' + matIco('tree_dew', 'sm') + '<b>武器升級</b><span>縮短冷卻・強化招式</span></div>'
+        + '<button type="button" class="pcBtnSec wpGrowBtn" data-wp-upgrade="' + esc(sel.id) + '" ' + (canUp ? '' : 'disabled') + '>'
+        + (isMaxLv ? '已滿級 Lv.' + WEAPON_MAX_LEVEL : ('升至 Lv.' + (lv + 1) + '（' + matIco('tree_dew', 'xs') + '×' + upCost + '）'))
+        + '</button></div>'
+        + '<div class="wpGrowCard">'
+        + '<div class="wpGrowTitle">' + matIco('refine_dust', 'sm') + '<b>特效強化</b><span>華麗特效・擴大範圍</span></div>'
+        + '<button type="button" class="pcBtnSec wpGrowBtn" data-wp-enhance="' + esc(sel.id) + '" ' + (canEnh ? '' : 'disabled') + '>'
+        + (isMaxVfx ? '特效已滿階 +' + WEAPON_MAX_VFX_TIER : ('強化至 +' + (vfxTier + 1) + '（' + matIco('refine_dust', 'xs') + '×' + enhCost + '）'))
+        + '</button></div>'
+        + '<div class="wpGrowCard">'
+        + '<div class="wpGrowTitle">' + matIco('lord_essence', 'sm') + '<b>武器覺醒</b><span>解鎖終極招式＋外觀</span></div>'
+        + '<button type="button" class="pcBtnPri wpGrowBtn" data-wp-awaken="' + esc(sel.id) + '" ' + (canAwk ? '' : 'disabled') + '>'
+        + (sel.awakened ? '已完成覺醒' : ('覺醒武器（' + matIco('lord_essence', 'xs') + '×' + WEAPON_AWAKEN_COST + '）'))
+        + '</button></div>'
+        + '<div class="wpGrowCard">'
+        + '<div class="wpGrowTitle">' + matIco('lock_seal', 'sm') + '<b>外觀幻化</b><span>套用已擁有武器外觀</span></div>'
+        + '<div class="wpTmogRow"><select id="wpTransmogSel" class="wpTmogSel">' + transmogOpts + '</select>'
+        + '<button type="button" class="pcBtnSec wpTmogBtn" data-wp-transmog="' + esc(sel.id) + '">套用（×' + WEAPON_TRANSMOG_COST + '）</button></div>'
+        + '</div>'
+        + '</div>'
+        + (wd.tradeable
+          ? '<div class="pcRerollRow"><button type="button" class="pcBtnSec" data-pc-market="' + esc(sel.weaponKey) + '">' + pxIco('/ui/icons/market.png') + '去玩家市場找這把武器</button></div>'
+          : '<div class="pcRerollRow"><span class="wpNoTradeNote">小木棒為新手初始武器，人人皆有、不可上架交易。</span></div>')
         + '</div>';
+    }
 
-    const traitsHtml = (sel.traits || []).map((tr, idx) => {
-      const active = evalB.activeTraitIds.includes(tr.id);
-      const locked = lockTraitIdx === idx;
-      return '<div class="pcTraitRow ' + (active ? 'active' : 'inactive') + '">'
-        + '<span><i class="pcTraitDot ' + (active ? 'on' : '') + '"></i>' + esc(tr.desc) + '</span>'
-        + '<button type="button" class="pcLockBtn ' + (locked ? 'locked' : '') + '" data-pc-lock="' + idx + '" title="洗鍊時消耗 1 個鎖定印記保留此詞條">' + matIco('lock_seal', 'xs') + (locked ? '已鎖定' : '鎖定') + '</button>'
-        + '</div>';
-    }).join('');
-
-    const canReroll = (mats.refine_dust || 0) >= dustCost && (lockTraitIdx < 0 || (mats.lock_seal || 0) >= 1);
-
-    return filterPills
-      + '<div class="pcManageSplit">'
-      + '<div class="pcBagGrid">' + listHtml + '</div>'
-      + '<div class="pcDetailPanel" style="--rc:' + rDef.color + '">'
-      + '<div class="pcDetHead"><div class="pcDetHeadLeft">' + corePxImgHtml(sel.towerType, sel.rarity, 48)
-      + '<div><div class="pcDetName">' + esc(sel.name) + ' <span class="pcDetStars">' + starIcons(selStars) + '</span></div>'
-      + '<div class="pcDetSub">' + esc(tName) + ' · <span style="color:' + rDef.color + '">' + esc(rDef.name) + '</span> · 綜合倍率 <b>×' + plantCoreEffectivePower(sel) + '</b></div></div></div>'
-      + '<div class="pcDetBtns">'
-      + '<button type="button" class="pcBtnSec" data-pc-jump-socket="' + esc(sel.id) + '" data-pc-jump-tower="' + esc(sel.towerType) + '">' + pxIco('/ui/icons/plant_core.png') + (isSock ? '查看該塔星盤' : '嵌入該塔星盤') + '</button>'
-      + '<button type="button" class="pcBtnPri" data-pc-ace="' + esc(sel.id) + '" ' + (isAce ? 'disabled' : '') + '>' + pxIco('/ui/items/lord_essence.png') + (isAce ? '目前出戰王牌' : '指定為本場王牌塔') + '</button>'
-      + '</div></div>'
-      + '<div class="pcDetMech"><div class="pcMechTitle">' + pxIco('/ui/icons/core.png') + esc(tDef.mechanicTitle || '改寫機制') + (selStars >= 5 ? ' <span class="pcStar5Tag">★5 王牌機制倍率 +35%</span>' : '') + '</div>'
-      + '<div class="pcMechDesc">' + esc(tDef.summary || tDef.mechanicDesc || '裝配於對應防禦塔後啟動此植核的專屬戰鬥改寫機制。') + '</div></div>'
-      + '<div class="pcStarBox"><div class="pcSecLabel">' + pxIco('/ui/icons/stat_star.png') + '植核升星（純吃同塔重複植核）</div>'
-      + '<div class="pcMilestones"><span class="pcMs ' + (selStars >= 1 ? 'done' : '') + '">★1 嵌核長出外圈專屬分枝</span><span class="pcMs ' + (selStars >= 3 ? 'done' : '') + '">★3 解鎖最外圍終極大節點</span><span class="pcMs ' + (selStars >= 5 ? 'done' : '') + '">★5 王牌機制倍率 +35%</span></div>'
-      + fodderPickerHtml + '</div>'
-      + '<div class="pcDetSection"><div class="pcSecLabel">' + matIco('refine_dust') + '副詞條重洗（依你目前 3 塔配裝即時判定 3 塔連動）</div>'
-      + traitsHtml
-      + '<div class="pcRerollRow"><button type="button" class="pcBtnSec" data-pc-reroll="' + esc(sel.id) + '" ' + (canReroll ? '' : 'disabled') + '>'
-      + matIco('refine_dust') + '重洗副詞條（' + matIco('refine_dust', 'xs') + '×' + dustCost + (lockTraitIdx >= 0 ? ' ＋ ' + matIco('lock_seal', 'xs') + '×1' : '') + '）</button>'
-      + '<button type="button" class="pcBtnSec" data-pc-market="' + esc(sel.towerType) + '">' + pxIco('/ui/icons/market.png') + '市場找同名植核</button>'
-      + '</div></div></div></div>';
+    return '<div class="pcStarLayout">'
+      + '<div class="pcBagCol">' + filterHtml + '<div class="pcBagList">' + listHtml + '</div></div>'
+      + '<div class="pcDetCol">' + detailHtml + '</div>'
+      + '</div>';
   }
 
   function render(force = false) {
@@ -945,58 +960,48 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
         render();
         return;
       }
-      if (btn.dataset.pcJumpSocket && btn.dataset.pcJumpTower) {
+      if (btn.dataset.pcEquip) {
         playClick?.();
-        const cid = btn.dataset.pcJumpSocket;
-        const tw = btn.dataset.pcJumpTower;
-        close();
-        if (typeof openTowerTechWithCore === 'function') openTowerTechWithCore(tw, cid);
+        send({ type: 'plant_core_equip', coreId: btn.dataset.pcEquip });
+        return;
+      }
+      if (btn.dataset.pcGotoWeapon) {
+        playClick?.();
+        selectedCoreId = btn.dataset.pcGotoWeapon;
+        resetGacha();
+        setTab('starup');
+        return;
+      }
+      if (btn.dataset.wpUpgrade) {
+        playClick?.();
+        send({ type: 'weapon_upgrade', coreId: btn.dataset.wpUpgrade });
+        return;
+      }
+      if (btn.dataset.wpEnhance) {
+        playClick?.();
+        send({ type: 'weapon_enhance', coreId: btn.dataset.wpEnhance });
+        return;
+      }
+      if (btn.dataset.wpAwaken) {
+        playClick?.();
+        send({ type: 'weapon_awaken', coreId: btn.dataset.wpAwaken });
+        return;
+      }
+      if (btn.dataset.wpTransmog) {
+        playClick?.();
+        const selEl = bodyEl.querySelector('#wpTransmogSel');
+        const targetWeaponKey = selEl ? selEl.value : '';
+        send({ type: 'weapon_transmog', coreId: btn.dataset.wpTransmog, targetWeaponKey });
         return;
       }
       if (btn.dataset.pcMarket) {
         playClick?.();
-        const tw = btn.dataset.pcMarket;
+        const wk = btn.dataset.pcMarket;
+        const wd = WEAPON_DEFS[wk];
         close();
         if (typeof openMarket === 'function') {
-          openMarket('browse', tw === 'all' ? { kind: 'plant_core' } : { kind: 'plant_core', tower: tw });
+          openMarket('browse', { kind: 'plant_core', cat: 'plant_core', search: wd ? wd.name : '' });
         }
-        return;
-      }
-      if (btn.dataset.pcFodder) {
-        playClick?.();
-        const fid = btn.dataset.pcFodder;
-        const st = getState();
-        const sel = (st.plantCores || []).find((c) => c.id === selectedCoreId);
-        const need = sel ? plantCoreStarCost(sel.stars || 1) : 1;
-        if (selectedFodderIds.includes(fid)) {
-          selectedFodderIds = selectedFodderIds.filter((x) => x !== fid);
-        } else {
-          if (selectedFodderIds.length >= need) selectedFodderIds = selectedFodderIds.slice(1);
-          selectedFodderIds.push(fid);
-        }
-        render();
-        return;
-      }
-      if (btn.dataset.pcStarup) {
-        playClick?.();
-        send({ type: 'plant_core_star_up', coreId: btn.dataset.pcStarup, fodderIds: [...selectedFodderIds] });
-        return;
-      }
-      if (btn.dataset.pcAce) {
-        playClick?.();
-        send({ type: 'plant_core_set_ace', coreId: btn.dataset.pcAce });
-        return;
-      }
-      if (btn.dataset.pcLock !== undefined) {
-        playClick?.();
-        const idx = Number(btn.dataset.pcLock);
-        lockTraitIdx = (lockTraitIdx === idx) ? -1 : idx;
-        render();
-        return;
-      }
-      if (btn.dataset.pcReroll) {
-        playClick?.();
-        send({ type: 'plant_core_reroll', coreId: btn.dataset.pcReroll, lockTraitIndex: lockTraitIdx });
         return;
       }
       if (btn.dataset.pcSel) {

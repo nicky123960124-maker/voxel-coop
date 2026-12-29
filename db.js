@@ -17,7 +17,7 @@ import {
 import { normalizeClassProgress } from './shared/class-meta.js';
 import {
   normalizeMaterials, normalizeMagicCores, normalizeCorePity,
-  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics,
+  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics, migrateLegacyPlantCores,
 } from './shared/plant-cores.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -137,6 +137,56 @@ export async function initDb() {
   return mode;
 }
 
+export async function migrateAllLegacyPlantCores(onMigrated) {
+  const reports = [];
+  if (mode === 'json') {
+    const dbObj = loadJson();
+    let anyChanged = false;
+    for (const [accKey, row] of Object.entries(dbObj)) {
+      if (!row || typeof row !== 'object') continue;
+      const res = migrateLegacyPlantCores(row);
+      if (res.changed) {
+        anyChanged = true;
+        if (res.convertedCount > 0) {
+          const rep = { account: accKey, convertedCount: res.convertedCount, refund: res.refund };
+          reports.push(rep);
+          if (typeof onMigrated === 'function') {
+            try { onMigrated(rep); } catch {}
+          }
+        }
+      }
+    }
+    if (anyChanged) await saveJson();
+    return reports;
+  }
+  if (pool) {
+    const { rows } = await pool.query('SELECT username, plant_cores, equipped_plant_core_id, tower_plant_cores, materials FROM players');
+    for (const r of rows) {
+      const tmp = {
+        plantCores: parseJsonField(r.plant_cores, []),
+        equippedPlantCoreId: r.equipped_plant_core_id || '',
+        towerPlantCores: parseJsonField(r.tower_plant_cores, {}),
+        materials: parseJsonField(r.materials, {}),
+      };
+      const res = migrateLegacyPlantCores(tmp);
+      if (res.changed) {
+        await pool.query(
+          'UPDATE players SET plant_cores = $2::jsonb, equipped_plant_core_id = $3, tower_plant_cores = $4::jsonb, materials = $5::jsonb WHERE username = $1',
+          [r.username, JSON.stringify(tmp.plantCores), tmp.equippedPlantCoreId, JSON.stringify({}), JSON.stringify(tmp.materials)]
+        );
+        if (res.convertedCount > 0) {
+          const rep = { account: r.username, convertedCount: res.convertedCount, refund: res.refund };
+          reports.push(rep);
+          if (typeof onMigrated === 'function') {
+            try { onMigrated(rep); } catch {}
+          }
+        }
+      }
+    }
+  }
+  return reports;
+}
+
 function atomicWriteSync(target, data) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const tmp = target + '.tmp';
@@ -210,7 +260,8 @@ function rowToProfile(r) {
   if (!r) return null;
   const bag = normalizeTowerGearBag(parseJsonField(r.tower_gear_bag, []));
   const eq = normalizeTowerGearEquipped(parseJsonField(r.tower_gear_equipped, {}), bag);
-  const pCores = normalizePlantCores(parseJsonField(r.plant_cores, []));
+  const rawPC = parseJsonField(r.plant_cores, []);
+  const pCores = normalizePlantCores(rawPC);
   const eqPlantCore = normalizeEquippedPlantCoreId(r.equipped_plant_core_id || '', pCores);
   const towerPC = normalizeTowerPlantCores(parseJsonField(r.tower_plant_cores, {}), pCores, eqPlantCore);
   return {

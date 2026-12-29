@@ -422,21 +422,14 @@ export function renderTowerTechTreeHtml(opts) {
   const branchDots = ['b', 'c', 'd'].map((lk) =>
     '<i class="' + (unlockedBranches.includes(lk) ? 'on' : '') + '" style="--lc:' + LINE_META[lk].color + '" title="' + lk.toUpperCase() + '"></i>'
   ).join('');
-  const centerHtml = '<button type="button" class="ttPlanBCore ' + (hasCore ? 'filled' : 'empty') + (drawerMode === 'core' ? ' selected' : '') + (justSocketed ? ' ttSocketBloom' : '') + '"'
-    + ' data-tactt="open-core-drawer"'
-    + ' style="left:' + FOUR_WAY_POS.center.x + 'px;top:' + FOUR_WAY_POS.center.y + 'px;--corec:' + (hasCore ? coreRar.color : '#64748b') + ';--tt-theme:' + theme + '"'
-    + ' title="' + (hasCore ? '點擊在右側抽屜更換或卸下植核' : '點擊在右側抽屜嵌入植核') + '">'
+  const centerHtml = '<div class="ttPlanBCore filled"'
+    + ' style="left:' + FOUR_WAY_POS.center.x + 'px;top:' + FOUR_WAY_POS.center.y + 'px;--corec:' + theme + ';--tt-theme:' + theme + '"'
+    + ' title="' + esc(towerName) + '・4 向分支星盤（已啟動 ' + unlockedBranches.length + '/' + TOWER_TECH_MAX_BRANCHES + ' 條分支）">'
     + '<span class="ttCoreOuterRing" aria-hidden="true"></span>'
-    + '<span class="ttCoreArtRow">'
-    + '<img class="ttCoreTowerImg" src="' + towerImgUrl + '" alt="' + esc(towerName) + '" />'
-    + '<img class="ttCorePixelImg' + (hasCore ? '' : ' ghost') + '" src="' + coreImgUrl + '" alt="植核" />'
-    + '</span>'
-    + (hasCore
-      ? '<span class="ttCoreStars">' + '★'.repeat(Math.min(PLANT_CORE_MAX_STARS, coreStars)) + '</span>'
-        + '<span class="ttCoreShortName">' + esc(socketedCore.name) + '</span>'
-      : '<span class="ttCoreEmptyTag">' + (ownedCoresForTower.length ? '可嵌 ' + ownedCoresForTower.length + ' 顆' : '未嵌植核') + '</span>')
+    + '<span class="ttCoreArtRow"><img class="ttCoreTowerImg" src="' + towerImgUrl + '" alt="' + esc(towerName) + '" /></span>'
+    + '<span class="ttCoreShortName">' + esc(towerName) + '</span>'
     + '<span class="ttCoreBranchDots" title="已啟動特色分支 ' + unlockedBranches.length + '/' + TOWER_TECH_MAX_BRANCHES + '">' + branchDots + '</span>'
-    + '</button>';
+    + '</div>';
 
   // ---------- 四象限輕量角落徽章 ----------
   const quadBadgesHtml = ['a', 'b', 'c', 'd'].map((lk) => {

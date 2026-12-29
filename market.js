@@ -902,3 +902,54 @@ export async function sweepExpiredListings({ auditLog, onExpiredReturn } = {}) {
     return returned;
   });
 }
+
+// 分解頁參考價格：優先使用近期成交，其次使用目前公開掛單；沒有實際資料就不回傳
+export function getDismantleMarketPrices(now = Date.now()) {
+  const st = loadMarketState();
+  const median = (arr) => {
+    const a = [...arr].sort((x, y) => x - y);
+    if (!a.length) return null;
+    const m = Math.floor(a.length / 2);
+    return Math.round(a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2);
+  };
+  const listings = new Map();
+  for (const l of st.listings) {
+    if (!isPublicListing(l, now)) continue;
+    if (l.itemKind !== 'plant_core' && l.itemKind !== 'core_material') continue;
+    const u = listingUnitPrice(l);
+    if (!(u > 0)) continue;
+    const bk = salesBucketKey(l.itemKind, l.itemKey || itemKeyOf(l.itemKind, l.itemData));
+    if (!listings.has(bk)) listings.set(bk, []);
+    listings.get(bk).push(u);
+  }
+  const weapons = {};
+  const materials = {};
+  const keys = new Set([...listings.keys(), ...Object.keys(st.recentSales || {})]);
+  for (const bk of keys) {
+    const sep = bk.indexOf('::');
+    if (sep < 0) continue;
+    const kind = bk.slice(0, sep), key = bk.slice(sep + 2);
+    if (kind !== 'plant_core' && kind !== 'core_material') continue;
+    let price = null, source = '';
+    const sales = Array.isArray(st.recentSales[bk]) ? st.recentSales[bk] : [];
+    let sum = 0, qty = 0;
+    for (const s of sales) {
+      const u = Number(s && (s.unitPrice ?? s.price));
+      if (!(u > 0) || !Number.isFinite(u)) continue;
+      const q = Math.max(1, Math.floor(Number(s.qty) || 1));
+      sum += u * q; qty += q;
+    }
+    if (qty > 0) { price = Math.round(sum / qty); source = 'sale'; }
+    else if (listings.has(bk)) { price = median(listings.get(bk)); source = 'listing'; }
+    if (!(price > 0)) continue;
+    if (kind === 'plant_core') weapons[key] = { price, source };
+    else materials[key.split(':')[0]] = { price, source };
+  }
+  const materialValues = {};
+  for (const k of CORE_MATERIAL_KEYS) {
+    const def = CORE_MATERIALS[k];
+    const band = MARKET_PRICE_BANDS.core_material[def.rarity] || MARKET_PRICE_BANDS.core_material.uncommon;
+    materialValues[k] = materials[k] ? materials[k].price : band.min;
+  }
+  return { weapons, materials: materialValues, taxRate: MARKET_TAX_RATE };
+}

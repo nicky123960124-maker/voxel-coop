@@ -7295,6 +7295,23 @@ function handle(m) {
       if (plantCoreUI) plantCoreUI.onTemplateRoll(m);
       break;
     }
+    case 'weapon_dismantle_market':
+    case 'weapon_favorite_ok':
+    case 'weapon_dismantle_ok':
+    case 'weapon_dismantle_error': {
+      if (plantCoreUI) plantCoreUI.onDismantleMessage(m);
+      if (m.type === 'weapon_dismantle_error') audio.playSfx('uiError');
+      if (m.type === 'weapon_dismantle_ok') updateHud();
+      break;
+    }
+    case 'player_weapon_dismantled': {
+      const dParts = [];
+      if (m.rewards?.tree_dew) dParts.push('生命樹露 ×' + m.rewards.tree_dew);
+      if (m.rewards?.refine_dust) dParts.push('精煉微塵 ×' + m.rewards.refine_dust);
+      if (m.rewards?.lord_essence) dParts.push('領主精魄 ×' + m.rewards.lord_essence);
+      showToast((m.name || '隊友') + ' 分解了 ' + m.count + ' 把武器，獲得 ' + dParts.join('、'), 2.5);
+      break;
+    }
     case 'weapon_template_lock_ok': {
       if (plantCoreUI) plantCoreUI.onMutationSuccess(m.locked ? '🔒 已鎖定模板欄位' : '🔓 已解鎖模板欄位');
       break;

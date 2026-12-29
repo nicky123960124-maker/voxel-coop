@@ -57,6 +57,7 @@ import {
   WEAPON_MAX_ASCEND_TIER, WEAPON_ASCEND_DATA, weaponAscendInfo, ascendWeaponCore,
   INMATCH_WEAPON_MAX_LV, INMATCH_WEAPON_EXP_GAIN, inMatchWeaponLevelFromExp, inMatchWeaponNextExp, getInMatchWeaponMods,
   rollWeaponTemplate, toggleWeaponTemplateLock, normalizeWeaponTemplate, normalizeWeaponTemplateLocks,
+  applyWeaponDismantle,
 } from './shared/plant-cores.js';
 import {
   MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MEDALS, ACHIEVEMENTS,
@@ -90,6 +91,8 @@ const ROUTES = {
   '/weapon-template-art.js': ['public/weapon-template-art.js', 'text/javascript; charset=utf-8'],
   '/blacksmith-weapon-preview.js': ['public/blacksmith-weapon-preview.js', 'text/javascript; charset=utf-8'],
   '/blacksmith-weapon.css': ['public/blacksmith-weapon.css', 'text/css; charset=utf-8'],
+  '/blacksmith-dismantle.css': ['public/blacksmith-dismantle.css', 'text/css; charset=utf-8'],
+  '/blacksmith-dismantle.js': ['public/blacksmith-dismantle.js', 'text/javascript; charset=utf-8'],
   '/weapon-models.js': ['public/weapon-models.js', 'text/javascript; charset=utf-8'],
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
@@ -9590,9 +9593,12 @@ function handleInspectPlayer(me, msg) {
 
 // ==================== 💎 魔核鑑定 / 13 塔植核 / Boss 3D 塔飾品 ====================
 async function runPlantCoreMetaMutation(me, mutator, errType = 'plant_core_error') {
-  if (me.metaBusy) { send(me.ws, { type: errType, reason: '帳號資料處理中，請稍候再試' }); return null; }
+  if (me.metaBusy || me.metaStarting) { send(me.ws, { type: errType, reason: '帳號資料處理中，請稍候再試' }); return null; }
   if (me.accountKey) {
-    await savePlayer(me);
+    me.metaStarting = true;
+    try { await savePlayer(me); }
+    finally { me.metaStarting = false; }
+    if (me.metaBusy || me._replaced) { send(me.ws, { type: errType, reason: '帳號資料處理中，請稍候再試' }); return null; }
     me.metaBusy = true;
     try {
       let extra = null;
@@ -9874,6 +9880,85 @@ async function handleWeaponTemplateLock(me, msg) {
     if (me.accountKey) auditLog('weapon_template_lock', { account: me.accountKey, weaponKey: out.extra.core.weaponKey, slot: out.extra.slot, locked: out.extra.locked });
     send(me.ws, { type: 'weapon_template_lock_ok', slot: out.extra.slot, locked: out.extra.locked, core: out.extra.core, cost: out.extra.cost });
   }
+}
+
+const dismantleLocks = new Set();
+const completedDismantles = new WeakMap();
+const completedAccountDismantles = new Map();
+
+function dismantleRequestSet(me) {
+  if (me.accountKey) {
+    if (!completedAccountDismantles.has(me.accountKey)) completedAccountDismantles.set(me.accountKey, new Set());
+    return completedAccountDismantles.get(me.accountKey);
+  }
+  if (!completedDismantles.has(me)) completedDismantles.set(me, new Set());
+  return completedDismantles.get(me);
+}
+
+function dismantleRoomPhase(me) {
+  if (me.room) {
+    if (me.room === activeRoom) return game.phase;
+    return me.room.state && me.room.state.game ? me.room.state.game.phase : game.phase;
+  }
+  return game.phase;
+}
+
+async function handleWeaponDismantle(me, msg) {
+  const requestId = typeof msg.requestId === 'string' ? msg.requestId : '';
+  const fail = (reason) => send(me.ws, { type: 'weapon_dismantle_error', requestId, reason });
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) return fail('無效的分解請求');
+  if (dismantleRoomPhase(me) !== 'hub') return fail('僅限主城安全島分解武器');
+  const seen = dismantleRequestSet(me);
+  if (seen.has(requestId)) return fail('這筆分解請求已經處理過，請勿重複送出');
+  if (me.metaBusy || me.metaStarting || me._replaced) return fail('帳號資料處理中，請稍候再試');
+  const account = me.accountKey || '';
+  if (account && dismantleLocks.has(account)) return fail('帳號資料處理中，請稍候再試');
+  if (account) dismantleLocks.add(account);
+  try {
+    const out = await runPlantCoreMetaMutation(me, (meta) => {
+      if (dismantleRoomPhase(me) !== 'hub') return { ok: false, error: '僅限主城安全島分解武器' };
+      if (me._replaced) return { ok: false, error: '帳號已在其他地方登入' };
+      if (seen.has(requestId)) return { ok: false, error: '這筆分解請求已經處理過，請勿重複送出' };
+      const r = applyWeaponDismantle(meta, msg.coreIds, msg.confirmed === true);
+      return r;
+    }, 'weapon_dismantle_error');
+    if (!out || !out.extra) return;
+    seen.add(requestId);
+    if (seen.size > 200) seen.delete(seen.values().next().value);
+    const r = out.extra;
+    if (me.accountKey) auditLog('weapon_dismantle', { account: me.accountKey, requestId, weapons: r.weapons, rewards: r.rewards });
+    send(me.ws, { type: 'weapon_dismantle_ok', requestId, count: r.count, removedIds: r.removedIds, rewards: r.rewards, materials: r.materials, essenceRefund: r.essenceRefund, templateBonus: r.templateBonus });
+    const peers = me.room && me.room.state && me.room.state.players ? me.room.state.players.values() : players.values();
+    for (const q of peers) {
+      if (!q || q === me || !q.ws || q.ws.readyState !== 1) continue;
+      if (me.accountKey && q.accountKey === me.accountKey) {
+        send(q.ws, metaPayload(q));
+      } else {
+        // 同房玩家只看到這次分解獲得的材料，不公開其他玩家的完整背包
+        send(q.ws, { type: 'player_weapon_dismantled', id: me.id, name: me.name, count: r.count, rewards: r.rewards });
+      }
+    }
+  } finally {
+    if (account) dismantleLocks.delete(account);
+  }
+}
+
+async function handleWeaponFavorite(me, msg) {
+  if (dismantleRoomPhase(me) !== 'hub') return send(me.ws, { type: 'weapon_dismantle_error', reason: '僅限主城安全島設定收藏武器' });
+  if (typeof msg.coreId !== 'string' || !msg.coreId || typeof msg.favorite !== 'boolean') {
+    return send(me.ws, { type: 'weapon_dismantle_error', reason: '無效的收藏請求' });
+  }
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    if (dismantleRoomPhase(me) !== 'hub' || me._replaced) return { ok: false, error: '目前無法設定收藏武器' };
+    const cores = normalizePlantCores(meta.plantCores);
+    const c = cores.find((x) => x.id === msg.coreId);
+    if (!c) return { ok: false, error: '找不到該把武器' };
+    if (msg.favorite) c.favorite = true;
+    else delete c.favorite;
+    meta.plantCores = cores;
+    return { ok: true, coreId: c.id, favorite: msg.favorite };
+  }, 'weapon_dismantle_error');
+  if (out && out.extra) send(me.ws, { type: 'weapon_favorite_ok', coreId: out.extra.coreId, favorite: out.extra.favorite });
 }
 
 async function handlePlantCoreSocket(me, msg) {
@@ -12537,6 +12622,9 @@ wss.on('connection', (ws, req) => {
           if (msg.type === 'weapon_ascend') { handleWeaponAscend(me, msg); return; }
           if (msg.type === 'weapon_template_roll') { handleWeaponTemplateRoll(me, msg); return; }
           if (msg.type === 'weapon_template_lock') { handleWeaponTemplateLock(me, msg); return; }
+          if (msg.type === 'weapon_dismantle') { handleWeaponDismantle(me, msg); return; }
+          if (msg.type === 'weapon_favorite') { handleWeaponFavorite(me, msg); return; }
+          if (msg.type === 'weapon_dismantle_market') { send(me.ws, { type: 'weapon_dismantle_market', ...market.getDismantleMarketPrices() }); return; }
           if (msg.type === 'weapon_right_skill') { useWeaponRightSkill(me, msg); return; }
           if (msg.type === 'weapon_ultimate') { useWeaponUltimate(me, msg); return; }
           if (DEBUG && msg.type === 'debug_weapon_state') {

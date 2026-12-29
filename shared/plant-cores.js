@@ -901,6 +901,9 @@ export function normalizePlantCore(raw) {
     ascendMigrated,
     transmogKey,
     createdAt: Number(raw.createdAt) || Date.now(),
+    ...(raw.favorite === true ? { favorite: true } : {}),
+    ...(Number.isFinite(raw.ascendEssenceSpent) && raw.ascendEssenceSpent >= 0 ? { ascendEssenceSpent: Math.min(1000000, Math.floor(raw.ascendEssenceSpent)) } : {}),
+    ...(Number.isFinite(raw.templateDustSpent) && raw.templateDustSpent >= 0 ? { templateDustSpent: Math.min(1000000, Math.floor(raw.templateDustSpent)) } : {}),
   };
 }
 
@@ -1246,7 +1249,7 @@ export function rollWeaponTemplate(weapon, materials, mode = 'all', rng = Math.r
     ok: true,
     mode,
     rolledSlots,
-    weapon: { ...w, template: nextTpl, templateLocks: locks },
+    weapon: { ...w, template: nextTpl, templateLocks: locks, templateDustSpent: weaponTemplateDustSpent(w) + cost },
     materials: mats,
     cost: { refine_dust: cost },
   };
@@ -1313,6 +1316,7 @@ export function ascendWeaponCore(weapon, materials, rng = Math.random) {
       ascendPity: 0,
       awakened: newTier >= WEAPON_MAX_ASCEND_TIER,
       ascendMigrated: true,
+      ascendEssenceSpent: weaponAscendEssenceSpent(w) + info.cost,
     };
     return {
       ok: true,
@@ -1334,6 +1338,7 @@ export function ascendWeaponCore(weapon, materials, rng = Math.random) {
     ...w,
     ascendPity: newPity,
     ascendMigrated: true,
+    ascendEssenceSpent: weaponAscendEssenceSpent(w) + info.failCost,
   };
   return {
     ok: true,
@@ -1606,4 +1611,154 @@ for (const k of Object.keys(WEAPON_ATTACK_CONFIG)) {
 export function weaponProjectileSpeed(key, fallback = 30) {
   const p = WEAPON_ATTACK_CONFIG[key] && WEAPON_ATTACK_CONFIG[key].projectile;
   return p && p.speed ? p.speed : fallback;
+}
+
+// ---------------- 武器分解（伺服器與前端共用同一份計算） ----------------
+export const WEAPON_DISMANTLE_REWARDS = {
+  rare:      { tree_dew: 3, refine_dust: 1, lord_essence: 0 },
+  epic:      { tree_dew: 4, refine_dust: 2, lord_essence: 0 },
+  legendary: { tree_dew: 6, refine_dust: 4, lord_essence: 1 },
+  mythic:    { tree_dew: 8, refine_dust: 6, lord_essence: 2 },
+};
+export const WEAPON_DISMANTLE_TEMPLATE_BONUS = { mythic: 1, hidden: 2 };
+
+export function weaponAscendEssenceSpent(w) {
+  if (!w) return 0;
+  const tier = Math.max(0, Math.min(WEAPON_MAX_ASCEND_TIER, Math.round(Number(w.ascendTier) || 0)));
+  let base = 0;
+  for (let i = 0; i < tier; i++) base += WEAPON_ASCEND_COSTS[i];
+  if (Number.isFinite(w.ascendEssenceSpent) && w.ascendEssenceSpent >= 0) {
+    return Math.max(base, Math.floor(w.ascendEssenceSpent));
+  }
+  // 舊存檔沒有完整花費紀錄：以已成功階數加上目前保底可推得的失敗次數估算
+  const pity = Math.max(0, Math.min(10, Math.round(Number(w.ascendPity) || 0)));
+  const failCost = tier < WEAPON_MAX_ASCEND_TIER ? Math.max(1, Math.floor(WEAPON_ASCEND_COSTS[tier] / 2)) : 0;
+  return base + pity * failCost;
+}
+
+export function weaponTemplateDustSpent(w) {
+  if (!w) return 0;
+  if (Number.isFinite(w.templateDustSpent) && w.templateDustSpent >= 0) return Math.floor(w.templateDustSpent);
+  return w.template ? WEAPON_TEMPLATE_ROLL_COSTS.all0 : 0;
+}
+
+export function dismantleWeaponValue(raw) {
+  const w = normalizePlantCore(raw);
+  const empty = { tree_dew: 0, refine_dust: 0, lord_essence: 0 };
+  if (!w || w.weaponKey === STARTER_WEAPON_KEY) return { ...empty, essenceRefund: 0, templateBonus: 0 };
+  const base = WEAPON_DISMANTLE_REWARDS[w.rarity] || WEAPON_DISMANTLE_REWARDS.rare;
+  const essenceRefund = w.ascendTier > 0 ? Math.floor(weaponAscendEssenceSpent(w) / 2) : 0;
+  let templateBonus = 0;
+  for (const slot of WEAPON_TEMPLATE_SLOTS) {
+    const t = w.template && w.template[slot];
+    if (t) templateBonus += WEAPON_DISMANTLE_TEMPLATE_BONUS[t.rarity] || 0;
+  }
+  templateBonus = Math.min(templateBonus, Math.floor(weaponTemplateDustSpent(w) * 2 / 3));
+  return {
+    tree_dew: base.tree_dew,
+    refine_dust: base.refine_dust + templateBonus,
+    lord_essence: base.lord_essence + essenceRefund,
+    essenceRefund,
+    templateBonus,
+  };
+}
+
+export function sumDismantleValues(weapons) {
+  const out = { tree_dew: 0, refine_dust: 0, lord_essence: 0, essenceRefund: 0, templateBonus: 0 };
+  for (const w of weapons || []) {
+    const v = dismantleWeaponValue(w);
+    for (const k of Object.keys(out)) out[k] += v[k];
+  }
+  return out;
+}
+
+function dismantleEquippedId(cores, equippedId) {
+  return normalizeEquippedPlantCoreId(equippedId, cores);
+}
+
+export function weaponDismantleProtection(w, cores, equippedId) {
+  if (!w) return 'invalid';
+  const list = Array.isArray(cores) ? cores : [];
+  if (w.id === dismantleEquippedId(list, equippedId)) return 'equipped';
+  if (w.favorite === true) return 'favorite';
+  if (w.weaponKey === STARTER_WEAPON_KEY || w.id === STARTER_WEAPON_ID) return 'starter';
+  return '';
+}
+
+function dismantleRank(w) {
+  if (w && w.rarity === 'hidden') return 5;
+  return (WEAPON_RARITIES[w && w.rarity] || WEAPON_RARITIES.common).rank;
+}
+
+export function compareDismantleWeapons(a, b) {
+  return ((Number(b.ascendTier) || 0) - (Number(a.ascendTier) || 0))
+    || (dismantleRank(b) - dismantleRank(a))
+    || ((Number(b.level) || 1) - (Number(a.level) || 1));
+}
+
+export function duplicateWeaponKeys(cores) {
+  const counts = new Map();
+  for (const c of cores || []) if (c) counts.set(c.weaponKey, (counts.get(c.weaponKey) || 0) + 1);
+  return new Set([...counts].filter(([, n]) => n > 1).map(([k]) => k));
+}
+
+export function dismantleNeedsConfirm(w) {
+  return !!w && dismantleRank(w) >= 3;
+}
+
+export function selectDismantleWeapons(cores, equippedId, mode) {
+  const list = Array.isArray(cores) ? cores.filter(Boolean) : [];
+  const selectable = (c) => !weaponDismantleProtection(c, list, equippedId);
+  if (mode === 'rare') return list.filter((c) => c.rarity === 'rare' && selectable(c)).map((c) => c.id);
+  if (mode !== 'duplicates') return [];
+  const groups = new Map();
+  for (const c of list) {
+    if (!groups.has(c.weaponKey)) groups.set(c.weaponKey, []);
+    groups.get(c.weaponKey).push(c);
+  }
+  const keep = new Set();
+  for (const group of groups.values()) {
+    let best = group[0];
+    for (const c of group.slice(1)) if (compareDismantleWeapons(c, best) < 0) best = c;
+    keep.add(best.id);
+  }
+  return list.filter((c) => !keep.has(c.id) && selectable(c)).map((c) => c.id);
+}
+
+export function applyWeaponDismantle(meta, ids, confirmed = false) {
+  if (!Array.isArray(ids) || ids.length === 0) return { ok: false, error: '請先選擇要分解的武器' };
+  if (ids.length > PLANT_CORE_MAX_BAG + 1) return { ok: false, error: '一次分解的武器數量過多' };
+  if (ids.some((id) => typeof id !== 'string' || !id || id.length > 48)) return { ok: false, error: '無效的武器資料' };
+  if (new Set(ids).size !== ids.length) return { ok: false, error: '分解清單含有重複的武器' };
+  const cores = normalizePlantCores(meta.plantCores);
+  const eqId = normalizeEquippedPlantCoreId(meta.equippedPlantCoreId, cores);
+  const targets = [];
+  for (const id of ids) {
+    const c = cores.find((x) => x.id === id);
+    if (!c) return { ok: false, error: '找不到選取的武器，可能已經分解或上架' };
+    const p = weaponDismantleProtection(c, cores, eqId);
+    if (p === 'equipped') return { ok: false, error: '「' + c.name + '」正在裝備中，無法分解' };
+    if (p === 'favorite') return { ok: false, error: '「' + c.name + '」已收藏，無法分解' };
+    if (p) return { ok: false, error: '初始小木棒無法分解' };
+    targets.push(c);
+  }
+  if (targets.some(dismantleNeedsConfirm) && confirmed !== true) {
+    return { ok: false, error: '分解傳說以上的武器需要再次確認', needsConfirm: true };
+  }
+  const sum = sumDismantleValues(targets);
+  const rewards = { tree_dew: sum.tree_dew, refine_dust: sum.refine_dust, lord_essence: sum.lord_essence };
+  const mats = normalizeMaterials(meta.materials);
+  for (const k of Object.keys(rewards)) {
+    if (mats[k] + rewards[k] > 99999) return { ok: false, error: CORE_MATERIALS[k].name + '將超過持有上限 99999，請先使用部分材料' };
+    mats[k] += rewards[k];
+  }
+  const removed = new Set(ids);
+  meta.plantCores = cores.filter((c) => !removed.has(c.id));
+  meta.materials = mats;
+  meta.equippedPlantCoreId = eqId;
+  return {
+    ok: true, removedIds: [...ids], count: ids.length, rewards, materials: { ...mats },
+    essenceRefund: sum.essenceRefund, templateBonus: sum.templateBonus,
+    weapons: targets.map((c) => ({ id: c.id, weaponKey: c.weaponKey, rarity: c.rarity, name: c.name })),
+  };
 }

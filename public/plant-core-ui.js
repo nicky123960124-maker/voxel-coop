@@ -2,6 +2,7 @@
 // 20261229g：整個鐵匠鋪換裝深藍灰石板像素框；魔核開獎區重做為「中央鑑定祭壇＋假紫破格翻金＋5 連翻牌」
 import audio from '/audio.js';
 import { createBlacksmithPreview } from '/blacksmith-weapon-preview.js';
+import { createDismantleUI } from '/blacksmith-dismantle.js';
 
 const BS_PEDESTAL_SVG = "<svg class=\"bsPedestalSvg\" viewBox=\"0 0 440 180\" width=\"440\" height=\"180\"> <defs> <linearGradient id=\"bsPed-side\" x1=\"0\" x2=\"1\"> <stop offset=\"0\" stop-color=\"#171e2d\"/><stop offset=\".22\" stop-color=\"#303b51\"/><stop offset=\".5\" stop-color=\"#3b465c\"/><stop offset=\".78\" stop-color=\"#293347\"/><stop offset=\"1\" stop-color=\"#141a28\"/> </linearGradient> <radialGradient id=\"bsPed-top\"> <stop offset=\"0\" stop-color=\"#54452f\"/><stop offset=\".5\" stop-color=\"#343743\"/><stop offset=\"1\" stop-color=\"#252e40\"/> </radialGradient> <linearGradient id=\"bsPed-beam\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#f0c040\" stop-opacity=\"0\"/><stop offset=\"1\" stop-color=\"#f0c040\" stop-opacity=\".22\"/></linearGradient> </defs> <ellipse cx=\"220\" cy=\"157\" rx=\"192\" ry=\"19\" fill=\"#050810\" opacity=\".65\"/> <path d=\"M35 115 L35 137 Q35 164 220 166 Q405 164 405 137 L405 115Z\" fill=\"url(#bsPed-side)\" stroke=\"#090d15\" stroke-width=\"3\"/> <ellipse cx=\"220\" cy=\"115\" rx=\"185\" ry=\"32\" fill=\"#394354\" stroke=\"#090d15\" stroke-width=\"3\"/> <ellipse cx=\"220\" cy=\"114\" rx=\"177\" ry=\"27\" fill=\"none\" stroke=\"#596176\" stroke-width=\"2\"/> <path d=\"M55 78 L55 121 Q55 145 220 148 Q385 145 385 121 L385 78Z\" fill=\"url(#bsPed-side)\" stroke=\"#090d15\" stroke-width=\"3\"/> <g stroke=\"#171e2c\" stroke-width=\"3\"> <path d=\"M92 104V132M145 116V143M295 116V143M348 104V132\"/> <path d=\"M65 143V154M120 153V161M320 153V161M375 143V154\"/> </g> <ellipse cx=\"220\" cy=\"68\" rx=\"166\" ry=\"47\" fill=\"#0b101a\"/> <ellipse cx=\"220\" cy=\"64\" rx=\"165\" ry=\"46\" fill=\"#9b7940\" stroke=\"#0d111a\" stroke-width=\"3\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"157\" ry=\"41\" fill=\"url(#bsPed-top)\" stroke=\"#e0bd69\" stroke-width=\"2\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"145\" ry=\"36\" fill=\"none\" stroke=\"#8f7546\" stroke-width=\"1.5\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"116\" ry=\"24\" fill=\"none\" stroke=\"#c8a55c\" stroke-width=\"1.5\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"80\" ry=\"16\" fill=\"#1b2230\" stroke=\"#7f6c48\" stroke-width=\"1.5\"/> <path d=\"M140 61 L220 46 L300 61 L220 76Z\" fill=\"none\" stroke=\"#d8b96e\" opacity=\".7\" stroke-width=\"1.5\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"34\" ry=\"7\" fill=\"#f0c040\" opacity=\".24\"/> <polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(352.0,61.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,-1.6 2.2,-1.6 0.0,0.0 2.2,1.6 -2.2,1.6\" transform=\"translate(342.0,72.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,-2.1 1.4,0.0 -2.2,2.1\" transform=\"translate(313.3,82.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-1.4,-2.1 1.4,-2.1 1.4,2.1 -1.4,2.1 -1.4,-2.1\" transform=\"translate(270.5,89.6)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,0.0 2.2,0.0 0.0,-2.1 0.0,2.1\" transform=\"translate(220.0,92.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(169.5,89.6)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,-1.6 2.2,-1.6 0.0,0.0 2.2,1.6 -2.2,1.6\" transform=\"translate(126.7,82.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,-2.1 1.4,0.0 -2.2,2.1\" transform=\"translate(98.0,72.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-1.4,-2.1 1.4,-2.1 1.4,2.1 -1.4,2.1 -1.4,-2.1\" transform=\"translate(88.0,61.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,0.0 2.2,0.0 0.0,-2.1 0.0,2.1\" transform=\"translate(98.0,49.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(126.7,39.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,-1.6 2.2,-1.6 0.0,0.0 2.2,1.6 -2.2,1.6\" transform=\"translate(169.5,32.4)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,-2.1 1.4,0.0 -2.2,2.1\" transform=\"translate(220.0,30.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-1.4,-2.1 1.4,-2.1 1.4,2.1 -1.4,2.1 -1.4,-2.1\" transform=\"translate(270.5,32.4)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,0.0 2.2,0.0 0.0,-2.1 0.0,2.1\" transform=\"translate(313.3,39.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(342.0,49.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/> <path d=\"M211 124h18v5h-4v9h-10v-9h-4z\" fill=\"#d7b361\" stroke=\"#0d111a\" stroke-width=\"2\"/> <path d=\"M58 139h324\" fill=\"none\" stroke=\"#161d2b\" stroke-width=\"0\"/> </svg>";
 import {
@@ -116,8 +117,19 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     bannerEl.classList.remove('hidden');
   }
 
+  const dismantleUI = createDismantleUI({
+    bodyEl, modal, getState, send,
+    render: () => render(),
+    isActive: () => activeTab === 'dismantle',
+    isOpen: () => isOpen,
+    playClick, sfx, showToast,
+  });
+
   function setTab(tab) {
-    activeTab = (tab === 'identify') ? 'identify' : 'starup';
+    const previousTab = activeTab;
+    activeTab = (tab === 'identify' || tab === 'dismantle') ? tab : 'starup';
+    if (previousTab === 'dismantle' && activeTab !== 'dismantle') dismantleUI.leave();
+    if (activeTab === 'dismantle') dismantleUI.enter();
     document.querySelectorAll('#plantCoreModal .pcTab').forEach((b) => {
       b.classList.toggle('active', b.dataset.pctab === activeTab);
     });
@@ -160,6 +172,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const cb = onCloseCb;
     onCloseCb = null;
     isOpen = false;
+    dismantleUI.reset();
     weaponPreview.dispose();
     templateFlash = null;
     resetGacha();
@@ -169,11 +182,11 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   }
 
   function renderMatBar(st) {
-    if (matBarEl && activeTab === 'starup') {
+    if (matBarEl && (activeTab === 'starup' || activeTab === 'dismantle')) {
       const mats = st.materials || {};
       const discPct = Math.round((Number(st.smithDiscount) || 0) * 100);
       matBarEl.innerHTML = Object.values(CORE_MATERIALS).map((m) =>
-        '<span class="bsCurrency" tabindex="0" data-tip="' + escAttr('<b>' + esc(m.name) + '</b><div>' + esc(m.desc) + '</div>') + '">'
+        '<span class="bsCurrency" data-bs-material="' + esc(m.key) + '" tabindex="0" data-tip="' + escAttr('<b>' + esc(m.name) + '</b><div>' + esc(m.desc) + '</div>') + '">'
         + matIco(m.key) + '<span class="bsCurrencyText"><span>' + esc(m.name) + '</span><b>' + (Number(mats[m.key]) || 0) + '</b></span></span>'
       ).join('') + (discPct > 0
         ? '<span class="bsDiscount" tabindex="0" data-tip="' + escAttr('<b>消耗 -' + discPct + '%</b><div>全域科技『植核工匠』生效，減少鐵匠鋪消耗。</div>') + '">' + pxIco('/ui/icons/plant_core.png') + '</span>'
@@ -777,7 +790,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const sel = cores.find((c) => c.id === selectedCoreId) || filtered[0] || cores[0] || null;
 
     const bsImg = (src, cls = '') => '<img class="' + cls + '" src="' + src + '" alt="" draggable="false" />';
-    const bsArt = (file) => '/ui/templates/' + file + '.png?v=20261230b';
+    const bsArt = (file) => '/ui/templates/' + file + '.png?v=20261230c';
     const bsStars = (n) => '<span class="bsStars" aria-label="' + n + ' 階">' + [1, 2, 3, 4, 5].map((i) => '<i' + (i <= n ? ' class="on"' : '') + '>★</i>').join('') + '</span>';
     const bsLock = (closed) => '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="' + (closed ? 'M5 7V4.5a3 3 0 0 1 6 0V7' : 'M5 7V4.5a3 3 0 0 1 5.8-1') + '"/><rect x="3" y="7" width="10" height="7" fill="currentColor" stroke="none"/></svg>';
     const bsStyle = (c) => '--c:' + c + ';--soft:' + c + '26';
@@ -995,6 +1008,22 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       bodyEl.innerHTML = renderIdentifyTab(st);
       startFx();
       if (fx && phase !== 'idle') fx.mode = 'result';
+    } else if (activeTab === 'dismantle') {
+      stopFx();
+      weaponPreview.dispose();
+      const oldGrid = bodyEl.querySelector('.wdGrid');
+      const scroll = oldGrid ? oldGrid.scrollTop : 0;
+      const focused = bodyEl.contains(document.activeElement) ? document.activeElement : null;
+      const focusKey = focused && focused.dataset.wdCard !== undefined ? ['data-wd-card', focused.dataset.wdCard]
+        : focused && focused.dataset.wdFav !== undefined ? ['data-wd-fav', focused.dataset.wdFav] : null;
+      hideTip();
+      bodyEl.innerHTML = dismantleUI.html();
+      const grid = bodyEl.querySelector('.wdGrid');
+      if (grid) grid.scrollTop = scroll;
+      if (focusKey) {
+        const el = [...bodyEl.querySelectorAll('[' + focusKey[0] + ']')].find((x) => x.getAttribute(focusKey[0]) === focusKey[1]);
+        if (el && !el.disabled) el.focus({ preventScroll: true });
+      }
     } else {
       stopFx();
       const oldList = bodyEl.querySelector('.bsList');
@@ -1071,7 +1100,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   if (matBarEl) {
     matBarEl.addEventListener('mouseover', (e) => {
       const it = e.target.closest('[data-tip]');
-      if (it && activeTab === 'starup') showTip(it);
+      if (it && (activeTab === 'starup' || activeTab === 'dismantle')) showTip(it);
     });
     matBarEl.addEventListener('mouseout', (e) => {
       const it = e.target.closest('[data-tip]');
@@ -1079,7 +1108,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     });
     matBarEl.addEventListener('focusin', (e) => {
       const it = e.target.closest('[data-tip]');
-      if (it && activeTab === 'starup') showTip(it);
+      if (it && (activeTab === 'starup' || activeTab === 'dismantle')) showTip(it);
     });
     matBarEl.addEventListener('focusout', () => hideTip());
   }
@@ -1297,6 +1326,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     open,
     close,
     render,
+    onDismantleMessage: (m) => dismantleUI.onMessage(m),
     onTemplateRoll,
     debugPreview: () => weaponPreview.debug(),
     isOpen: () => isOpen,

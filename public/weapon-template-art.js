@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 export const TEMPLATE_ART_BASE = '/ui/templates/';
-const VER = '?v=20261230b';
+const VER = '?v=20261230c';
 const V = 0.0625;
 export const WEAPON_TEMPLATE_FX = {
   "soft_glint": {

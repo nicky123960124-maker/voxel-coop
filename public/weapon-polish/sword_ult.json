@@ -1,0 +1,322 @@
+{
+  "version": 1,
+  "key": "sword_ult",
+  "weaponKey": "dragon_sword",
+  "name_zh": "龍鱗重劍・Q 古龍斷空斬",
+  "maxParticles": 30,
+  "durationMs": 900,
+  "maxOutlineMeshes": 3,
+  "layers": [
+    {
+      "key": "sword_ult_crescent",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "arc",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        420,
+        420
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "radius": 4.8,
+      "innerRatio": 0.72,
+      "angleDeg": 140,
+      "yOffset": 1.1,
+      "travelForward": [
+        0.8,
+        16.0
+      ],
+      "travelMs": 200
+    },
+    {
+      "key": "sword_ult_edge_l",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "line",
+      "render": "line",
+      "attach": "ground",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        520,
+        520
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#e8c25a"
+      ],
+      "opacity": [
+        0.66,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "lineLength": 16.0,
+      "lineWidth": 0.16,
+      "sideOffset": -2.4,
+      "yOffset": 0.1
+    },
+    {
+      "key": "sword_ult_edge_r",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "line",
+      "render": "line",
+      "attach": "ground",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        520,
+        520
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#e8c25a"
+      ],
+      "opacity": [
+        0.66,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "high",
+      "essential": true,
+      "lineLength": 16.0,
+      "lineWidth": 0.16,
+      "sideOffset": 2.4,
+      "yOffset": 0.1
+    },
+    {
+      "key": "sword_ult_trail",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "line",
+      "render": "cube",
+      "attach": "caster",
+      "burst": 12,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        260,
+        380
+      ],
+      "sizeVoxels": [
+        1.35,
+        2.16
+      ],
+      "speed": [
+        0.8,
+        1.8
+      ],
+      "gravity": 5,
+      "direction": [
+        0,
+        0.4,
+        0.3
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a",
+        "#fff1b8"
+      ],
+      "opacity": [
+        0.78,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 12,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 40,
+      "lineLength": 15.0,
+      "emitAlongMs": 200,
+      "sideJitter": 1.8
+    },
+    {
+      "key": "sword_ult_hit_sparks",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 4,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        200,
+        320
+      ],
+      "sizeVoxels": [
+        1.22,
+        2.03
+      ],
+      "speed": [
+        2.8,
+        4.4
+      ],
+      "gravity": 8,
+      "direction": [
+        0,
+        0.35,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a",
+        "#fff1b8"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 12,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 28,
+      "maxTargets": 3,
+      "stretch": 2.0
+    },
+    {
+      "key": "sword_ult_end_flecks",
+      "phase": "cast",
+      "delayMs": 200,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "target",
+      "burst": 6,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        260,
+        380
+      ],
+      "sizeVoxels": [
+        1.35,
+        2.16
+      ],
+      "speed": [
+        1.6,
+        3.0
+      ],
+      "gravity": 7,
+      "direction": [
+        0,
+        0.5,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.78,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 6,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 50
+    }
+  ],
+  "shake": {
+    "amplitude": 0.055,
+    "durationMs": 150,
+    "onlyLocalCaster": true,
+    "disabledWhen": [
+      "reduced",
+      "off"
+    ]
+  },
+  "notes": "收到事件立刻出一道向前的新月劍氣，0.20 秒內掃過長 16、寬 4.8 的直線；地面兩側細線標出寬度（全關保留）。"
+}

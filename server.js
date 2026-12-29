@@ -124,6 +124,12 @@ const ROUTES = {
   '/sfx-synth.js': ['public/sfx-synth.js', 'text/javascript; charset=utf-8'], // 20261224a 統一電子音效引擎
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/audio-manager.js': ['public/audio-manager.js', 'application/javascript; charset=utf-8'],
+  '/weapon-feel.js': ['public/weapon-feel.js', 'text/javascript; charset=utf-8'],
+  '/weapon-polish-vfx.js': ['public/weapon-polish-vfx.js', 'text/javascript; charset=utf-8'],
+  '/weapon-polish/sword_attack.json': ['public/weapon-polish/sword_attack.json', 'application/json; charset=utf-8'],
+  '/weapon-polish/sword_hit.json': ['public/weapon-polish/sword_hit.json', 'application/json; charset=utf-8'],
+  '/weapon-polish/sword_skill.json': ['public/weapon-polish/sword_skill.json', 'application/json; charset=utf-8'],
+  '/weapon-polish/sword_ult.json': ['public/weapon-polish/sword_ult.json', 'application/json; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
   '/bgm_boss_lava.mp3': ['public/bgm_boss_lava.mp3', 'audio/mpeg'],
   '/bgm_boss_frost.mp3': ['public/bgm_boss_frost.mp3', 'audio/mpeg'],
@@ -4122,7 +4128,7 @@ function useWeaponAttack(p, msg) {
     fx.aimed = true;
   }
   const _prevWpnCtx = _wpnHitCtx;
-  _wpnHitCtx = beginWeaponCast('attack', p.x, p.z, charge >= 0.45);
+  _wpnHitCtx = beginWeaponCast('attack', p.x, p.z, charge >= 0.45); p._weaponCastTag = _wpnHitCtx;
   try {
   if (wk === 'wooden_stick') {
     const isAwk = st.awakened && (p._weaponSwingCount % 3 === 0);
@@ -4575,6 +4581,7 @@ function useWeaponAttack(p, msg) {
   fx.cd = effCd;
   fx.ascendTier = ascendTier;
   fx.matchLv = matchLv;
+  if (p._weaponCastTag && p._weaponCastTag.castId != null) { fx.source = p._weaponCastTag.source; fx.castId = p._weaponCastTag.castId; }
   broadcast(fx);
   send(p.ws, { type: 'weapon_cd', weaponKey: w.weaponKey, left: Math.round(effCd * 1000), cd: effCd });
 }
@@ -4686,7 +4693,7 @@ function useWeaponRightSkill(p, msg) {
   };
 
   const _prevWpnCtx = _wpnHitCtx;
-  _wpnHitCtx = beginWeaponCast('right', p.x, p.z, true);
+  _wpnHitCtx = beginWeaponCast('right', p.x, p.z, true); p._weaponCastTag = _wpnHitCtx;
   try {
     if (wk === 'wooden_stick') {
       const range = rs.range * (t4 ? 1.45 : 1);
@@ -4986,6 +4993,7 @@ function useWeaponRightSkill(p, msg) {
   } finally { _wpnHitCtx = _prevWpnCtx; }
 
   if (fx.hits.length) triggerWarGod(p);
+  if (p._weaponCastTag && p._weaponCastTag.castId != null) { fx.source = p._weaponCastTag.source; fx.castId = p._weaponCastTag.castId; }
   broadcast(fx);
   send(p.ws, {
     type: 'weapon_skill_cd',
@@ -5045,7 +5053,7 @@ function useWeaponUltimate(p, msg) {
   };
 
   const _prevWpnCtx = _wpnHitCtx;
-  _wpnHitCtx = beginWeaponCast('ultimate', p.x, p.z, true);
+  _wpnHitCtx = beginWeaponCast('ultimate', p.x, p.z, true); p._weaponCastTag = _wpnHitCtx;
   try {
     if (wk === 'alien_amplifier') {
       const rad = ult.radius || 18;
@@ -5121,6 +5129,7 @@ function useWeaponUltimate(p, msg) {
   } finally { _wpnHitCtx = _prevWpnCtx; }
 
   if (fx.hits.length) triggerWarGod(p);
+  if (p._weaponCastTag && p._weaponCastTag.castId != null) { fx.source = p._weaponCastTag.source; fx.castId = p._weaponCastTag.castId; }
   broadcast(fx);
   send(p.ws, { type: 'weapon_skill_cd', kind: 'ultimate', cd: ult.cd, leftMs: cdMs });
 }

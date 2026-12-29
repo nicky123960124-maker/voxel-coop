@@ -1,0 +1,197 @@
+// 方塊小島 · 武器演出模組（T4 樣板：目前只接龍鱗重劍）
+// 資料流：伺服器 weapon_fx / weapon_skill_fx / hit（帶 source、castId）
+//   → 本模組用 castId 去重施放、用 castId＋目標＋同一 tick 合併命中
+//   → 交給葡萄的粒子池（weapon-polish-vfx.js）與 audio-manager 播放，並回報 hitstop／鏡頭震動／揮擊時間點。
+import { createWeaponPolishVfx } from './weapon-polish-vfx.js';
+
+// 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。之後接小木棒、手砲只要加一列。
+export const WEAPON_FEEL = {
+  dragon_sword: {
+    attack: {
+      vfx: 'attack',
+      castSfx: ['sword_attack_01', 'sword_attack_02', 'sword_attack_03'],
+      hitSfx: ['sword_hit_01', 'sword_hit_02', 'sword_hit_03'],
+      hitstopScale: 1, shake: false,
+      anticipation: 0.055, recovery: 1.35, // 前搖秒數；後搖為揮擊減速倍率（>1 較慢收回）
+      particleCap: 10,
+    },
+    right: {
+      vfx: 'skill',
+      castSfx: ['sword_skill_cast_01', 'sword_skill_cast_02'],
+      hitSfx: ['sword_skill_hit_01', 'sword_skill_hit_02'],
+      hitstopScale: 1, shake: false,
+      anticipation: 0.07, recovery: 1.45,
+      particleCap: 18,
+    },
+    ultimate: {
+      vfx: 'ult',
+      castSfx: ['sword_ult_01', 'sword_ult_02'],
+      hitSfx: ['sword_skill_hit_01', 'sword_skill_hit_02'], // 規格：Q 有命中時加一聲較小的 skill_hit
+      hitGain: 0.62,
+      hitstopScale: 1, shake: true, // 鏡頭震動只給 Q，幅度由葡萄 onShake 限制在 0.06 以內
+      anticipation: 0.09, recovery: 1.55,
+      particleCap: 30,
+    },
+  },
+};
+
+const HIT_MERGE_MS = 80; // 同一 castId 的命中在這個時間內視為同一 tick，只播一聲
+
+export function feelMoveOf(source, kind) {
+  if (source === 'ultimate' || kind === 'ultimate') return 'ultimate';
+  if (source === 'right' || kind === 'right') return 'right';
+  return 'attack';
+}
+
+export function createWeaponFeel(opts) {
+  const { THREE, scene, audioManager, getLevel, getLocalId, onShake, onHitstop, onSwing, onHitMarker } = opts;
+  let vfx = null;
+  let ready = false;
+  const castSeen = new Map();      // castId → 已播施放
+  const hitTargets = new Map();    // castId|target → 已播命中特效
+  const hitSoundAt = new Map();    // castId → 上次命中音時間
+  const variantAt = new Map();     // 音效組 → 下一個變體索引
+  const stats = { castSfx: 0, castVfx: 0, hitSfx: 0, hitVfx: 0, dupCast: 0, mergedHitSfx: 0, peakParticles: 0, peakWeaponVoices: 0, peakDraws: 0 };
+
+  function level() {
+    const lv = getLevel ? getLevel() : 'full';
+    return lv === 'low' ? 'reduced' : (lv === 'reduced' || lv === 'off' ? lv : 'full');
+  }
+
+  async function loadDefs() {
+    const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult'];
+    const defs = {};
+    await Promise.all(names.map(async (n) => {
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230f');
+      if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
+      defs[n] = await res.json();
+    }));
+    vfx = createWeaponPolishVfx(THREE, scene, {
+      defs, floorY: opts.floorY ?? 1,
+      level: level(),
+      onShake: (amp, sec) => { if (onShake) onShake(Math.min(0.06, amp), Math.min(0.15, sec)); },
+    });
+    ready = true;
+  }
+  const loading = loadDefs().catch((e) => { console.warn('[weapon-feel] defs', e); });
+
+  function row(weaponKey, move) {
+    const w = WEAPON_FEEL[weaponKey];
+    return w ? w[move] : null;
+  }
+  function handles(weaponKey) { return !!WEAPON_FEEL[weaponKey]; }
+
+  function nextVariant(list) {
+    if (!list || !list.length) return null;
+    const key = list[0];
+    const i = variantAt.get(key) || 0;
+    variantAt.set(key, (i + 1) % list.length);
+    return list[i];
+  }
+  function playSfx(name, gain) {
+    if (!name || !audioManager) return;
+    audioManager.play(name, { gain: gain == null ? 1 : gain });
+    const b = globalThis.__voxelVoiceBudget;
+    if (b && b.snapshot) {
+      const s = b.snapshot();
+      if ((s.weapon || 0) > stats.peakWeaponVoices) stats.peakWeaponVoices = s.weapon || 0;
+    }
+  }
+  function remember(map, key, now) {
+    map.set(key, now);
+    if (map.size > 400) {
+      for (const [k, t] of map) if (now - t > 15000) map.delete(k);
+    }
+  }
+
+  function samplePeaks() {
+    if (!vfx) return;
+    const st = vfx.getStats();
+    const n = (st.particles || 0) + (st.aliveParticles || 0) + (st.activeParticles || 0);
+    const particles = Number.isFinite(st.particles) ? st.particles : (Number.isFinite(st.alive) ? st.alive : n);
+    if (particles > stats.peakParticles) stats.peakParticles = particles;
+    const draws = st.drawCalls ?? st.draws;
+    if (Number.isFinite(draws) && draws > stats.peakDraws) stats.peakDraws = draws;
+  }
+
+  // 施放：同一 castId 的施放音與特效只播一次。沒有 castId 的舊事件用「玩家＋招式＋時間」代替。
+  function onCast(m, move) {
+    const cfg = row(m.weaponKey, move);
+    if (!cfg) return false;
+    const now = performance.now();
+    const id = m.castId != null ? 'c' + m.castId : 'f' + m.id + ':' + move + ':' + Math.round(now / 40);
+    if (castSeen.has(id)) { stats.dupCast++; return true; }
+    remember(castSeen, id, now);
+    if (ready && vfx) {
+      vfx.setLevel(level());
+      const local = String(m.id) === String(getLocalId());
+      if (move === 'attack') vfx.attack({ ...m, hits: [] }, { local });
+      else vfx.skill({ ...m, kind: move === 'ultimate' ? 'ultimate' : 'right', hits: [] }, { local });
+      stats.castVfx++;
+    }
+    playSfx(nextVariant(cfg.castSfx));
+    stats.castSfx++;
+    const av = opts.getAvatar ? opts.getAvatar(m.id) : null;
+    if (av && onSwing) onSwing(av, cfg);
+    // 施放事件若已帶命中，交給命中流程，避免另外再播一次施放
+    if (Array.isArray(m.hits) && m.hits.length) {
+      for (const h of m.hits) onHit({ ...h, mobId: h.id ?? h.mobId, wk: m.weaponKey, by: m.id, source: m.source || move, castId: m.castId, x: h.x, y: h.y, z: h.z }, { fromCast: true });
+    }
+    samplePeaks();
+    return true;
+  }
+
+  // 命中：特效以 castId＋目標去重；命中音同一 castId 在 HIT_MERGE_MS 內合併成一聲。
+  function onHit(m) {
+    const move = feelMoveOf(m.source, m.kind);
+    const cfg = row(m.wk || m.weaponKey, move);
+    if (!cfg) return false;
+    const now = performance.now();
+    const castKey = m.castId != null ? String(m.castId) : 'x' + (m.by || '');
+    const target = m.mobId ?? m.id ?? '';
+    const tKey = castKey + '|' + target;
+    if (!hitTargets.has(tKey)) {
+      remember(hitTargets, tKey, now);
+      if (ready && vfx) {
+        vfx.setLevel(level());
+        const src = move === 'attack' ? 'attack' : move === 'ultimate' ? 'ult' : 'skill';
+        vfx.hit({ weaponKey: m.wk || 'dragon_sword', id: m.by, hits: [{ x: m.x, y: m.y, z: m.z }] }, { source: src, castId: m.castId, local: String(m.by) === String(getLocalId()) });
+        stats.hitVfx++;
+      }
+    }
+    const last = hitSoundAt.get(castKey);
+    if (last == null || now - last > HIT_MERGE_MS) {
+      hitSoundAt.set(castKey, now);
+      playSfx(nextVariant(cfg.hitSfx), cfg.hitGain);
+      stats.hitSfx++;
+    } else {
+      stats.mergedHitSfx++;
+    }
+    if (String(m.by) === String(getLocalId())) {
+      if (onHitstop) onHitstop(m, cfg);
+      if (onHitMarker) onHitMarker(!!m.crit);
+    }
+    samplePeaks();
+    return true;
+  }
+
+  function update(dt, camera) {
+    if (!ready || !vfx) return;
+    const lv = level();
+    if (vfx.getLevel() !== lv) vfx.setLevel(lv);
+    vfx.update(dt, camera);
+    samplePeaks();
+  }
+
+  function swingTiming(weaponKey, move) {
+    const cfg = row(weaponKey, move);
+    return cfg ? { anticipation: cfg.anticipation, recovery: cfg.recovery } : null;
+  }
+
+  return {
+    loading, handles, onCast, onHit, update, swingTiming,
+    stats: () => ({ ...stats, vfx: vfx ? vfx.getStats() : null, level: level() }),
+    vfxStats: () => (vfx ? vfx.getStats() : null),
+    clear: () => { if (vfx) vfx.clear(); },
+  };
+}

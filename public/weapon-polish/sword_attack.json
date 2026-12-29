@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "key": "sword_attack",
+  "weaponKey": "dragon_sword",
+  "name_zh": "龍鱗重劍・左鍵新月劍痕",
+  "maxParticles": 4,
+  "durationMs": 220,
+  "maxOutlineMeshes": 1,
+  "layers": [
+    {
+      "key": "sword_attack_crescent",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "arc",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        200,
+        200
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.85,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 4.6,
+      "innerRatio": 0.7,
+      "angleDeg": 150,
+      "sweepDeg": 90,
+      "yOffset": 1.1,
+      "radiusFrom": "range",
+      "chargedOverride": {
+        "innerRatio": 0.62,
+        "radiusScale": 1.0,
+        "opacityScale": 1.0
+      }
+    },
+    {
+      "key": "sword_attack_flecks",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "blade_mid",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        140,
+        200
+      ],
+      "sizeVoxels": [
+        1.22,
+        1.89
+      ],
+      "speed": [
+        1.4,
+        2.4
+      ],
+      "gravity": 4,
+      "direction": [
+        0,
+        0.2,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.75,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 2,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 30
+    }
+  ],
+  "shake": null,
+  "notes": "依 m.range 畫新月金色劍痕約 0.20 秒；m.charged 時只加寬劍痕（innerRatio 0.78→0.62），不加閃光。"
+}

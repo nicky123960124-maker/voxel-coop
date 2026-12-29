@@ -41,6 +41,7 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
+import { createWeaponFeel } from '/weapon-feel.js?v=20261230f';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -1857,7 +1858,9 @@ function animatePlayer(p, moving, dt) {
     p.voxelWeaponMesh.userData.animate(performance.now() * 0.001);
   }
   p.parts.armR.rotation.x = -Math.PI / 2;
-  p.swing = Math.max(0, p.swing - dt * weaponSwingRate(p, 3.5));
+  // 劍的前搖：先維持舉刀，時間到才開始揮下；後搖：收回速度乘上 recovery（只改視覺）
+  if (p._feelSwingDelay > 0) p._feelSwingDelay = Math.max(0, p._feelSwingDelay - dt);
+  else p.swing = Math.max(0, p.swing - dt * weaponSwingRate(p, 3.5) / (p._feelSwingSlow || 1));
   applyWeaponActionAnim(p, moving, s);
 }
 
@@ -6167,9 +6170,11 @@ function handleWeaponSkillFx(m) {
   // Trigger avatar swing animation
   const av = isMe ? avatar : (remotes.get(m.id)?.avatar);
   if (av) { av.swing = isUlt ? 0.55 : 0.35; }
+  const swordFeel = weaponFeel && weaponFeel.handles(wk);
+  if (swordFeel && av) applySwordSwingFeel(av, isUlt ? 'ultimate' : 'right');
 
   // Audio feedback
-  if (isMe) {
+  if (isMe && !swordFeel) {
     try { audio.playSfx(isUlt ? 'levelUp' : 'hit', { crit: true }); } catch {}
     // 自己的大招使用現有畫面震動，並在施放位置產生輕微震動。
     if (isUlt && settings.vfxLevel !== 'off') addCameraShake(0.14, me.pos.x, me.pos.z);
@@ -6180,6 +6185,7 @@ function handleWeaponSkillFx(m) {
     floatText((isUlt ? '👑 ' : '⚡ ') + m.skillName + (m.doubleCast ? ' ×2' : ''), sx, sy + 1.8, sz, isUlt ? '#fde047' : '#7dd3fc', true);
   }
 
+  if (swordFeel) { weaponFeel.onCast(m, isUlt ? 'ultimate' : 'right'); return; }
   if (settings.vfxLevel === 'off') return;
   const dense = settings.vfxLevel === 'reduced' ? 0.5 : 1;
 
@@ -6243,9 +6249,99 @@ function handleMatchWeaponLv(m) {
   }
 }
 
+// 武器演出（T4：目前只有龍鱗重劍）。模組尚未建立時，舊效果照舊。
+let weaponFeel = null;
+
+function bootWeaponFeel() {
+  if (weaponFeel) return;
+  weaponFeel = createWeaponFeel({
+    THREE, scene, audioManager, floorY: FLOOR_Y,
+    getLevel: () => settings.vfxLevel,
+    getLocalId: () => me.id,
+    getAvatar: (id) => (id === me.id ? avatar : (remotes.get(id) && remotes.get(id).avatar) || null),
+    onShake: (amp) => addCameraShake(Math.min(0.06, amp), me.pos.x, me.pos.z),
+    onHitMarker: (crit) => showSwordHitMarker(crit),
+  });
+}
+function applySwordSwingFeel(av, move) {
+  const t = weaponFeel && weaponFeel.swingTiming('dragon_sword', move);
+  if (!av || !t) return;
+  av._feelSwingDelay = t.anticipation;
+  av._feelSwingSlow = t.recovery;
+}
+function ensureSwordHud() {
+  if (document.getElementById('swordFeelHud')) return;
+  const style = document.createElement('style');
+  style.id = 'swordFeelStyle';
+  style.textContent = '#swordFeelHud{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);display:none;gap:8px;align-items:center;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;color:#f8fafc;font-size:12px}'
+    + '#swordFeelHud.on{display:flex}'
+    + '#swordFeelHud .sfItem{min-width:78px;padding:4px 8px;border-radius:8px;background:rgba(8,12,20,.55);border:1px solid rgba(255,255,255,.16)}'
+    + '#swordFeelHud .sfItem b{display:block;font-weight:650;font-size:11px;opacity:.85}'
+    + '#swordFeelHud .sfBar{margin-top:3px;height:4px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden}'
+    + '#swordFeelHud .sfBar i{display:block;height:100%;width:0;background:#f6d36a}'
+    + '#swordFeelHud .sfItem.ready i{background:#86efac}'
+    + '#swordHitMark{position:fixed;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%);pointer-events:none;opacity:0}'
+    + '#swordHitMark.show{opacity:1}'
+    + '#swordHitMark span{position:absolute;width:8px;height:2px;background:#fff;box-shadow:0 0 2px #000}'
+    + '#swordHitMark.crit span{background:#ffd21f}'
+    + '#swordHitMark span:nth-child(1){left:2px;top:6px;transform:rotate(45deg)}'
+    + '#swordHitMark span:nth-child(2){right:2px;top:6px;transform:rotate(-45deg)}'
+    + '#swordHitMark span:nth-child(3){left:2px;bottom:6px;transform:rotate(-45deg)}'
+    + '#swordHitMark span:nth-child(4){right:2px;bottom:6px;transform:rotate(45deg)}';
+  document.head.appendChild(style);
+  const hud = document.createElement('div');
+  hud.id = 'swordFeelHud';
+  hud.innerHTML = '<div class="sfItem" id="sfCharge"><b>蓄力</b><div class="sfBar"><i></i></div></div><div class="sfItem" id="sfRight"><b>右鍵</b><div class="sfBar"><i></i></div></div><div class="sfItem" id="sfUlt"><b>Q</b><div class="sfBar"><i></i></div></div>';
+  document.body.appendChild(hud);
+  const mark = document.createElement('div');
+  mark.id = 'swordHitMark';
+  mark.innerHTML = '<span></span><span></span><span></span><span></span>';
+  document.body.appendChild(mark);
+}
+let swordHitMarkUntil = 0;
+function showSwordHitMarker(crit) {
+  ensureSwordHud();
+  const el = document.getElementById('swordHitMark');
+  if (!el) return;
+  el.classList.toggle('crit', !!crit);
+  el.classList.add('show');
+  swordHitMarkUntil = performance.now() + 140;
+}
+function updateSwordFeelHud() {
+  const ew = me && me.equippedWeapon;
+  const key = ew && (ew.weaponKey || ew.appearanceKey);
+  const on = key === 'dragon_sword' && hub && hub.phase === 'combat';
+  ensureSwordHud();
+  const hud = document.getElementById('swordFeelHud');
+  if (hud) hud.classList.toggle('on', !!on);
+  const mark = document.getElementById('swordHitMark');
+  if (mark && performance.now() > swordHitMarkUntil) mark.classList.remove('show');
+  if (!on) return;
+  const now = performance.now();
+  const ch = (me._weaponChargeStart > 0) ? Math.min(1, (now - me._weaponChargeStart) / 650) : 0;
+  const chBar = document.querySelector('#sfCharge .sfBar i');
+  if (chBar) chBar.style.width = Math.round(ch * 100) + '%';
+  const setCd = (id, end, total, unlocked) => {
+    const item = document.getElementById(id);
+    if (!item) return;
+    const left = Math.max(0, (end || 0) - now);
+    const pct = !unlocked ? 0 : (left > 0 ? 1 - Math.min(1, left / Math.max(1, total || 1)) : 1);
+    const bar = item.querySelector('.sfBar i');
+    if (bar) bar.style.width = Math.round(pct * 100) + '%';
+    item.classList.toggle('ready', !!unlocked && left <= 0);
+    const label = item.querySelector('b');
+    if (label) label.textContent = (id === 'sfRight' ? '右鍵 ' : 'Q ') + (!unlocked ? '未解鎖' : (left > 0 ? (left / 1000).toFixed(1) + 's' : '就緒'));
+  };
+  const tier = Number(ew.ascendTier) || 0;
+  setCd('sfRight', me.weaponRightCdEnd, me.weaponRightCdTotal || 8500, tier >= 1);
+  setCd('sfUlt', me.weaponUltCdEnd, me.weaponUltCdTotal || 30000, tier >= 5);
+}
+
 function handleWeaponFx(m) {
   const av = m.id === me.id ? avatar : (remotes.get(m.id)?.avatar || null);
+  const swordFeel = weaponFeel && weaponFeel.handles(m.weaponKey);
   if (av) av.swing = 1;
+  if (swordFeel && av) applySwordSwingFeel(av, 'attack');
   const wk = m.weaponKey || STARTER_WEAPON_KEY;
   const rarCol = { common: 0xf2e6c8, rare: 0x6aa4ee, epic: 0xa874ee, legendary: 0xf6d36a, mythic: 0xff6a5a }[m.rarity] || 0xf2e6c8;
   const y0 = (m.y ?? FLOOR_Y) + 1.15;
@@ -6256,7 +6352,7 @@ function handleWeaponFx(m) {
   else if (wk === 'demon_cannon' || wk === 'demon_bomb') audio.playSfx('cannon', { level: 2 });
   else if (wk === 'sky_bow' || wk === 'insect_crossbow') audio.playSfx('shoot', { level: m.charged ? 3 : 2 });
   else if (wk === 'alien_amplifier') audio.playSfx('levelUp');
-  else audio.playSfx('blade', { level: 2 });
+  else if (!swordFeel) audio.playSfx('blade', { level: 2 });
 
   // 柔和方塊體素特效
   if (weaponFxProjectiles(m)) return;
@@ -6276,9 +6372,12 @@ function handleWeaponFx(m) {
       if (b.hit) burst(b.tx, y0, b.tz, 0x84cc16, 5, 2.4);
     }
   } else if (wk === 'dragon_sword') {
-    const r = m.range || 4.6;
-    spawnVoxelLineFx(m.x - dz * r * 0.6, y0, m.z + dx * r * 0.6, m.x + dx * r + dz * r * 0.4, y0, m.z + dz * r - dx * r * 0.4, m.charged ? 0xffe58a : rarCol, 0.24, m.charged ? 0.30 : 0.18);
-    burst(m.x + dx * (r * 0.65), y0, m.z + dz * (r * 0.65), 0xf0c040, m.charged ? 10 : 6, 3.2);
+    if (swordFeel) weaponFeel.onCast(m, 'attack');
+    else {
+      const r = m.range || 4.6;
+      spawnVoxelLineFx(m.x - dz * r * 0.6, y0, m.z + dx * r * 0.6, m.x + dx * r + dz * r * 0.4, y0, m.z + dz * r - dx * r * 0.4, m.charged ? 0xffe58a : rarCol, 0.24, m.charged ? 0.30 : 0.18);
+      burst(m.x + dx * (r * 0.65), y0, m.z + dz * (r * 0.65), 0xf0c040, m.charged ? 10 : 6, 3.2);
+    }
   } else if (wk === 'dragon_shield') {
     const ring = new THREE.Mesh(
       shieldRingGeometry(m.radius || 4.5),
@@ -8515,7 +8614,8 @@ function applyWeaponHitImpact(m) {
   if (vfxReduced()) stop *= 0.5;
   if (stop > 0) hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, stop));
   const shake = HIT_TIER_SHAKE[tier];
-  if (shake > 0 && !vfxReduced()) {
+  // 劍的鏡頭震動只留給 Q，由葡萄特效的 onShake 觸發
+  if (shake > 0 && !vfxReduced() && m.wk !== 'dragon_sword') {
     const dist = Math.hypot((m.x || 0) - me.pos.x, (m.z || 0) - me.pos.z);
     const atten = Math.max(0.35, 1 - dist / 46);
     camShake = Math.min(0.22, Math.max(camShake, shake * atten));
@@ -8576,8 +8676,10 @@ function handleHit(m) {
     else if (m.fx === 'shield') { /* 仍有護盾 */ }
     else if ((mv.lastShield || 0) > 0) { shieldBroke = true; mv.lastShield = 0; }
   }
+  const swordHit = !shieldBroke && m.wk === 'dragon_sword' && weaponFeel && weaponFeel.handles('dragon_sword');
   const wpnSfx = !shieldBroke && m.wk ? WEAPON_HIT_SFX[m.wk] : null;
-  if (wpnSfx) audio.playSfx(wpnSfx, { x: m.x, y: m.y, z: m.z, listener: camera.position, heavy: (m.wt | 0) >= 2 });
+  if (swordHit) weaponFeel.onHit(m);
+  else if (wpnSfx) audio.playSfx(wpnSfx, { x: m.x, y: m.y, z: m.z, listener: camera.position, heavy: (m.wt | 0) >= 2 });
   else audio.playSfx(shieldBroke ? 'shieldBreak' : m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
   if (mv) {
     // 20261228a 受擊改為壓扁回彈，不再整隻閃白
@@ -8586,11 +8688,11 @@ function handleHit(m) {
     if (m.fx !== 'dodge' && (m.dmg || 0) > 0) triggerMobHitFlash(mv);
   }
   if (m.by === me.id || (typeof m.by === 'string' && m.by === me.id)) {
-    if (m.crit) { triggerHitstop(0.03); addCameraShake(0.05, m.x, m.z); }
+    if (m.crit) { triggerHitstop(0.03); if (!swordHit) addCameraShake(0.05, m.x, m.z); }
   }
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit, true);
-  if (m.wk && m.fx !== 'dodge') { spawnHitSparks(m, Math.max(0, Math.min(2, m.wt | 0))); applyWeaponHitImpact(m); }
+  if (m.wk && m.fx !== 'dodge') { if (!swordHit) spawnHitSparks(m, Math.max(0, Math.min(2, m.wt | 0))); applyWeaponHitImpact(m); }
   else burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
 }
 function handleSpawnerFx(m) {
@@ -11091,6 +11193,42 @@ function updateCamera(dt = 0.016) {
   camera.lookAt(camTarget);
 }
 
+
+// >50 ms 長影格紀錄器：預設關閉，網址 ?longframe=1 或 window.__longFrameLog.enable() 打開。
+const longFrameLog = { enabled: false, frames: [], last: 0, heap: 0 };
+function longFrameWanted() {
+  try { return new URLSearchParams(location.search).get('longframe') === '1'; } catch (_) { return false; }
+}
+longFrameLog.enabled = longFrameWanted();
+function noteLongFrame() {
+  const now = performance.now();
+  if (!longFrameLog.enabled) { longFrameLog.last = now; return; }
+  const prev = longFrameLog.last;
+  longFrameLog.last = now;
+  if (!prev) return;
+  const ms = now - prev;
+  if (ms <= 50) return;
+  const mem = performance.memory;
+  const heap = mem ? mem.usedJSHeapSize : 0;
+  const gcLikely = longFrameLog.heap > 0 && heap > 0 && heap < longFrameLog.heap * 0.92;
+  longFrameLog.heap = heap || longFrameLog.heap;
+  const vf = weaponFeel && weaponFeel.vfxStats ? weaponFeel.vfxStats() : null;
+  longFrameLog.frames.push({
+    t: Math.round(now), ms: +ms.toFixed(1),
+    phase: hub && hub.phase, mobs: mobViews.size, remotes: remotes.size,
+    particles: vf ? vf.alive : 0, outlines: vf ? vf.outlines : 0,
+    drawCalls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+    heapMB: heap ? +(heap / 1048576).toFixed(1) : null, gcLikely,
+    vfxLevel: settings.vfxLevel,
+  });
+  if (longFrameLog.frames.length > 300) longFrameLog.frames.shift();
+}
+window.__longFrameLog = {
+  enable() { longFrameLog.enabled = true; longFrameLog.last = performance.now(); },
+  disable() { longFrameLog.enabled = false; },
+  dump() { return longFrameLog.frames.slice(); },
+  enabled: () => longFrameLog.enabled,
+};
 function tick() {
   if (me.id) { updateHubBanner(); if (hub.phase === 'victory' || hub.phase === 'gameover') updateStageResult(); }
   requestAnimationFrame(tick);
@@ -11100,6 +11238,10 @@ function tick() {
   if (hitstopLeft > 0) { hitstopLeft = Math.max(0, hitstopLeft - dt); dt *= 0.12; } // 20261228a 極短頓幀
   elapsed += dt;
   updateWeaponFx(dt);
+  if (!weaponFeel && scene) bootWeaponFeel();
+  if (weaponFeel) weaponFeel.update(dt, camera);
+  updateSwordFeelHud();
+  noteLongFrame();
   updateJuiceCoins(dt);
   hotSigTick();
   for (const tv of towerViews.values()) if (tv.coreFx && tv.coreFx.userData && tv.coreFx.userData.crystal) {
@@ -17744,3 +17886,7 @@ function updateMerchantView(dt) {
   if (merchantView.arrowIco && merchantView.arrowIco.style.transform !== rot) merchantView.arrowIco.style.transform = rot;
   if (arrow.classList.contains('flash') !== flashing) arrow.classList.toggle('flash', flashing);
 }
+
+window.__weaponFeel = () => weaponFeel;
+
+window.__swordGeo = () => ({ geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, calls: renderer.info.render.calls });

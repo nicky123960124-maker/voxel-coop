@@ -1,6 +1,6 @@
 // 方塊小島 · 錄音音效管理：遊戲事件 → 對照表 → 現有音效引擎的分軌。
 // volume 為相對播放音量；主音量、音樂、音效與靜音沿用現有設定。
-const VERSION = '20261230e';
+const VERSION = '20261230f';
 export const AUDIO_EVENTS = {
   core_crisis:    { file: '/bgm/bgm_tension.mp3',       volume: 0.90, loop: true,  bus: 'music',   fadeIn: 1200, fadeOut: 1200 },
   hub_sea:        { file: '/sfx/amb_hub_sea.mp3',       volume: 0.24, loop: true,  bus: 'ambient', fadeIn: 1200, fadeOut: 1200 },
@@ -16,6 +16,18 @@ export const AUDIO_EVENTS = {
   land:           { file: '/sfx/sfx_land.mp3',          volume: 0.20, loop: false, bus: 'combat',  gap: 100, max: 2, lowpass: 6500 },
   player_roll:    { file: '/sfx/sfx_roll.mp3',          volume: 0.30, loop: false, bus: 'combat',  gap: 150, max: 2 },
   notify:         { file: '/sfx/ui_notify.mp3',         volume: 0.26, loop: false, bus: 'ui',      gap: 1000, max: 2 },
+  sword_attack_01: { file: '/sfx/sword_attack_01.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_attack_02: { file: '/sfx/sword_attack_02.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_attack_03: { file: '/sfx/sword_attack_03.mp3', volume: 0.42, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_hit_01: { file: '/sfx/sword_hit_01.mp3', volume: 0.40, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_hit_02: { file: '/sfx/sword_hit_02.mp3', volume: 0.40, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_hit_03: { file: '/sfx/sword_hit_03.mp3', volume: 0.40, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_skill_cast_01: { file: '/sfx/sword_skill_cast_01.mp3', volume: 0.48, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_skill_cast_02: { file: '/sfx/sword_skill_cast_02.mp3', volume: 0.48, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_skill_hit_01: { file: '/sfx/sword_skill_hit_01.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_skill_hit_02: { file: '/sfx/sword_skill_hit_02.mp3', volume: 0.44, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_ult_01: { file: '/sfx/sword_ult_01.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
+  sword_ult_02: { file: '/sfx/sword_ult_02.mp3', volume: 0.55, loop: false, bus: 'combat', gap: 30, max: 4 },
 };
 
 const buffers = new Map(), loading = new Map(), failed = new Map();

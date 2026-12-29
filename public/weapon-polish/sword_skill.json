@@ -1,0 +1,280 @@
+{
+  "version": 1,
+  "key": "sword_skill",
+  "weaponKey": "dragon_sword",
+  "name_zh": "龍鱗重劍・右鍵龍鱗旋風斬",
+  "maxParticles": 18,
+  "durationMs": 500,
+  "maxOutlineMeshes": 6,
+  "layers": [
+    {
+      "key": "sword_skill_ring",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "arc",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        300,
+        300
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.84,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "radius": 5.4,
+      "innerRatio": 0.78,
+      "angleDeg": 300,
+      "yOffset": 0.95,
+      "radiusFrom": "radius",
+      "spinTurns": 1.0,
+      "enhancedOverride": {
+        "lifeScale": 1.17,
+        "spinTurns": 2.0
+      }
+    },
+    {
+      "key": "sword_skill_flecks",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "caster",
+      "burst": 4,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        220,
+        320
+      ],
+      "sizeVoxels": [
+        1.22,
+        1.89
+      ],
+      "speed": [
+        1.6,
+        2.8
+      ],
+      "gravity": 3,
+      "direction": [
+        0,
+        0.3,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.75,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 4,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 30,
+      "ringRadius": 3.2,
+      "tangential": true
+    },
+    {
+      "key": "sword_skill_hit_sparks",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 3,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        180,
+        280
+      ],
+      "sizeVoxels": [
+        1.22,
+        2.03
+      ],
+      "speed": [
+        2.6,
+        4.2
+      ],
+      "gravity": 8,
+      "direction": [
+        0,
+        0.35,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a",
+        "#fff1b8"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 9,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 30,
+      "maxTargets": 3,
+      "stretch": 2.0,
+      "directionMode": "away"
+    },
+    {
+      "key": "sword_skill_t4_qi",
+      "phase": "cast",
+      "delayMs": 0,
+      "shape": "line",
+      "render": "line",
+      "attach": "caster",
+      "burst": 0,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        300,
+        300
+      ],
+      "sizeVoxels": [
+        1.2,
+        2.0
+      ],
+      "speed": [
+        1.0,
+        2.0
+      ],
+      "gravity": 0.0,
+      "direction": [
+        0,
+        0,
+        1
+      ],
+      "colors": [
+        "#ffe08a"
+      ],
+      "opacity": [
+        0.76,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 0,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "when": {
+        "enhanced": true
+      },
+      "count": 4,
+      "delayStepMs": 80,
+      "lineLength": 3.2,
+      "lineWidth": 0.192,
+      "travel": [
+        5.4,
+        10.4
+      ],
+      "yOffset": 0.9,
+      "radiusFrom": "radius"
+    },
+    {
+      "key": "sword_skill_t4_flecks",
+      "phase": "cast",
+      "delayMs": 120,
+      "shape": "ring",
+      "render": "cube",
+      "attach": "caster",
+      "burst": 4,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        220,
+        320
+      ],
+      "sizeVoxels": [
+        1.22,
+        1.89
+      ],
+      "speed": [
+        2.0,
+        3.2
+      ],
+      "gravity": 3,
+      "direction": [
+        0,
+        0.3,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a",
+        "#fff1b8"
+      ],
+      "opacity": [
+        0.75,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 4,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "normal",
+      "essential": false,
+      "spreadDeg": 30,
+      "ringRadius": 5.6,
+      "tangential": true,
+      "when": {
+        "enhanced": true
+      }
+    }
+  ],
+  "shake": null,
+  "notes": "水平金色弧線約 0.30 秒轉一圈；命中最多 3 個目標×3 顆。四階 m.enhanced 在 0.35 秒內轉兩圈，另加 4 道細劍氣（輪廓網格，合計 1+4=5 ≤ 6）與 4 顆金色碎光。"
+}

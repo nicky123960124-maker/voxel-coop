@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "key": "sword_hit",
+  "weaponKey": "dragon_sword",
+  "name_zh": "龍鱗重劍・左鍵命中短火花",
+  "maxParticles": 6,
+  "durationMs": 260,
+  "maxOutlineMeshes": 0,
+  "layers": [
+    {
+      "key": "sword_hit_sparks",
+      "phase": "hit",
+      "delayMs": 0,
+      "shape": "cone",
+      "render": "cube",
+      "attach": "hit",
+      "burst": 2,
+      "emitRate": 0,
+      "durationMs": 0,
+      "lifetimeMs": [
+        150,
+        250
+      ],
+      "sizeVoxels": [
+        1.08,
+        1.76
+      ],
+      "speed": [
+        3.0,
+        4.6
+      ],
+      "gravity": 7,
+      "direction": [
+        0,
+        0.25,
+        1
+      ],
+      "colors": [
+        "#f6cf4e",
+        "#ffe08a",
+        "#fff1b8"
+      ],
+      "opacity": [
+        0.82,
+        0.0
+      ],
+      "blend": "normal",
+      "sheet": null,
+      "maxParticles": 6,
+      "motion": "shrink",
+      "drag": 1.5,
+      "bounce": 0.0,
+      "spin": 6.0,
+      "priority": "low",
+      "essential": false,
+      "spreadDeg": 22,
+      "maxTargets": 3,
+      "stretch": 2.2
+    }
+  ],
+  "shake": null,
+  "notes": "接觸點沿攻擊方向飛出短火花（拉長的小方塊），每目標 2 顆，最多 3 目標。"
+}

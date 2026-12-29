@@ -305,7 +305,7 @@ function packEngineer(bk) {
   bk.userData.pack = pk;
 }
 
-// ---------------- 右手武器槽（造型專屬副武器，掛在右手外側，不擋職業武器） ----------------
+// ---------------- 右手武器槽（造型專屬副武器，掛在右手外側，不擋目前武器） ----------------
 function weaponCommander(w) {
   w.add(vx(0.06, 0.06, 0.12, 0xd4a437, 0, 0, -0.1));
   w.add(vx(0.05, 0.05, 0.26, 0x334155, 0, 0, 0.06));
@@ -1312,8 +1312,7 @@ export function applyWeaponActionAnim(p, moving, s) {
   if (ws) { ws.rotation.x = Math.PI / 2; ws.userData.act = e; }
   let kind;
   if (p.weapon === 'hammer') kind = 'hammer';
-  else if (p.playerClass === 'shieldbearer') kind = 'shield';
-  else if (p.playerClass === 'engineer') kind = 'wrench';
+  else if (p.equippedWeaponInfo && (p.equippedWeaponInfo.appearanceKey || p.equippedWeaponInfo.weaponKey) === 'dragon_shield') kind = 'shield';
   else kind = 'sword';
   p.actionAnimKind = kind;
 

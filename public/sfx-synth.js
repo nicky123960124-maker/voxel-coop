@@ -575,26 +575,8 @@
     }
   } });
 
-  // ===== 職業技能 / 鎚子 =====
-  def('classSword', { gap: 90, max: 2, jitter: 0.04, dur: 0.4, label: '劍士技能', cat: '職業技能', fn(v, t, o, k) {
-    const lv = clamp(fin(o && o.level, 1), 1, 10);
-    nz({ t, dur: 0.2, vol: 0.36, freq: 600 * k, freq2: 5000, q: 1.4, out: v });
-    fm({ f: penta(9) * k, f2: penta(12) * k, ratio: 3.5, index: 1.0, indexEnd: 0.05, t: t + 0.05, dur: 0.3, vol: 0.1 + lv * 0.006, out: v });
-    nz({ t: t + 0.14, dur: 0.06, vol: 0.28, freq: 2800, freq2: 700, q: 1.2, out: v });
-    sub({ t: t + 0.14, f: 170, f2: 60, dur: 0.2, vol: 0.34, out: v });
-  } });
-  def('classShield', { gap: 120, max: 2, dur: 0.6, label: '盾衛技能', cat: '職業技能', fn(v, t, o) {
-    sub({ t, f: 160, f2: 50, dur: 0.3, vol: 0.5, out: v });
-    nz({ t, dur: 0.06, vol: 0.26, freq: 1500, q: 1.5, out: v });
-    fm({ f: penta(0, 50), ratio: 1, index: 0.6, indexEnd: 0.2, t, dur: 0.55, vol: 0.16, a: 0.03, out: v });
-    fm({ f: penta(3, 50), ratio: 1, index: 0.6, indexEnd: 0.2, t: t + 0.03, dur: 0.55, vol: 0.12, a: 0.03, out: v });
-    chime({ f: penta(8), t: t + 0.08, dur: 0.4, vol: 0.08, out: v });
-  } });
-  def('classEngineer', { gap: 120, max: 2, dur: 0.5, label: '工程師技能', cat: '職業技能', fn(v, t) {
-    for (let i = 0; i < 3; i++) { nz({ t: t + i * 0.08, dur: 0.025, vol: 0.26, freq: 2400 + i * 700, q: 3.5, out: v }); pluck({ f: penta(3 + i * 2), t: t + i * 0.08, dur: 0.12, vol: 0.14, out: v }); }
-    fm({ f: 180, f2: 360, ratio: 2, index: 1.2, indexEnd: 0.3, t: t + 0.2, dur: 0.24, vol: 0.12, out: v });
-  } });
-  def('hammerSwing', { gap: 80, max: 2, jitter: 0.05, dur: 0.2, label: '強化鎚揮擊', cat: '職業技能', fn(v, t, o, k) {
+  // ===== 鎚子 =====
+  def('hammerSwing', { gap: 80, max: 2, jitter: 0.05, dur: 0.2, label: '強化鎚揮擊', cat: '升級錘', fn(v, t, o, k) {
     nz({ t, dur: 0.14, vol: 0.75, freq: 800 * k, freq2: 3000, q: 1.4, out: v });
     fm({ f: 300 * k, f2: 140, ratio: 1.41, index: 1.5, indexEnd: 0.1, t: t + 0.03, dur: 0.1, vol: 0.12, out: v });
   } });

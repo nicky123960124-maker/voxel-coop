@@ -173,11 +173,6 @@
   color: var(--px-ink);
 }
 
-/* 徹底移除主城上方重複的「劍士」膠囊 */
-#hubClassBtn {
-  display: none !important;
-}
-
 /* 主城模式隱藏戰鬥傷害榜 */
 body.uiProtoHub #dmgBoard {
   display: none !important;
@@ -3334,7 +3329,7 @@ body.vfx-off .expCard, body.vfx-off .expCard.selected { transition: none !import
   .expMapGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* ===== 20261229p 恢復群島海圖，右側面板選擇難度 ===== */
+/* ===== 20261229q 恢復群島海圖，右側面板選擇難度 ===== */
 .lobbyPane[data-pane="stages"], .lobbyPane[data-pane="stages"] * { font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif !important; }
 .lobbyPane[data-pane="stages"] .missionBoardBar { flex-wrap: nowrap; gap: 10px; }
 .lobbyPane[data-pane="stages"] .missionBoardTitle { min-width: 0; }

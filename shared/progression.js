@@ -1,5 +1,5 @@
-// ==================== 🏆 成就、勳章、職業與防禦塔熟練度等級（前後端共用）====================
-import { LOADOUT_TOWERS, CLASS_IDS, CLEARABLE_STAGES } from './world.js';
+// ==================== 🏆 成就、勳章與防禦塔熟練度等級（前後端共用）====================
+import { LOADOUT_TOWERS, CLEARABLE_STAGES } from './world.js';
 
 export const MASTERY_MAX_LEVEL = 20;
 export const MAX_PINNED_MEDALS = 3;
@@ -80,9 +80,9 @@ export const MEDALS = {
   medal_fashion:     { id: 'medal_fashion',     icon: '✨', name: '立體時尚星', rarity: 'rare',      desc: '達成成就「3D 時尚達人」解鎖', source: 'achievement' },
   medal_mutator:     { id: 'medal_mutator',     icon: '🎲', name: '應變大師',   rarity: 'epic',      desc: '達成隱藏成就「隨機應變者」解鎖', source: 'hidden' },
   medal_mythic:      { id: 'medal_mythic',      icon: '🌟', name: '神話眷顧',   rarity: 'mythic',    desc: '達成隱藏成就「神話降臨」解鎖', source: 'hidden' },
-  medal_mastery_5:   { id: 'medal_mastery_5',   icon: '🥈', name: '銀輝專精',   rarity: 'rare',      desc: '任一職業或防禦塔熟練度達 Lv.5', source: 'mastery' },
-  medal_mastery_10:  { id: 'medal_mastery_10',  icon: '🥇', name: '耀金大師',   rarity: 'legendary', desc: '任一職業或防禦塔熟練度達 Lv.10', source: 'mastery' },
-  medal_mastery_20:  { id: 'medal_mastery_20',  icon: '💎', name: '神話宗師',   rarity: 'mythic',    desc: '任一職業或防禦塔熟練度達 Lv.20', source: 'mastery' },
+  medal_mastery_5:   { id: 'medal_mastery_5',   icon: '🥈', name: '銀輝專精',   rarity: 'rare',      desc: '任一防禦塔熟練度達 Lv.5', source: 'mastery' },
+  medal_mastery_10:  { id: 'medal_mastery_10',  icon: '🥇', name: '耀金大師',   rarity: 'legendary', desc: '任一防禦塔熟練度達 Lv.10', source: 'mastery' },
+  medal_mastery_20:  { id: 'medal_mastery_20',  icon: '💎', name: '神話宗師',   rarity: 'mythic',    desc: '任一防禦塔熟練度達 Lv.20', source: 'mastery' },
 };
 export const MEDAL_IDS = Object.keys(MEDALS);
 
@@ -110,8 +110,8 @@ export const ACHIEVEMENTS = [
   { id: 'skin_collector', cat: 'collect',icon: '✨', name: '3D 時尚達人',  desc: '擁有 3 款以上立體角色造型',           target: 3,    rewardDia: 30,  medal: 'medal_fashion',     progress: (s) => s.ownedSkinsCount },
   { id: 'gear_collector', cat: 'collect',icon: '⚙️', name: '軍械庫收藏家', desc: '累計收集 15 件防禦塔裝備',            target: 15,   rewardDia: 25,  medal: null,                progress: (s) => Math.max(s.careerStats.gearsCollected, s.gearBagCount) },
   // 熟練與隱藏挑戰（4）
-  { id: 'mastery_lv5',    cat: 'mastery',icon: '🥈', name: '專精啟蒙',     desc: '任一職業或防禦塔熟練度達到 Lv.5',     target: 5,    rewardDia: 25,  medal: 'medal_mastery_5',   progress: (s) => s.maxMasteryLevel },
-  { id: 'mastery_lv10',   cat: 'mastery',icon: '🥇', name: '大師之道',     desc: '任一職業或防禦塔熟練度達到 Lv.10',    target: 10,   rewardDia: 60,  medal: 'medal_mastery_10',  progress: (s) => s.maxMasteryLevel },
+  { id: 'mastery_lv5',    cat: 'mastery',icon: '🥈', name: '專精啟蒙',     desc: '任一防禦塔熟練度達到 Lv.5',     target: 5,    rewardDia: 25,  medal: 'medal_mastery_5',   progress: (s) => s.maxMasteryLevel },
+  { id: 'mastery_lv10',   cat: 'mastery',icon: '🥇', name: '大師之道',     desc: '任一防禦塔熟練度達到 Lv.10',    target: 10,   rewardDia: 60,  medal: 'medal_mastery_10',  progress: (s) => s.maxMasteryLevel },
   { id: 'mutator_clear',  cat: 'hidden', icon: '🎲', name: '隨機應變者',   desc: '在觸發突發隨機事件或擊破金礦／黃金怪的對局中通關', target: 1, rewardDia: 40, medal: 'medal_mutator', hidden: true, progress: (s) => s.careerStats.mutatorClears },
   { id: 'mythic_pull',    cat: 'hidden', icon: '🌟', name: '神話降臨',     desc: '獲得任一件「神話」稀有度防禦塔裝備',  target: 1,    rewardDia: 60,  medal: 'medal_mythic',      hidden: true, progress: (s) => s.careerStats.mythicFound },
 ];
@@ -137,19 +137,18 @@ export function normalizeCareerStats(raw) {
 
 export function normalizeMastery(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
-  const classes = {};
-  const rawC = r.classes && typeof r.classes === 'object' ? r.classes : {};
-  for (const cid of CLASS_IDS) classes[cid] = Math.max(0, Math.floor(Number(rawC[cid]) || 0));
   const towers = {};
   const rawT = r.towers && typeof r.towers === 'object' ? r.towers : {};
   for (const tk of LOADOUT_TOWERS) towers[tk] = Math.max(0, Math.floor(Number(rawT[tk]) || 0));
-  return { classes, towers };
+  // 保留舊存檔中的原始欄位，不動到存檔資料
+  return r.classes !== undefined ? { classes: r.classes, towers } : { towers };
 }
 
 export function maxMasteryLevelOf(mastery) {
   const m = normalizeMastery(mastery);
   let mx = 1;
-  for (const cid of CLASS_IDS) mx = Math.max(mx, masteryLevelFromExp(m.classes[cid]));
+  // 保留過去已取得的熟練度勳章
+  if (m.classes && typeof m.classes === 'object') for (const v of Object.values(m.classes)) mx = Math.max(mx, masteryLevelFromExp(Math.max(0, Math.floor(Number(v) || 0))));
   for (const tk of LOADOUT_TOWERS) mx = Math.max(mx, masteryLevelFromExp(m.towers[tk]));
   return mx;
 }

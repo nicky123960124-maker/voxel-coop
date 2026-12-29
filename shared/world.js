@@ -1315,12 +1315,12 @@ export function sellDiamondPrice(it) {
 // cost(lv) = base + lv*step，lv 為目前等級
 export const TECH_NODES = {
   // ⚔️ 角色戰鬥
-  atk: { tier: 1, id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '職業技能傷害 +6% / 級' },
+  atk: { tier: 1, id: 'atk', group: 'player', branch: 'combat', name: '火力強化', icon: '⚔️', max: 10, base: 15, step: 15, per: 0.06, desc: '武器傷害 +6% / 級' },
   hp: { tier: 1, id: 'hp', group: 'player', branch: 'combat', name: '體魄強化', icon: '❤️', max: 10, base: 15, step: 15, per: 15, desc: '最大生命 +15 / 級' },
   spd: { tier: 1, id: 'spd', group: 'player', branch: 'combat', name: '迅捷步伐', icon: '👟', max: 5, base: 20, step: 20, per: 0.04, desc: '移動速度 +4% / 級' },
-  p_crit: { tier: 2, id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '職業技能暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
+  p_crit: { tier: 2, id: 'p_crit', group: 'player', branch: 'combat', name: '致命一擊', icon: '💥', max: 5, base: 25, step: 25, per: 0.04, desc: '武器暴擊率 +4% / 級（暴擊傷害 ×1.6）' },
   p_leech: { tier: 2, id: 'p_leech', group: 'player', branch: 'combat', name: '嗜血回復', icon: '❤️', max: 5, base: 20, step: 20, per: 2, desc: '角色親自擊殺怪物回復 +2 HP / 級' },
-  k_wargod: { tier: 3, id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '職業技能命中敵人時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
+  k_wargod: { tier: 3, id: 'k_wargod', group: 'player', branch: 'combat', keystone: true, reqBranchPts: 15, name: '終極天賦・戰神降臨', icon: '🏆', max: 1, base: 80, step: 0, per: 1, desc: '武器攻擊暴擊時，周圍 7 格內所有友方防禦塔獲得 3 秒「戰神鼓舞」攻速 +15%' },
   // 🏰 防禦塔工學
   t_dmg: { tier: 1, id: 't_dmg', group: 'tower', branch: 'tower', name: '精密砲台', icon: '🔧', max: 10, base: 15, step: 15, per: 0.04, desc: '所有防禦塔基礎傷害 +4% / 級' },
   t_spd: { tier: 1, id: 't_spd', group: 'tower', branch: 'tower', name: '快速裝填', icon: '⚡', max: 10, base: 15, step: 15, per: 0.03, desc: '所有防禦塔攻擊速度 +3% / 級' },
@@ -2853,80 +2853,6 @@ export function resolvePillarCollision(x, z, radius, pillars, y = FLOOR_Y) {
     }
   }
   return { x: px, z: pz, hit };
-}
-
-// ---------- 三職業武器系統（劍士／盾兵／工程師）＋敲擊升級錘 ----------
-export const CLASS_IDS = ['swordsman', 'shieldbearer', 'engineer'];
-export const DEFAULT_CLASS = 'swordsman';
-export const CLASS_MAX_LEVEL = 5;
-export const CLASS_DEFS = {
-  swordsman: { id: 'swordsman', name: '劍士', icon: '🗡️', weapon: '能量巨劍', color: '#f87171', skill: '斬殺揮砍',
-    desc: '左鍵揮砍前方近中距離敵人，造成高額百分比最大血量傷害（Boss／菁英折減）。' },
-  shieldbearer: { id: 'shieldbearer', name: '盾兵', icon: '🛡️', weapon: '能量巨盾', color: '#fbbf24', skill: '震盪盾擊',
-    desc: '左鍵釋放堅壁力場，暫時定身周圍怪物（Boss 時間減半）。' },
-  engineer: { id: 'engineer', name: '工程師', icon: '🔧', weapon: '超頻脈衝扳手', color: '#22d3ee', skill: '超頻脈衝',
-    desc: '左鍵釋放超頻脈衝，加速周圍防禦塔攻速（同塔重複施放只刷新時間）。' },
-};
-export const validClass = (c) => (CLASS_IDS.includes(c) ? c : DEFAULT_CLASS);
-// 職業技能各等級數值（Lv.1 → Lv.5，關卡內用金幣升級）
-export function classSkillStats(cls, level) {
-  const lv = Math.max(1, Math.min(CLASS_MAX_LEVEL, Math.round(Number(level) || 1)));
-  const k = lv - 1;
-  if (cls === 'shieldbearer') return { level: lv, cd: +(7 - 0.3 * k).toFixed(2), radius: +(5.5 + 0.4 * k).toFixed(2), root: +(2.5 + 0.4 * k).toFixed(2), rootBoss: +(1.25 + 0.2 * k).toFixed(2) };
-  if (cls === 'engineer') return { level: lv, cd: +(8 - 0.3 * k).toFixed(2), radius: +(6.5 + 0.4 * k).toFixed(2), haste: +(0.5 + 0.1 * k).toFixed(2), duration: +(5 + 0.6 * k).toFixed(2) };
-  return { level: lv, cd: +(2.0 - 0.08 * k).toFixed(2), range: +(4.8 + 0.35 * k).toFixed(2), pct: +(0.18 + 0.02 * k).toFixed(3), pctBoss: +(0.035 + 0.004 * k).toFixed(3) };
-}
-// 升級到下一級所需金幣（Lv1→2 … Lv4→5）
-export const CLASS_UPGRADE_COSTS = [150, 250, 400, 600];
-export function classUpgradeCost(level) {
-  const lv = Math.max(1, Math.round(Number(level) || 1));
-  return lv >= CLASS_MAX_LEVEL ? 0 : CLASS_UPGRADE_COSTS[lv - 1];
-}
-
-// ==================== ⚙️ 當局武器科技樹（每場從頭用金幣點，回主城／新開一場歸零）====================
-// 每個職業 3 條：主技能強化（Lv.1→5）＋科技分支 A、B（Lv.0→3）
-export const CLASS_TECH_MAX = 3;
-export const CLASS_TECH_COSTS = { a: [140, 240, 380], b: [150, 260, 400] };
-export const CLASS_TECH_DEFS = {
-  swordsman: {
-    main: { id: 'main', icon: '⚔️', name: '斬殺強化' },
-    a: { id: 'a', icon: '🌊', name: '劍氣延展', desc: '揮砍距離與扇形角度變大，更容易掃到遠處與兩側的敵人',
-      range: [0, 0.7, 1.4, 2.1], halfAngle: [0, 10, 20, 30] },
-    b: { id: 'b', icon: '❤️', name: '嗜血連斬', desc: '揮砍命中敵人時回復自身血量，並短時間提升移動速度',
-      heal: [0, 4, 8, 12], speed: [0, 0.15, 0.25, 0.35], speedDur: 2.5 },
-  },
-  shieldbearer: {
-    main: { id: 'main', icon: '🛡️', name: '震盪強化' },
-    a: { id: 'a', icon: '💥', name: '巨盾震波', desc: '衝擊波半徑變大，被定身的怪物在定身期間承受更多傷害（破甲易傷）',
-      radius: [0, 1.0, 2.0, 3.0], vuln: [0, 0.12, 0.24, 0.36] },
-    b: { id: 'b', icon: '🏰', name: '鋼鐵壁壘', desc: '施放盾擊時替自己與範圍內隊友回復血量，並獲得減傷護盾',
-      heal: [0, 8, 16, 24], reduce: [0, 0.20, 0.35, 0.50], shieldDur: 3 },
-  },
-  engineer: {
-    main: { id: 'main', icon: '🔧', name: '超頻強化' },
-    a: { id: 'a', icon: '⚡', name: '廣域矩陣', desc: '超頻半徑變大，被超頻的防禦塔額外提升攻擊力',
-      radius: [0, 1.2, 2.4, 3.6], towerDmg: [0, 0.10, 0.20, 0.30] },
-    b: { id: 'b', icon: '⚙️', name: '精密維修', desc: '每次超頻依命中的防禦塔數量回收金幣（單次最多計 5 座），並提升自身移動速度',
-      goldPerTower: [0, 5, 10, 15], maxTowers: 5, speed: [0, 0.15, 0.25, 0.35], speedDur: 3 },
-  },
-};
-const techLv = (v) => Math.max(0, Math.min(CLASS_TECH_MAX, Math.round(Number(v) || 0)));
-export function normalizeClassTech(t) { const s = t || {}; return { a: techLv(s.a), b: techLv(s.b) }; }
-// 分支從 currentLv 升到下一級所需金幣（滿級回傳 0）
-export function classTechCost(branchId, currentLv) {
-  const costs = CLASS_TECH_COSTS[branchId === 'b' ? 'b' : 'a'];
-  const lv = techLv(currentLv);
-  return lv >= CLASS_TECH_MAX ? 0 : costs[lv];
-}
-// 依職業與當局科技等級回傳目前生效的加成數值（前後端共用）
-export function classTechBonus(cls, techObj) {
-  const c = validClass(cls);
-  const t = normalizeClassTech(techObj);
-  const d = CLASS_TECH_DEFS[c];
-  const a = d.a, b = d.b;
-  if (c === 'swordsman') return { cls: c, a: t.a, b: t.b, rangeAdd: a.range[t.a], halfAngleAdd: a.halfAngle[t.a], heal: b.heal[t.b], speedBonus: b.speed[t.b], speedDur: b.speedDur };
-  if (c === 'shieldbearer') return { cls: c, a: t.a, b: t.b, radiusAdd: a.radius[t.a], vuln: a.vuln[t.a], heal: b.heal[t.b], reduce: b.reduce[t.b], shieldDur: b.shieldDur };
-  return { cls: c, a: t.a, b: t.b, radiusAdd: a.radius[t.a], towerDmg: a.towerDmg[t.a], goldPerTower: b.goldPerTower[t.b], maxTowers: b.maxTowers, speedBonus: b.speed[t.b], speedDur: b.speedDur };
 }
 
 // ==================== 🌱 難度種子與豐收作物（T-78）====================

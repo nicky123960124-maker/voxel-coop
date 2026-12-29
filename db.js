@@ -14,7 +14,6 @@ import {
   normalizePlayerExp, normalizeClaimedMilestones, normalizeTowerMeta,
   computeUnlockedMedals, normalizePinnedMedals,
 } from './shared/progression.js';
-import { normalizeClassProgress } from './shared/class-meta.js';
 import {
   normalizeMaterials, normalizeMagicCores, normalizeCorePity,
   normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics, migrateLegacyPlantCores,
@@ -289,7 +288,6 @@ function rowToProfile(r) {
     equippedMount: typeof r.equipped_mount === 'string' ? r.equipped_mount : '',
     mailbox: Array.isArray(parseJsonField(r.mailbox, [])) ? parseJsonField(r.mailbox, []) : [],
     mailGrants: Array.isArray(parseJsonField(r.mail_grants, [])) ? parseJsonField(r.mail_grants, []) : [],
-    playerClass: typeof r.player_class === 'string' && r.player_class ? r.player_class : 'swordsman',
     appearance: normalizeAppearance(parseJsonField(r.appearance, {})),
     careerStats: normalizeCareerStats(parseJsonField(r.career_stats, {})),
     achievements: normalizeAchievements(parseJsonField(r.achievements, {})),
@@ -299,7 +297,6 @@ function rowToProfile(r) {
     playerExp: normalizePlayerExp(r.player_exp),
     claimedLevelMilestones: normalizeClaimedMilestones(parseJsonField(r.claimed_level_milestones, [])),
     towerMeta: normalizeTowerMeta(parseJsonField(r.tower_meta, {}), normalizeMastery(parseJsonField(r.mastery, {}))),
-    classProgress: normalizeClassProgress(parseJsonField(r.class_progress, {})),
     towerBranchStats: normalizeTowerBranchStats(parseJsonField(r.tower_branch_stats, {})),
     towerBranchUnlocked: normalizeTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {})),
     towerBranchLoadout: normalizeTowerBranchLoadout(parseJsonField(r.tower_branch_loadout, {}), effectiveTowerBranchUnlocked(parseJsonField(r.tower_branch_unlocked, {}), parseJsonField(r.tower_branch_stats, {}))),
@@ -359,7 +356,7 @@ export async function createAccount(key, displayName, passwordHash) {
 }
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
-export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], playerClass = undefined, diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, classProgress = undefined, redDiamonds = undefined, marketCoins = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined, materials = undefined, magicCores = undefined, corePity = undefined, plantCores = undefined, equippedPlantCoreId = undefined, towerPlantCores = undefined, bossCosmetics = undefined }) {
+export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, redDiamonds = undefined, marketCoins = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined, materials = undefined, magicCores = undefined, corePity = undefined, plantCores = undefined, equippedPlantCoreId = undefined, towerPlantCores = undefined, bossCosmetics = undefined }) {
   const hasRed = redDiamonds !== undefined && redDiamonds !== null;
   const hasMc = marketCoins !== undefined && marketCoins !== null;
   const hasMat = materials !== undefined && materials !== null;
@@ -389,7 +386,6 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   const hasLv = playerExp !== undefined && playerExp !== null;
   const hasMs = Array.isArray(claimedLevelMilestones);
   const hasTm = towerMeta !== undefined && towerMeta !== null;
-  const hasCp = classProgress !== undefined && classProgress !== null;
   if (mode === 'postgres') {
     await pool.query(
       `UPDATE players SET
@@ -431,7 +427,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasDia, hasDia ? Math.max(0, Math.round(diamonds)) : 0,
         hasGear, hasGear ? JSON.stringify(normBag) : '[]', hasGear ? JSON.stringify(normEq) : '{}',
         hasCleared, JSON.stringify(hasCleared ? normalizeClearedStages(clearedStages) : []), hasSupply, JSON.stringify(hasSupply ? normalizeSupplyBuffs(supplyBuffs) : {}),
-        typeof playerClass === 'string' && !!playerClass, typeof playerClass === 'string' ? playerClass : 'swordsman',
+        false, '',
         hasCareer, JSON.stringify(hasCareer ? normalizeCareerStats(careerStats) : {}),
         hasAch, JSON.stringify(hasAch ? normalizeAchievements(achievements) : {}),
         hasMastery, JSON.stringify(hasMastery ? normalizeMastery(mastery) : {}),
@@ -439,7 +435,7 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
         hasLv, hasLv ? normalizePlayerExp(playerExp) : 0,
         hasMs, JSON.stringify(hasMs ? normalizeClaimedMilestones(claimedLevelMilestones) : []),
         hasTm, JSON.stringify(hasTm ? normalizeTowerMeta(towerMeta) : {}),
-        hasCp, JSON.stringify(hasCp ? normalizeClassProgress(classProgress) : {}),
+        false, '{}',
         hasRed, hasRed ? Math.max(0, Math.round(redDiamonds)) : 0,
         hasTbs, JSON.stringify(normTbs || {}),
         hasTbu, JSON.stringify(normTbu || {}),
@@ -466,7 +462,6 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasGear) { r.tower_gear_bag = normBag; r.tower_gear_equipped = normEq; }
   if (hasCleared) r.cleared_stages = normalizeClearedStages(clearedStages);
   if (hasSupply) r.supply_buffs = normalizeSupplyBuffs(supplyBuffs);
-  if (typeof playerClass === 'string' && playerClass) r.player_class = playerClass;
   if (hasCareer) r.career_stats = normalizeCareerStats(careerStats);
   if (hasAch) r.achievements = normalizeAchievements(achievements);
   if (hasMastery) r.mastery = normalizeMastery(mastery);
@@ -474,7 +469,6 @@ export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamag
   if (hasLv) r.player_exp = normalizePlayerExp(playerExp);
   if (hasMs) r.claimed_level_milestones = normalizeClaimedMilestones(claimedLevelMilestones);
   if (hasTm) r.tower_meta = normalizeTowerMeta(towerMeta);
-  if (hasCp) r.class_progress = normalizeClassProgress(classProgress);
   if (hasRed) r.red_diamonds = Math.max(0, Math.round(redDiamonds));
   if (hasMc) r.market_coins = Math.max(0, Math.round(marketCoins));
   if (hasMat) r.materials = normalizeMaterials(materials);

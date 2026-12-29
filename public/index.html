@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229p" />
-<link rel="stylesheet" href="/codex.css?v=20261229p" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229p" />
+<link rel="stylesheet" href="/style.css?v=20261229q" />
+<link rel="stylesheet" href="/codex.css?v=20261229q" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229q" />
 <script type="importmap">
-{ "imports": { "/coin-drops-view.js": "/coin-drops-view.js?v=20261229p", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229p", "/audio.js": "/audio.js?v=20261229p", "/icons.js": "/icons.js?v=20261229p", "/avatar-models.js": "/avatar-models.js?v=20261229p", "/player-outfits.js": "/player-outfits.js?v=20261229p", "/shop-3d.js": "/shop-3d.js?v=20261229p", "/shared/progression.js": "/shared/progression.js?v=20261229p", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229p", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229p", "/profile-ui.js": "/profile-ui.js?v=20261229p", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229p", "/stage-intro.js": "/stage-intro.js?v=20261229p", "/soldier-models.js": "/soldier-models.js?v=20261229p", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229p", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229p", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229p", "/weapon-models.js": "/weapon-models.js?v=20261229p", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229p", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229p", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229p", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229p", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229p" } }
+{ "imports": { "/coin-drops-view.js": "/coin-drops-view.js?v=20261229q", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229q", "/audio.js": "/audio.js?v=20261229q", "/icons.js": "/icons.js?v=20261229q", "/avatar-models.js": "/avatar-models.js?v=20261229q", "/player-outfits.js": "/player-outfits.js?v=20261229q", "/shop-3d.js": "/shop-3d.js?v=20261229q", "/shared/progression.js": "/shared/progression.js?v=20261229q", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229q", "/profile-ui.js": "/profile-ui.js?v=20261229q", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229q", "/stage-intro.js": "/stage-intro.js?v=20261229q", "/soldier-models.js": "/soldier-models.js?v=20261229q", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229q", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229q", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229q", "/weapon-models.js": "/weapon-models.js?v=20261229q", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229q", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229q", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229q", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229q", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229q" } }
 </script>
 </head>
 <body>
@@ -93,7 +93,6 @@
   </div>
   </div>
 
-  <button id="hubClassBtn" type="button" class="hidden" hidden aria-hidden="true" style="display:none !important"></button>
   <!-- 戰鬥快捷列 -->
   <div id="hotbar" class="hotbar">
     <button class="slot classSlot" type="button" data-hot="gun" id="slotGun" title="裝備武器 [1]（長按可蓄力弓／重劍）">
@@ -101,9 +100,6 @@
     </button>
     <button class="slot" type="button" data-hot="blade" id="slotBlade" title="敲擊升級錘 [2]">
       <kbd>2</kbd><span class="slotIco" id="slotBladeIco"></span><span class="slotStat"><b id="slotBladeLv">升級錘</b></span>
-    </button>
-    <button class="slot util" type="button" data-hot="clsup" id="slotClassUp" title="當局武器科技樹 [R]（關卡中用金幣升級職業技能）">
-      <kbd>R</kbd><span class="slotIco"><img class="px-ico" src="/ui/icons/skill_up.png" alt="" /></span><span class="slotStat"><b>技能</b></span>
     </button>
     <span class="hotDiv"></span>
     <button class="slot util" type="button" data-hot="build" id="slotBuild" title="建造模式 [B]">
@@ -134,8 +130,8 @@
   <div id="hint" class="helpWrap">
     <button id="helpBtn" class="helpBtn" type="button" title="操作說明">?</button>
     <div id="helpPop" class="helpPop hidden">
-      <span><kbd>WASD</kbd>移動</span><span><kbd>滑鼠</kbd>視角</span><span><kbd>空白鍵</kbd>跳躍</span><span><kbd>左鍵</kbd>職業技能／敲擊升級</span>
-      <span><kbd>1</kbd>職業武器</span><span><kbd>2</kbd>🔨升級錘</span><span><kbd>R</kbd>當局武器科技樹</span><span><kbd>B</kbd>建造模式</span><span><kbd>G</kbd>開始無盡模式</span>
+      <span><kbd>WASD</kbd>移動</span><span><kbd>滑鼠</kbd>視角</span><span><kbd>空白鍵</kbd>跳躍</span><span><kbd>左鍵</kbd>武器攻擊／敲擊升級</span>
+      <span><kbd>1</kbd>目前武器</span><span><kbd>2</kbd>🔨升級錘</span><span><kbd>R</kbd>主城鐵匠鋪</span><span><kbd>B</kbd>建造模式</span><span><kbd>G</kbd>開始無盡模式</span>
       <span><kbd>N</kbd>呼叫下一波</span><span><kbd>I</kbd>背包</span><span><kbd>E</kbd>查看防禦塔介面</span><span><kbd>T</kbd>2倍速</span>
       <span><kbd>Tab</kbd>切換傷害榜</span><span><kbd>Esc</kbd>設定</span>
       <span><kbd>按住右鍵拖曳</kbd>旋轉視角看角色正面（放開自動回正）</span><span><kbd>滾輪</kbd>拉近／拉遠</span>
@@ -280,7 +276,6 @@
     <div id="lobbyBanner" class="lobbyBanner hidden"></div>
     <div class="lobbyTabs">
       <button type="button" class="lobbyTab" data-tab="home">👤 帳號資訊</button>
-      <button type="button" class="lobbyTab" data-tab="class">🎭 職業選擇</button>
       <button type="button" class="lobbyTab" data-tab="loadout">🏰 防禦塔配裝</button>
       <button type="button" class="lobbyTab" data-tab="tech">🧬 全域科技樹<span id="globalTechTabBadge" class="ttTabBadge hidden">0</span></button>
       <button type="button" class="lobbyTab" data-tab="tower_tech">🌲 防禦塔科技樹<span id="towerTechTabBadge" class="ttTabBadge hidden">0</span></button>
@@ -299,7 +294,6 @@
         <button id="lobbySwitchBtn" type="button" class="guestBtn">切換帳號 / 登出</button>
         <p class="small" id="lobbyGuestNote"></p>
       </div>
-      <div class="lobbyPane hidden" data-pane="class"></div>
       <div class="lobbyPane hidden" data-pane="loadout">
         <div id="loadoutSlots" class="loadoutSlots"></div>
         <div id="loadoutGrid" class="loadoutGrid"></div>
@@ -352,8 +346,7 @@
             <button type="button" class="shopSubTab shopNavBtn active" data-sub="skins"><span class="snIco">🧍</span><span class="snTxt">立體造型</span><span class="snBadge" id="shopNavBadgeSkins"></span></button>
             <button type="button" class="shopSubTab shopNavBtn" data-sub="custom"><span class="snIco">🎨</span><span class="snTxt">捏外形</span><span class="snBadge free">免費</span></button>
             <button type="button" class="shopSubTab shopNavBtn" data-sub="mounts"><span class="snIco">🐎</span><span class="snTxt">坐騎</span><span class="snBadge" id="shopNavBadgeMounts"></span></button>
-            <button type="button" class="shopSubTab shopNavBtn" data-sub="weapons"><span class="snIco">⚔️</span><span class="snTxt">武器造型</span><span class="snBadge" id="shopNavBadgeWeapons"></span></button>
-            <div class="shopV2NavSep">飾品與補給</div>
+                        <div class="shopV2NavSep">飾品與補給</div>
             <button type="button" class="shopSubTab shopNavBtn" data-sub="cosmetics"><span class="snIco">👑</span><span class="snTxt">塔飾品</span></button>
             <button type="button" class="shopSubTab shopNavBtn" data-sub="supply"><span class="snIco">🧪</span><span class="snTxt">補給</span><span class="snBadge" id="shopNavBadgeSupply"></span></button>
             <div class="shopV2NavFoot">按 <b>Esc</b> 關閉商店</div>
@@ -390,10 +383,6 @@
             <div class="shopSubPane hidden" data-subpane="mounts">
               <div class="shopFilterBar" id="shopMountFilter"></div>
               <div id="mountGrid" class="mountGrid3d"></div>
-            </div>
-            <div class="shopSubPane hidden" data-subpane="weapons">
-              <div class="shopFilterBar" id="shopWeaponFilter"></div>
-              <div id="shopWeaponGrid" class="shopWeaponGrid"></div>
             </div>
             <div class="shopSubPane hidden" data-subpane="cosmetics">
             <div class="techGroupTitle">👑 Boss 純方塊 3D 塔飾品（純外觀・0 戰力）</div>
@@ -506,7 +495,7 @@
     </div>
     <div class="ppTabs">
       <button type="button" class="ppTab active" data-pptab="overview">👤 3D 總覽</button>
-      <button type="button" class="ppTab" data-pptab="mastery">⭐ 職業與防禦塔等級</button>
+      <button type="button" class="ppTab" data-pptab="mastery">⭐ 防禦塔熟練度</button>
       <button type="button" class="ppTab" data-pptab="achievements">🏆 成就與勳章牆</button>
       <button type="button" class="ppTab" data-pptab="levels">🌟 角色等級與分支星盤</button>
     </div>
@@ -860,13 +849,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229p"></script>
-<script type="module" src="/mount-models.js?v=20261229p"></script>
-<script type="module" src="/crop-models.js?v=20261229p"></script>
-<script src="/sfx-synth.js?v=20261229p"></script>
-<script type="module" src="/game.js?v=20261229p"></script>
-<script src="/ui-proto.js?v=20261229p"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229p"></script>
-<script type="module" src="/codex.js?v=20261229p"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229q"></script>
+<script type="module" src="/mount-models.js?v=20261229q"></script>
+<script type="module" src="/crop-models.js?v=20261229q"></script>
+<script src="/sfx-synth.js?v=20261229q"></script>
+<script type="module" src="/game.js?v=20261229q"></script>
+<script src="/ui-proto.js?v=20261229q"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229q"></script>
+<script type="module" src="/codex.js?v=20261229q"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // ==================== 👤 3D 個人資料版面 + 成就／勳章／熟練度等級 UI ====================
 import * as THREE from 'three';
 import {
-  SKINS, CLASS_DEFS, CLASS_IDS, TOWER_DEFS, LOADOUT_TOWERS, STAGES, STAGE_IDS,
+  SKINS, TOWER_DEFS, LOADOUT_TOWERS, STAGES, STAGE_IDS,
   normalizeAppearance, validSkin,
 } from '/shared/world.js';
 import {
@@ -371,8 +371,6 @@ function renderActiveProfile() {
   if (!bodyEl) return;
 
   if (activeTab === 'overview') {
-    const clsDef = CLASS_DEFS[p.playerClass] || CLASS_DEFS.swordsman;
-    const clsProg = masteryProgressInfo(mastery.classes[clsDef.id] || 0);
     const skinDef = SKINS[validSkin(p.skin || 'default')] || SKINS.default;
 
     // 釘選 3 枚代表勳章槽位
@@ -421,7 +419,6 @@ function renderActiveProfile() {
           + '<div class="pp3dHint">🖱️ 左右拖曳可 360° 旋轉角色</div>'
         + '</div>'
         + '<div class="ppIdentityRow">'
-          + '<span class="ppIdPill">' + clsDef.icon + ' ' + esc(clsDef.name) + ' Lv.' + clsProg.level + '</span>'
           + '<span class="ppIdPill">✨ ' + esc(skinDef.name) + '</span>'
         + '</div>'
         + '<div class="ppPinBox">'
@@ -449,25 +446,6 @@ function renderActiveProfile() {
     }
   } else if (activeTab === 'mastery') {
     turntable.stop();
-    const classCards = CLASS_IDS.map((cid) => {
-      const def = CLASS_DEFS[cid];
-      const info = masteryProgressInfo(mastery.classes[cid] || 0);
-      const fm = MASTERY_FRAME_META[info.frameTier] || MASTERY_FRAME_META.none;
-      const pct = Math.round(info.pct * 100);
-      return '<div class="ppMasteryCard tier-' + info.frameTier + '" style="border-color:' + fm.color + '">'
-        + '<div class="ppMcHead">'
-          + '<span class="ppMcIco">' + def.icon + '</span>'
-          + '<div class="ppMcTitle"><b>' + esc(def.name) + '</b><small style="color:' + fm.color + '">' + fm.name + '</small></div>'
-          + '<span class="ppMcLv" style="color:' + fm.color + '">Lv.' + info.level + '</span>'
-        + '</div>'
-        + '<div class="ppMcBar"><div class="ppMcFill" style="width:' + pct + '%;background:' + fm.color + '"></div></div>'
-        + '<div class="ppMcFoot">'
-          + '<span>' + (info.isMax ? 'MAX 滿級' : ('EXP ' + info.inLevel + ' / ' + info.need)) + '</span>'
-          + '<b class="ppMcBonus">傷害 +' + Math.round(info.dmgBonus * 1000) / 10 + '%</b>'
-        + '</div>'
-        + '</div>';
-    }).join('');
-
     const towerCards = LOADOUT_TOWERS.map((tk) => {
       const def = TOWER_DEFS[tk] || { name: tk, icon: 'turret' };
       const info = masteryProgressInfo(mastery.towers[tk] || 0);
@@ -489,8 +467,6 @@ function renderActiveProfile() {
 
     bodyEl.innerHTML =
       '<div class="ppMasteryNote">💡 實戰擊殺、建塔輸出與通關皆會累積熟練度 EXP（每級傷害 +1.5%，溫和不破壞平衡）；達 <b>Lv.5 銀輝</b>／<b>Lv.10 耀金</b>／<b>Lv.20 神話紫金</b> 解鎖發光外框與限定勳章！</div>'
-      + '<div class="ppSecTitle">🎭 職業熟練度（3 職業）</div>'
-      + '<div class="ppMasteryGrid cols3">' + classCards + '</div>'
       + '<div class="ppSecTitle">🗼 防禦塔熟練度（11 座防禦塔）</div>'
       + '<div class="ppMasteryGrid cols4">' + towerCards + '</div>';
   } else if (activeTab !== 'levels') {

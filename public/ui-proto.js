@@ -1,6 +1,6 @@
 // 20261228y 方塊小島 Pixel UI v2 核心三畫面樣板控制器
 // - 統一像素 Hover Tooltip
-// - 主城 / 戰鬥狀態切換（主城隱藏傷害榜與重複職業膠囊）
+// - 主城 / 戰鬥狀態切換（主城隱藏傷害榜與重複武器膠囊）
 // - 右上頂條（房號 + Ping）＋固定格距像素圖示鈕（與傷害榜共處垂直 Flex 容器絕不重疊）
 // - 底部快捷列三段式排版 + 13 座 3D 塔縮圖 + 零系統 Emoji
 (function () {
@@ -130,7 +130,7 @@
     tr.prepend(infoBar);
   }
 
-  // ---------- 3. 左上狀態欄 + 職業列可點擊 ----------
+  // ---------- 3. 左上狀態欄 + 武器列可點擊 ----------
   let leftSetupDone = false;
   function setupTopLeft() {
     if (leftSetupDone) return;
@@ -256,9 +256,6 @@
 
     const bladeIco = $('slotBladeIco');
     if (bladeIco && !bladeIco.querySelector('img')) bladeIco.innerHTML = ico('hammer', 'px-ico px-ico-lg');
-
-    const clsUpIco = document.querySelector('#slotClassUp .slotIco');
-    if (clsUpIco && !clsUpIco.querySelector('img')) clsUpIco.innerHTML = ico('skill_up', 'px-ico px-ico-lg');
 
     const buildIco = document.querySelector('#slotBuild .slotIco');
     if (buildIco && !buildIco.querySelector('img')) buildIco.innerHTML = ico('build', 'px-ico px-ico-lg');

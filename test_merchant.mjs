@@ -187,7 +187,7 @@ try {
   s = await A.cmd();
   check('purchase rejected with stale stockId', () => { assert.equal(s.gold, 1000); assert.equal(s.runBuffs.ratePct || 0, 0); });
   A.send({ type: 'merchant_buy', stockId: shop.stockId, slot: 0 });
-  await sleep(150);
+  await A.wait(() => A.last('merchant_bought'), 'purchase response');
   s = await A.cmd();
   check('purchase succeeds: gold deducted and tower attack speed buff applied', () => { assert.equal(s.gold, 890); assert.equal(s.runBuffs.ratePct, 0.15); });
   A.send({ type: 'merchant_buy', stockId: shop.stockId, slot: 0 });

@@ -338,42 +338,6 @@ const SFX = {
     else if (o.towerType === 'sky_cannon') { SFX.skyLock(t, o); }
     else { noise({ t, dur: 0.05, vol: 0.16, freq: 3000, slideTo: 600 }); tone({ type: 'square', freq: 1100, t, dur: 0.04, vol: 0.06, slideTo: 400 }); }
   },
-  // ⚔️ 劍士：低頻破空揮斬＋金屬高頻劍鳴＋命中斬切爆音（帶微妙音高隨機與等級強化）
-  classSword(t, o) {
-    const lv = Math.max(1, Math.min(5, o.level || 1));
-    const j = 0.94 + Math.random() * 0.12;
-    const pwr = 1 + (lv - 1) * 0.07;
-    noise({ t, dur: 0.2, vol: Math.min(0.45, 0.28 * pwr), filter: 'bandpass', freq: 520 * j, slideTo: 2200 * j, q: 1.4 });
-    tone({ type: 'sawtooth', freq: 165 * j, t, dur: 0.19, vol: Math.min(0.32, 0.2 * pwr), slideTo: 52 * j });
-    tone({ type: 'triangle', freq: 1480 * j, t: t + 0.02, dur: 0.22, vol: Math.min(0.22, 0.13 * pwr), slideTo: 2420 * j });
-    tone({ type: 'sine', freq: 2960 * j, t: t + 0.03, dur: 0.18 + lv * 0.02, vol: 0.07 * pwr, slideTo: 1850 * j });
-    if (o.hits > 0) {
-      noise({ t: t + 0.045, dur: 0.13, vol: 0.34, filter: 'highpass', freq: 1500 * j, slideTo: 420 });
-      tone({ type: 'square', freq: 240 * j, t: t + 0.045, dur: 0.12, vol: 0.2, slideTo: 64 });
-    }
-  },
-  // 🛡️ 盾兵：厚重低音盾砸地轟鳴＋清脆結晶力場展開共鳴音
-  classShield(t, o) {
-    const lv = Math.max(1, Math.min(5, o.level || 1));
-    const j = 0.96 + Math.random() * 0.08;
-    tone({ type: 'sine', freq: 122 * j, t, dur: 0.36, vol: 0.44, slideTo: 32 });
-    noise({ t, dur: 0.26, vol: 0.36, filter: 'lowpass', freq: 950, slideTo: 110 });
-    const chord = [660, 990, 1320, 1760];
-    for (let i = 0; i < chord.length; i++) {
-      tone({ type: i % 2 ? 'triangle' : 'sine', freq: chord[i] * j, t: t + 0.035 + i * 0.028, dur: 0.28 + lv * 0.03, vol: 0.11 - i * 0.015, slideTo: chord[i] * j * 1.04 });
-    }
-  },
-  // 🔧 工程師：科技感電弧充能上升音＋清脆機械超頻啟動脈衝聲
-  classEngineer(t, o) {
-    const lv = Math.max(1, Math.min(5, o.level || 1));
-    const j = 0.96 + Math.random() * 0.08;
-    tone({ type: 'sawtooth', freq: 260 * j, t, dur: 0.24, vol: 0.15, slideTo: 1240 * j });
-    tone({ type: 'sine', freq: 520 * j, t: t + 0.02, dur: 0.22, vol: 0.14, slideTo: 1860 * j });
-    noise({ t, dur: 0.2, vol: 0.18, filter: 'bandpass', freq: 2400, slideTo: 5200, q: 2.5 });
-    [880, 1320, 1760].forEach((f, i) => {
-      tone({ type: 'square', freq: f * j, t: t + 0.14 + i * 0.045, dur: 0.11 + lv * 0.015, vol: 0.1 });
-    });
-  },
   // 🔨 敲擊升級錘：金屬鐵砧敲擊／升級成功和弦／Lv.5 分支提示音／失敗提示音
   hammerSwing(t) {
     const j = 0.95 + Math.random() * 0.1;
@@ -929,9 +893,7 @@ function sampleForSfx(name, o) {
     case 'reload': return 'gun_reload';
     case 'melee': case 'hammerSwing': return 'melee_swing';
     case 'headshot': return 'headshot_ding';
-    case 'classSword': return 'skill_sword';
-    case 'classShield': return 'skill_shield';
-    case 'classEngineer': case 'allySummon': case 'soldierEvolve': return 'skill_engineer';
+    case 'allySummon': case 'soldierEvolve': return 'skill_engineer';
     case 'hurt': return 'player_hurt';
     case 'coreHit': return 'core_alarm';
     case 'placeTile': return 'place_tile';
@@ -964,7 +926,7 @@ function comboSample(comboId) {
   return 'combo_boom';
 }
 
-const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, levelUp: 200, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  hit: 60, coin: 70, bossKill: 800, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, classSword: 90, classShield: 120, classEngineer: 120, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
+const THROTTLE = { pingMarker: 120, quotaGain: 90, buildReject: 140, eventAlert: 180, oreBreak: 90, airdropOpen: 140, weatherShift: 200, pathReveal: 300, skySpireAwake: 600, magmaSpireAwake: 600, magmaSplit: 70, gachaTick: 24, uiClick: 30, achieveUnlock: 180, medalEquip: 60, masteryLevelUp: 150, levelUp: 200, stageRiseWater: 120, stageRiseRumble: 180, stageCrystalBeam: 200,  hit: 60, coin: 70, bossKill: 800, headshot: 75, rifle: 45, shotgun: 80, sniper: 100, melee: 70, mobDeath: 80, coreHit: 120, hurt: 120, lootDrop: 90, lootPickup: 80, hammerSwing: 80, hammerUpgrade: 100, hammerBranch: 140, hammerFail: 120, skyLock: 120, skyImpact: 110 };
 
 function refreshSceneBgm() {
   const nb = hubPhase(scenePhase) ? 'hub' : sceneBiome;

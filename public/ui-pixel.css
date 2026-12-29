@@ -2809,3 +2809,527 @@ body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
 
 /* 20261229k 只剩一個已解鎖分支時，卡片佔滿整列，不留半邊空洞 */
 #towerInspector .pxTiBranchGrid.single { grid-template-columns: minmax(0, 1fr); }
+
+/* ===== 20261229o 出征選圖與結算畫面美化 ===== */
+.exp-rivets { position: relative; }
+.exp-rivet {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: radial-gradient(circle at 35% 35%, #ffe699 0%, #c8962e 55%, #6b4b12 100%);
+  border: 1px solid #2b1d07;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+  z-index: 4;
+}
+.exp-rivet.tl { top: 4px; left: 4px; }
+.exp-rivet.tr { top: 4px; right: 4px; }
+.exp-rivet.bl { bottom: 4px; left: 4px; }
+.exp-rivet.br { bottom: 4px; right: 4px; }
+
+/* ---------- 選圖畫面 ---------- */
+.lobbyPane[data-pane="stages"] {
+  padding: 4px 0 0;
+  font-family: var(--px-font-zh);
+}
+.expStageWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 14px;
+  color: var(--px-ink);
+  font-family: var(--px-font-zh);
+}
+.expTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid rgba(148, 175, 220, 0.22);
+  padding-bottom: 10px;
+}
+.expTopLeft { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.expTitle {
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff6d6;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 0 rgba(9, 12, 18, 0.85);
+}
+.expSub { font-size: 12px; color: var(--px-muted); }
+.expTopRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.expTimerPill, .expSyncPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: #dbe8ff;
+  background: rgba(10, 17, 30, 0.72);
+  border: 1px solid rgba(148, 175, 220, 0.28);
+}
+.expSyncPill {
+  color: #ffd45c;
+  border-color: rgba(255, 212, 92, 0.45);
+}
+.expShortcutBtn {
+  padding: 4px 10px !important;
+  font-size: 12.5px !important;
+  min-height: 30px;
+}
+
+.expMapGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.expCard {
+  --race-c: #64748b;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(22, 32, 52, 0.96) 0%, rgba(13, 20, 34, 0.98) 100%);
+  border: 2px solid color-mix(in srgb, var(--race-c) 68%, #1e293b);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 12px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  overflow: hidden;
+  user-select: none;
+}
+.expCard:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--race-c) 92%, #ffffff);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 8px 18px rgba(0, 0, 0, 0.55);
+}
+.expCard.selected {
+  transform: scale(1.022);
+  border-color: #ffd45c;
+  box-shadow: 0 0 0 2px rgba(255, 212, 92, 0.92), 0 0 22px rgba(255, 212, 92, 0.38), 0 10px 24px rgba(0, 0, 0, 0.6);
+  z-index: 2;
+}
+.expCard.locked {
+  opacity: 0.55;
+  filter: grayscale(0.5);
+  cursor: not-allowed;
+}
+
+.expThumbWrap {
+  position: relative;
+  width: 100%;
+  height: 118px;
+  overflow: hidden;
+  background: #0b1220;
+  border-bottom: 2px solid color-mix(in srgb, var(--race-c) 55%, #0f172a);
+}
+.expThumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+.expCard.selected .expThumbImg { transform: scale(1.04); }
+.expThumbScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 12, 22, 0.58) 0%, rgba(8, 12, 22, 0.12) 42%, rgba(8, 12, 22, 0.88) 100%);
+  pointer-events: none;
+}
+.expTags {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.expTagGroup { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.expTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f8fafc;
+  background: rgba(10, 16, 28, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
+}
+.expTag.rec { background: rgba(202, 138, 4, 0.92); color: #1c1202; border-color: #fde047; text-shadow: none; }
+.expTag.just { background: rgba(37, 99, 235, 0.88); border-color: #93c5fd; }
+.expTag.new { background: rgba(16, 185, 129, 0.86); color: #042117; border-color: #6ee7b7; text-shadow: none; }
+.expTag.cleared { background: rgba(30, 41, 59, 0.86); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.45); }
+.expTag.golden { background: rgba(217, 119, 6, 0.92); color: #fffbeb; border-color: #fde68a; }
+
+.expCardTitleOverlay {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+.expCardName {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.expCardBoss {
+  font-size: 11.5px;
+  color: #dbe8ff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.expCardBody {
+  padding: 8px 9px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+}
+
+/* 掉落物數量預覽列 */
+.expDropRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 7px;
+  background: rgba(8, 13, 24, 0.72);
+  border: 1px solid rgba(148, 175, 220, 0.18);
+  min-height: 30px;
+}
+.expDropChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #eef4ff;
+  font-variant-numeric: tabular-nums;
+}
+.expDropChip img {
+  width: 18px;
+  height: 18px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+.expDropChip.dia { color: #7dd3fc; }
+
+/* 難度鈕列（4 顆，只寫難度名稱，無倍率與數字） */
+.expDiffRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.expDiffRow.endless3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.expDiffBtn {
+  --diff-c: #22c55e;
+  --diff-glow: rgba(34, 197, 94, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 5px 2px 4px;
+  background: rgba(14, 21, 36, 0.9);
+  border: 1.5px solid rgba(100, 116, 139, 0.42);
+  color: #94a3b8;
+  font-family: var(--px-font-zh);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease, box-shadow 0.14s ease;
+  line-height: 1.1;
+}
+.expDiffBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--diff-c) 75%, #ffffff);
+  color: #e2e8f0;
+}
+.expDiffBtn .expDiffBadge {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  filter: brightness(0.52) saturate(0.75);
+  transition: filter 0.14s ease, transform 0.12s ease;
+  pointer-events: none;
+}
+.expDiffBtn.on {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--diff-c) 34%, #10192b) 0%, color-mix(in srgb, var(--diff-c) 18%, #0b1220) 100%);
+  border-color: var(--diff-c);
+  color: #ffffff;
+  box-shadow: 0 0 10px var(--diff-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+.expDiffBtn.on .expDiffBadge {
+  filter: brightness(1.08) drop-shadow(0 0 6px var(--diff-glow));
+  transform: scale(1.06);
+}
+.expDiffBtn.d-normal  { --diff-c: #22c55e; --diff-glow: rgba(34, 197, 94, 0.58); }
+.expDiffBtn.d-hard    { --diff-c: #38bdf8; --diff-glow: rgba(56, 189, 248, 0.58); }
+.expDiffBtn.d-nightmare { --diff-c: #a855f7; --diff-glow: rgba(168, 85, 247, 0.62); }
+.expDiffBtn.d-hell    { --diff-c: #ef4444; --diff-glow: rgba(239, 68, 68, 0.65); }
+
+.expFootBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 175, 220, 0.22);
+  flex-wrap: wrap;
+}
+.expSelSummary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #e2ecff;
+  flex-wrap: wrap;
+}
+.expSelSummary b { color: #ffd45c; }
+.expSelDiffPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.8);
+}
+.expFootBtns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.expLaunchBtn {
+  padding: 8px 26px !important;
+  font-size: 15.5px !important;
+  min-width: 170px;
+}
+.expLeaveBtn {
+  padding: 7px 14px !important;
+  font-size: 13px !important;
+}
+
+/* ---------- 結算畫面美化 ---------- */
+#harvestModal {
+  font-family: var(--px-font-zh) !important;
+  justify-content: center !important;
+  padding-right: 0 !important;
+  background: rgba(4, 9, 20, 0.62) !important;
+}
+#harvestModal .harvestCard {
+  width: min(640px, 92vw) !important;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 22px 24px 20px !important;
+  color: var(--px-ink) !important;
+  font-family: var(--px-font-zh) !important;
+  text-align: center;
+}
+.hvHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.hvOutcomeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #1c1202;
+  background: linear-gradient(180deg, #ffe58f 0%, #f5b938 100%);
+  border: 1px solid #fff3c4;
+  box-shadow: 0 2px 8px rgba(245, 185, 56, 0.35);
+}
+.hvOutcomeBadge.defeat {
+  color: #fee2e2;
+  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+  border-color: #fca5a5;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
+}
+#harvestModal #hvTitle {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #fff6d6;
+  text-shadow: 0 2px 0 rgba(9, 12, 18, 0.9);
+  font-family: var(--px-font-zh);
+}
+#harvestModal #hvSeed {
+  font-size: 13px;
+  color: #b7c8e6;
+  line-height: 1.45;
+}
+.hvStatPills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.hvStatPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2ecff;
+  background: rgba(10, 17, 30, 0.78);
+  border: 1px solid rgba(148, 175, 220, 0.28);
+  font-variant-numeric: tabular-nums;
+}
+.hvSectionTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffd45c;
+  letter-spacing: 0.04em;
+  margin: 4px 0 10px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8);
+}
+.hvRewardsGrid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 10px !important;
+  margin: 0 0 14px !important;
+}
+.hvRewardTile {
+  --rc: #ffd45c;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 8px 10px;
+  background: linear-gradient(180deg, rgba(22, 34, 56, 0.94) 0%, rgba(12, 20, 35, 0.98) 100%);
+  border: 2px solid color-mix(in srgb, var(--rc) 70%, #334155);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(12px) scale(0.84);
+  animation: hvTilePop 0.34s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+@keyframes hvTilePop {
+  0% { opacity: 0; transform: translateY(12px) scale(0.82); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.hvRewardTile .hvTileIco {
+  width: 38px;
+  height: 38px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+.hvRewardTile .hvTileEmoji {
+  font-size: 30px;
+  line-height: 38px;
+}
+.hvRewardTile .hvTileVal {
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.85);
+  line-height: 1.1;
+}
+.hvRewardTile .hvTileName {
+  font-size: 12px;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--rc) 80%, #eef4ff);
+}
+.hvRewardTile .hvTileSub {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+#harvestModal .hvBtns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.hvNextMapBtn {
+  padding: 10px 28px !important;
+  font-size: 16px !important;
+  min-width: 196px;
+  animation: hvBreathGlow 2.4s ease-in-out infinite;
+}
+@keyframes hvBreathGlow {
+  0%, 100% { box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 10px rgba(74, 222, 128, 0.35) !important; filter: brightness(1); }
+  50%      { box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 22px rgba(74, 222, 128, 0.72) !important; filter: brightness(1.08); }
+}
+.hvReturnBtn {
+  padding: 8px 16px !important;
+  font-size: 13px !important;
+}
+.hvWait {
+  margin: 10px 0 0;
+  color: #cbd5e1;
+  white-space: pre-line;
+  font-size: 12px;
+}
+
+/* 降低／關閉特效時減弱動畫與呼吸光 */
+body.vfx-low .hvNextMapBtn { animation-duration: 4s; }
+body.vfx-off .hvNextMapBtn { animation: none !important; }
+body.vfx-off .hvRewardTile { animation: none !important; opacity: 1 !important; transform: none !important; }
+body.vfx-off .expCard, body.vfx-off .expCard.selected { transition: none !important; }
+
+/* 1280×720 與中螢幕緊湊排版，確保不破版不截斷 */
+@media (max-width: 1380px), (max-height: 780px) {
+  .lobbyCard:has(> .lobbyBody > .lobbyPane[data-pane="stages"]:not(.hidden)) .lobbyTabs { display: none !important; }
+  .expStageWrap { gap: 7px; padding: 9px 12px; }
+  .expTopBar { padding-bottom: 6px; }
+  .expTitle { font-size: 16px; }
+  .expMapGrid { gap: 8px; }
+  .expThumbWrap { height: 82px; }
+  .expCardBody { padding: 6px 7px 6px; gap: 5px; }
+  .expCardName { font-size: 13.5px; }
+  .expCardBoss { font-size: 11px; }
+  .expDropRow { padding: 3px 6px; gap: 5px; min-height: 24px; }
+  .expDropChip { font-size: 11px; }
+  .expDropChip img { width: 15px; height: 15px; }
+  .expDiffBtn { padding: 3px 2px 3px; font-size: 11px; }
+  .expDiffBtn .expDiffBadge { width: 20px; height: 20px; }
+  .expFootBar { padding-top: 7px; }
+  .expLaunchBtn { padding: 6px 20px !important; font-size: 14.5px !important; }
+}
+@media (max-width: 900px) {
+  .expMapGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

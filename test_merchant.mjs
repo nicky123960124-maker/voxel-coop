@@ -59,7 +59,7 @@ class Client {
   count(type) { return this.all.filter((m) => m.type === type).length; }
   last(type) { return [...this.all].reverse().find((m) => m.type === type); }
   async launch() {
-    this.send({ type: 'select_stage', stage: 'lava_rift' });
+    this.send({ type: 'select_stage', stage: 'lava_rift', difficulty: 'normal' });
     await sleep(150);
     this.send({ type: 'debug_skip_launch' });
     await this.wait(() => this.phase === 'combat', 'combat');
@@ -99,9 +99,7 @@ try {
     assert(!cells0.includes('0,0'));
   });
 
-  // 種下種子並開戰，讓路線產生
-  A.send({ type: 'plant_seed', seedId: 'normal' });
-  await sleep(200);
+  // 20261229o 難度已於選圖時套用，直接開戰讓路線產生
   A.send({ type: 'start_challenge', difficulty: 'endless' });
   await sleep(3800);
   s = await A.cmd();

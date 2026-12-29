@@ -2971,6 +2971,63 @@ export function beanMilestoneDiamonds(milestone) {
   return Math.min(120, 20 + Math.floor(Math.max(BEAN_MILESTONE, milestone) / BEAN_MILESTONE) * 5);
 }
 
+export const DIFFICULTY_DROP_MULT = {
+  normal: 1,
+  hard: 1.5,
+  nightmare: 2,
+  hell: 3,
+  beanstalk: 1,
+  beanstalk_nightmare: 1.5,
+  beanstalk_abyss: 2.2,
+};
+
+export const STAGE_CORE_KEY = {
+  lava_rift: 'demon_core',
+  spore_jungle: 'insect_core',
+  dragon_altar: 'dragon_core',
+  gravity_crystal: 'alien_core',
+  cloud_islands: 'sky_core',
+};
+
+export function validStageDifficulty(stageId, diffId) {
+  const isEnd = stageId === 'endless';
+  const list = isEnd ? SEED_IDS_ENDLESS : SEED_IDS_STAGE;
+  const id = String(diffId || '');
+  return list.includes(id) ? id : (isEnd ? 'beanstalk' : 'normal');
+}
+
+export function stageDropPreview(stageId, seedId, missionMult = 1) {
+  const sid = validStageDifficulty(stageId, seedId);
+  const dMult = DIFFICULTY_DROP_MULT[sid] || 1;
+  const sd = SEED_DEFS[sid] || SEED_DEFS.normal;
+  if (stageId === 'endless') {
+    return {
+      seedId: sid,
+      diamonds: Math.round(beanMilestoneDiamonds(BEAN_MILESTONE) * (sd.rewardMult || 1)),
+      coreKey: 'alien_core',
+      cores: Math.max(1, Math.round(1 * dMult)),
+      tree_dew: Math.max(1, Math.round(4 * dMult)),
+      refine_dust: Math.max(1, Math.round(3 * dMult)),
+      lord_essence: Math.max(1, Math.round(1 * dMult)),
+      endlessPerMilestone: true,
+    };
+  }
+  const stageIdx = Math.max(1, (Object.keys(STAGES).indexOf(stageId) + 1) || 1);
+  const isRacial = !!STAGE_CORE_KEY[stageId];
+  const gMult = Math.max(1, Number(missionMult) || 1) * (isRacial ? 2 : 1);
+  const totalMult = gMult * dMult;
+  return {
+    seedId: sid,
+    diamonds: harvestDiamondsFor(stageId, sid),
+    coreKey: STAGE_CORE_KEY[stageId] || 'demon_core',
+    cores: Math.max(1, Math.round((stageIdx >= 3 ? 2 : 1) * totalMult)),
+    tree_dew: Math.max(1, Math.round((3 + Math.min(3, stageIdx)) * totalMult)),
+    refine_dust: Math.max(1, Math.round((2 + Math.min(2, Math.floor(stageIdx / 2))) * totalMult)),
+    lord_essence: (stageIdx >= 2 || dMult > 1 || isRacial) ? Math.max(1, Math.round(1 * totalMult)) : 0,
+    endlessPerMilestone: false,
+  };
+}
+
 // ==================== 🗺️ 新機制地圖：佈局資料（伺服器與客戶端共用）====================
 const lineTiles = (x1, z1, x2, z2, out) => {
   let x = x1, z = z1;

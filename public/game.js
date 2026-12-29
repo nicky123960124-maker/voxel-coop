@@ -31,6 +31,7 @@ import {
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
   TOWER_CATEGORIES, TOWER_CATEGORY_ORDER, getTowerCategory,
   MONSTER_RACES, RACIAL_BIOMES, RACIAL_MOBS, isRacialMobKind, generateMissionBoard,
+  SEED_DEFS, SEED_IDS_STAGE, SEED_IDS_ENDLESS, DIFFICULTY_DROP_MULT, STAGE_CORE_KEY, validStageDifficulty, stageDropPreview,
 } from '/shared/world.js';
 import { buildAceEmblem3D, buildBossCosmetic3D } from '/tower-cosmetics-3d.js';
 import { createPlantCoreUI } from '/plant-core-ui.js';
@@ -5589,10 +5590,8 @@ document.addEventListener('keydown', (e) => {
     if (playerProfileOpen) { closePlayerProfile(); return; }
     if (playerInteractTarget && hub.phase === 'hub') { requestInspectPlayer(playerInteractTarget.id); return; }
     if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
-    if (seedPanelOpen) { closeSeedPanel(); return; }
     if (merchantView.shopOpen) { closeMerchantShop(); return; }
     if (merchantCanInteract()) { openMerchantShop(); return; }
-    if (cropInStage() && hub.phase !== 'gameover' && nearCropClient()) { send({ type: 'crop_interact' }); return; }
     if (hub.phase === 'combat') {
       const nearBox = nearAirdropClient();
       if (nearBox) { send({ type: 'airdrop_open', id: nearBox.id }); return; }
@@ -8007,7 +8006,7 @@ function handle(m) {
     case 'shop_result': if (m.result && m.result.action === 'chest10') { openChestTenModal(m.result); } else if (m.result && m.result.action === 'chest') { lastChestResult = m.result; openGachaRoulette({ chestId: m.result.chestId, gear: m.result.gear, autoDismantled: m.result.autoDismantled, onDone: () => { if (lobbyOpen) renderLobby(); } }); } if (lobbyOpen) renderLobby(); break;
     case 'gear_fused': if (m.result) { lastFuseResult = m.result; } break;
     case 'gear_reforged': if (m.result) showMsg('🎲 重鑄成功！變成「' + ((GEAR_TEMPLATES[m.result.to] || {}).name || m.result.to) + '」'); break;
-    case 'stage_cards': if (m.clearedStages) hub.cleared = normalizeClearedStages(m.clearedStages); if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
+    case 'stage_cards': if (m.clearedStages) { hub.cleared = normalizeClearedStages(m.clearedStages); meta.clearedStages = hub.cleared; } if (m.supplyBuffs) hub.supply = normalizeSupplyBuffs(m.supplyBuffs); if (lobbyOpen) renderLobby(); break;
     case 'mission_board':
       missionBoardState.board = m.board || generateMissionBoard(Date.now());
       if (m.selectedMissionId) missionBoardState.selectedMissionId = m.selectedMissionId;
@@ -8041,7 +8040,22 @@ function handle(m) {
       missionBoardState.selectedBy = m.byName || '';
       renderMissionBoard();
       break;
-    case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
+    case 'stage_preview_selected':
+      if (m.stageId && STAGES[m.stageId]) {
+        expSelectedStageId = m.stageId;
+        if (m.difficulty) expSelectedDiffMap[m.stageId] = validStageDifficulty(m.stageId, m.difficulty);
+        missionBoardState.selectedBy = m.byName || '';
+        if (lobbyOpen && lobbyTab === 'stages') renderExpeditionMapSelect();
+      }
+      break;
+    case 'open_map_select':
+      if (m.lastPlayedStage) expLastPlayedStage = m.lastPlayedStage;
+      if (m.selectedStageId && STAGES[m.selectedStageId]) expSelectedStageId = m.selectedStageId;
+      if (m.selectedStageId && m.selectedDifficulty) expSelectedDiffMap[m.selectedStageId] = validStageDifficulty(m.selectedStageId, m.selectedDifficulty);
+      hideHarvestModal();
+      openStation('core');
+      break;
+    case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; if (m.launchDifficulty) hub.launchDifficulty = m.launchDifficulty; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
     case 'launch_cancelled': applyGame(m); showMsg('✖ ' + (m.byName || '玩家') + ' 取消了出征'); break;
     case 'map_state': { applyGame(m); break; }
     case 'ping_marker': { spawnPingMarker(m); break; }
@@ -10762,7 +10776,18 @@ function openLobby(opts = {}) {
   renderLobby();
   refreshLobbyProfile();
 }
+let expReturnAfterShortcut = false;
 function closeLobbyToGame() {
+  if (expReturnAfterShortcut && lobbyStation !== 'core') {
+    expReturnAfterShortcut = false;
+    closeTblDrawer();
+    lobbyStation = 'core';
+    setLobbyTab('stages');
+    applyStationTabs();
+    renderLobby();
+    return;
+  }
+  expReturnAfterShortcut = false;
   closeTblDrawer();
   const wasPost = lobbyPostGame;
   lobbyOpen = false;
@@ -12544,6 +12569,11 @@ invEl.addEventListener('click', (e) => { if (e.target === invEl) toggleInventory
 const VFX_LEVELS = ['full', 'reduced', 'off'];
 function vfxOff() { return settings.vfxLevel === 'off'; }
 function vfxReduced() { return settings.vfxLevel === 'reduced'; }
+function syncVfxBodyClasses() {
+  if (typeof document === 'undefined' || !document.body) return;
+  document.body.classList.toggle('vfx-low', settings.vfxLevel === 'reduced');
+  document.body.classList.toggle('vfx-off', settings.vfxLevel === 'off');
+}
 const SETTINGS_KEY = 'voxel_coop_settings';
 const UI_SCALE_PRESETS = [0.85, 1.0, 1.15, 1.3];
 function defaultUiScale() { return (typeof window !== 'undefined' && window.innerWidth >= 1920) ? 1.15 : 1.0; }
@@ -13107,8 +13137,12 @@ function applyPhase(m) {
     if ((hub.phase === 'combat' || hub.phase === 'launching') && lobbyOpen) closeLobbyToGame();
     if (hub.phase === 'combat' && hasJoined && hudEl && hudEl.classList.contains('hidden') && !lobbyOpen) hudEl.classList.remove('hidden');
   }
-  if (m.stage !== undefined) hub.stage = m.stage;
+  if (m.stage !== undefined) { hub.stage = m.stage; if (m.stage) expLastPlayedStage = m.stage; }
   if (m.launchStage !== undefined) hub.launchStage = m.launchStage;
+  if (m.launchDifficulty !== undefined) hub.launchDifficulty = m.launchDifficulty;
+  if (m.lastPlayedStage !== undefined && m.lastPlayedStage) expLastPlayedStage = m.lastPlayedStage;
+  if (m.selectedStageId && STAGES[m.selectedStageId]) expSelectedStageId = m.selectedStageId;
+  if (m.selectedStageId && m.selectedDifficulty) expSelectedDiffMap[m.selectedStageId] = validStageDifficulty(m.selectedStageId, m.selectedDifficulty);
   if (m.launchLeft !== undefined) { hub.launchLeft = m.launchLeft || 0; hub.launchSeen = performance.now(); }
   if (m.resultLeft !== undefined) { hub.resultLeft = m.resultLeft || 0; hub.resultSeen = performance.now(); }
   if (m.result !== undefined) hub.result = m.result;
@@ -13156,11 +13190,16 @@ function updateHubBanner() {
   const el = $('hubBanner');
   if (!el) return;
   let title = '', sub = '', cancel = false, info = false;
+  let showLeave = false;
   if (hub.phase === 'launching') {
     const st = STAGES[hub.launchStage] || STAGES.endless;
-    title = '即將前往 ' + st.icon + ' ' + st.name + ' — ' + Math.max(1, Math.ceil(launchLeftNow())) + ' 秒後出征！';
-    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡 · ' : '') + '倒數結束後怪物島升起並自動鋪好預設路徑，按 [B] 蓋塔、到中央沃土種下難度種子，種下後 3 秒自動開戰';
-    cancel = true;
+    const sd = SEED_DEFS[hub.launchDifficulty] || SEED_DEFS.normal;
+    const isHost = isClientMissionHost();
+    const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
+    title = '即將前往 ' + st.icon + ' ' + st.name + '（' + (sd.diff || '普通') + '） — ' + Math.max(1, Math.ceil(launchLeftNow())) + ' 秒後出征！';
+    sub = (hub.launchByName ? hub.launchByName + ' 選擇了此關卡與難度 · ' : '') + '倒數結束後怪物島升起並自動鋪好預設路徑，按 [B] 蓋塔、準備 3 秒後自動開戰';
+    cancel = isHost;
+    showLeave = multi && !isHost;
   } else if (hub.phase === 'combat' && hub.retreatVotes.length) {
     title = '🏠 返回主城投票：' + hub.retreatVotes.length + ' 人同意';
     sub = '全隊都在 Esc 選單按下「返回主城安全島」才會撤退（再按一次可取消）';
@@ -13177,10 +13216,12 @@ function updateHubBanner() {
   $('hubBannerTitle').textContent = title;
   $('hubBannerSub').textContent = sub;
   $('hubBannerCancel').classList.toggle('hidden', !cancel);
+  if ($('hubBannerLeave')) $('hubBannerLeave').classList.toggle('hidden', !showLeave);
   el.classList.toggle('info', info);
   el.classList.remove('hidden');
 }
 $('hubBannerCancel').addEventListener('click', () => send({ type: 'cancel_launch' }));
+if ($('hubBannerLeave')) $('hubBannerLeave').addEventListener('click', () => send({ type: 'leave_to_hub' }));
 
 function gearLine(g) {
   if (!g) return '';
@@ -14345,7 +14386,226 @@ function renderEndlessDrawer() {
   }
 }
 
+const LS_STAGE_DIFF = 'voxel_stage_diff_v1';
+const RACE_THEME_COLOR = { demon: '#f97316', insect: '#22c55e', dragon: '#eab308', alien: '#a855f7', sky: '#38bdf8', endless: '#818cf8' };
+const DIFF_BADGE_KEY = { normal: 'normal', hard: 'hard', nightmare: 'nightmare', hell: 'hell', beanstalk: 'normal', beanstalk_nightmare: 'nightmare', beanstalk_abyss: 'hell' };
+const DIFF_BTN_CLASS = { normal: 'd-normal', hard: 'd-hard', nightmare: 'd-nightmare', hell: 'd-hell', beanstalk: 'd-normal', beanstalk_nightmare: 'd-nightmare', beanstalk_abyss: 'd-hell' };
+const DIFF_SHORT_LABEL = { normal: '普通', hard: '困難', nightmare: '噩夢', hell: '地獄', beanstalk: '普通', beanstalk_nightmare: '噩夢', beanstalk_abyss: '深淵' };
+let expSelectedStageId = null;
+let expLastPlayedStage = null;
+let expSelectedDiffMap = (() => {
+  try { const raw = localStorage.getItem(LS_STAGE_DIFF); const obj = raw ? JSON.parse(raw) : {}; return (obj && typeof obj === 'object') ? obj : {}; } catch { return {}; }
+})();
+function saveStageDiffMap() {
+  try { localStorage.setItem(LS_STAGE_DIFF, JSON.stringify(expSelectedDiffMap)); } catch {}
+}
+function getPickedDiffForStage(stageId) {
+  return validStageDifficulty(stageId, expSelectedDiffMap[stageId]);
+}
+function computeRecommendedStage() {
+  const cleared = normalizeClearedStages([...(meta.clearedStages || []), ...(hub.cleared || [])]);
+  const racial = ['lava_rift', 'spore_jungle', 'dragon_altar', 'gravity_crystal', 'cloud_islands'];
+  const firstFresh = racial.find((id) => !cleared.includes(id) && id !== expLastPlayedStage);
+  if (firstFresh) return firstFresh;
+  const anyFresh = racial.find((id) => !cleared.includes(id));
+  if (anyFresh) return anyFresh;
+  if (expLastPlayedStage && racial.includes(expLastPlayedStage)) {
+    return racial[(racial.indexOf(expLastPlayedStage) + 1) % racial.length];
+  }
+  const golden = missionBoardState.board && Array.isArray(missionBoardState.board.missions)
+    ? missionBoardState.board.missions.find((m) => m.isGolden && racial.includes(m.biomeId))
+    : null;
+  return (golden && golden.biomeId) || racial[0];
+}
+function renderExpeditionMapSelect() {
+  syncVfxBodyClasses();
+  const grid = $('expMapGrid');
+  if (!grid) return;
+  const now = Date.now();
+  if (!missionBoardState.board || (missionBoardState.board.expiresAt && now >= missionBoardState.board.expiresAt)) {
+    missionBoardState.board = generateMissionBoard(now);
+  }
+  const board = missionBoardState.board;
+  const missions = (board && board.missions) || [];
+  const cdEl = $('missionCountdown');
+  if (cdEl && board && board.expiresAt) cdEl.textContent = formatCountdownMs(board.expiresAt - now);
+
+  const cleared = normalizeClearedStages([...(meta.clearedStages || []), ...(hub.cleared || [])]);
+  const recId = computeRecommendedStage();
+  if (!expSelectedStageId || !STAGES[expSelectedStageId]) expSelectedStageId = recId;
+  const isHost = isClientMissionHost();
+  const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
+
+  const syncHint = $('missionRoomSyncHint');
+  if (syncHint) {
+    if (multi) {
+      syncHint.classList.remove('hidden');
+      syncHint.textContent = isHost ? '👑 你是房主（可選圖出征）' : ('📡 等待房主選圖' + (missionBoardState.selectedBy ? '：' + missionBoardState.selectedBy : ''));
+    } else {
+      syncHint.classList.add('hidden');
+      syncHint.textContent = '';
+    }
+  }
+
+  grid.innerHTML = STAGE_IDS.map((sid) => {
+    const st = STAGES[sid];
+    if (!st) return '';
+    const isSel = expSelectedStageId === sid;
+    const unlocked = stageUnlocked(sid, cleared);
+    const isCleared = cleared.includes(sid);
+    const isJust = expLastPlayedStage === sid;
+    const isRec = recId === sid;
+    const matchedM = missions.find((m) => m.biomeId === sid);
+    const isGolden = !!(matchedM && matchedM.isGolden);
+    const routeCnt = (matchedM && matchedM.preview && matchedM.preview.routeCount) || 1;
+    const routeMult = routeCnt >= 3 ? 1.5 : routeCnt === 2 ? 1.25 : 1;
+    const missionMult = routeMult * (isGolden ? 2 : 1);
+    const raceColor = RACE_THEME_COLOR[st.raceId || (sid === 'endless' ? 'endless' : 'sky')] || '#64748b';
+    const pickedDiff = getPickedDiffForStage(sid);
+    const pv = stageDropPreview(sid, pickedDiff, missionMult);
+    const diffIds = sid === 'endless' ? SEED_IDS_ENDLESS : SEED_IDS_STAGE;
+
+    const tagsLeft = [];
+    if (isRec) tagsLeft.push('<span class="expTag rec">⭐ 推薦</span>');
+    if (isJust) tagsLeft.push('<span class="expTag just">🕒 剛打過</span>');
+    if (sid !== 'endless') {
+      if (isCleared) tagsLeft.push('<span class="expTag cleared">✅ 已通關</span>');
+      else if (!isJust) tagsLeft.push('<span class="expTag new">🆕 還沒打過</span>');
+    }
+    const tagsRight = [];
+    if (isGolden) tagsRight.push('<span class="expTag golden">👑 2× 雙倍懸賞</span>');
+
+    const dropsHtml = [
+      '<span class="expDropChip" title="種族魔核"><img src="/ui/items/' + pv.coreKey + '.png" alt="" />×' + pv.cores + '</span>',
+      '<span class="expDropChip" title="生命樹露"><img src="/ui/items/tree_dew.png" alt="" />×' + pv.tree_dew + '</span>',
+      '<span class="expDropChip" title="精煉微塵"><img src="/ui/items/refine_dust.png" alt="" />×' + pv.refine_dust + '</span>',
+      pv.lord_essence > 0 ? '<span class="expDropChip" title="領主精魄"><img src="/ui/items/lord_essence.png" alt="" />×' + pv.lord_essence + '</span>' : '',
+      '<span class="expDropChip dia" title="通關鑽石">💎×' + pv.diamonds + (pv.endlessPerMilestone ? '/5波' : '') + '</span>',
+    ].filter(Boolean).join('');
+
+    const diffsHtml = diffIds.map((did) => {
+      const on = did === pickedDiff;
+      const bKey = DIFF_BADGE_KEY[did] || 'normal';
+      const bCls = DIFF_BTN_CLASS[did] || 'd-normal';
+      const label = DIFF_SHORT_LABEL[did] || (SEED_DEFS[did] && SEED_DEFS[did].diff) || did;
+      return '<button type="button" class="expDiffBtn ' + bCls + (on ? ' on' : '') + '" data-exp-stage="' + sid + '" data-exp-diff="' + did + '"' + (!isHost || !unlocked ? ' disabled' : '') + '>'
+        + '<img class="expDiffBadge" src="/ui/difficulty/' + bKey + '_48.png" alt="" />'
+        + '<span>' + esc(label) + '</span>'
+        + '</button>';
+    }).join('');
+
+    return '<div class="expCard' + (isSel ? ' selected' : '') + (!unlocked ? ' locked' : '') + '" data-exp-card="' + sid + '" style="--race-c:' + raceColor + '">'
+      + '<div class="expThumbWrap">'
+      + '<img class="expThumbImg" src="/ui/maps/' + sid + '.webp?v=20261229o" alt="' + esc(st.name) + '" />'
+      + '<div class="expThumbScrim"></div>'
+      + '<div class="expTags"><div class="expTagGroup">' + tagsLeft.join('') + '</div><div class="expTagGroup">' + tagsRight.join('') + '</div></div>'
+      + '<div class="expCardTitleOverlay">'
+      + '<div class="expCardName">' + st.icon + ' ' + esc(st.name) + '</div>'
+      + '<div class="expCardBoss"><span>👑 ' + esc(st.bossName || '未知領主') + '</span><span>' + (st.waves ? ('🌊 ' + st.waves + ' 波') : '♾️ 無限波次') + '</span></div>'
+      + '</div>'
+      + '</div>'
+      + '<div class="expCardBody">'
+      + '<div class="expDropRow" aria-label="預估通關掉落">' + dropsHtml + '</div>'
+      + '<div class="expDiffRow' + (diffIds.length === 3 ? ' endless3' : '') + '">' + diffsHtml + '</div>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+
+  const selSt = STAGES[expSelectedStageId] || STAGES.lava_rift;
+  const selDiff = getPickedDiffForStage(selSt.id);
+  const selSd = SEED_DEFS[selDiff] || SEED_DEFS.normal;
+  const sumEl = $('expSelSummary');
+  if (sumEl) {
+    sumEl.innerHTML = '已選地圖：<b>' + selSt.icon + ' ' + esc(selSt.name) + '</b>'
+      + '<span class="expSelDiffPill"><img class="px-ico px-ico-sm" src="/ui/difficulty/' + (DIFF_BADGE_KEY[selDiff] || 'normal') + '_48.png" alt="" />' + esc(DIFF_SHORT_LABEL[selDiff] || selSd.diff || '普通') + '</span>';
+  }
+  const launchBtn = $('expLaunchBtn');
+  if (launchBtn) {
+    const canLaunch = isHost && stageUnlocked(selSt.id, cleared);
+    launchBtn.disabled = !canLaunch;
+    launchBtn.textContent = isHost ? '⚔️ 立即出征' : '⏳ 等待房主發起出征';
+  }
+  const leaveBtn = $('expLeaveBtn');
+  if (leaveBtn) leaveBtn.classList.toggle('hidden', !(multi && !isHost));
+}
+if ($('expMapGrid')) {
+  $('expMapGrid').addEventListener('click', (e) => {
+    const diffBtn = e.target.closest('[data-exp-diff]');
+    if (diffBtn) {
+      e.stopPropagation();
+      if (!isClientMissionHost()) { showMsg('多人房僅限房主選擇地圖與難度'); return; }
+      const sid = diffBtn.dataset.expStage;
+      const did = diffBtn.dataset.expDiff;
+      expSelectedStageId = sid;
+      expSelectedDiffMap[sid] = validStageDifficulty(sid, did);
+      saveStageDiffMap();
+      audio.playSfx('uiClick');
+      if (currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1) {
+        send({ type: 'select_stage_preview', stage: sid, difficulty: expSelectedDiffMap[sid] });
+      }
+      renderExpeditionMapSelect();
+      return;
+    }
+    const card = e.target.closest('[data-exp-card]');
+    if (card) {
+      if (!isClientMissionHost()) { showMsg('多人房僅限房主選擇地圖與難度'); return; }
+      const sid = card.dataset.expCard;
+      if (!STAGES[sid] || !stageUnlocked(sid, meta.clearedStages)) return;
+      expSelectedStageId = sid;
+      audio.playSfx('uiClick');
+      if (currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1) {
+        send({ type: 'select_stage_preview', stage: sid, difficulty: getPickedDiffForStage(sid) });
+      }
+      renderExpeditionMapSelect();
+    }
+  });
+}
+if ($('expLaunchBtn')) {
+  $('expLaunchBtn').addEventListener('click', () => {
+    if (!isClientMissionHost()) { showMsg('多人房僅限房主發起出征'); return; }
+    const sid = expSelectedStageId || computeRecommendedStage();
+    const did = getPickedDiffForStage(sid);
+    audio.playSfx('uiClick');
+    send({ type: 'select_stage', stage: sid, difficulty: did });
+  });
+}
+if ($('expLeaveBtn')) {
+  $('expLeaveBtn').addEventListener('click', () => {
+    audio.playSfx('uiClick');
+    closeLobbyToGame();
+    send({ type: 'leave_to_hub' });
+  });
+}
+if ($('expShortcutBlacksmith')) {
+  $('expShortcutBlacksmith').addEventListener('click', () => {
+    audio.playSfx('uiClick');
+    expReturnAfterShortcut = true;
+    lobbyEl.classList.add('hidden');
+    lobbyOpen = false;
+    plantCoreUI.open('starup', {
+      onClose: () => {
+        if (expReturnAfterShortcut) {
+          expReturnAfterShortcut = false;
+          openStation('core');
+        }
+      },
+    });
+  });
+}
+if ($('expShortcutTactics')) {
+  $('expShortcutTactics').addEventListener('click', () => {
+    audio.playSfx('uiClick');
+    expReturnAfterShortcut = true;
+    lobbyStation = 'tactics';
+    setLobbyTab('loadout');
+    applyStationTabs();
+    renderLobby();
+  });
+}
+
 function renderMissionBoard() {
+  renderExpeditionMapSelect();
+  return;
   const listEl = $('missionList');
   const detailEl = $('missionDetailInfo');
   const launchBtn = $('missionLaunchBtn');
@@ -15368,7 +15628,7 @@ var merchantView = { root: null, body: null, bag: null, label: null, prompt: nul
   shopOpen: false, shopData: null, walkPhase: 0, lastGold: 0 };
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { merchant: () => ({ view: merchantView, camera }), coins: () => getCoinView().debug(), setVfx: (v) => { settings.vfxLevel = v; }, me: () => me, hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length }), send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { merchant: () => ({ view: merchantView, camera }), coins: () => getCoinView().debug(), setVfx: (v) => { settings.vfxLevel = v; syncVfxBodyClasses(); }, me: () => me, hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length }), send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, openStation, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------
@@ -15692,7 +15952,7 @@ function setCropLabel(text) {
 function syncCropVisual() {
   ensureCropRoot();
   if (!cropRoot) return;
-  const show = cropInStage() && hub.phase !== 'launching';
+  const show = false; // 20261229o 中央難度種子土坑已移除，空出安全區給流浪商人
   cropRoot.visible = show;
   // 戰鬥關卡隱藏原本的核心水晶，改為沃土土坑
   const hideCore = show;
@@ -15826,9 +16086,9 @@ function openSeedPanel(choices, endless) {
   seedPanelOpen = true;
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
 }
-function closeSeedPanel() { seedPanelOpen = false; $('seedPanel').classList.add('hidden'); }
-$('seedClose').addEventListener('click', closeSeedPanel);
-$('seedPanel').addEventListener('click', (e) => {
+function closeSeedPanel() { seedPanelOpen = false; if ($('seedPanel')) $('seedPanel').classList.add('hidden'); }
+if ($('seedClose')) $('seedClose').addEventListener('click', closeSeedPanel);
+if ($('seedPanel')) $('seedPanel').addEventListener('click', (e) => {
   const b = e.target.closest('[data-seed]');
   if (b) { send({ type: 'plant_seed', seed: b.dataset.seed }); closeSeedPanel(); return; }
   if (e.target === $('seedPanel')) closeSeedPanel();
@@ -15912,96 +16172,132 @@ function updateHarvestFx(dt) {
 
 // ---------- 豐收開獎視窗 ----------
 let hvCountAnim = 0;
+let hvPopTimers = [];
+function clearHvPopTimers() { for (const t of hvPopTimers) clearTimeout(t); hvPopTimers = []; }
 function showHarvestModal(m) {
+  syncVfxBodyClasses();
+  clearHvPopTimers();
   const el = $('harvestModal');
   const seed = m.seed || {};
-  $('hvTitle').textContent = m.kind === 'stage' ? (m.settleReason === 'defeat' || (hub.result && hub.result.kind === 'defeat') ? '🌳 本局結算獎勵' : '🏆 過關結算獎勵！') : '🌌 無盡結算獎勵！';
-  let sub = (seed.icon || '') + ' ' + (seed.name || '') + (seed.diff ? '（' + seed.diff + '）' : '') + ' · ' + (m.icon || '') + ' ' + (m.stageName || '');
-  if (m.milestones && m.milestones.length) sub += ' · 第 ' + m.milestones.join('、') + ' 波里程碑';
-  // 🎁 20261228u 結算獎勵介面加上本局戰績
-  {
-    const res = hub.result || {};
-    const wv = m.wave || res.wave || gs.endlessWave || 0;
-    const outcome = res.kind === 'defeat' ? (m.kind === 'stage' ? '挑戰失敗' : '無盡結束') : (m.kind === 'stage' ? '過關勝利' : '挑戰結束');
-    const stats = ['本局戰績：' + outcome];
-    if (wv) stats.push((m.kind === 'stage' ? '完成波次 ' : '撐過 ') + wv + ' 波');
-    if (typeof gs.coreHp === 'number' && m.kind === 'stage') stats.push('核心 HP ' + Math.max(0, Math.round(gs.coreHp)) + '/' + Math.round(gs.maxCoreHp || 0));
-    sub += ' · ' + stats.join(' · ');
+  const isDefeat = m.settleReason === 'defeat' || m.defeatHarvest || (hub.result && hub.result.kind === 'defeat');
+  const badgeEl = $('hvOutcomeBadge');
+  if (badgeEl) {
+    badgeEl.classList.toggle('defeat', !!isDefeat);
+    badgeEl.textContent = m.kind === 'stage' ? (isDefeat ? '💀 挑戰結束' : '🏆 過關勝利') : '🌌 無盡結算';
   }
-  $('hvSeed').textContent = sub;
-  // 📊 T-213 延伸 1：結算畫面顯示挑戰完成度與獎勵原因
+  $('hvTitle').textContent = m.kind === 'stage' ? (isDefeat ? '本局結算獎勵' : '過關結算獎勵！') : '無盡模式結算！';
+  const diffLabel = seed.diff || (SEED_DEFS[cropState.seedId] && SEED_DEFS[cropState.seedId].diff) || '普通';
+  const stageLine = (m.icon || '') + ' ' + (m.stageName || '') + ' · 難度：' + diffLabel + (m.milestones && m.milestones.length ? ' · 第 ' + m.milestones.join('、') + ' 波里程碑' : '');
   const hasCompletion = m.kind === 'stage' && typeof m.completionPct === 'number';
   const noReward = hasCompletion && (m.afkNoContribution || m.rewardTier === 'below_threshold' || ((m.diamonds || 0) <= 0 && !Object.values(m.matDrops || {}).some((v) => v > 0) && !Object.values(m.coreDrops || {}).some((v) => v > 0) && !((m.marketCoins || 0) > 0)));
-  if (hasCompletion) {
-    const compLine = '挑戰完成度：' + (m.completedWaves ?? 0) + ' / ' + (m.totalWaves ?? 0) + ' 波（' + m.completionPct + '％）';
-    const reasonLine = m.rewardReason ? String(m.rewardReason) : '';
-    sub += '\n' + compLine + (reasonLine ? '\n' + (noReward || m.afkNoContribution ? '⚠️ ' : '🎁 ') + reasonLine : '');
-    $('hvSeed').style.whiteSpace = 'pre-line';
-    $('hvSeed').textContent = sub;
-  } else $('hvSeed').style.whiteSpace = '';
-  const rewardCards = [];
-  let idxCard = 0;
+  $('hvSeed').style.whiteSpace = 'pre-line';
+  $('hvSeed').textContent = stageLine + (m.rewardReason ? '\n' + (noReward || m.afkNoContribution ? '⚠️ ' : '🎁 ') + m.rewardReason : '');
+
+  const statPillsEl = $('hvStatPills');
+  if (statPillsEl) {
+    const res = hub.result || {};
+    const wv = m.wave || res.wave || gs.endlessWave || 0;
+    const pills = [];
+    if (hasCompletion) pills.push('<span class="hvStatPill">🌊 ' + (m.completedWaves ?? 0) + ' / ' + (m.totalWaves ?? 0) + ' 波（' + m.completionPct + '%）</span>');
+    else if (wv) pills.push('<span class="hvStatPill">🌊 撐過 ' + wv + ' 波</span>');
+    if (typeof gs.coreHp === 'number' && m.kind === 'stage') pills.push('<span class="hvStatPill">💚 核心 HP ' + Math.max(0, Math.round(gs.coreHp)) + '/' + Math.round(gs.maxCoreHp || 0) + '</span>');
+    statPillsEl.innerHTML = pills.join('');
+  }
+
+  const stepMs = vfxOff() ? 0 : (vfxReduced() ? 90 : 140);
+  const tiles = [];
+  const pushTile = (color, icoHtml, valTxt, nameTxt, subTxt) => {
+    const idx = tiles.length;
+    const delaySec = (idx * stepMs / 1000).toFixed(2);
+    tiles.push('<div class="hvRewardTile" style="--rc:' + color + ';animation-delay:' + delaySec + 's">'
+      + icoHtml
+      + '<div class="hvTileVal px-num">' + esc(valTxt) + '</div>'
+      + '<div class="hvTileName">' + esc(nameTxt) + '</div>'
+      + (subTxt ? '<div class="hvTileSub">' + esc(subTxt) + '</div>' : '')
+      + '</div>');
+  };
+  if ((m.diamonds || 0) > 0) {
+    pushTile('#38bdf8', '<div class="hvTileEmoji">💎</div>', '+' + m.diamonds, '鑽石', '大廳通用貨幣');
+  }
   for (const [ck, cnt] of Object.entries(m.coreDrops || {})) {
     if (!cnt) continue;
-    const cd = MAGIC_CORES[ck] || { icon: '🔮', name: ck, color: '#c084fc', raceName: '種族' };
-    rewardCards.push('<div class="hvGear" style="--rc:' + cd.color + ';animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">' + cd.icon + '</div><div class="hgName">' + esc(cd.name) + ' ×' + cnt + '</div><span class="hgRar">種族魔核</span><div class="hgDesc">回主城鐵匠鋪「🔮 魔核開獎區」鑑定植核</div></div>');
+    const cd = MAGIC_CORES[ck] || { name: ck, color: '#c084fc' };
+    pushTile(cd.color || '#c084fc', '<img class="hvTileIco" src="/ui/items/' + ck + '.png" alt="" />', '+' + cnt, cd.name || ck, '種族魔核');
   }
   for (const [mk, cnt] of Object.entries(m.matDrops || {})) {
     if (!cnt) continue;
-    const md = CORE_MATERIALS[mk] || { icon: '💧', name: mk, color: '#34d399', desc: '防禦塔星盤核心素材' };
-    rewardCards.push('<div class="hvGear" style="--rc:' + md.color + ';animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">' + md.icon + '</div><div class="hgName">' + esc(md.name) + ' ×' + cnt + '</div><span class="hgRar">核心素材</span><div class="hgDesc">' + esc(md.desc) + '</div></div>');
+    const md = CORE_MATERIALS[mk] || { name: mk, color: '#34d399' };
+    pushTile(md.color || '#34d399', '<img class="hvTileIco" src="/ui/items/' + mk + '.png" alt="" />', '+' + cnt, md.name || mk, '養成素材');
   }
   if ((m.marketCoins || 0) > 0) {
-    rewardCards.push('<div class="hvGear" style="--rc:#fbbf24;animation-delay:' + (0.22 + (idxCard++) * 0.14).toFixed(2) + 's"><div class="hgIco">💰</div><div class="hgName">市場幣 ×' + m.marketCoins + '</div><span class="hgRar">交易貨幣</span><div class="hgDesc">可於主城「⚖️ 玩家市場」向玩家收購同名植核</div></div>');
+    pushTile('#fbbf24', '<div class="hvTileEmoji">💰</div>', '+' + m.marketCoins, '市場幣', '玩家市場貨幣');
   }
-  $('hvGears').innerHTML = rewardCards.length ? rewardCards.join('') : (noReward ? '<div class="hvExtra">本局沒有獲得素材或魔核</div>' : '<div class="hvExtra">已領取本場豐收鑽石獎勵</div>');
+  $('hvGears').innerHTML = tiles.length
+    ? tiles.join('')
+    : '<div class="hvExtra">' + (m.afkNoContribution ? '⚠️ 本局零傷害且未建塔，未發放結算獎勵' : '本局沒有獲得戰利品') + '</div>';
+
+  if (!vfxOff() && tiles.length > 0) {
+    for (let i = 0; i < tiles.length; i++) {
+      hvPopTimers.push(setTimeout(() => {
+        if ($('harvestModal') && !$('harvestModal').classList.contains('hidden')) {
+          audio.playSfx('rewardPop', { index: i });
+        }
+      }, i * stepMs + 40));
+    }
+  }
+
   let extra = '';
   if (m.nextStage && STAGES[m.nextStage]) extra = '🔓 已解鎖下一關：' + STAGES[m.nextStage].icon + ' ' + STAGES[m.nextStage].name;
-  if (m.kind === 'stage' && m.allClaimed) extra += (extra ? '<br>' : '') + '✅ 全隊都已收成！';
   $('hvExtra').innerHTML = extra + towerMvpHtml(m.towerMvp !== undefined ? m.towerMvp : (hub.result && hub.result.towerMvp), m.towerDamageTotal !== undefined ? m.towerDamageTotal : (hub.result && hub.result.towerDamageTotal));
   const rib = el.querySelector('.hvRibbons');
-  const rc = ['#f472b6', '#4ade80', '#38bdf8', '#facc15', '#a78bfa', '#fb923c'];
-  rib.innerHTML = Array.from({ length: 26 }, (_, i) => '<i style="left:' + (i * 3.9 + 1) + '%;--c:' + rc[i % rc.length] + ';animation-duration:' + (2.2 + (i % 5) * 0.5) + 's;animation-delay:-' + ((i * 0.37) % 3).toFixed(2) + 's"></i>').join('');
+  if (rib) {
+    if (vfxOff() || isDefeat) rib.innerHTML = '';
+    else {
+      const rc = ['#f472b6', '#4ade80', '#38bdf8', '#facc15', '#a78bfa', '#fb923c'];
+      const cnt = vfxReduced() ? 10 : 22;
+      rib.innerHTML = Array.from({ length: cnt }, (_, i) => '<i style="left:' + (i * (98 / cnt) + 1).toFixed(1) + '%;--c:' + rc[i % rc.length] + ';animation-duration:' + (2.2 + (i % 5) * 0.5) + 's;animation-delay:-' + ((i * 0.37) % 3).toFixed(2) + 's"></i>').join('');
+    }
+  }
   el.classList.remove('hidden');
   if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
-  // 動態跳數字
   cancelAnimationFrame(hvCountAnim);
-  const target = m.diamonds || 0, t0 = performance.now();
-  const step = () => {
-    const k = Math.min(1, (performance.now() - t0) / 1100);
-    $('hvDia').textContent = '+' + Math.round(target * (1 - Math.pow(1 - k, 3))) + ' 💎';
-    if (k < 1) hvCountAnim = requestAnimationFrame(step);
-  };
-  if (noReward && target <= 0) $('hvDia').textContent = m.afkNoContribution ? '未發放獎勵（零貢獻）' : '未發放鑽石獎勵';
-  else step();
   $('hvContinueBtn').classList.toggle('hidden', !(m.kind === 'endless' && hub.phase === 'combat'));
   updateHarvestVoteUi();
   updateHarvestBanner();
 }
 function updateHarvestVoteUi() {
-  const btn = $('hvReturnBtn'), wait = $('hvWait');
+  const btn = $('hvReturnBtn'), nextBtn = $('hvNextMapBtn'), wait = $('hvWait');
   if (!btn || !wait) return;
   const endlessMid = hub.phase !== 'harvest';
+  const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
+  const isHost = isClientMissionHost();
   btn.classList.remove('hidden');
+  if (nextBtn) {
+    if (hub.phase === 'hub' || treeRewardLobbyHold || endlessMid) {
+      nextBtn.classList.add('hidden');
+    } else {
+      nextBtn.classList.remove('hidden');
+      nextBtn.disabled = multi && !isHost;
+      nextBtn.textContent = (!multi || isHost) ? '🗺️ 下一張地圖' : '⏳ 等待房主選擇下一張地圖';
+    }
+  }
   if (hub.phase === 'hub' || treeRewardLobbyHold) { btn.textContent = '✅ 收下獎勵並關閉'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
   if (endlessMid) { btn.textContent = '🏠 返回主城'; btn.classList.remove('hvAgreed'); wait.textContent = ''; return; }
-  const v = harvestVoteSummary();
-  const total = Math.max(1, v.total || 1);
-  btn.classList.toggle('hvAgreed', v.mine && total > 1);
-  if (total <= 1) { btn.textContent = '🏠 返回主城'; wait.textContent = ''; return; }
-  if (v.mine) btn.textContent = '✅ 已同意返回主城（' + v.n + ' / ' + total + '），等待其他玩家…';
-  else btn.textContent = '🏠 返回主城（同意 ' + v.n + ' / ' + total + '）';
-  const agreed = (cropState.returnVoteNames || []).map((n) => '✅ ' + n);
-  const waiting = (cropState.returnWaiting || []).map((w) => (w.claimed ? '⏳ ' : '🎁 未領獎 ') + w.name);
-  let t = '';
-  if (agreed.length) t += '已同意：' + agreed.join('、');
-  if (waiting.length) t += (t ? '　' : '') + '等待：' + waiting.join('、');
-  if (v.mine) t += (t ? '\n' : '') + '（再按一次可取消同意）全員同意後才會一起返回主城初始點';
-  else t += (t ? '\n' : '') + '所有人都按「同意返回主城」後，才會一起返回主城初始點';
-  wait.textContent = t;
+  if (!multi) {
+    btn.textContent = '🏠 返回主城';
+    wait.textContent = '';
+    return;
+  }
+  if (!isHost) {
+    btn.textContent = '🏠 返回主城（離開隊伍）';
+    wait.textContent = '房主按下「下一張地圖」時會一起打開選圖畫面；若想先回主城抽武器或逛市場，可直接按返回主城離開隊伍，不影響隊友。';
+  } else {
+    btn.textContent = '🏠 返回主城';
+    wait.textContent = '你是房主：按「下一張地圖」可直接帶隊伍前往選圖畫面。';
+  }
 }
 function flushPendingSettledHarvest() { if (!pendingSettledHarvest) return; const pm = pendingSettledHarvest; pendingSettledHarvest = null; if (hub.phase === 'harvest') handleCropMessages({ ...pm, settled: false }); }
-function hideHarvestModal() { $('harvestModal').classList.add('hidden'); treeRewardLobbyHold = false; treeRewardPendingShow = null; updateHarvestBanner(); }
+function hideHarvestModal() { clearHvPopTimers(); $('harvestModal').classList.add('hidden'); treeRewardLobbyHold = false; treeRewardPendingShow = null; updateHarvestBanner(); }
 let harvestReturnClicked = false; // 🎁 20261228u
 let pendingSettledHarvest = null; // 🎁 20261228u
 let treeRewardLobbyHold = false;     // 回到大廳後仍保留大樹獎勵畫面
@@ -16027,10 +16323,21 @@ function treeRewardAutoPopupCheck() {
   else send({ type: 'crop_interact', remote: true, autoPopup: true });
 }
 setInterval(treeRewardAutoPopupCheck, 300);
+if ($('hvNextMapBtn')) $('hvNextMapBtn').addEventListener('click', () => {
+  if (!isClientMissionHost()) { showMsg('多人房由房主選擇下一張地圖'); return; }
+  audio.playSfx('uiClick');
+  send({ type: 'open_next_map' });
+});
 $('hvReturnBtn').addEventListener('click', () => {
   // 已回到大廳：按鈕只負責關閉獎勵畫面
   if (hub.phase === 'hub' || treeRewardLobbyHold) { treeRewardDismissed = true; hideHarvestModal(); return; }
   harvestReturnClicked = true;
+  const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
+  if (multi && !isClientMissionHost()) {
+    hideHarvestModal();
+    send({ type: 'leave_to_hub' });
+    return;
+  }
   send({ type: 'return_hub' });
 });
 if ($('harvestBanner')) $('harvestBanner').addEventListener('click', () => {

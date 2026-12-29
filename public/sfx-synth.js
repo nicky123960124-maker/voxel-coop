@@ -424,6 +424,13 @@
     chime({ f: 1760, t: t + 0.06, dur: 0.12, vol: 0.17, bright: 1.2, out: v });
     chime({ f: 2349, t: t + 0.12, dur: 0.18, vol: 0.15, bright: 1.2, out: v });
   } });
+  def('rewardPop', { bus: 'ui', gap: 55, max: 4, dur: 0.22, label: '結算獎勵彈出', cat: '介面', fn(v, t, o) {
+    const idx = Math.max(0, Math.min(10, Number(o && o.index) || 0));
+    const f1 = penta(6 + idx);
+    const f2 = penta(8 + idx);
+    chime({ f: f1, t, dur: 0.08, vol: 0.18, bright: 1.25, out: v });
+    chime({ f: f2, t: t + 0.045, dur: 0.16, vol: 0.16, bright: 1.3, out: v });
+  } });
   def('hurt', { gap: 120, max: 2, jitter: 0.04, dur: 0.26, label: '玩家受傷', cat: '戰鬥回饋', fn(v, t, o, k) {
     fm({ f: 300 * k, f2: 120, ratio: 0.5, index: 3, indexEnd: 0.4, t, dur: 0.2, vol: 0.26, out: v, filter: { freq: 2200, freq2: 500 } });
     sub({ t, f: 130, f2: 60, dur: 0.2, vol: 0.34, out: v });

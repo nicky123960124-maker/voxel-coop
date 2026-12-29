@@ -118,7 +118,9 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     return owned || MAGIC_CORE_KEYS[0];
   }
 
-  function open(initialTab = 'starup') {
+  let onCloseCb = null;
+  function open(initialTab = 'starup', opts = null) {
+    onCloseCb = (opts && typeof opts.onClose === 'function') ? opts.onClose : null;
     const st = getState();
     if (st.phase !== 'hub') {
       showToast('鐵匠鋪僅限在主城安全島開啟', 3);
@@ -141,10 +143,14 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   }
 
   function close() {
+    const wasOpen = isOpen;
+    const cb = onCloseCb;
+    onCloseCb = null;
     isOpen = false;
     resetGacha();
     hideTip();
     if (modal) modal.classList.add('hidden');
+    if (wasOpen && typeof cb === 'function') { try { cb(); } catch {} }
   }
 
   function renderMatBar(st) {

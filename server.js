@@ -25,7 +25,7 @@ import {
   RACE_ORDER, MONSTER_RACES, RACIAL_BIOMES, RACIAL_BIOME_IDS, RACIAL_MOBS, RACIAL_MOB_KEYS, RACIAL_BOSS_KEYS, RACE_REGULAR_MOBS,
   isRacialMobKind, isRacialBossKind, getRacialMob, getRaceDef, getBiomeDef, getRaceForBiome,
   pickRacialMobForWave, buildRacialWaveQueue, MISSION_ROTATION_MS, MISSION_AFFIXES, generateMissionBoard, normalizeClearedStages, stageUnlocked, nextStageOf,
-  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, chestTenCost, rollChestTen, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, SEED_IDS_ENDLESS, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds,
+  normalizeSupplyBuffs, SUPPLY_DEFS, CHEST_DEFS, chestTenCost, rollChestTen, gearReforgeCost, rollChestGear, rollStageGear, SEED_DEFS, SEED_IDS_STAGE, SEED_IDS_ENDLESS, BEAN_MILESTONE, seedGearCount, rollHarvestGear, harvestDiamondsFor, beanMilestoneDiamonds, DIFFICULTY_DROP_MULT, validStageDifficulty, stageDropPreview,
   GEAR_TEMPLATE_IDS, EXCLUSIVE_GEAR_IDS, TOWER_EXCLUSIVE_GEARS, isGearAllowedOnTower, GEAR_RARITY_IDS,
   computeAuraBuffs, computeAuraStats, applyAuraToStats, checkFusion, fuseGearItems, gearUpgradeSpent,
   computeTechBonuses, techRequirementError, towerTechBonusOf, smithCost, towerRefundGold, appraiseGear,
@@ -203,7 +203,7 @@ function createInitialGame() {
     floorQuota: FLOOR_START_QUOTA, floorQuotaMax: FLOOR_MAX_QUOTA,
     endlessWave: 0, nextWaveIn: 0, endlessBossKillCount: 0,
     gameSpeed: 1,
-    phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchLeft: 0, launchBy: '', selectedMissionId: null, activeMission: null, selectedMissionId: null, activeMission: null,
+    phase: 'hub', stage: null, biome: 'hub', launchStage: null, launchDifficulty: 'normal', launchLeft: 0, launchBy: '', selectedStageId: null, selectedDifficulty: 'normal', lastPlayedStage: null, selectedMissionId: null, activeMission: null,
     landmarkSeed: 0,
     result: null, resultLeft: 0, retreatVotes: new Set(),
     seedId: null, seedBy: '', cropStage: 0, beanMilestone: 0, beanBloomUntilWave: 0, endlessEnded: false,
@@ -9778,7 +9778,8 @@ function resultLeftSec() { return (game.phase === 'victory' || game.phase === 'g
 function phaseInfo() {
   return {
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed, pillars: game.pillars,
-    launchStage: game.launchStage, launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
+    launchStage: game.launchStage, launchDifficulty: game.launchDifficulty || 'normal', launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
+    selectedStageId: game.selectedStageId || null, selectedDifficulty: game.selectedDifficulty || 'normal', lastPlayedStage: game.lastPlayedStage || null,
     result: game.result, resultLeft: resultLeftSec(),
     retreatVotes: [...game.retreatVotes],
     crop: cropInfo(),
@@ -9905,7 +9906,9 @@ function returnToHub(reason = '') {
   for (const p of players.values()) { p.classLevels = { swordsman: 1, shieldbearer: 1, engineer: 1 }; p.classCdUntil = {}; p.lockedClass = null; resetClassTech(p); resetPlayerRunBuffs(p); }
   for (const t of towers) { t.overclockLeft = 0; t.overclockHaste = 0; t.overclockDmgMult = 1; }
   const prevPhase = game.phase;
+  const carryLastStage = game.stage || game.lastPlayedStage || null;
   initWorld();
+  game.lastPlayedStage = carryLastStage;
   resetPlayersForNewRun();
   for (const p of players.values()) p.trialFlightLeft = SKY_TRIAL_FLIGHT_SEC;
   for (const p of players.values()) {
@@ -9944,6 +9947,18 @@ function selectMission(p, msg) {
   game.selectedMissionId = mission.id;
   broadcast({ type: 'mission_selected', missionId: mission.id, mission, by: p.id, byName: p.name });
 }
+function selectStagePreview(p, msg) {
+  if (!isRoomMissionHost(p)) {
+    return send(p.ws, { type: 'stage_rejected', reason: '多人房僅限房主選擇地圖與難度' });
+  }
+  const id = String(msg.stage || msg.stageId || '');
+  if (!STAGES[id]) return;
+  const diff = validStageDifficulty(id, msg.difficulty || msg.seed || msg.seedId);
+  game.selectedStageId = id;
+  game.selectedDifficulty = diff;
+  broadcast({ type: 'stage_preview_selected', stageId: id, difficulty: diff, by: p.id, byName: p.name });
+}
+
 function launchMission(p, msg) {
   const board = currentMissionBoard();
   const mid = String(msg.missionId || game.selectedMissionId || '');
@@ -9955,11 +9970,12 @@ function launchMission(p, msg) {
   game.selectedMissionId = mission.id;
   game.activeMission = mission;
   broadcast({ type: 'mission_selected', missionId: mission.id, mission, by: p.id, byName: p.name });
-  selectStage(p, { stage: mission.biomeId });
+  selectStage(p, { stage: mission.biomeId, difficulty: msg.difficulty || msg.seed || msg.seedId });
 }
 
 function selectStage(p, msg) {
   const reject = (reason) => send(p.ws, { type: 'stage_rejected', reason });
+  if (!isRoomMissionHost(p)) return reject('多人房僅限房主發起出征');
   const id = String(msg.stage || '');
   const st = STAGES[id];
   if (!st) return reject('未知的關卡');
@@ -9968,18 +9984,29 @@ function selectStage(p, msg) {
     const req = STAGES[st.requires];
     return reject('尚未解鎖：請先通關「' + (req ? req.icon + ' ' + req.name : st.requires) + '」');
   }
-  // 直接玩家交易已移除，無需取消 P2P 交易
+  // 若選中種族地圖，自動套用目前限時懸賞中對應的該地圖任務（保留路線與雙倍懸賞），否則清除舊任務
+  if (!game.activeMission || game.activeMission.biomeId !== id) {
+    const board = currentMissionBoard();
+    const matched = (board && Array.isArray(board.missions)) ? board.missions.find((m) => m.biomeId === id) : null;
+    game.activeMission = matched || null;
+  }
+  const diff = validStageDifficulty(id, msg.difficulty || msg.seed || msg.seedId);
+  game.selectedStageId = id;
+  game.selectedDifficulty = diff;
   game.phase = 'launching';
   game.launchStage = id;
+  game.launchDifficulty = diff;
   game.launchLeft = LAUNCH_COUNTDOWN;
   game.launchBy = p.name;
   game.biome = st.biome; // 選關後先預覽主題氛圍
   game.landmarkSeed = nextLandmarkSeed();
-  broadcast({ type: 'launch_countdown', ...phaseInfo(), stage: id, launchStage: id, launchLeft: LAUNCH_COUNTDOWN, by: p.id, byName: p.name });
+  const sd = SEED_DEFS[diff] || SEED_DEFS.normal;
+  broadcast({ type: 'launch_countdown', ...phaseInfo(), stage: id, launchStage: id, launchDifficulty: diff, difficultyName: sd.diff || '普通', launchLeft: LAUNCH_COUNTDOWN, by: p.id, byName: p.name });
 }
 
 function cancelLaunch(p) {
   if (game.phase !== 'launching') return send(p.ws, { type: 'stage_rejected', reason: '目前沒有出征倒數可以取消' });
+  if (!isRoomMissionHost(p)) return send(p.ws, { type: 'stage_rejected', reason: '多人房僅限房主取消出征，非房主可點返回主城離開房間' });
   const st = STAGES[game.launchStage];
   game.phase = 'hub'; game.launchStage = null; game.launchLeft = 0; game.launchBy = ''; game.biome = 'hub'; game.landmarkSeed = 0;
   broadcast({ type: 'launch_cancelled', by: p.id, byName: p.name, stageName: st ? st.name : '', ...phaseInfo() });
@@ -9996,8 +10023,21 @@ function beginStageCombat() {
   const st = STAGES[id] || STAGES.endless;
   const carryLandmarkSeed = game.landmarkSeed;
   const carryMission = game.activeMission;
+  const carryDifficulty = validStageDifficulty(st.id, game.launchDifficulty);
+  const carryLaunchBy = game.launchBy || '';
   initWorld();
   game.activeMission = carryMission;
+  game.lastPlayedStage = st.id;
+  game.seedId = carryDifficulty;
+  game.seedBy = carryLaunchBy;
+  game.cropStage = 1;
+  if (st.id === 'endless') {
+    const pickedDiff = normalizeEndlessDifficulty((SEED_DEFS[carryDifficulty] && SEED_DEFS[carryDifficulty].endlessDiff) || 'normal');
+    game.endlessDifficulty = pickedDiff;
+    game.endlessDifficultyPick = pickedDiff;
+    game.endlessAffixes = [];
+    game.endlessAffixWave = 0;
+  }
   // 直接玩家交易已移除
   game.phase = 'combat';
   resetWaveEconomyCounters();
@@ -10121,7 +10161,8 @@ function beginStageCombat() {
   }
   const terrainRes = generateRandomTerrain();
   const terrainSummary = buildTerrainStartAnnouncement(terrainRes);
-  broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, terrainSummary: terrainSummary || undefined, ...gameInfo() });
+  armSeedAutoStart(); // 20261229o 取消中央土坑種種子，開局直接帶入所選難度並開始 3 秒自動開戰倒數
+  broadcast({ type: 'stage_started', stage: st.id, stageName: st.name, icon: st.icon, waves: st.waves, supplies, terrainSummary: terrainSummary || undefined, ...gameInfo(), stageDifficulty: game.seedId, difficultyName: (seedDef() && seedDef().diff) || '普通' });
   if (terrainSummary) {
     broadcast({ type: 'chat', system: true, name: '地形科技', color: '#34d399', text: terrainSummary, at: Date.now() });
   }
@@ -10186,26 +10227,9 @@ function seedChoices() {
     return { ...s, diamonds: isBean ? Math.round(beanMilestoneDiamonds(BEAN_MILESTONE) * mult) : harvestDiamondsFor(game.stage, id), waves: st ? st.waves : 0 };
   });
 }
-function plantSeed(p, msg) {
-  const reject = (reason) => send(p.ws, { type: 'seed_rejected', reason });
-  if (game.phase !== 'combat') return reject('只有在關卡中才能種下難度種子');
-  const replanting = !!game.seedId && game.crystalState !== 'active' && !!(game.seedStartAt || game.seedStartPending);
-  if (game.seedId && !replanting) return reject('本場已經種下「' + (seedDef() ? seedDef().icon + ' ' + seedDef().name : '') + '」了');
-  if (!nearCrop(p)) return reject('請靠近中央沃土土坑再按 [E] 種下種子');
-  const id = String(msg.seed || '');
-  const ok = isBeanRun() ? SEED_IDS_ENDLESS.includes(id) : SEED_IDS_STAGE.includes(id);
-  if (!ok || !SEED_DEFS[id]) return reject(isBeanRun() ? '請選擇普通／噩夢／深淵無盡種子' : '未知的難度種子');
-  game.seedId = id; game.seedBy = p.name;
-  game.cropStage = 1;
-  if (isBeanRun()) {
-    const pickedDiff = normalizeEndlessDifficulty((SEED_DEFS[id] && SEED_DEFS[id].endlessDiff) || 'normal');
-    game.endlessDifficulty = pickedDiff;
-    game.endlessDifficultyPick = pickedDiff;
-    game.endlessAffixes = [];
-    game.endlessAffixWave = 0;
-  }
-  armSeedAutoStart(); // 種下（或倒數中換種）→ 重設 3 秒開戰倒數
-  broadcast({ type: 'seed_planted', by: p.id, byName: p.name, seed: SEED_DEFS[id], replanted: replanting, ...cropInfo(), ...gameInfo() });
+function plantSeed(p) {
+  // 20261229o 中央土坑種難度種子流程已取消，難度於選地圖時決定
+  return send(p.ws, { type: 'seed_rejected', reason: '難度已改於選地圖時決定，無須再種植難度種子' });
 }
 const rollHunterBonus = (p) => !!techOf(p).hunter && Math.random() < HUNTER_EXTRA_CHANCE;
 function grantHarvestGears(p, count, wave, hunterExtra = false) {
@@ -10275,27 +10299,24 @@ function harvestCrop(p, auto = false, remote = false) {
       rewardTier = 'afk';
       rewardReason = '本局零傷害且未建塔，未發放結算獎勵';
     } else if (!game.defeatHarvest) {
-      const racialClear = isRacialMissionRun();
-      const gMult = missionDropMult() * (racialClear ? 2 : 1); // 30 波關卡通關材料約為舊 10 波的 2 倍，再乘路數掉落加成與金色 2×
-      const seedMult = game.seedId === 'abyss' ? 2 : 1;
+      const pvDrop = stageDropPreview(game.stage || 'lava_rift', game.seedId || 'normal', missionDropMult());
       const appBonus = techOf(p).appraiseChance || 0;
-      let numCores = (stageIdx >= 3 ? 2 : 1) * gMult + (seedMult > 1 ? 1 : 0);
+      let numCores = pvDrop.cores;
       if (appBonus > 0 && Math.random() < appBonus) numCores += 1;
       for (let ci = 0; ci < numCores; ci++) {
         const ck = pickStageMagicCore(game.stage || 'lava_rift');
         p.magicCores[ck] = (p.magicCores[ck] || 0) + 1;
         coreDrops[ck] = (coreDrops[ck] || 0) + 1;
       }
-      const dewGain = (3 + Math.min(3, stageIdx)) * gMult;
-      const dustGain = (2 + Math.min(2, Math.floor(stageIdx / 2))) * gMult;
+      const dewGain = pvDrop.tree_dew;
+      const dustGain = pvDrop.refine_dust;
       p.materials.tree_dew = (p.materials.tree_dew || 0) + dewGain;
       p.materials.refine_dust = (p.materials.refine_dust || 0) + dustGain;
       matDrops.tree_dew = dewGain;
       matDrops.refine_dust = dustGain;
-      if (stageIdx >= 2 || seedMult > 1 || racialClear) {
-        const lordGain = scaleDropAmount(1, gMult);
-        p.materials.lord_essence = (p.materials.lord_essence || 0) + lordGain;
-        matDrops.lord_essence = lordGain;
+      if (pvDrop.lord_essence > 0) {
+        p.materials.lord_essence = (p.materials.lord_essence || 0) + pvDrop.lord_essence;
+        matDrops.lord_essence = pvDrop.lord_essence;
       }
       if (Math.random() < Math.min(0.9, (0.25 + appBonus * 0.5) * routeDropMult())) {
         p.materials.lock_seal = (p.materials.lock_seal || 0) + 1;
@@ -10538,12 +10559,7 @@ function cropInteract(p, msg) {
     }
     return harvestCrop(p, false, true);
   }
-  const canReplantNow = !!game.seedId && game.crystalState !== 'active' && !!(game.seedStartAt || game.seedStartPending);
-  if (!game.seedId || canReplantNow) {
-    if (game.phase !== 'combat') return;
-    if (!nearCrop(p)) return send(p.ws, { type: 'seed_rejected', reason: '請靠近中央沃土土坑再按 [E]' });
-    return send(p.ws, { type: 'seed_menu', choices: seedChoices(), stage: game.stage, endless: isBeanRun(), current: game.seedId || null });
-  }
+  if (game.phase === 'combat') return; // 20261229o 中央土坑種難度流程已移除
   if (game.phase === 'harvest') {
     // 🎁 20261228u 已刪除「按 [E] 採收果實」：結束時已直接結算，按 E 只重新打開結算獎勵介面
     if (!harvestClaimedBy(p) && game.seedId) { try { harvestCrop(p, true); } catch (e) { console.error('late settle failed', e); } }
@@ -11115,9 +11131,10 @@ const server = http.createServer(async (req, res) => {
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
   // 20261228y /fonts/* 與 /ui/(frames|icons|towers|cores|items)/*.png 像素 UI 靜態資源
   const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
-  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant)\/([a-z0-9_-]+\.png)$/.exec(url);
+  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant|difficulty|maps)\/([a-z0-9_-]+\.(?:png|webp|jpg|jpeg))$/.exec(url);
+  const uiMime = uim ? (uim[2].endsWith('.webp') ? 'image/webp' : (uim[2].endsWith('.jpg') || uim[2].endsWith('.jpeg')) ? 'image/jpeg' : 'image/png') : null;
   const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
-  const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], 'image/png'] : ROUTES[url];
+  const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], uiMime] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
   fs.readFile(path.join(ROOT, route[0]), (err, data) => {
     if (err) { if (sfxm || mdlm || bgmm || fontm || uim) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; } res.writeHead(500); res.end('Read error'); return; }
@@ -11895,6 +11912,28 @@ wss.on('connection', (ws, req) => {
   if (msg.type === 'get_mission_board') { sendMissionBoard(me); return; }
   if (msg.type === 'select_mission') { selectMission(me, msg); return; }
   if (msg.type === 'launch_mission') { launchMission(me, msg); return; }
+  if (msg.type === 'select_stage_preview') { selectStagePreview(me, msg); return; }
+  if (msg.type === 'open_next_map') {
+    if (game.phase !== 'harvest' && game.phase !== 'victory' && game.phase !== 'gameover' && game.phase !== 'hub') return;
+    if (!isRoomMissionHost(me)) {
+      send(me.ws, { type: 'stage_rejected', reason: '多人房由房主選擇下一張地圖' });
+      return;
+    }
+    const prevStage = game.stage || game.lastPlayedStage || null;
+    if (game.phase !== 'hub') returnToHub('next_map');
+    if (prevStage) game.lastPlayedStage = prevStage;
+    broadcast({ type: 'open_map_select', lastPlayedStage: game.lastPlayedStage || null, selectedStageId: game.selectedStageId || null, selectedDifficulty: game.selectedDifficulty || 'normal', by: me.id, byName: me.name, hostId: activeRoom ? activeRoom.hostId : me.id });
+    return;
+  }
+  if (msg.type === 'leave_to_hub') {
+    if (me.room && me.room.state.players.size > 1) {
+      const soloRoom = createGameRoom({ name: me.name + ' 的小島', maxPlayers: 4, isPublic: true });
+      attachPlayerToRoom(me, soloRoom, { isRoomSwitch: true, notice: '已離開原隊伍，返回自己的主城安全島' });
+      return;
+    }
+    if (game.phase !== 'hub') returnToHub('result');
+    return;
+  }
   if (msg.type === 'ping_marker') { handlePingMarker(me, msg); return; }
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }

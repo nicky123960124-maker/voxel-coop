@@ -10,6 +10,9 @@ import {
   WEAPON_AWAKEN_COST, WEAPON_TRANSMOG_COST, STARTER_WEAPON_KEY,
   WEAPON_EXP_TABLE, weaponNextLevelExp, weaponUpgradeCost, weaponEnhanceCost,
   getWeaponEffectiveStats,
+  WEAPON_MAX_ASCEND_TIER, WEAPON_ASCEND_DATA, weaponAscendInfo,
+  WEAPON_TEMPLATE_SLOTS, WEAPON_TEMPLATE_SLOT_NAMES, WEAPON_TEMPLATE_RARITIES, WEAPON_TEMPLATE_RARITY_ORDER,
+  WEAPON_TEMPLATE_LOCK_SEAL_COST, findTemplateEntry, weaponTemplateRollCost, normalizeWeaponTemplateLocks,
 } from '/shared/plant-cores.js';
 
 function esc(str) {
@@ -59,6 +62,9 @@ function isBreakRarity(rk) { return rk === 'legendary' || rk === 'mythic'; }
 export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWithCore, playClick, showToast }) {
   let isOpen = false;
   let activeTab = 'starup'; // 'starup' | 'identify'
+  let detailSubTab = 'ascend'; // 'ascend' | 'template'
+  let ascendFxState = null; // { success, prevTier, newTier, newPity, ts }
+  let ascendPending = false;
   let towerFilter = 'all';
   let selectedCoreId = '';
   let selectedFodderIds = [];
@@ -764,7 +770,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
             + corePxImgHtml(appKey, c.rarity, 40, c.awakened)
             + '<div class="pcBagMeta">'
             + '<div class="pcBagName"><b>' + esc(wd.name) + '</b><span class="pcRarTag" style="color:' + rDef.color + '">' + esc(rDef.name) + '</span></div>'
-            + '<div class="pcBagSub">' + esc(wd.categoryName) + '・Lv.' + (c.level || 1) + (c.vfxTier > 0 ? '・特效+' + c.vfxTier : '') + (c.awakened ? '・覺醒' : '') + (isEq ? '・<b class="wpEqTag">裝備中</b>' : '') + '</div>'
+            + '<div class="pcBagSub">' + esc(wd.categoryName) + '・Lv.' + (c.level || 1) + ((c.ascendTier || 0) > 0 ? '・' + (c.ascendTier) + '階' : '') + (c.awakened ? '・覺醒' : '') + (c.template ? '・模板' : '') + (isEq ? '・<b class="wpEqTag">裝備中</b>' : '') + '</div>'
             + '</div></div>';
         }).join('')
       : '<div class="pcEmptyList">此分類尚無武器，前往「魔核開獎區」鑑定種族魔核即可獲得！</div>';
@@ -783,61 +789,135 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       const upCost = weaponUpgradeCost(lv);
       const canUp = !isMaxLv && (mats.tree_dew || 0) >= upCost;
 
-      const vfxTier = sel.vfxTier || 0;
-      const isMaxVfx = vfxTier >= WEAPON_MAX_VFX_TIER;
-      const enhCost = weaponEnhanceCost(vfxTier);
-      const canEnh = !isMaxVfx && (mats.refine_dust || 0) >= enhCost;
+      const asc = weaponAscendInfo(sel);
+      const canAsc = !asc.isMax && asc.gateOk && (mats.lord_essence || 0) >= asc.cost && !ascendPending;
+      const locks = normalizeWeaponTemplateLocks(sel.templateLocks);
+      const tpl = sel.template || {};
+      const rollAllCost = weaponTemplateRollCost('all', locks);
+      const canRollAll = rollAllCost > 0 && (mats.refine_dust || 0) >= rollAllCost;
+      const singleCost = weaponTemplateRollCost('pattern', locks);
+      const lockedCount = WEAPON_TEMPLATE_SLOTS.filter((s) => locks[s]).length;
+      const ad = WEAPON_ASCEND_DATA[sel.weaponKey] || WEAPON_ASCEND_DATA[STARTER_WEAPON_KEY];
 
-      const canAwk = !sel.awakened && (mats.lord_essence || 0) >= WEAPON_AWAKEN_COST;
+      const tierPipsHtml = [1, 2, 3, 4, 5].map((t) => {
+        const on = asc.tier >= t;
+        const cur = !asc.isMax && asc.nextTier === t;
+        return '<span class="wpTierPip' + (on ? ' on' : '') + (cur ? ' next' : '') + '">' + t + '階</span>';
+      }).join('');
 
-      const ownedKeys = [...new Set(cores.map((c) => c.weaponKey).filter((k) => WEAPON_DEFS[k]))];
-      const transmogOpts = ['<option value="">原外觀（' + esc(wd.name) + '・免費還原）</option>']
-        .concat(ownedKeys.filter((k) => k !== sel.weaponKey).map((k) => '<option value="' + esc(k) + '" ' + (sel.transmogKey === k ? 'selected' : '') + '>' + esc(WEAPON_DEFS[k].name) + '（' + esc(WEAPON_DEFS[k].categoryName) + '）</option>'))
-        .join('');
+      const ascendTabHtml = '<div class="wpAscendBox">'
+        + '<div class="wpGrowCard wpGrowCompact">'
+        + '<div class="wpGrowTitle">' + matIco('tree_dew', 'sm') + '<b>生命樹露升級</b><span>Lv.' + lv + '/' + WEAPON_MAX_LEVEL + '・縮短冷卻・強化招式</span></div>'
+        + '<button type="button" class="pcBtnSec wpGrowBtn" data-wp-upgrade="' + esc(sel.id) + '" ' + (canUp ? '' : 'disabled') + '>'
+        + (isMaxLv ? '已滿級 Lv.' + WEAPON_MAX_LEVEL : ('升至 Lv.' + (lv + 1) + '（' + matIco('tree_dew', 'xs') + '×' + upCost + '）'))
+        + '</button></div>'
+        + '<div class="wpAscendPanel">'
+        + '<div class="wpAscHead">'
+        + '<div class="wpAscTitle">' + matIco('lord_essence', 'sm') + '<b>武器五階進階</b><span class="wpAscCur">目前 ' + asc.tier + ' / ' + WEAPON_MAX_ASCEND_TIER + ' 階</span></div>'
+        + '<div class="wpTierPips">' + tierPipsHtml + '</div>'
+        + '</div>'
+        + (asc.isMax
+          ? '<div class="wpAscMaxBanner">👑 已完成五階覺醒！解鎖覺醒發光外觀與終極大招 [Q]【' + esc(ad.t5.name) + '】</div>'
+          : ('<div class="wpAscNextBox">'
+            + '<div class="wpAscNextTitle">下一階：<b>' + esc(asc.nextDesc.title) + ' — ' + esc(asc.nextDesc.name) + '</b></div>'
+            + '<div class="wpAscNextDesc">' + esc(asc.nextDesc.desc) + '</div>'
+            + '<div class="wpAscRateGrid">'
+            + '<div class="wpAscStat"><span>成功率</span><b class="wpRateVal">' + Math.round(asc.effectiveRate * 100) + '%</b>'
+            + '<small>基礎 ' + Math.round(asc.baseRate * 100) + '%' + (asc.pity > 0 ? (' <em class="wpPityTag">+ 保底 ' + Math.round(asc.pityBonus * 100) + '%（已失敗 ' + asc.pity + ' 次）</em>') : '・失敗下次 +10%') + '</small></div>'
+            + '<div class="wpAscStat"><span>精魄消耗</span><b>' + matIco('lord_essence', 'xs') + '×' + asc.cost + '</b><small>失敗不降階，僅扣 ×' + asc.failCost + '</small></div>'
+            + (asc.needsNightmare
+              ? ('<div class="wpAscStat"><span>五階門檻</span><b class="' + (asc.nightmareCleared ? 'wpGateOk' : 'wpGateNo') + '">' + (asc.nightmareCleared ? '✓ 已達成' : '✗ 未達成') + '</b><small>需裝備此武器通關「噩夢」以上難度</small></div>')
+              : '')
+            + '</div>'
+            + '<div class="wpAscActRow">'
+            + '<button type="button" class="pcBtnPri wpAscBtn" data-wp-ascend="' + esc(sel.id) + '" ' + (canAsc ? '' : 'disabled') + '>'
+            + (ascendPending ? '進階判定中…' : ('進階至 ' + asc.nextTier + ' 階（' + matIco('lord_essence', 'xs') + '×' + asc.cost + '）'))
+            + '</button></div></div>'))
+        + '<div class="wpTierList">'
+        + asc.tierDescs.map((td) => {
+            const done = asc.tier >= td.tier;
+            return '<div class="wpTierRow' + (done ? ' done' : '') + '"><span class="wpTierNum">' + td.tier + '階</span><b>' + esc(td.name) + '</b><span class="wpTierD">' + esc(td.desc) + '</span><em>' + (done ? '✓' : '🔒') + '</em></div>';
+          }).join('')
+        + '</div></div></div>';
+
+      const tplSlotsHtml = WEAPON_TEMPLATE_SLOTS.map((slot) => {
+        const curSlot = tpl[slot];
+        const entry = curSlot ? findTemplateEntry(slot, curSlot.key) : null;
+        const rInfo = entry ? (WEAPON_TEMPLATE_RARITIES[entry.rarity] || WEAPON_TEMPLATE_RARITIES.rare) : null;
+        const isLocked = !!locks[slot];
+        const canLock = isLocked || (!!entry && lockedCount < 2 && (mats.lock_seal || 0) >= WEAPON_TEMPLATE_LOCK_SEAL_COST);
+        const canSingle = !isLocked && (mats.refine_dust || 0) >= singleCost;
+        const swatch = slot === 'color' && entry
+          ? '<span class="wpTplSwatch" style="background:' + esc(entry.css || '#38bdf8') + '"></span>'
+          : (entry ? '<span class="wpTplDot" style="background:' + esc(rInfo ? rInfo.color : '#64748b') + '"></span>' : '');
+        return '<div class="wpTplSlot' + (isLocked ? ' locked' : '') + (entry && entry.rarity === 'hidden' ? ' hiddenRar' : '') + '" style="--trc:' + (rInfo ? rInfo.color : '#475569') + '">'
+          + '<div class="wpTplSlotHead"><span class="wpTplSlotName">' + esc(WEAPON_TEMPLATE_SLOT_NAMES[slot]) + '</span>'
+          + (rInfo ? '<span class="wpTplRar" style="color:' + rInfo.color + ';border-color:' + rInfo.color + '">' + esc(rInfo.name) + '</span>' : '<span class="wpTplRar empty">未刷取</span>')
+          + '</div>'
+          + '<div class="wpTplVal">' + swatch + '<b>' + esc(entry ? entry.name : '原版外觀') + '</b></div>'
+          + '<div class="wpTplActs">'
+          + '<button type="button" class="pcBtnSec wpTplBtn" data-wp-tpl-lock="' + esc(sel.id) + '" data-wp-slot="' + slot + '" ' + (canLock ? '' : 'disabled') + '>'
+          + (isLocked ? '🔓 解鎖（免費）' : ('🔒 鎖定（' + matIco('lock_seal', 'xs') + '×' + WEAPON_TEMPLATE_LOCK_SEAL_COST + '）'))
+          + '</button>'
+          + '<button type="button" class="pcBtnSec wpTplBtn" data-wp-tpl-roll="' + esc(sel.id) + '" data-wp-mode="' + slot + '" ' + (canSingle ? '' : 'disabled') + '>'
+          + '單刷（' + matIco('refine_dust', 'xs') + '×' + singleCost + '）'
+          + '</button>'
+          + '</div></div>';
+      }).join('');
+
+      const templateTabHtml = '<div class="wpTplBox">'
+        + '<div class="wpTplHint">純外觀裝飾，不附加任何數值；刷出後即時顯示於 3D 手持武器，其他玩家皆可見。鎖定印記為一次性鎖定（解鎖免費）。</div>'
+        + '<div class="wpTplGrid">' + tplSlotsHtml + '</div>'
+        + '<div class="wpTplFoot">'
+        + '<button type="button" class="pcBtnPri wpTplRollAll" data-wp-tpl-roll="' + esc(sel.id) + '" data-wp-mode="all" ' + (canRollAll ? '' : 'disabled') + '>'
+        + '✨ 刷取未鎖定欄位（' + matIco('refine_dust', 'xs') + '×' + rollAllCost + '）'
+        + '</button>'
+        + '<div class="wpTplRates">'
+        + WEAPON_TEMPLATE_RARITY_ORDER.map((rk) => {
+            const r = WEAPON_TEMPLATE_RARITIES[rk];
+            return '<span style="color:' + r.color + '">' + esc(r.name) + ' ' + +(r.prob * 100).toFixed(1) + '%</span>';
+          }).join('・')
+        + '</div>'
+        + (sel.transmogKey && WEAPON_DEFS[sel.transmogKey]
+          ? '<div class="wpOldTmogRow"><span>保留舊幻化外觀：' + esc(WEAPON_DEFS[sel.transmogKey].name) + '</span><button type="button" class="pcBtnSec" data-wp-transmog-clear="' + esc(sel.id) + '">還原原外觀（免費）</button></div>'
+          : '')
+        + '</div></div>';
+
+      const fxActive = ascendFxState && (Date.now() - ascendFxState.ts < 2200);
+      const reducedVfx = typeof window !== 'undefined' && (window.__voxelVfxLevel === 'low' || window.__voxelVfxLevel === 'off');
+      const fxOverlayHtml = fxActive
+        ? ('<div class="wpAscFx ' + (ascendFxState.success ? 'ok' : 'fail') + (reducedVfx ? ' reduced' : '') + '">'
+          + (ascendFxState.success ? '<div class="wpFxBeam"></div><div class="wpFxRing"></div>' : '<div class="wpFxSparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>')
+          + '<div class="wpFxBanner">'
+          + (ascendFxState.success
+            ? ('<b>✨ 進階成功！</b><span>晉升至 ' + ascendFxState.newTier + ' 階' + (ascendFxState.newTier >= WEAPON_MAX_ASCEND_TIER ? '・五階覺醒達成！' : '') + '</span>')
+            : ('<b>💥 進階失敗</b><span>不降階・僅消耗一半精魄・下次保底 +' + (ascendFxState.newPity * 10) + '%</span>'))
+          + '</div></div>')
+        : '';
 
       detailHtml = '<div class="pcDetailCard wpDetailCard" style="--rc:' + rDef.color + '">'
+        + fxOverlayHtml
         + '<div class="pcDetHead">'
         + corePxImgHtml(eff.appearanceKey, sel.rarity, 64, sel.awakened)
         + '<div class="pcDetTitle">'
         + '<div class="pcDetNameRow"><h3>' + esc(wd.name) + '</h3><span class="pcRarBadge" style="border-color:' + rDef.color + ';color:' + rDef.color + '">' + esc(rDef.name) + '</span>'
         + '<span class="wpCatBadge">' + esc(wd.categoryName) + '</span>'
+        + '<span class="wpTierBadge">' + asc.tier + '階</span>'
         + (sel.awakened ? '<span class="wpAwkBadge">已覺醒</span>' : '')
-        + (sel.transmogKey && WEAPON_DEFS[sel.transmogKey] ? '<span class="wpTmogBadge">幻化：' + esc(WEAPON_DEFS[sel.transmogKey].name) + '</span>' : '')
         + '</div>'
         + '<div class="wpExpRow"><span>Lv.' + lv + ' / ' + WEAPON_MAX_LEVEL + '</span><div class="wpExpBar"><i style="width:' + expPct + '%"></i></div><span>' + (isMaxLv ? 'MAX' : ((sel.exp || 0) + '/' + nextExp + ' EXP')) + '</span></div>'
-        + '<div class="pcDetStats">冷卻 <b>' + eff.cd + 's</b>・射程 <b>' + eff.range + '</b>・招式倍率 <b>×' + eff.skillMult + '</b>・特效 <b>+' + vfxTier + '/' + WEAPON_MAX_VFX_TIER + '</b></div>'
+        + '<div class="pcDetStats">冷卻 <b>' + eff.cd + 's</b>・射程 <b>' + eff.range + '</b>・招式倍率 <b>×' + eff.skillMult + '</b>・當局 Lv.4：<b>' + esc(ad.lv4.name) + '</b></div>'
         + '</div>'
         + '<div class="wpHeadAct">'
         + (isEq
           ? '<span class="wpEquippedPill">目前裝備中</span>'
           : '<button type="button" class="pcBtnPri" data-pc-equip="' + esc(sel.id) + '">裝備此武器</button>')
         + '</div></div>'
-        + '<div class="pcMechBox">'
-        + '<div class="pcMechDesc"><b>招式：</b>' + esc(wd.skillDesc) + '</div>'
-        + '<div class="pcMechDesc wpSubDesc"><b>覺醒技【' + esc(wd.awakenName) + '】：</b>' + esc(wd.awakenDesc) + (sel.awakened ? ' <span class="wpOnTag">已解鎖</span>' : ' <span class="wpOffTag">未覺醒</span>') + '</div>'
+        + '<div class="wpSubTabs">'
+        + '<button type="button" class="wpSubTab' + (detailSubTab === 'ascend' ? ' active' : '') + '" data-wp-subtab="ascend">👑 升級與五階進階</button>'
+        + '<button type="button" class="wpSubTab' + (detailSubTab === 'template' ? ' active' : '') + '" data-wp-subtab="template">🎨 外觀模板（紋路／顏色／特效）</button>'
         + '</div>'
-        + '<div class="wpGrowthGrid">'
-        + '<div class="wpGrowCard">'
-        + '<div class="wpGrowTitle">' + matIco('tree_dew', 'sm') + '<b>武器升級</b><span>縮短冷卻・強化招式</span></div>'
-        + '<button type="button" class="pcBtnSec wpGrowBtn" data-wp-upgrade="' + esc(sel.id) + '" ' + (canUp ? '' : 'disabled') + '>'
-        + (isMaxLv ? '已滿級 Lv.' + WEAPON_MAX_LEVEL : ('升至 Lv.' + (lv + 1) + '（' + matIco('tree_dew', 'xs') + '×' + upCost + '）'))
-        + '</button></div>'
-        + '<div class="wpGrowCard">'
-        + '<div class="wpGrowTitle">' + matIco('refine_dust', 'sm') + '<b>特效強化</b><span>華麗特效・擴大範圍</span></div>'
-        + '<button type="button" class="pcBtnSec wpGrowBtn" data-wp-enhance="' + esc(sel.id) + '" ' + (canEnh ? '' : 'disabled') + '>'
-        + (isMaxVfx ? '特效已滿階 +' + WEAPON_MAX_VFX_TIER : ('強化至 +' + (vfxTier + 1) + '（' + matIco('refine_dust', 'xs') + '×' + enhCost + '）'))
-        + '</button></div>'
-        + '<div class="wpGrowCard">'
-        + '<div class="wpGrowTitle">' + matIco('lord_essence', 'sm') + '<b>武器覺醒</b><span>解鎖終極招式＋外觀</span></div>'
-        + '<button type="button" class="pcBtnPri wpGrowBtn" data-wp-awaken="' + esc(sel.id) + '" ' + (canAwk ? '' : 'disabled') + '>'
-        + (sel.awakened ? '已完成覺醒' : ('覺醒武器（' + matIco('lord_essence', 'xs') + '×' + WEAPON_AWAKEN_COST + '）'))
-        + '</button></div>'
-        + '<div class="wpGrowCard">'
-        + '<div class="wpGrowTitle">' + matIco('lock_seal', 'sm') + '<b>外觀幻化</b><span>套用已擁有武器外觀</span></div>'
-        + '<div class="wpTmogRow"><select id="wpTransmogSel" class="wpTmogSel">' + transmogOpts + '</select>'
-        + '<button type="button" class="pcBtnSec wpTmogBtn" data-wp-transmog="' + esc(sel.id) + '">套用（×' + WEAPON_TRANSMOG_COST + '）</button></div>'
-        + '</div>'
-        + '</div>'
+        + (detailSubTab === 'template' ? templateTabHtml : ascendTabHtml)
         + (wd.tradeable
           ? '<div class="pcRerollRow"><button type="button" class="pcBtnSec" data-pc-market="' + esc(sel.weaponKey) + '">' + pxIco('/ui/icons/market.png') + '去玩家市場找這把武器</button></div>'
           : '<div class="pcRerollRow"><span class="wpNoTradeNote">小木棒為新手初始武器，人人皆有、不可上架交易。</span></div>')
@@ -888,8 +968,35 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
 
   function onMutationSuccess(msg) {
     selectedFodderIds = [];
+    ascendPending = false;
     setBanner(esc(msg), false);
     if (isOpen) render();
+  }
+
+  function onAscendResult(res) {
+    ascendPending = false;
+    if (!res) return;
+    ascendFxState = {
+      success: !!res.success,
+      prevTier: res.prevTier || 0,
+      newTier: res.newTier || 0,
+      newPity: res.newPity || 0,
+      ts: Date.now(),
+    };
+    sfx(res.success ? 'levelup' : 'error');
+    setBanner(
+      res.success
+        ? ('✨ 進階成功！武器晉升至 ' + res.newTier + ' 階！')
+        : ('💥 進階失敗（不降階，扣除 ' + (res.cost?.lord_essence || 0) + ' 精魄，下次保底 +' + ((res.newPity || 0) * 10) + '%）'),
+      !res.success
+    );
+    if (isOpen) render(true);
+    later(() => {
+      if (ascendFxState && Date.now() - ascendFxState.ts >= 2100) {
+        ascendFxState = null;
+        if (isOpen) render();
+      }
+    }, 2200);
   }
 
   if (closeBtn) closeBtn.addEventListener('click', () => { playClick?.(); close(); });
@@ -988,6 +1095,35 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
         send({ type: 'weapon_enhance', coreId: btn.dataset.wpEnhance });
         return;
       }
+      if (btn.dataset.wpSubtab) {
+        playClick?.();
+        detailSubTab = btn.dataset.wpSubtab === 'template' ? 'template' : 'ascend';
+        render();
+        return;
+      }
+      if (btn.dataset.wpAscend) {
+        if (ascendPending) return;
+        playClick?.();
+        ascendPending = true;
+        render();
+        send({ type: 'weapon_ascend', coreId: btn.dataset.wpAscend });
+        return;
+      }
+      if (btn.dataset.wpTplRoll) {
+        playClick?.();
+        send({ type: 'weapon_template_roll', coreId: btn.dataset.wpTplRoll, mode: btn.dataset.wpMode || 'all' });
+        return;
+      }
+      if (btn.dataset.wpTplLock) {
+        playClick?.();
+        send({ type: 'weapon_template_lock', coreId: btn.dataset.wpTplLock, slot: btn.dataset.wpSlot });
+        return;
+      }
+      if (btn.dataset.wpTransmogClear) {
+        playClick?.();
+        send({ type: 'weapon_transmog', coreId: btn.dataset.wpTransmogClear, targetWeaponKey: '' });
+        return;
+      }
       if (btn.dataset.wpAwaken) {
         playClick?.();
         send({ type: 'weapon_awaken', coreId: btn.dataset.wpAwaken });
@@ -1028,5 +1164,6 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     onIdentifyResult,
     onError,
     onMutationSuccess,
+    onAscendResult,
   };
 }

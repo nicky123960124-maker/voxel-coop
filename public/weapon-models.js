@@ -1,5 +1,45 @@
 // 純方塊體素玩家武器 3D 模型建構器（11 把武器，依南瓜 weapons-design.md 規格配色與輪廓）
 import * as THREE from 'three';
+import { findTemplateEntry } from '/shared/plant-cores.js';
+
+const _patternTexCache = new Map();
+function getPatternTexture(patternEntry) {
+  if (!patternEntry || typeof document === 'undefined') return null;
+  const key = patternEntry.key;
+  if (_patternTexCache.has(key)) return _patternTexCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 16, 16);
+  ctx.fillStyle = patternEntry.accent || '#fbbf24';
+  const st = patternEntry.style || 'stripe';
+  if (st === 'stripe') {
+    for (let i = -16; i < 32; i += 4) { ctx.fillRect(i, 0, 2, 16); }
+  } else if (st === 'grid') {
+    for (let i = 0; i < 16; i += 4) { ctx.fillRect(i, 0, 1, 16); ctx.fillRect(0, i, 16, 1); }
+  } else if (st === 'rune') {
+    ctx.fillRect(2, 2, 12, 2); ctx.fillRect(7, 2, 2, 12); ctx.fillRect(3, 12, 10, 2);
+  } else if (st === 'scale') {
+    for (let y = 0; y < 16; y += 4) for (let x = (y % 8 ? 2 : 0); x < 16; x += 4) ctx.fillRect(x, y, 2, 2);
+  } else if (st === 'filigree' || st === 'crest') {
+    ctx.fillRect(0, 0, 16, 2); ctx.fillRect(0, 14, 16, 2); ctx.fillRect(6, 5, 4, 6); ctx.fillRect(4, 7, 8, 2);
+  } else if (st === 'vein' || st === 'crack') {
+    ctx.fillRect(2, 1, 2, 5); ctx.fillRect(4, 5, 3, 2); ctx.fillRect(7, 6, 2, 6); ctx.fillRect(9, 10, 4, 2);
+  } else if (st === 'starry') {
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 0, 16, 16);
+    ctx.fillStyle = '#7dd3fc'; ctx.fillRect(2, 3, 2, 2); ctx.fillRect(11, 2, 1, 1); ctx.fillRect(7, 9, 2, 2);
+    ctx.fillStyle = '#fde047'; ctx.fillRect(13, 11, 2, 2); ctx.fillRect(4, 13, 1, 1);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  _patternTexCache.set(key, tex);
+  return tex;
+}
+
 
 const V = 0.0625; // 1 體素 = 0.0625 遊戲單位
 
@@ -254,7 +294,111 @@ export function buildVoxelWeaponModel(weaponKey, rarity = 'common', opts = {}) {
     });
   }
 
+
+  // 🎨 20261229s 武器外觀模板（純外觀：紋路／顏色／特效）＋ 當局 Lv.5 爆發發光拖尾
+  const tpl = opts.template || null;
+  const matchLv = Number(opts.matchLv) || 1;
+  const isVert = weaponKey === 'insect_staff' || weaponKey === 'alien_amplifier' || weaponKey === 'sky_bow' || weaponKey === 'dragon_shield';
+  const patEntry = tpl && tpl.pattern ? findTemplateEntry('pattern', tpl.pattern.key) : null;
+  const colEntry = tpl && tpl.color ? findTemplateEntry('color', tpl.color.key) : null;
+  const fxEntry  = tpl && tpl.effect ? findTemplateEntry('effect', tpl.effect.key) : null;
+  const patTex = patEntry ? getPatternTexture(patEntry) : null;
+
+  if (patTex || colEntry || matchLv >= 5 || awakened) {
+    const tintColor = colEntry ? new THREE.Color(colEntry.hex || 0x38bdf8) : null;
+    const tintStr = colEntry ? (colEntry.tintStrength || 0.4) : 0;
+    const matsToAnimate = [];
+    g.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mat = obj.material;
+      if (patTex) {
+        mat.map = patTex;
+        mat.needsUpdate = true;
+      }
+      if (tintColor && mat.color) {
+        mat.color.lerp(tintColor, tintStr);
+      }
+      if (colEntry && colEntry.rainbow) {
+        matsToAnimate.push(mat);
+      }
+      if (matchLv >= 5) {
+        if (!mat.emissive || mat.emissiveIntensity < 0.35) {
+          mat.emissive = new THREE.Color(colEntry ? (colEntry.hex || 0xfacc15) : 0xfacc15);
+          mat.emissiveIntensity = Math.max(mat.emissiveIntensity || 0, 0.45);
+        }
+      } else if (awakened && mat.emissiveIntensity < 0.2) {
+        mat.emissive = new THREE.Color(0xffe58a);
+        mat.emissiveIntensity = 0.22;
+      }
+    });
+    if (matsToAnimate.length) {
+      const tmpC = new THREE.Color();
+      animParts.push((t) => {
+        tmpC.setHSL((t * 0.35) % 1, 0.85, 0.62);
+        for (const m of matsToAnimate) {
+          m.emissive = tmpC.clone();
+          m.emissiveIntensity = 0.42;
+        }
+      });
+    }
+  }
+
+  // 模板特效粒子（體素方塊環繞／上升）
+  if (fxEntry) {
+    const fxGrp = new THREE.Group();
+    if (!isVert) fxGrp.position.set(0, 0, 7 * V);
+    else fxGrp.position.set(0, 5 * V, 0);
+    const fxCount = Math.min(10, fxEntry.count || 4);
+    const fxBits = [];
+    for (let i = 0; i < fxCount; i++) {
+      const col = fxEntry.color || 0x7dd3fc;
+      const sz = (fxEntry.rarity === 'hidden' || fxEntry.rarity === 'mythic' ? 1.0 : 0.78) * V;
+      const bm = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), makeMat(col, col, 0.85, 0.82));
+      fxGrp.add(bm);
+      fxBits.push({ m: bm, phase: (Math.PI * 2 * i) / fxCount, i });
+    }
+    g.add(fxGrp);
+    const tmpC = new THREE.Color();
+    animParts.push((t) => {
+      for (const b of fxBits) {
+        const a = t * (fxEntry.rarity === 'hidden' ? 3.2 : 2.4) + b.phase;
+        const r = (fxEntry.kind === 'halo' || fxEntry.kind === 'galaxy' ? 5.8 : 4.2) * V;
+        if (isVert) b.m.position.set(Math.cos(a) * r, Math.sin(a * 1.4) * 3.0 * V, Math.sin(a) * r);
+        else b.m.position.set(Math.cos(a) * r, Math.sin(a) * r, Math.sin(a * 0.9) * 3.4 * V);
+        if (fxEntry.rainbow) {
+          tmpC.setHSL(((t * 0.45) + b.i / fxCount) % 1, 0.9, 0.65);
+          b.m.material.color.copy(tmpC);
+          b.m.material.emissive.copy(tmpC);
+        }
+      }
+    });
+  }
+
+  // 當局 Lv.5 爆發光環＋拖尾方塊
+  if (matchLv >= 5) {
+    const burstGrp = new THREE.Group();
+    if (!isVert) burstGrp.position.set(0, 0, 8 * V);
+    else burstGrp.position.set(0, 6 * V, 0);
+    const trails = [];
+    for (let i = 0; i < 6; i++) {
+      const sz = (1.15 - i * 0.12) * V;
+      const tm = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), makeMat(0xfde047, 0xfacc15, 0.95, 0.78 - i * 0.08));
+      burstGrp.add(tm);
+      trails.push({ m: tm, i });
+    }
+    g.add(burstGrp);
+    animParts.push((t) => {
+      for (const tr of trails) {
+        const a = t * 4.5 - tr.i * 0.55;
+        const r = (4.8 + Math.sin(t * 6 + tr.i) * 0.7) * V;
+        if (isVert) tr.m.position.set(Math.cos(a) * r, (tr.i - 2.5) * 1.2 * V, Math.sin(a) * r);
+        else tr.m.position.set(Math.cos(a) * r, Math.sin(a) * r, -tr.i * 1.5 * V);
+      }
+    });
+  }
+
   g.userData.weaponKey = weaponKey;
+
   g.userData.rarity = rarity;
   g.userData.awakened = awakened;
   g.userData.animate = (t) => { for (const fn of animParts) fn(t); };

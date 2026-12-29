@@ -92,7 +92,7 @@ function weaponDetailHtml(k) {
     + '<div class="cxDSub"><span class="cxBadge">' + (d.starter ? '🌱 ' : '') + esc(c.raceLabel) + '</span><span class="cxBadge">' + esc(c.attack) + '</span>'
     + '<span class="cxBadge ' + (has ? 'cxWOwned' : 'cxWMissing') + '">' + (has ? '✔ 已擁有' : '未擁有') + '</span></div></div></div>'
     + '<section class="cxBlock"><h3 class="cxSec">🎯 定位</h3><p class="cxDesc">' + esc(c.role) + '</p></section>'
-    + '<section class="cxBlock"><h3 class="cxSec">🖱️ 右鍵專屬技能 <span class="cxWSkillNote">🔒 ' + esc(WEAPON_CODEX_RIGHT_SKILL_NOTE) + '</span></h3><p class="cxDesc">' + esc(c.rightSkill) + '</p>' + (c.chargeNote ? '<p class="cxMuted">⚡ 左鍵蓄力：' + esc(c.chargeNote) + '</p>' : '') + '</section>'
+    + '<section class="cxBlock"><h3 class="cxSec">🖱️ 右鍵專屬技能：' + esc(c.rightSkillName || '') + (c.rightSkillCd ? '（冷卻 ' + c.rightSkillCd + 's）' : '') + ' <span class="cxWSkillNote">🔒 ' + esc(WEAPON_CODEX_RIGHT_SKILL_NOTE) + '</span></h3><p class="cxDesc">' + esc(c.rightSkill) + '</p>' + (c.ultimateName ? '<p class="cxMuted">👑 五階覺醒大招 [Q]：<b>' + esc(c.ultimateName) + '</b>（冷卻 ' + (c.ultimateCd || 30) + 's）— ' + esc(c.ultimateDesc || '') + '</p>' : '') + (c.chargeNote ? '<p class="cxMuted">⚡ 左鍵蓄力：' + esc(c.chargeNote) + '</p>' : '') + '</section>'
     + '<section class="cxBlock"><h3 class="cxSec">📊 基本數值</h3><p class="cxMuted">攻擊間隔 <b>' + d.cd.toFixed(2) + ' 秒</b> ｜ 範圍／射程 <b>' + d.range + ' 格</b> ｜ 基礎傷害 <b>' + d.baseDmg + '</b>' + (d.chargeable ? ' ｜ ⚡ 可蓄力' : '') + '</p></section>'
     + '<section class="cxBlock"><h3 class="cxSec">🎁 取得方式</h3><p class="cxDesc">' + esc(obtain) + '</p>'
     + (has ? '' : '<p class="cxMuted">獲得後會顯示武器圖示與名稱。</p>') + '</section>';

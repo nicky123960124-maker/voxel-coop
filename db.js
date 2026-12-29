@@ -16,7 +16,7 @@ import {
 } from './shared/progression.js';
 import {
   normalizeMaterials, normalizeMagicCores, normalizeCorePity,
-  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics, migrateLegacyPlantCores,
+  normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics, migrateLegacyPlantCores, migrateWeaponAscensionAndTemplates,
 } from './shared/plant-cores.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -144,10 +144,11 @@ export async function migrateAllLegacyPlantCores(onMigrated) {
     for (const [accKey, row] of Object.entries(dbObj)) {
       if (!row || typeof row !== 'object') continue;
       const res = migrateLegacyPlantCores(row);
-      if (res.changed) {
+      const res2 = migrateWeaponAscensionAndTemplates(row);
+      if (res.changed || res2.changed) {
         anyChanged = true;
-        if (res.convertedCount > 0) {
-          const rep = { account: accKey, convertedCount: res.convertedCount, refund: res.refund };
+        if (res.convertedCount > 0 || res2.migratedWeapons > 0) {
+          const rep = { account: accKey, convertedCount: res.convertedCount, migratedWeapons: res2.migratedWeapons, refund: res.refund, ascendRefund: res2.refund };
           reports.push(rep);
           if (typeof onMigrated === 'function') {
             try { onMigrated(rep); } catch {}
@@ -168,13 +169,14 @@ export async function migrateAllLegacyPlantCores(onMigrated) {
         materials: parseJsonField(r.materials, {}),
       };
       const res = migrateLegacyPlantCores(tmp);
-      if (res.changed) {
+      const res2 = migrateWeaponAscensionAndTemplates(tmp);
+      if (res.changed || res2.changed) {
         await pool.query(
           'UPDATE players SET plant_cores = $2::jsonb, equipped_plant_core_id = $3, tower_plant_cores = $4::jsonb, materials = $5::jsonb WHERE username = $1',
           [r.username, JSON.stringify(tmp.plantCores), tmp.equippedPlantCoreId, JSON.stringify({}), JSON.stringify(tmp.materials)]
         );
-        if (res.convertedCount > 0) {
-          const rep = { account: r.username, convertedCount: res.convertedCount, refund: res.refund };
+        if (res.convertedCount > 0 || res2.migratedWeapons > 0) {
+          const rep = { account: r.username, convertedCount: res.convertedCount, migratedWeapons: res2.migratedWeapons, refund: res.refund, ascendRefund: res2.refund };
           reports.push(rep);
           if (typeof onMigrated === 'function') {
             try { onMigrated(rep); } catch {}

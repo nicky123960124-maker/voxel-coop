@@ -37,6 +37,7 @@ import { createPlantCoreUI } from '/plant-core-ui.js';
 import {
   CORE_MATERIALS, MAGIC_CORES, BOSS_COSMETICS, BOSS_COSMETIC_KEYS,
   PLANT_CORE_DEFS, PLANT_CORE_RARITIES, TOWER_SHORT_NAMES, normalizeTowerPlantCores, plantCoreEffectivePower,
+  WEAPON_ASCEND_DATA, INMATCH_WEAPON_EXP_TABLE, INMATCH_WEAPON_MAX_LV, inMatchWeaponNextExp,
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { createCoinView } from '/coin-drops-view.js';
@@ -86,6 +87,8 @@ window.__voxelVfx = voxelVfx;
 window.__voxelTest = {
   send: (o) => send(o),
   openForge: (tab = 'starup') => plantCoreUI && plantCoreUI.open(tab),
+  useRightSkill: () => useWeaponRightSkillClient(),
+  useUltimate: () => useWeaponUltimateClient(),
   closeForge: () => plantCoreUI && plantCoreUI.close(),
   me: () => me,
   hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length, flashSlots: [...mobViews.values()].map((mv) => (mv._flashSlots ? mv._flashSlots.length : 0)) }),
@@ -1793,7 +1796,10 @@ function setAvatarEquippedWeapon(p, wInfo) {
   const rar = (wInfo && wInfo.rarity) || 'common';
   const awk = !!(wInfo && wInfo.awakened);
   const vfxT = Number(wInfo && wInfo.vfxTier) || 0;
-  const sig = wk + '|' + rar + '|' + (awk ? 1 : 0) + '|' + vfxT;
+  const matchLv = Number(wInfo && wInfo.matchLv) || 1;
+  const tpl = (wInfo && wInfo.template) || null;
+  const tplSig = tpl ? [tpl.pattern?.key || '', tpl.color?.key || '', tpl.effect?.key || ''].join(',') : '';
+  const sig = wk + '|' + rar + '|' + (awk ? 1 : 0) + '|' + vfxT + '|' + matchLv + '|' + tplSig;
   if (p._wpSig === sig && p.voxelWeaponMesh) {
     setWeaponVisible(p, p.weapon);
     return;
@@ -1802,7 +1808,7 @@ function setAvatarEquippedWeapon(p, wInfo) {
   if (p.voxelWeaponMesh && p.voxelWeaponMesh.parent) {
     p.voxelWeaponMesh.parent.remove(p.voxelWeaponMesh);
   }
-  const mesh = buildVoxelWeaponModel(wk, rar, { awakened: awk, vfxTier: vfxT });
+  const mesh = buildVoxelWeaponModel(wk, rar, { awakened: awk, vfxTier: vfxT, template: tpl, matchLv });
   const isLeftHand = wk === 'dragon_shield' || wk === 'sky_bow';
   const hostArm = isLeftHand ? p.parts.armL : p.parts.armR;
   if (wk === 'dragon_shield') {
@@ -5480,6 +5486,8 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Digit2') setLocalWeapon('hammer');
   }
   if (e.code === 'KeyR' && !e.repeat && !buildMode && me.id) openWeaponForge();
+  if (e.code === 'KeyQ' && !e.repeat && !buildMode && hub.phase === 'combat' && me.id && me.weapon !== 'hammer') { e.preventDefault(); useWeaponUltimateClient(); }
+  if (e.code === 'KeyF' && !e.repeat && !buildMode && hub.phase === 'combat' && me.id && me.weapon !== 'hammer') { e.preventDefault(); useWeaponRightSkillClient(); }
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -5540,7 +5548,14 @@ window.addEventListener('mouseup', (e) => {
     }
     mouseLeftHeld = false; buildHold = false;
   }
-  if (e.button === 2) { mouseRightHeld = false; orbitPointerUp(); }
+  if (e.button === 2) {
+    const wasOrbit = orbitActive;
+    mouseRightHeld = false;
+    orbitPointerUp();
+    if (!wasOrbit && locked && !buildMode && hub.phase === 'combat' && me.id && me.weapon !== 'hammer' && !invOpen && !settingsOpen && !inspectTowerId && !playerProfileOpen && !marketOpen) {
+      useWeaponRightSkillClient();
+    }
+  }
 });
 window.addEventListener('blur', clearHeldButtons);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearHeldButtons(); });
@@ -6038,6 +6053,139 @@ function spawnVoxelLineFx(x1, y1, z1, x2, y2, z2, colorHex, dur = 0.24, thicknes
   mesh.lookAt(x2, y2, z2);
   scene.add(mesh);
   fxArcs.push({ mesh, age: 0, life: dur });
+}
+
+
+function useWeaponRightSkillClient() {
+  if (!me.id || hub.phase !== 'combat' || gs.over || me.dead > 0 || buildMode) return;
+  const now = performance.now();
+  const doubleOk = (me.matchWeaponLv || 1) >= 5 && now < (me.weaponRightDoubleEnd || 0);
+  if (now < (me.weaponRightCdEnd || 0) - 40 && !doubleOk) return;
+  const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+  const aim = crosshairAimPoint ? crosshairAimPoint() : null;
+  const payload = { type: 'weapon_right_skill', dir: { x: +dir.x.toFixed(3), y: +dir.y.toFixed(3), z: +dir.z.toFixed(3) } };
+  if (aim) payload.aim = aim;
+  send(payload);
+}
+
+function useWeaponUltimateClient() {
+  if (!me.id || hub.phase !== 'combat' || gs.over || me.dead > 0 || buildMode) return;
+  const now = performance.now();
+  if (now < (me.weaponUltCdEnd || 0) - 40) return;
+  const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+  const aim = crosshairAimPoint ? crosshairAimPoint() : null;
+  const payload = { type: 'weapon_ultimate', dir: { x: +dir.x.toFixed(3), y: +dir.y.toFixed(3), z: +dir.z.toFixed(3) } };
+  if (aim) payload.aim = aim;
+  send(payload);
+}
+
+function handleWeaponSkillFx(m) {
+  if (!m) return;
+  const isMe = m.id === me.id;
+  const isUlt = m.kind === 'ultimate';
+  const wk = m.weaponKey || 'wooden_stick';
+  const colMap = {
+    wooden_stick: 0xfde047, demon_cannon: 0xf97316, demon_bomb: 0xef4444,
+    insect_staff: 0x84cc16, insect_crossbow: 0x4ade80, dragon_sword: 0xfacc15,
+    dragon_shield: 0xfbbf24, alien_amplifier: 0x38bdf8, alien_boomerang: 0xc084fc,
+    sky_bow: 0x7dd3fc, sky_spear: 0x67e8f9,
+  };
+  const col = colMap[wk] || 0xfde047;
+  const sx = Number(m.x) || 0, sy = (Number(m.y) || FLOOR_Y) + 1.1, sz = Number(m.z) || 0;
+  const tx = Number(m.tx ?? sx), tz = Number(m.tz ?? sz);
+  const rad = Math.max(2.5, Number(m.radius) || 5.0);
+
+  // Trigger avatar swing animation
+  const av = isMe ? avatar : (remotes.get(m.id)?.avatar);
+  if (av) { av.swing = isUlt ? 0.55 : 0.35; }
+
+  // Audio feedback
+  if (isMe) {
+    try { audio.playSfx(isUlt ? 'levelUp' : 'hit', { crit: true }); } catch {}
+    if (isUlt && settings.vfx !== 'off') { shake = Math.max(shake || 0, 0.14); }
+  }
+
+  // Skill name float
+  if (m.skillName) {
+    floatText((isUlt ? '👑 ' : '⚡ ') + m.skillName + (m.doubleCast ? ' ×2' : ''), sx, sy + 1.8, sz, isUlt ? '#fde047' : '#7dd3fc', true);
+  }
+
+  if (settings.vfx === 'off') return;
+  const dense = settings.vfx === 'low' ? 0.5 : 1;
+
+  // Expanding ground shockwave ring
+  const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: isUlt ? 0.85 : 0.72, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, rad, 24), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  const cx = (wk === 'demon_cannon' || wk === 'demon_bomb' || wk === 'insect_staff' || wk === 'alien_boomerang' || (isUlt && wk === 'sky_bow') || (isUlt && wk === 'sky_spear')) ? tx : sx;
+  const cz = (wk === 'demon_cannon' || wk === 'demon_bomb' || wk === 'insect_staff' || wk === 'alien_boomerang' || (isUlt && wk === 'sky_bow') || (isUlt && wk === 'sky_spear')) ? tz : sz;
+  ring.position.set(cx, FLOOR_Y + 0.18, cz);
+  ring.scale.setScalar(0.25);
+  scene.add(ring);
+  const startT = performance.now();
+  const durMs = isUlt ? 750 : 520;
+  const tickRing = () => {
+    const p = (performance.now() - startT) / durMs;
+    if (p >= 1) { scene.remove(ring); ring.geometry.dispose(); ringMat.dispose(); return; }
+    ring.scale.setScalar(0.25 + p * 0.95);
+    ringMat.opacity = (1 - p) * (isUlt ? 0.85 : 0.7);
+    requestAnimationFrame(tickRing);
+  };
+  requestAnimationFrame(tickRing);
+
+  // Beam / line / projectile trail for directional skills
+  if (wk === 'sky_bow' || wk === 'dragon_shield' || wk === 'sky_spear' || wk === 'insect_crossbow' || wk === 'demon_cannon' || (isUlt && wk === 'dragon_sword')) {
+    const rays = Array.isArray(m.rays) ? m.rays : [{ tx, tz }];
+    for (const r of rays) {
+      const dx = (r.tx ?? tx) - sx, dz = (r.tz ?? tz) - sz;
+      const len = Math.max(1.5, Math.hypot(dx, dz));
+      const bMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.82 });
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(isUlt ? 1.1 : 0.45, isUlt ? 0.7 : 0.35, len), bMat);
+      beam.position.set(sx + dx * 0.5, sy, sz + dz * 0.5);
+      beam.rotation.y = Math.atan2(dx, dz);
+      scene.add(beam);
+      const bStart = performance.now();
+      const tickBeam = () => {
+        const p = (performance.now() - bStart) / 380;
+        if (p >= 1) { scene.remove(beam); beam.geometry.dispose(); bMat.dispose(); return; }
+        bMat.opacity = (1 - p) * 0.82;
+        requestAnimationFrame(tickBeam);
+      };
+      requestAnimationFrame(tickBeam);
+    }
+  }
+
+  // Particle bursts
+  burst(cx, sy, cz, col, Math.round((isUlt ? 24 : 14) * dense), isUlt ? 6.5 : 4.5);
+  if (Array.isArray(m.targets)) {
+    for (const t of m.targets) burst(t.tx, sy, t.tz, col, Math.round(10 * dense), 4.0);
+  }
+}
+
+function handleMatchWeaponLv(m) {
+  if (!m) return;
+  const isMe = m.id === me.id;
+  if (isMe) {
+    me.matchWeaponLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(m.lv) || 1));
+    me.matchWeaponExp = Math.max(0, Number(m.exp) || 0);
+    me.matchWeaponNextExp = Number(m.nextExp) || inMatchWeaponNextExp(me.matchWeaponLv);
+    if (m.equippedWeapon) {
+      me.equippedWeapon = m.equippedWeapon;
+      if (avatar) setAvatarEquippedWeapon(avatar, m.equippedWeapon);
+    }
+    if (m.leveledUp) {
+      try { audio.playSfx('levelUp'); } catch {}
+      floatText('⚔️ 武器 Lv.' + me.matchWeaponLv + '！', me.pos.x, me.pos.y + 2.7, me.pos.z, me.matchWeaponLv >= 5 ? '#fde047' : '#7dd3fc', true);
+      if (me.matchWeaponLv >= 5 && settings.vfx !== 'off') burst(me.pos.x, me.pos.y + 1.2, me.pos.z, 0xfde047, 18, 5.5);
+    }
+    updateHud();
+  } else {
+    const r = remotes.get(m.id);
+    if (r && r.avatar && m.equippedWeapon) setAvatarEquippedWeapon(r.avatar, m.equippedWeapon);
+    if (m.leveledUp && r) {
+      floatText('⚔️ 武器 Lv.' + (m.lv || 2) + '！', r.x || 0, (r.y || FLOOR_Y) + 2.7, r.z || 0, '#7dd3fc', true);
+    }
+  }
 }
 
 function handleWeaponFx(m) {
@@ -6953,6 +7101,24 @@ function handle(m) {
     case 'equip_rejected': case 'sell_rejected': showMsg(m.reason); break;
     case 'hub_swing_fx': handleHubSwingFx(m); break;
     case 'weapon_fx': handleWeaponFx(m); break;
+    case 'weapon_skill_fx': handleWeaponSkillFx(m); break;
+    case 'weapon_skill_cd': {
+      const nowC = performance.now();
+      if (m.kind === 'ultimate') {
+        me.weaponUltCdEnd = nowC + (Number(m.leftMs) || 0);
+        me.weaponUltCdTotal = (Number(m.cd) || 30) * 1000;
+      } else {
+        me.weaponRightCdEnd = nowC + (Number(m.leftMs) || 0);
+        me.weaponRightCdTotal = (Number(m.cd) || 9) * 1000;
+        me.weaponRightDoubleEnd = (Number(m.doubleReadyMs) || 0) > 0 ? (nowC + Number(m.doubleReadyMs)) : 0;
+      }
+      break;
+    }
+    case 'weapon_skill_err': {
+      if (m.reason) showMsg(m.reason);
+      break;
+    }
+    case 'match_weapon_lv': handleMatchWeaponLv(m); break;
     case 'weapon_impact': handleWeaponImpact(m); break;
     case 'weapon_cd': {
       me.weaponCdEnd = performance.now() + (Number(m.left) || 0);
@@ -7118,6 +7284,18 @@ function handle(m) {
       audio.playSfx('levelUp');
       if (plantCoreUI) plantCoreUI.onMutationSuccess('✨ 特效強化成功！目前 +' + (m.core?.vfxTier || 0));
       updateHud();
+      break;
+    }
+    case 'weapon_ascend_result': {
+      if (plantCoreUI) plantCoreUI.onAscendResult(m);
+      break;
+    }
+    case 'weapon_template_roll_ok': {
+      if (plantCoreUI) plantCoreUI.onMutationSuccess('🎨 外觀模板刷取完成！');
+      break;
+    }
+    case 'weapon_template_lock_ok': {
+      if (plantCoreUI) plantCoreUI.onMutationSuccess(m.locked ? '🔒 已鎖定模板欄位' : '🔓 已解鎖模板欄位');
       break;
     }
     case 'weapon_awaken_ok': {
@@ -8516,6 +8694,44 @@ function updateHotbar() {
   const chPct = (me._weaponChargeStart > 0 && wd.chargeable) ? Math.min(100, Math.round((now - me._weaponChargeStart) / 6.5)) : 0;
   const sig = [me.weapon, ew.weaponKey, appKey, ew.rarity, lv, Math.ceil(cdLeft / 100), chPct, invN, gameSpeed, buildMode, me.gold].join('|');
   updateWeaponCdBar(cdPct, cdLeft);
+  {
+    const tier = Number(ew.ascendTier) || 0;
+    const ad = WEAPON_ASCEND_DATA[ew.weaponKey] || WEAPON_ASCEND_DATA[STARTER_WEAPON_KEY];
+    const mLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(me.matchWeaponLv || ew.matchLv) || 1));
+    const mExp = Math.max(0, Number(me.matchWeaponExp) || 0);
+    const curBase = INMATCH_WEAPON_EXP_TABLE[mLv] || 0;
+    const nxtExp = inMatchWeaponNextExp(mLv);
+    const mPct = mLv >= INMATCH_WEAPON_MAX_LV ? 100 : Math.max(0, Math.min(100, Math.round((mExp - curBase) / Math.max(1, nxtExp - curBase) * 100)));
+    const mBar = $('slotGunMatchExp');
+    const mWrap = $('slotGunMatchExpWrap');
+    if (mBar) mBar.style.width = mPct + '%';
+    if (mWrap) mWrap.classList.toggle('lv5', mLv >= INMATCH_WEAPON_MAX_LV);
+
+    const rEl = $('slotRightSkill');
+    if (rEl && ad) {
+      const rUnlocked = tier >= 1;
+      const rLeft = Math.max(0, (me.weaponRightCdEnd || 0) - now);
+      const rTot = me.weaponRightCdTotal || (ad.rightSkill.cd * 1000);
+      const rDbl = mLv >= 5 && now < (me.weaponRightDoubleEnd || 0);
+      rEl.classList.toggle('locked', !rUnlocked);
+      rEl.classList.toggle('doubleReady', rDbl);
+      $('slotRightName').textContent = ad.rightSkill.name;
+      $('slotRightSub').textContent = !rUnlocked ? '一階解鎖' : (rDbl ? '連放就緒!' : (rLeft > 0 ? (rLeft / 1000).toFixed(1) + 's' : '就緒'));
+      const rCd = $('slotRightCd');
+      if (rCd) { rCd.style.height = (rUnlocked && !rDbl && rLeft > 0 ? Math.min(100, (rLeft / rTot) * 100) : 0).toFixed(1) + '%'; rCd.parentElement.classList.toggle('cooling', rUnlocked && !rDbl && rLeft > 0); }
+    }
+    const uEl = $('slotUltSkill');
+    if (uEl && ad) {
+      const uUnlocked = tier >= 5;
+      const uLeft = Math.max(0, (me.weaponUltCdEnd || 0) - now);
+      const uTot = me.weaponUltCdTotal || (ad.t5.cd * 1000);
+      uEl.classList.toggle('locked', !uUnlocked);
+      $('slotUltName').textContent = ad.t5.name;
+      $('slotUltSub').textContent = !uUnlocked ? '五階解鎖' : (uLeft > 0 ? (uLeft / 1000).toFixed(1) + 's' : '就緒');
+      const uCd = $('slotUltCd');
+      if (uCd) { uCd.style.height = (uUnlocked && uLeft > 0 ? Math.min(100, (uLeft / uTot) * 100) : 0).toFixed(1) + '%'; uCd.parentElement.classList.toggle('cooling', uUnlocked && uLeft > 0); }
+    }
+  }
   if (sig === hotSig) return;
   hotSig = sig;
   const gIco = '<img class="px-ico px-ico-lg wpPxIco" style="image-rendering:pixelated" src="/ui/weapons/' + esc(appKey) + '.png" alt="" />';
@@ -8528,7 +8744,8 @@ function updateHotbar() {
   if ($('slotBlade').dataset.icoSig !== bIco) { $('slotBladeIco').innerHTML = bIco; $('slotBlade').dataset.icoSig = bIco; }
   gEl.style.setProperty('--rc', rDef.color);
   $('slotBlade').style.setProperty('--rc', '#fbbf24');
-  $('slotGunLv').textContent = wd.name + ' Lv' + lv;
+  const _mLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(me.matchWeaponLv || ew.matchLv) || 1));
+  $('slotGunLv').textContent = wd.name + '·Lv' + _mLv;
   $('slotGunAmmo').textContent = chPct > 0 ? ('蓄力 ' + chPct + '%') : (cdLeft > 0 ? (cdLeft / 1000).toFixed(1) + 's' : '');
   $('slotBladeLv').textContent = '升級錘';
   gEl.title = wd.name + '（' + rDef.name + '・' + wd.categoryName + '）[1]：' + wd.skillDesc;
@@ -8539,7 +8756,7 @@ function updateHotbar() {
   const sp = $('slotSpeedIco'); const fast = gameSpeed === 2;
   if (sp.dataset.fast !== String(fast)) { sp.innerHTML = icon('speed', { fast }); sp.dataset.fast = String(fast); }
 }
-function hotSigTick() { if (me.id) updateHotbar(); }
+function hotSigTick() { window.__voxelVfxLevel = settings.vfx || 'high'; if (me.id) updateHotbar(); }
 let _lastCdH = '', _lastCdOn = false;
 function updateWeaponCdBar(pct, left) {
   const bar = $('slotGunCd'); if (!bar) return;
@@ -8557,6 +8774,8 @@ for (const btn of document.querySelectorAll('#hotbar .slot, #buildBar .bslot')) 
     if (!me.id || settingsOpen) return;
     const h = btn.dataset.hot;
     if (h === 'gun' && !buildMode) setLocalWeapon('class');
+    else if (h === 'rskill' && !buildMode) useWeaponRightSkillClient();
+    else if (h === 'ult' && !buildMode) useWeaponUltimateClient();
     else if (h === 'blade' && !buildMode) setLocalWeapon('hammer');
     else if (h === 'build') setBuildMode(!buildMode);
     else if (h === 'inv') toggleInventory();

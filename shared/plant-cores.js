@@ -64,7 +64,7 @@ export const CORE_MATERIALS = {
     icon: '✨',
     rarity: 'rare',
     color: '#38bdf8',
-    desc: '用於武器特效強化（提升華麗度與招式範圍／持續時間）與防禦塔進階科技。',
+    desc: '用於刷取武器外觀模板（紋路／顏色／特效，純外觀不加戰力）與防禦塔進階科技。',
   },
   lord_essence: {
     key: 'lord_essence',
@@ -72,7 +72,7 @@ export const CORE_MATERIALS = {
     icon: '👑',
     rarity: 'epic',
     color: '#c084fc',
-    desc: '用於武器覺醒（解鎖終極覺醒招式與覺醒外觀）與防禦塔終極科技。',
+    desc: '用於武器五階進階（解鎖右鍵技能、專屬機制、被動、強化右鍵與五階覺醒大招）與防禦塔終極科技。',
   },
   lock_seal: {
     key: 'lock_seal',
@@ -80,7 +80,7 @@ export const CORE_MATERIALS = {
     icon: '🔒',
     rarity: 'legendary',
     color: '#fbbf24',
-    desc: '用於武器幻化（將已擁有的武器外觀套用到另一把武器上）。',
+    desc: '用於鎖定武器外觀模板的指定欄位（每個欄位鎖定一次性消耗 1 顆，重刷時保留該欄）。',
   },
 };
 
@@ -173,6 +173,209 @@ export const WEAPON_MAX_LEVEL = 10;
 export const WEAPON_MAX_VFX_TIER = 3;
 export const WEAPON_AWAKEN_COST = 3;   // 領主精魄 ×3
 export const WEAPON_TRANSMOG_COST = 1; // 鎖定印記 ×1
+
+// ---------------- 武器五階進階（領主精魄） ----------------
+export const WEAPON_MAX_ASCEND_TIER = 5;
+export const WEAPON_ASCEND_COSTS = [2, 4, 6, 9, 12]; // 0->1, 1->2, 2->3, 3->4, 4->5
+export const WEAPON_ASCEND_RATES = [1.0, 0.85, 0.65, 0.45, 0.30];
+export const WEAPON_ASCEND_PITY_STEP = 0.10;
+
+// ---------------- 當局武器自動升級（Lv.1~Lv.5，每局歸零） ----------------
+export const INMATCH_WEAPON_MAX_LV = 5;
+export const INMATCH_WEAPON_EXP_TABLE = [0, 0, 60, 160, 320, 540]; // 累計經驗達標：一般局約第 10~11 波達 Lv.5
+export const INMATCH_WEAPON_EXP_GAIN = { normal: 10, elite: 28, boss: 90, towerRatio: 0.35 };
+export const INMATCH_WEAPON_BONUSES = {
+  1: { dmgMult: 1.00, cdMult: 1.00, rightCdMult: 1.00, lv4Proc: false, lv5Burst: false, label: '初始狀態' },
+  2: { dmgMult: 1.18, cdMult: 1.00, rightCdMult: 1.00, lv4Proc: false, lv5Burst: false, label: '攻擊力 +18%' },
+  3: { dmgMult: 1.18, cdMult: 0.85, rightCdMult: 0.80, lv4Proc: false, lv5Burst: false, label: '攻速 +15%・右鍵冷卻 -20%' },
+  4: { dmgMult: 1.24, cdMult: 0.85, rightCdMult: 0.80, lv4Proc: true,  lv5Burst: false, label: '每 5 下左鍵觸發專屬附加效果' },
+  5: { dmgMult: 1.32, cdMult: 0.82, rightCdMult: 0.78, lv4Proc: true,  lv5Burst: true,  label: '爆發發光拖尾・右鍵可連放 2 次' },
+};
+
+// ---------------- 武器外觀模板（精煉微塵刷取・鎖定印記鎖欄・純外觀無數值） ----------------
+// 集中管理：南瓜提供最終像素規格與配色時，直接替換 WEAPON_TEMPLATE_POOL 即可。
+export const WEAPON_TEMPLATE_SLOTS = ['pattern', 'color', 'effect'];
+export const WEAPON_TEMPLATE_SLOT_NAMES = { pattern: '紋路', color: '顏色', effect: '特效' };
+export const WEAPON_TEMPLATE_RARITIES = {
+  rare:      { key: 'rare',      name: '稀有', prob: 0.550, color: '#4f8fe0', rank: 1 },
+  epic:      { key: 'epic',      name: '史詩', prob: 0.280, color: '#9a5ce0', rank: 2 },
+  legendary: { key: 'legendary', name: '傳說', prob: 0.125, color: '#f0c040', rank: 3 },
+  mythic:    { key: 'mythic',    name: '神話', prob: 0.040, color: '#ef4444', rank: 4 },
+  hidden:    { key: 'hidden',    name: '隱藏', prob: 0.005, color: '#38bdf8', rank: 5 },
+};
+export const WEAPON_TEMPLATE_RARITY_ORDER = ['rare', 'epic', 'legendary', 'mythic', 'hidden'];
+export const WEAPON_TEMPLATE_ROLL_COSTS = { all0: 3, all1: 5, all2: 8, single: 2 };
+export const WEAPON_TEMPLATE_LOCK_SEAL_COST = 1; // 鎖定該欄一次性消耗 1 顆鎖定印記（解鎖免費）
+
+export const WEAPON_TEMPLATE_POOL = {
+  pattern: {
+    rare: [
+      { key: 'stripe_wood', name: '斜木紋', style: 'stripe', accent: '#c9975b' },
+      { key: 'grid_iron',   name: '方格鐵紋', style: 'grid', accent: '#94a3b8' },
+    ],
+    epic: [
+      { key: 'rune_line',  name: '符文刻線', style: 'rune', accent: '#c084fc' },
+      { key: 'scale_mesh', name: '鱗片網紋', style: 'scale', accent: '#34d399' },
+    ],
+    legendary: [
+      { key: 'gold_filigree', name: '金絲雕紋', style: 'filigree', accent: '#fbbf24' },
+      { key: 'dragon_vein',   name: '龍脈裂紋', style: 'vein', accent: '#fb923c' },
+    ],
+    mythic: [
+      { key: 'abyss_crack', name: '深淵裂隙', style: 'crack', accent: '#f43f5e' },
+      { key: 'solar_crest', name: '烈陽聖紋', style: 'crest', accent: '#fde047' },
+    ],
+    hidden: [
+      { key: 'starry_sky', name: '星空紋路', style: 'starry', accent: '#7dd3fc', animated: true },
+    ],
+  },
+  color: {
+    rare: [
+      { key: 'ocean_blue',  name: '海藍', hex: 0x3b82f6, css: '#3b82f6', tintStrength: 0.35 },
+      { key: 'forest_jade', name: '翠綠', hex: 0x22c55e, css: '#22c55e', tintStrength: 0.35 },
+      { key: 'amber_gold',  name: '琥珀', hex: 0xf59e0b, css: '#f59e0b', tintStrength: 0.35 },
+    ],
+    epic: [
+      { key: 'royal_purple', name: '皇紫', hex: 0xa855f7, css: '#a855f7', tintStrength: 0.42 },
+      { key: 'crimson_rose', name: '緋紅', hex: 0xf43f5e, css: '#f43f5e', tintStrength: 0.42 },
+    ],
+    legendary: [
+      { key: 'sun_gold',   name: '鎏金',   hex: 0xfacc15, css: '#facc15', tintStrength: 0.48 },
+      { key: 'frost_cyan', name: '極光青', hex: 0x22d3ee, css: '#22d3ee', tintStrength: 0.48 },
+    ],
+    mythic: [
+      { key: 'void_obsidian', name: '虛空黑金', hex: 0x6366f1, css: '#6366f1', tintStrength: 0.55 },
+      { key: 'phoenix_flame', name: '鳳凰熾紅', hex: 0xff5722, css: '#ff5722', tintStrength: 0.55 },
+    ],
+    hidden: [
+      { key: 'rainbow_prism', name: '彩虹漸變', hex: 0x38bdf8, css: 'linear-gradient(90deg,#f43f5e,#facc15,#4ade80,#38bdf8,#c084fc)', rainbow: true, tintStrength: 0.55 },
+    ],
+  },
+  effect: {
+    rare: [
+      { key: 'soft_glint', name: '微光閃爍', kind: 'glint', color: 0xe0f2fe, count: 2 },
+      { key: 'dust_motes', name: '漂浮微塵', kind: 'motes', color: 0xfef08a, count: 3 },
+    ],
+    epic: [
+      { key: 'ember_sparks', name: '火星迸發', kind: 'ember', color: 0xf97316, count: 4 },
+      { key: 'frost_mist',   name: '寒霜霧氣', kind: 'frost', color: 0x67e8f9, count: 4 },
+    ],
+    legendary: [
+      { key: 'gold_halo',     name: '金色光環', kind: 'halo', color: 0xfbbf24, count: 5 },
+      { key: 'lightning_arc', name: '電弧纏繞', kind: 'arc',  color: 0x38bdf8, count: 5 },
+    ],
+    mythic: [
+      { key: 'void_flame',   name: '虛空烈焰',     kind: 'void_flame', color: 0xc084fc, count: 7 },
+      { key: 'divine_wings', name: '聖光羽翼粒子', kind: 'wings',      color: 0xfde047, count: 7 },
+    ],
+    hidden: [
+      { key: 'galaxy_aura', name: '星海幻光', kind: 'galaxy', color: 0x7dd3fc, count: 10, rainbow: true },
+    ],
+  },
+};
+
+export function findTemplateEntry(slot, key) {
+  if (!slot || !key || !WEAPON_TEMPLATE_POOL[slot]) return null;
+  for (const rk of WEAPON_TEMPLATE_RARITY_ORDER) {
+    const list = WEAPON_TEMPLATE_POOL[slot][rk] || [];
+    const hit = list.find((e) => e.key === key);
+    if (hit) return { ...hit, slot, rarity: rk };
+  }
+  return null;
+}
+
+// ---------------- 11 把武器五階進階、右鍵技能、終極大招、當局 Lv.4 設定 ----------------
+export const WEAPON_ASCEND_DATA = {
+  wooden_stick: {
+    rightSkill: { name: '大力一棒', cd: 6.0, dmgMult: 2.1, range: 5.2, kb: 2.6, flinch: 0.6, desc: '大力揮擊前方怪物，造成 2.1 倍傷害並強力擊退與僵直（對 Boss 大幅減弱）。' },
+    t2: { name: '堅木震盪', desc: '普攻僵直時間 +0.15 秒，揮擊扇形角度擴大 25%。' },
+    t3: { name: '熟能生巧', desc: '普攻每命中 1 隻怪，4 秒內攻速 +6%（最高疊 5 層，+30%）。' },
+    t4: { name: '震地重棒', desc: '右鍵「大力一棒」範圍 +45%，落地追加 1.0 倍震地衝擊波並暈眩小怪 0.8 秒。' },
+    t5: { name: '巨木連打', cd: 28, dmgMult: 2.2, hits: 3, radius: 6.8, desc: '連續 3 次大範圍圓形震地猛擊，擊退周圍所有怪物。' },
+    lv4: { name: '木靈衝擊波', desc: '每 5 下左鍵揮出一道 6 格穿透木靈衝擊波（1.1 倍傷害）。' },
+  },
+  demon_cannon: {
+    rightSkill: { name: '三連焰砲', cd: 9.0, dmgMult: 1.15, shots: 3, interval: 0.14, desc: '朝準心連續發射 3 顆火焰砲彈，每顆落地範圍爆炸並灼燒。' },
+    t2: { name: '熔核裝藥', desc: '普攻砲彈爆炸半徑 +25%，灼燒時間延長至 3.5 秒。' },
+    t3: { name: '餘燼引爆', desc: '命中已灼燒中的怪物時，傷害額外 +22%。' },
+    t4: { name: '巨型熔岩彈', desc: '右鍵第 3 顆砲彈升級為巨型熔岩彈（範圍 +40%、1.8 倍傷、留下 3 秒熔岩地面）。' },
+    t5: { name: '煉獄砲擊', cd: 32, dmgMult: 2.0, shots: 5, radius: 6.5, desc: '朝準心目標區呼叫 5 顆隕石火砲轟炸並留下熔岩火海。' },
+    lv4: { name: '火花副彈', desc: '每 5 下左鍵額外附射 1 顆小型火花爆彈（0.85 倍範圍傷害）。' },
+  },
+  demon_bomb: {
+    rightSkill: { name: '三連散爆彈', cd: 10.0, dmgMult: 1.05, count: 3, spread: 0.28, desc: '朝準心方向一次拋出 3 顆扇形散開的燃燒彈，落地爆炸並留下火焰區。' },
+    t2: { name: '黏稠火油', desc: '火焰區持續時間 +1.5 秒，火海內怪物移速降低 15%。' },
+    t3: { name: '烈焰蔓延', desc: '火焰區傷害 +20%，並額外附加灼燒效果。' },
+    t4: { name: '分裂子母彈', desc: '右鍵每顆燃燒彈落地時再分裂 1 顆子彈二次引爆（0.75 倍傷害）。' },
+    t5: { name: '焦土火海', cd: 32, dmgMult: 3.0, radius: 7.0, fireDur: 6.0, desc: '投出巨型核焰彈，瞬間爆裂並形成半徑 7 格持續 6 秒的超級火海。' },
+    lv4: { name: '延遲火雷', desc: '每 5 下左鍵在落點留下 1 顆延遲地雷（1 秒後再爆 0.9 倍傷害）。' },
+  },
+  insect_staff: {
+    rightSkill: { name: '蟲群大軍', cd: 12.0, dmgMult: 1.0, count: 4, dur: 8.0, desc: '在準心處一次召喚 4 隻突擊工蟲（可暫時突破上限）追咬敵人。' },
+    t2: { name: '繁衍本能', desc: '召喚蟲上限 +2，召喚蟲移動與攻擊速度 +20%。' },
+    t3: { name: '毒囊爆裂', desc: '召喚蟲到期或消失時自爆，對周圍怪物造成 0.9 倍毒傷並施加中毒。' },
+    t4: { name: '毒甲重蟲', desc: '右鍵增至召喚 6 隻蟲，其中 2 隻為巨型毒甲蟲（雙倍傷害）。' },
+    t5: { name: '母巢降臨', cd: 34, dmgMult: 1.5, count: 8, dur: 10.0, desc: '召喚 8 隻狂暴毒蟲，並使場上所有己方召喚蟲進入 6 秒雙倍狂暴。' },
+    lv4: { name: '自爆毒蛾', desc: '每 5 下左鍵額外派出 1 隻自爆毒蛾直飛準心引爆（1.0 倍毒傷）。' },
+  },
+  insect_crossbow: {
+    rightSkill: { name: '五連毒扇', cd: 7.5, dmgMult: 0.95, count: 5, spread: 0.52, desc: '朝準心扇形一次射出 5 支毒箭，命中必定施加中毒。' },
+    t2: { name: '貫甲毒鏃', desc: '普攻毒箭可額外穿透 1 隻怪物，毒爆範圍 +20%。' },
+    t3: { name: '劇毒催化', desc: '命中已中毒的怪物時，額外觸發 25% 毒爆附加傷害。' },
+    t4: { name: '七連毒霧', desc: '右鍵升級為 7 支穿透毒箭，命中時在目標周圍引爆毒霧。' },
+    t5: { name: '萬毒箭幕', cd: 30, dmgMult: 1.1, waves: 3, count: 5, desc: '連續 3 波扇形齊射（共 15 支穿透毒箭），橫掃前方敵群。' },
+    lv4: { name: '雙發連弩', desc: '每 5 下左鍵同時連射 2 支毒箭。' },
+  },
+  dragon_sword: {
+    rightSkill: { name: '龍鱗旋風斬', cd: 8.5, dmgMult: 2.0, radius: 5.4, kb: 1.4, desc: '360° 龍鱗旋風斬擊周圍一圈怪物，造成 2.0 倍傷害並輕微擊退。' },
+    t2: { name: '龍息蓄勢', desc: '左鍵蓄力速度 +25%，蓄力斬擊範圍 +25%。' },
+    t3: { name: '龍血戰意', desc: '每次近戰命中疊 1 層龍威（每層傷害 +5%，最高 6 層，持續 5 秒）。' },
+    t4: { name: '雙旋龍焰斬', desc: '右鍵連轉 2 圈，結尾向四面放出 4 道穿透龍焰劍氣（1.2 倍傷害）。' },
+    t5: { name: '古龍斷空斬', cd: 30, dmgMult: 3.8, length: 16, width: 4.8, desc: '向前斬出寬 5 格長 16 格的巨型金焰劍氣，橫掃一整排敵人。' },
+    lv4: { name: '金色劍氣', desc: '每 5 下左鍵向前揮出一道 9 格穿透金色劍氣（1.1 倍傷害）。' },
+  },
+  dragon_shield: {
+    rightSkill: { name: '舉盾衝鋒', cd: 9.5, dmgMult: 2.1, dashDist: 8.0, width: 2.8, kb: 2.8, desc: '朝準心方向舉盾衝鋒 8 格，撞飛沿途怪物並獲得 2 秒 80% 減傷。' },
+    t2: { name: '龍盾壁壘', desc: '普攻盾擊範圍 +25%，減傷護盾持續時間延長 1 秒。' },
+    t3: { name: '龍鱗反震', desc: '盾擊或衝鋒命中時，反震出 0.8 倍火焰傷害並回復 5 點生命。' },
+    t4: { name: '震地衝鋒', desc: '右鍵衝鋒增至 11 格，終點重踏震地（半徑 5.5 格、1.6 倍傷＋震飛）。' },
+    t5: { name: '金龍壁壘', cd: 32, dmgMult: 3.2, radius: 8.0, desc: '展開半徑 8 格的金色龍盾震爆，撞飛周圍敵人並獲得 5 秒 85% 金身減傷。' },
+    lv4: { name: '反震火環', desc: '每 5 下左鍵額外釋放一圈龍鱗反震火環（0.95 倍範圍傷害）。' },
+  },
+  alien_amplifier: {
+    rightSkill: { name: '超頻光環', cd: 13.0, dmgMult: 1.2, radius: 10.0, dur: 6.0, speedBonus: 0.45, dmgBonus: 0.25, desc: '展開半徑 10 格超頻場，6 秒內附近防禦塔攻速 +45%、傷害 +25%。' },
+    t2: { name: '星界擴頻', desc: '普攻增幅光環範圍 +25%，對塔增益時間 +2 秒。' },
+    t3: { name: '星能連鎖', desc: '普攻電擊命中怪物時，額外連鎖彈跳 2 隻鄰近怪物（0.65 倍傷害）。' },
+    t4: { name: '雷霆超頻場', desc: '右鍵升級為塔攻速 +65%、傷害 +35%，並立即對場內怪降下星界閃電（1.4 倍傷）。' },
+    t5: { name: '星界超載', cd: 35, dmgMult: 2.5, radius: 18.0, dur: 8.0, speedBonus: 0.75, dmgBonus: 0.40, desc: '半徑 18 格防禦塔進入 8 秒超載（攻速 +75%），並對至多 12 隻敵人降下星辰雷擊。' },
+    lv4: { name: '星界光束', desc: '每 5 下左鍵召喚 1 道星界光束轟擊最近敵人（1.2 倍傷害）。' },
+  },
+  alien_boomerang: {
+    rightSkill: { name: '巨刃迴旋', cd: 8.5, dmgMult: 1.05, orbits: 3, radius: 4.2, desc: '朝準心丟出大型星界光刃，在目標點盤旋 3 圈連續切割周圍怪物。' },
+    t2: { name: '星軌延長', desc: '普攻迴力標射程 +25%，回程傷害提升 30%。' },
+    t3: { name: '雙刃回響', desc: '同一發迴力標去程與回程都命中同一隻怪時，追加 0.8 倍星能爆傷。' },
+    t4: { name: '漩渦光輪', desc: '右鍵增至盤旋 5 圈、範圍 +40%，附帶輕微聚怪拉扯效果。' },
+    t5: { name: '星輪風暴', cd: 30, dmgMult: 1.25, blades: 4, orbits: 4, radius: 7.0, desc: '向四周同時射出 4 把巨型星界光刃環繞盤旋，連續切割大範圍敵人。' },
+    lv4: { name: '雙子光刃', desc: '每 5 下左鍵同時擲出 2 把交錯小光刃（各 0.75 倍傷害）。' },
+  },
+  sky_bow: {
+    rightSkill: { name: '貫穿巨箭', cd: 9.0, dmgMult: 2.4, range: 26, pierce: 10, width: 1.8, desc: '射出寬幅疾風巨箭，貫穿準心方向一整排（最多 10 隻）怪物。' },
+    t2: { name: '疾風破甲', desc: '普攻箭矢額外穿透 +2 隻怪物，滿蓄力傷害再 +15%。' },
+    t3: { name: '疾風連矢', desc: '連續命中同一隻怪物時，每層傷害 +10%（最高疊 5 層，+50%）。' },
+    t4: { name: '爆裂風箭', desc: '右鍵巨箭每次穿透命中怪物都引發半徑 2.8 格風壓爆炸（0.8 倍範圍傷）。' },
+    t5: { name: '天穹箭雨', cd: 32, dmgMult: 1.35, waves: 4, radius: 7.2, desc: '在準心目標區降下 4 波疾風箭雨，大範圍轟炸並緩速敵人。' },
+    lv4: { name: '側翼雙箭', desc: '每 5 下左鍵額外齊射 2 支側翼風箭（各 0.75 倍傷害）。' },
+  },
+  sky_spear: {
+    rightSkill: { name: '寒霜突進', cd: 9.5, dmgMult: 2.2, dashDist: 9.0, width: 2.4, freezeDur: 2.2, desc: '朝準心方向突進 9 格，貫穿並冰凍沿途怪物（對 Boss 改為短暫緩速）。' },
+    t2: { name: '極長槍鋒', desc: '普攻突刺距離 +25%，寒霜緩速效果再強化 10%。' },
+    t3: { name: '碎冰穿刺', desc: '命中處於緩速或冰凍中的怪物時，傷害提高 28%。' },
+    t4: { name: '冰晶新星', desc: '右鍵突進終點爆發半徑 5 格冰晶新星（1.5 倍範圍傷害＋凍結周圍小怪）。' },
+    t5: { name: '極光冰封陣', cd: 32, dmgMult: 3.2, radius: 7.5, freezeDur: 3.0, desc: '向前投出極光長槍形成半徑 7.5 格極寒結界，爆發重傷並凍結小怪 3 秒。' },
+    lv4: { name: '穿透冰錐', desc: '每 5 下左鍵槍尖射出一道 8 格穿透冰錐（1.15 倍傷害＋緩速）。' },
+  },
+};
+
 export const STARTER_WEAPON_KEY = 'wooden_stick';
 export const STARTER_WEAPON_ID = 'wp_starter_wooden_stick';
 
@@ -598,6 +801,12 @@ export function createStarterWeapon() {
     exp: 0,
     vfxTier: 0,
     awakened: false,
+    ascendTier: 0,
+    ascendPity: 0,
+    nightmareCleared: false,
+    template: null,
+    templateLocks: { pattern: false, color: false, effect: false },
+    ascendMigrated: true,
     transmogKey: '',
     createdAt: Date.now(),
   };
@@ -618,6 +827,12 @@ export function createWeaponCore(weaponKey, rarity = 'rare', rng = Math.random) 
     exp: 0,
     vfxTier: 0,
     awakened: false,
+    ascendTier: 0,
+    ascendPity: 0,
+    nightmareCleared: false,
+    template: null,
+    templateLocks: { pattern: false, color: false, effect: false },
+    ascendMigrated: true,
     transmogKey: '',
     createdAt: Date.now(),
   };
@@ -661,6 +876,12 @@ export function normalizePlantCore(raw) {
   const exp = Math.max(minExp, Math.min(99999, Math.round(Number(raw.exp) || minExp)));
   const vfxTier = Math.max(0, Math.min(WEAPON_MAX_VFX_TIER, Math.round(Number(raw.vfxTier) || 0)));
   const transmogKey = (typeof raw.transmogKey === 'string' && WEAPON_DEFS[raw.transmogKey] && raw.transmogKey !== wk) ? raw.transmogKey : '';
+  const ascendTier = Math.max(0, Math.min(WEAPON_MAX_ASCEND_TIER, Math.round(Number(raw.ascendTier) || 0)));
+  const ascendPity = Math.max(0, Math.min(10, Math.round(Number(raw.ascendPity) || 0)));
+  const ascendMigrated = !!raw.ascendMigrated;
+  const awakened = ascendMigrated ? (ascendTier >= WEAPON_MAX_ASCEND_TIER) : (!!raw.awakened || ascendTier >= WEAPON_MAX_ASCEND_TIER);
+  const template = normalizeWeaponTemplate(raw.template);
+  const templateLocks = normalizeWeaponTemplateLocks(raw.templateLocks);
   return {
     id: isStarter ? STARTER_WEAPON_ID : ((typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim().slice(0, 48) : genWeaponId()),
     kind: 'weapon',
@@ -671,7 +892,13 @@ export function normalizePlantCore(raw) {
     level,
     exp,
     vfxTier,
-    awakened: !!raw.awakened,
+    awakened,
+    ascendTier,
+    ascendPity,
+    nightmareCleared: !!raw.nightmareCleared,
+    template,
+    templateLocks,
+    ascendMigrated,
     transmogKey,
     createdAt: Number(raw.createdAt) || Date.now(),
   };
@@ -914,6 +1141,296 @@ export function transmogWeaponCore(weapon, targetWeaponKey, ownedCores, material
   };
 }
 
+
+// ---------------- 外觀模板正規化與刷取 ----------------
+export function normalizeWeaponTemplate(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  let any = false;
+  for (const slot of WEAPON_TEMPLATE_SLOTS) {
+    const entry = raw[slot];
+    if (entry && typeof entry === 'object' && typeof entry.key === 'string') {
+      const found = findTemplateEntry(slot, entry.key);
+      if (found) {
+        out[slot] = { key: found.key, rarity: found.rarity };
+        any = true;
+      } else {
+        out[slot] = null;
+      }
+    } else {
+      out[slot] = null;
+    }
+  }
+  return any ? out : null;
+}
+
+export function normalizeWeaponTemplateLocks(raw) {
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  return {
+    pattern: !!r.pattern,
+    color: !!r.color,
+    effect: !!r.effect,
+  };
+}
+
+export function rollTemplateRarity(rng = Math.random) {
+  const r = rng();
+  let acc = 0;
+  for (const rk of WEAPON_TEMPLATE_RARITY_ORDER) {
+    acc += WEAPON_TEMPLATE_RARITIES[rk].prob;
+    if (r < acc) return rk;
+  }
+  return 'rare';
+}
+
+export function rollTemplateSlot(slot, rng = Math.random) {
+  const rk = rollTemplateRarity(rng);
+  const pool = (WEAPON_TEMPLATE_POOL[slot] && WEAPON_TEMPLATE_POOL[slot][rk]) || [];
+  if (!pool.length) return { key: '', rarity: rk };
+  const picked = pool[Math.floor(rng() * pool.length) % pool.length];
+  return { key: picked.key, rarity: rk };
+}
+
+export function weaponTemplateRollCost(mode = 'all', locks = null) {
+  const lk = normalizeWeaponTemplateLocks(locks);
+  if (mode !== 'all') {
+    if (!WEAPON_TEMPLATE_SLOTS.includes(mode)) return 0;
+    return WEAPON_TEMPLATE_ROLL_COSTS.single;
+  }
+  const lockedCount = WEAPON_TEMPLATE_SLOTS.filter((s) => lk[s]).length;
+  if (lockedCount >= 3) return 0;
+  if (lockedCount === 2) return WEAPON_TEMPLATE_ROLL_COSTS.all2;
+  if (lockedCount === 1) return WEAPON_TEMPLATE_ROLL_COSTS.all1;
+  return WEAPON_TEMPLATE_ROLL_COSTS.all0;
+}
+
+export function toggleWeaponTemplateLock(weapon, slot, materials) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  if (!WEAPON_TEMPLATE_SLOTS.includes(slot)) return { ok: false, error: '無效的模板欄位' };
+  const mats = normalizeMaterials(materials);
+  const locks = normalizeWeaponTemplateLocks(w.templateLocks);
+  if (locks[slot]) {
+    locks[slot] = false;
+    return { ok: true, locked: false, slot, weapon: { ...w, templateLocks: locks }, materials: mats, cost: { lock_seal: 0 } };
+  }
+  if (!w.template || !w.template[slot]) return { ok: false, error: '此欄位尚未刷出模板，無法鎖定' };
+  const lockedCount = WEAPON_TEMPLATE_SLOTS.filter((s) => locks[s]).length;
+  if (lockedCount >= 2) return { ok: false, error: '最多只能同時鎖定 2 個欄位（至少保留 1 欄可重刷）' };
+  const cost = WEAPON_TEMPLATE_LOCK_SEAL_COST;
+  if ((mats.lock_seal || 0) < cost) return { ok: false, error: '鎖定印記不足（需要 ' + cost + '）' };
+  mats.lock_seal -= cost;
+  locks[slot] = true;
+  return { ok: true, locked: true, slot, weapon: { ...w, templateLocks: locks }, materials: mats, cost: { lock_seal: cost } };
+}
+
+export function rollWeaponTemplate(weapon, materials, mode = 'all', rng = Math.random) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  const validMode = mode === 'all' || WEAPON_TEMPLATE_SLOTS.includes(mode);
+  if (!validMode) return { ok: false, error: '無效的刷取模式' };
+  const locks = normalizeWeaponTemplateLocks(w.templateLocks);
+  if (mode !== 'all' && locks[mode]) return { ok: false, error: '該欄位已鎖定，請先解鎖再單獨刷取' };
+  const targetSlots = mode === 'all' ? WEAPON_TEMPLATE_SLOTS.filter((s) => !locks[s]) : [mode];
+  if (!targetSlots.length) return { ok: false, error: '所有欄位皆已鎖定，無法重刷' };
+  const cost = weaponTemplateRollCost(mode, locks);
+  const mats = normalizeMaterials(materials);
+  if ((mats.refine_dust || 0) < cost) return { ok: false, error: '精煉微塵不足（需要 ' + cost + '）' };
+  mats.refine_dust -= cost;
+  const nextTpl = {
+    pattern: (w.template && w.template.pattern) || null,
+    color: (w.template && w.template.color) || null,
+    effect: (w.template && w.template.effect) || null,
+  };
+  const rolledSlots = [];
+  for (const s of targetSlots) {
+    nextTpl[s] = rollTemplateSlot(s, rng);
+    rolledSlots.push({ slot: s, ...nextTpl[s] });
+  }
+  return {
+    ok: true,
+    mode,
+    rolledSlots,
+    weapon: { ...w, template: nextTpl, templateLocks: locks },
+    materials: mats,
+    cost: { refine_dust: cost },
+  };
+}
+
+// ---------------- 領主精魄：武器五階進階（成功率＋失敗扣半不降階＋保底＋五階噩夢門檻） ----------------
+export function weaponAscendInfo(weapon) {
+  const w = normalizePlantCore(weapon) || createStarterWeapon();
+  const tier = w.ascendTier || 0;
+  const isMax = tier >= WEAPON_MAX_ASCEND_TIER;
+  const nextTier = isMax ? WEAPON_MAX_ASCEND_TIER : tier + 1;
+  const cost = isMax ? 0 : (WEAPON_ASCEND_COSTS[tier] || 12);
+  const failCost = isMax ? 0 : Math.max(1, Math.floor(cost / 2));
+  const baseRate = isMax ? 0 : (WEAPON_ASCEND_RATES[tier] || 0.30);
+  const pity = isMax ? 0 : (w.ascendPity || 0);
+  const pityBonus = isMax ? 0 : +(pity * WEAPON_ASCEND_PITY_STEP).toFixed(2);
+  const effectiveRate = isMax ? 0 : Math.min(1, +(baseRate + pityBonus).toFixed(2));
+  const needsNightmare = !isMax && nextTier === WEAPON_MAX_ASCEND_TIER;
+  const nightmareCleared = !!w.nightmareCleared;
+  const ad = WEAPON_ASCEND_DATA[w.weaponKey] || WEAPON_ASCEND_DATA[STARTER_WEAPON_KEY];
+  const tierDescs = [
+    { tier: 1, title: '一階・解鎖右鍵技能', name: ad.rightSkill.name, desc: ad.rightSkill.desc + '（冷卻 ' + ad.rightSkill.cd + 's）' },
+    { tier: 2, title: '二階・專屬機制強化', name: ad.t2.name, desc: ad.t2.desc },
+    { tier: 3, title: '三階・解鎖被動技能', name: ad.t3.name, desc: ad.t3.desc },
+    { tier: 4, title: '四階・右鍵技能強化', name: ad.t4.name, desc: ad.t4.desc },
+    { tier: 5, title: '五階・覺醒外觀＋終極大招 [Q]', name: ad.t5.name, desc: ad.t5.desc + '（冷卻 ' + ad.t5.cd + 's）' },
+  ];
+  return {
+    tier,
+    nextTier,
+    isMax,
+    cost,
+    failCost,
+    baseRate,
+    pity,
+    pityBonus,
+    effectiveRate,
+    needsNightmare,
+    nightmareCleared,
+    gateOk: !needsNightmare || nightmareCleared,
+    nextDesc: isMax ? null : tierDescs[tier],
+    tierDescs,
+  };
+}
+
+export function ascendWeaponCore(weapon, materials, rng = Math.random) {
+  const w = normalizePlantCore(weapon);
+  if (!w) return { ok: false, error: '找不到武器' };
+  const info = weaponAscendInfo(w);
+  if (info.isMax) return { ok: false, error: '此武器已達五階覺醒最高階' };
+  if (!info.gateOk) return { ok: false, error: '五階覺醒需先裝備此武器通關「噩夢」以上難度' };
+  const mats = normalizeMaterials(materials);
+  if ((mats.lord_essence || 0) < info.cost) {
+    return { ok: false, error: '領主精魄不足（需要 ' + info.cost + '）' };
+  }
+  const roll = rng();
+  const success = roll < info.effectiveRate;
+  if (success) {
+    mats.lord_essence -= info.cost;
+    const newTier = w.ascendTier + 1;
+    const updated = {
+      ...w,
+      ascendTier: newTier,
+      ascendPity: 0,
+      awakened: newTier >= WEAPON_MAX_ASCEND_TIER,
+      ascendMigrated: true,
+    };
+    return {
+      ok: true,
+      success: true,
+      prevTier: w.ascendTier,
+      newTier,
+      prevPity: w.ascendPity,
+      newPity: 0,
+      roll: +roll.toFixed(4),
+      effectiveRate: info.effectiveRate,
+      weapon: updated,
+      materials: mats,
+      cost: { lord_essence: info.cost },
+    };
+  }
+  mats.lord_essence -= info.failCost;
+  const newPity = Math.min(10, (w.ascendPity || 0) + 1);
+  const updated = {
+    ...w,
+    ascendPity: newPity,
+    ascendMigrated: true,
+  };
+  return {
+    ok: true,
+    success: false,
+    prevTier: w.ascendTier,
+    newTier: w.ascendTier,
+    prevPity: w.ascendPity,
+    newPity,
+    roll: +roll.toFixed(4),
+    effectiveRate: info.effectiveRate,
+    weapon: updated,
+    materials: mats,
+    cost: { lord_essence: info.failCost },
+  };
+}
+
+// ---------------- 當局武器等級（Lv.1~Lv.5）工具 ----------------
+export function inMatchWeaponLevelFromExp(exp) {
+  const e = Math.max(0, Number(exp) || 0);
+  let lv = 1;
+  for (let i = 2; i <= INMATCH_WEAPON_MAX_LV; i++) {
+    if (e >= INMATCH_WEAPON_EXP_TABLE[i]) lv = i;
+  }
+  return lv;
+}
+
+export function inMatchWeaponNextExp(lv) {
+  const l = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Math.round(Number(lv) || 1)));
+  if (l >= INMATCH_WEAPON_MAX_LV) return INMATCH_WEAPON_EXP_TABLE[INMATCH_WEAPON_MAX_LV];
+  return INMATCH_WEAPON_EXP_TABLE[l + 1] || 540;
+}
+
+export function getInMatchWeaponMods(lv) {
+  const l = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Math.round(Number(lv) || 1)));
+  return INMATCH_WEAPON_BONUSES[l] || INMATCH_WEAPON_BONUSES[1];
+}
+
+// ---------------- v20261229s 武器進階與模板冪等遷移 ----------------
+// 1. 舊 awakened（曾花 3 領主精魄）→ 換算為 ascendTier=1（值 2 精魄）並退回 1 領主精魄；若原本已有 ascendTier 則取較大值
+// 2. 舊 vfxTier（曾花 3 / 9 / 19 精煉微塵）→ 全額退還精煉微塵，vfxTier 歸 0，讓玩家直接拿去刷外觀模板
+// 3. 舊 transmogKey（曾花 1 鎖定印記）→ 保留原幻化外觀不破壞，同時退回 1 鎖定印記
+export function migrateWeaponAscensionAndTemplates(profile) {
+  if (!profile || typeof profile !== 'object') return { changed: false, migratedWeapons: 0, refund: { refine_dust: 0, lord_essence: 0, lock_seal: 0 } };
+  const cores = normalizePlantCores(profile.plantCores);
+  const mats = normalizeMaterials(profile.materials);
+  const refund = { refine_dust: 0, lord_essence: 0, lock_seal: 0 };
+  let changed = false;
+  let migratedWeapons = 0;
+
+  const dustSpentFor = (vt) => {
+    let s = 0;
+    for (let i = 0; i < Math.min(vt, WEAPON_ENHANCE_DUST_COSTS.length); i++) s += WEAPON_ENHANCE_DUST_COSTS[i];
+    return s;
+  };
+
+  for (let i = 0; i < cores.length; i++) {
+    const c = cores[i];
+    if (!c || c.ascendMigrated) continue;
+    changed = true;
+    migratedWeapons++;
+    let nextTier = c.ascendTier || 0;
+    if (c.awakened && nextTier < 1) {
+      // 舊覺醒花費 3 精魄 → 換算 1 階（2 精魄）＋退回 1 精魄
+      nextTier = 1;
+      mats.lord_essence += 1;
+      refund.lord_essence += 1;
+    }
+    if ((c.vfxTier || 0) > 0) {
+      const d = dustSpentFor(c.vfxTier);
+      mats.refine_dust += d;
+      refund.refine_dust += d;
+    }
+    if (c.transmogKey) {
+      mats.lock_seal += WEAPON_TRANSMOG_COST;
+      refund.lock_seal += WEAPON_TRANSMOG_COST;
+    }
+    cores[i] = {
+      ...c,
+      ascendTier: nextTier,
+      awakened: nextTier >= WEAPON_MAX_ASCEND_TIER,
+      vfxTier: 0,
+      ascendMigrated: true,
+    };
+  }
+
+  if (changed) {
+    profile.plantCores = cores;
+    profile.materials = mats;
+  }
+  return { changed, migratedWeapons, refund };
+}
+
 // 武器戰鬥有效參數（成長以流暢度、招式範圍、特效與覺醒技為主，不與科技樹重複堆純數值）
 export function getWeaponEffectiveStats(weapon) {
   const w = normalizePlantCore(weapon) || createStarterWeapon();
@@ -934,8 +1451,10 @@ export function getWeaponEffectiveStats(weapon) {
     rarityRank: rDef.rank,
     level: lv,
     vfxTier,
-    vfxLevel: (rDef.vfxLevel || 0) + vfxTier + (w.awakened ? 1 : 0),
-    awakened: !!w.awakened,
+    ascendTier: w.ascendTier || 0,
+    vfxLevel: (rDef.vfxLevel || 0) + Math.min(3, w.ascendTier || 0) + (w.awakened ? 1 : 0),
+    awakened: !!w.awakened || (w.ascendTier || 0) >= WEAPON_MAX_ASCEND_TIER,
+    template: w.template || null,
     isMythic,
     isLegendaryPlus,
     cd: +(def.cd * cdMult).toFixed(3),
@@ -1072,7 +1591,19 @@ export const WEAPON_ATTACK_CONFIG = {
 };
 for (const k of Object.keys(WEAPON_ATTACK_CONFIG)) {
   const d = WEAPON_DEFS[k];
-  Object.assign(WEAPON_ATTACK_CONFIG[k], { key: k, cd: d.cd, baseDmg: d.baseDmg, range: d.range, chargeable: !!d.chargeable });
+  const ad = WEAPON_ASCEND_DATA[k];
+  Object.assign(WEAPON_ATTACK_CONFIG[k], {
+    key: k, cd: d.cd, baseDmg: d.baseDmg, range: d.range, chargeable: !!d.chargeable,
+    rightSkill: ad ? ad.rightSkill : null,
+    ultimate: ad ? ad.t5 : null,
+  });
+  if (WEAPON_CODEX[k] && ad) {
+    WEAPON_CODEX[k].rightSkillCd = ad.rightSkill.cd;
+    WEAPON_CODEX[k].rightSkillName = ad.rightSkill.name;
+    WEAPON_CODEX[k].ultimateName = ad.t5.name;
+    WEAPON_CODEX[k].ultimateDesc = ad.t5.desc;
+    WEAPON_CODEX[k].ultimateCd = ad.t5.cd;
+  }
 }
 export function weaponProjectileSpeed(key, fallback = 30) {
   const p = WEAPON_ATTACK_CONFIG[key] && WEAPON_ATTACK_CONFIG[key].projectile;

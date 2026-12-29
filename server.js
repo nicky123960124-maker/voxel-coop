@@ -54,6 +54,9 @@ import {
   applyWeaponDrawToBag, identifyMagicCore,
   upgradeWeaponCore, enhanceWeaponVfx, awakenWeaponCore, transmogWeaponCore, getWeaponEffectiveStats,
   WEAPON_ATTACK_CONFIG, weaponProjectileSpeed,
+  WEAPON_MAX_ASCEND_TIER, WEAPON_ASCEND_DATA, weaponAscendInfo, ascendWeaponCore,
+  INMATCH_WEAPON_MAX_LV, INMATCH_WEAPON_EXP_GAIN, inMatchWeaponLevelFromExp, inMatchWeaponNextExp, getInMatchWeaponMods,
+  rollWeaponTemplate, toggleWeaponTemplateLock, normalizeWeaponTemplate, normalizeWeaponTemplateLocks,
 } from './shared/plant-cores.js';
 import {
   MASTERY_MAX_LEVEL, MAX_PINNED_MEDALS, MEDALS, ACHIEVEMENTS,
@@ -989,9 +992,51 @@ function publicWeaponOf(p) {
     rarity: w.rarity,
     level: w.level,
     vfxTier: w.vfxTier,
-    awakened: !!w.awakened,
+    ascendTier: w.ascendTier || 0,
+    ascendPity: w.ascendPity || 0,
+    nightmareCleared: !!w.nightmareCleared,
+    awakened: !!w.awakened || (w.ascendTier || 0) >= WEAPON_MAX_ASCEND_TIER,
+    template: w.template || null,
+    templateLocks: normalizeWeaponTemplateLocks(w.templateLocks),
     transmogKey: w.transmogKey || '',
+    matchLv: Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(p && p.matchWeaponLv) || 1)),
+    matchExp: Math.max(0, Number(p && p.matchWeaponExp) || 0),
   };
+}
+
+function resetMatchWeaponState(p) {
+  if (!p) return;
+  p.matchWeaponLv = 1;
+  p.matchWeaponExp = 0;
+  p._weaponSwingCount = 0;
+  p.weaponRightCdUntil = 0;
+  p.weaponUltCdUntil = 0;
+  p.matchWeaponDoubleReadyUntil = 0;
+  p.matchWeaponDoubleUsed = false;
+  p._wpnPassive = {};
+}
+
+function grantInMatchWeaponExp(p, amount) {
+  if (!p || game.phase !== 'combat' || game.gameover) return;
+  const gain = Math.max(0, Math.round(Number(amount) || 0));
+  if (!gain) return;
+  const prevLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(p.matchWeaponLv) || 1));
+  if (prevLv >= INMATCH_WEAPON_MAX_LV) return;
+  p.matchWeaponExp = (Number(p.matchWeaponExp) || 0) + gain;
+  const newLv = inMatchWeaponLevelFromExp(p.matchWeaponExp);
+  const leveledUp = newLv > prevLv;
+  p.matchWeaponLv = newLv;
+  const payload = {
+    type: 'match_weapon_lv',
+    id: p.id,
+    lv: newLv,
+    exp: p.matchWeaponExp,
+    nextExp: inMatchWeaponNextExp(newLv),
+    leveledUp,
+    equippedWeapon: leveledUp ? publicWeaponOf(p) : undefined,
+  };
+  if (leveledUp) broadcast(payload);
+  else send(p.ws, payload);
 }
 
 // 🏝️ 初始島安全試揮：只轉播武器展示動畫，不造成傷害、不消耗資源
@@ -3284,7 +3329,7 @@ function fullReset() {
   // 重新開始：保留登入玩家身上的裝備與背包（帳號進度不因重開而消失），訪客則重置
   for (const p of players.values()) {
     resetPlayerTechBuffs(p);
-    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0;
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0; resetMatchWeaponState(p);
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
     send(p.ws, invPayload(p));
@@ -3962,8 +4007,18 @@ function useWeaponAttack(p, msg) {
   const now = Date.now();
   const until = p.weaponCdUntil || 0;
   if (now < until - 50) { send(p.ws, { type: 'weapon_cd', weaponKey: w.weaponKey, left: until - now }); return; }
-  p.weaponCdUntil = now + Math.round(st.cd * 1000);
+  const ascendTier = w.ascendTier || 0;
+  const matchLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(p.matchWeaponLv) || 1));
+  const matchMods = getInMatchWeaponMods(matchLv);
+  if (!p._wpnPassive) p._wpnPassive = {};
+  let stickCdMult = 1;
+  if (w.weaponKey === 'wooden_stick' && ascendTier >= 3 && (p._wpnPassive.stickUntil || 0) > now) {
+    stickCdMult = Math.max(0.7, 1 - (p._wpnPassive.stickStacks || 0) * 0.06);
+  }
+  const effCd = +(st.cd * matchMods.cdMult * stickCdMult).toFixed(3);
+  p.weaponCdUntil = now + Math.round(effCd * 1000);
   p._weaponSwingCount = (p._weaponSwingCount || 0) + 1;
+  const isLv4Proc = !!(matchMods.lv4Proc && p._weaponSwingCount % 5 === 0);
 
   const dir = vec(msg && msg.dir);
   const flatLen = dir ? Math.hypot(dir.x || 0, dir.z || 0) : 0;
@@ -3972,9 +4027,28 @@ function useWeaponAttack(p, msg) {
 
   const waveScale = 1 + Math.max(0, (game.endlessWave || 1) - 1) * 0.08;
   const playerCrit = techOf(p).critChance || 0;
-  const rollDmg = (mult = 1) => {
+  const rollDmg = (mult = 1, targetMob = null) => {
     const crit = playerCrit > 0 && Math.random() < playerCrit;
-    let d = st.baseDmg * waveScale * mult * (p.dmgMult || 1) * weaponBuffMult(p);
+    let passiveMult = 1;
+    if (ascendTier >= 3 && targetMob) {
+      if (w.weaponKey === 'demon_cannon' && (targetMob.burnLeft || 0) > 0) passiveMult *= 1.22;
+      if (w.weaponKey === 'insect_crossbow' && (targetMob.poisonLeft || 0) > 0) passiveMult *= 1.25;
+      if (w.weaponKey === 'sky_spear' && ((targetMob.slowLeft || 0) > 0 || (targetMob.freezeLeft || 0) > 0)) passiveMult *= 1.28;
+      if (w.weaponKey === 'sky_bow') {
+        if (p._wpnPassive.bowMobId === targetMob.id && (p._wpnPassive.bowUntil || 0) > now) {
+          p._wpnPassive.bowStacks = Math.min(5, (p._wpnPassive.bowStacks || 0) + 1);
+        } else {
+          p._wpnPassive.bowMobId = targetMob.id;
+          p._wpnPassive.bowStacks = 1;
+        }
+        p._wpnPassive.bowUntil = now + 5000;
+        passiveMult *= (1 + (p._wpnPassive.bowStacks || 0) * 0.10);
+      }
+    }
+    if (ascendTier >= 3 && w.weaponKey === 'dragon_sword' && (p._wpnPassive.swordUntil || 0) > now) {
+      passiveMult *= (1 + (p._wpnPassive.swordStacks || 0) * 0.05);
+    }
+    let d = st.baseDmg * waveScale * mult * matchMods.dmgMult * passiveMult * (p.dmgMult || 1) * weaponBuffMult(p);
     if (crit) d *= PLAYER_CRIT_MULT;
     return { dmg: Math.max(1, Math.round(d)), crit };
   };
@@ -4400,10 +4474,611 @@ function useWeaponAttack(p, msg) {
     hitOresAndAirdropsBySkill(p, range + 0.8, flat, Math.PI * 0.35);
   }
 
+    // 三階被動：小木棒／古龍重劍／古龍巨盾／星界增幅法器即時觸發
+    if (ascendTier >= 3 && fx.hits.length) {
+      if (wk === 'wooden_stick') {
+        p._wpnPassive.stickStacks = Math.min(5, ((p._wpnPassive.stickUntil || 0) > now ? (p._wpnPassive.stickStacks || 0) : 0) + fx.hits.length);
+        p._wpnPassive.stickUntil = now + 4000;
+      } else if (wk === 'dragon_sword') {
+        p._wpnPassive.swordStacks = Math.min(6, ((p._wpnPassive.swordUntil || 0) > now ? (p._wpnPassive.swordStacks || 0) : 0) + 1);
+        p._wpnPassive.swordUntil = now + 5000;
+      } else if (wk === 'dragon_shield') {
+        techHeal(p, 5, 'dragon_shield_t3');
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          if (Math.hypot(m.x - p.x, m.z - p.z) <= 4.5 + mobRadius(m) * 0.4) {
+            const { dmg, crit } = rollDmg(0.8);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_shield_t3', true);
+          }
+        }
+      } else if (wk === 'alien_amplifier') {
+        const hitIds = new Set(fx.hits.map((h) => h.id));
+        let bounces = 0;
+        for (const m of [...mobs]) {
+          if (m._dead || hitIds.has(m.id)) continue;
+          if (Math.hypot(m.x - p.x, m.z - p.z) <= st.range * 1.15) {
+            const { dmg, crit } = rollDmg(0.65);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_amp_chain', true);
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+            if (++bounces >= 2) break;
+          }
+        }
+      }
+    }
+    // 當局 Lv.4：每 5 下左鍵觸發專屬附加效果（衝擊波／額外投射物）
+    if (isLv4Proc) {
+      fx.lv4Proc = true;
+      const lv4Range = Math.max(7.5, st.range * 0.9);
+      let lv4Hits = 0;
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        const dx = m.x - p.x, dz = m.z - p.z;
+        const proj = dx * flat.x + dz * flat.z;
+        const perp = Math.abs(dx * (-flat.z) + dz * flat.x);
+        const inLine = proj >= -0.5 && proj <= lv4Range && perp <= 2.2 + mobRadius(m) * 0.5;
+        const inRing = (wk === 'dragon_shield' || wk === 'alien_amplifier') && Math.hypot(dx, dz) <= 6.5 + mobRadius(m) * 0.5;
+        if (inLine || inRing) {
+          const { dmg, crit } = rollDmg(wk === 'sky_bow' || wk === 'alien_boomerang' ? 0.85 : 1.05, m);
+          damageMob(p.id, m, dmg, crit, 0, 'weapon_lv4_' + wk, true);
+          if (wk === 'sky_spear') m.slowLeft = Math.max(m.slowLeft || 0, 2.0);
+          fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit, lv4: true });
+          if (++lv4Hits >= 6) break;
+        }
+      }
+    }
   } finally { _wpnHitCtx = _prevWpnCtx; }
   if (fx.hits.length) triggerWarGod(p);
+  fx.cd = effCd;
+  fx.ascendTier = ascendTier;
+  fx.matchLv = matchLv;
   broadcast(fx);
-  send(p.ws, { type: 'weapon_cd', weaponKey: w.weaponKey, left: Math.round(st.cd * 1000), cd: st.cd });
+  send(p.ws, { type: 'weapon_cd', weaponKey: w.weaponKey, left: Math.round(effCd * 1000), cd: effCd });
+}
+
+// ---------------- 20261229s 右鍵專屬技能（武器一階解鎖・四階強化・當局 Lv.5 可連放 2 次） ----------------
+function applySafeWeaponFreeze(m, dur) {
+  if (!m || m._dead) return;
+  if (m.boss) {
+    // 嚴守 Boss 控制下限：Boss 不會被完全冰凍，僅短暫緩速 0.5s
+    m.slowLeft = Math.max(m.slowLeft || 0, Math.min(0.55, dur * 0.25));
+  } else if (m.elite) {
+    m.freezeLeft = Math.max(m.freezeLeft || 0, Math.min(1.2, dur * 0.55));
+    m.slowLeft = Math.max(m.slowLeft || 0, dur);
+  } else {
+    m.freezeLeft = Math.max(m.freezeLeft || 0, dur);
+    m.slowLeft = Math.max(m.slowLeft || 0, dur + 0.6);
+  }
+}
+
+function applySafeWeaponPush(m, kb, now) {
+  if (!m || m._dead || kb <= 0) return;
+  if (m.boss) {
+    // 嚴守 Boss 擊退下限（最多 12%，且受免疫窗口保護）
+    if (canDisplaceMob(m, now)) {
+      m.progress = Math.max(0, (m.progress || 0) - Math.min(0.18, kb * 0.08));
+      m.kbImmuneUntil = now + DISPLACE_IMMUNE_MS;
+      placeMob(m);
+    }
+    return;
+  }
+  if (!canDisplaceMob(m, now)) return;
+  const effKb = m.elite ? kb * 0.45 : kb;
+  m.progress = Math.max(0, (m.progress || 0) - effKb);
+  m.kbImmuneUntil = now + DISPLACE_IMMUNE_MS;
+  placeMob(m);
+}
+
+function useWeaponRightSkill(p, msg) {
+  if (game.phase !== 'combat' || game.gameover || (p.dead || 0) > 0) return;
+  const w = equippedWeaponOf(p);
+  const tier = w.ascendTier || 0;
+  if (tier < 1) {
+    send(p.ws, { type: 'weapon_skill_err', kind: 'right', reason: '武器進階至一階才解鎖右鍵技能' });
+    return;
+  }
+  const st = getWeaponEffectiveStats(w);
+  const ad = WEAPON_ASCEND_DATA[w.weaponKey] || WEAPON_ASCEND_DATA[STARTER_WEAPON_KEY];
+  const rs = ad.rightSkill;
+  const matchLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(p.matchWeaponLv) || 1));
+  const matchMods = getInMatchWeaponMods(matchLv);
+  const effCd = +(rs.cd * matchMods.rightCdMult).toFixed(2);
+  const cdMs = Math.round(effCd * 1000);
+  const now = Date.now();
+
+  let doubleCast = false;
+  const cdUntil = p.weaponRightCdUntil || 0;
+  if (now < cdUntil - 50) {
+    if (matchMods.lv5Burst && !p.matchWeaponDoubleUsed && now < (p.matchWeaponDoubleReadyUntil || 0)) {
+      doubleCast = true;
+      p.matchWeaponDoubleUsed = true;
+      p.matchWeaponDoubleReadyUntil = 0;
+      p.weaponRightCdUntil = now + cdMs;
+    } else {
+      send(p.ws, { type: 'weapon_skill_cd', kind: 'right', cd: effCd, leftMs: cdUntil - now, doubleReadyMs: 0 });
+      return;
+    }
+  } else {
+    p.weaponRightCdUntil = now + cdMs;
+    if (matchMods.lv5Burst) {
+      p.matchWeaponDoubleUsed = false;
+      p.matchWeaponDoubleReadyUntil = now + 4500;
+    } else {
+      p.matchWeaponDoubleUsed = true;
+      p.matchWeaponDoubleReadyUntil = 0;
+    }
+  }
+
+  const t4 = tier >= 4;
+  const wk = w.weaponKey;
+  const dir = vec(msg && msg.dir);
+  const flatLen = dir ? Math.hypot(dir.x || 0, dir.z || 0) : 0;
+  let flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
+  const aimPt = resolveWeaponAim(p, msg, Math.max(st.range, rs.range || 16));
+  if (aimPt) flat = { x: aimPt.dx, y: 0, z: aimPt.dz };
+
+  const waveScale = 1 + Math.max(0, (game.endlessWave || 1) - 1) * 0.08;
+  const playerCrit = techOf(p).critChance || 0;
+  const rollDmg = (mult = 1) => {
+    const crit = playerCrit > 0 && Math.random() < playerCrit;
+    let d = st.baseDmg * waveScale * mult * matchMods.dmgMult * (p.dmgMult || 1) * weaponBuffMult(p);
+    if (crit) d *= PLAYER_CRIT_MULT;
+    return { dmg: Math.max(1, Math.round(d)), crit };
+  };
+
+  const fx = {
+    type: 'weapon_skill_fx',
+    kind: 'right',
+    id: p.id,
+    weaponKey: wk,
+    skillName: t4 ? ad.t4.name : rs.name,
+    enhanced: t4,
+    doubleCast,
+    x: r2(p.x), y: r2(p.y), z: r2(p.z),
+    dir: { x: r2(flat.x), z: r2(flat.z) },
+    tx: aimPt ? r2(aimPt.x) : r2(p.x + flat.x * 8),
+    tz: aimPt ? r2(aimPt.z) : r2(p.z + flat.z * 8),
+    cd: effCd,
+    hits: [],
+  };
+
+  const _prevWpnCtx = _wpnHitCtx;
+  _wpnHitCtx = { sx: p.x, sz: p.z, charged: true };
+  try {
+    if (wk === 'wooden_stick') {
+      const range = rs.range * (t4 ? 1.45 : 1);
+      const halfAng = (t4 ? 120 : 85) * Math.PI / 180;
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        const dx = m.x - p.x, dz = m.z - p.z, dist = Math.hypot(dx, dz);
+        if (dist > range + mobRadius(m) * 0.5) continue;
+        const dot = dist < 0.8 ? 1 : (dx * flat.x + dz * flat.z) / dist;
+        if (dot < Math.cos(halfAng)) continue;
+        const { dmg, crit } = rollDmg(rs.dmgMult + (t4 ? 1.0 : 0));
+        damageMob(p.id, m, dmg, crit, 0, 'weapon_stick_r', true);
+        applySafeWeaponPush(m, rs.kb * (t4 ? 1.3 : 1), now);
+        if (!m.boss) m.flinchLeft = Math.max(m.flinchLeft || 0, t4 ? 0.85 : rs.flinch);
+        fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+      }
+      fx.radius = +range.toFixed(2);
+    } else if (wk === 'demon_cannon') {
+      const shots = rs.shots || 3;
+      const baseDist = aimPt ? aimPt.dist : Math.min(st.range, 12);
+      const ownerId = p.id;
+      for (let i = 0; i < shots; i++) {
+        const isMega = t4 && i === shots - 1;
+        const ang = (i - 1) * 0.08;
+        const dx = flat.x * Math.cos(ang) - flat.z * Math.sin(ang);
+        const dz = flat.x * Math.sin(ang) + flat.z * Math.cos(ang);
+        const tx = p.x + dx * baseDist, tz = p.z + dz * baseDist;
+        const aoeR = (isMega ? 4.4 : 3.2) * st.areaMult;
+        const delay = 0.06 + i * (rs.interval || 0.14) + baseDist / 34;
+        const run = () => {
+          const hits = [];
+          withWeaponHit({ sx: tx, sz: tz, charged: isMega }, () => {
+            for (const m of [...mobs]) {
+              if (m._dead) continue;
+              if (Math.hypot(m.x - tx, m.z - tz) <= aoeR + mobRadius(m) * 0.5) {
+                const { dmg, crit } = rollDmg(isMega ? 1.8 : rs.dmgMult);
+                damageMob(ownerId, m, dmg, crit, 0, 'weapon_cannon_r', true);
+                if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 3.0); m.burnDps = Math.max(m.burnDps || 0, Math.max(8, Math.round(dmg * 0.3))); m.burnBy = ownerId; }
+                hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+              }
+            }
+          });
+          if (isMega && weaponFireZones.length < 18) {
+            weaponFireZones.push({ id: nextWeaponEntId++, ownerId, x: tx, z: tz, r: aoeR * 0.85, left: 3.0, tickCd: 0.25, tickDmg: Math.max(8, Math.round(st.baseDmg * waveScale * 0.35)), rarity: w.rarity });
+          }
+          broadcast({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(tx), z: r2(tz), radius: +aoeR.toFixed(2), hits });
+        };
+        if (weaponShots.length < 64) weaponShots.push({ kind: 'cannon_r', left: delay, run }); else run();
+      }
+      fx.shots = shots; fx.radius = 3.5;
+    } else if (wk === 'demon_bomb') {
+      const count = rs.count || 3;
+      const baseDist = aimPt ? aimPt.dist : Math.min(st.range, 11);
+      const targets = [];
+      for (let i = 0; i < count; i++) {
+        const ang = (i - 1) * (rs.spread || 0.28);
+        const dx = flat.x * Math.cos(ang) - flat.z * Math.sin(ang);
+        const dz = flat.x * Math.sin(ang) + flat.z * Math.cos(ang);
+        const tx = p.x + dx * baseDist, tz = p.z + dz * baseDist;
+        const aoeR = 3.2 * st.areaMult;
+        const fireDur = 3.5 + (tier >= 2 ? 1.5 : 0);
+        const tickDmg = Math.max(6, Math.round(st.baseDmg * waveScale * 0.32));
+        const dmgBase = st.baseDmg * waveScale * rs.dmgMult * matchMods.dmgMult * (p.dmgMult || 1) * weaponBuffMult(p);
+        const flight = Math.max(0.32, Math.min(0.85, 0.26 + baseDist * 0.045));
+        targets.push({ tx: r2(tx), tz: r2(tz), flight: +flight.toFixed(3) });
+        if (weaponShots.length < 48) {
+          weaponShots.push({ kind: 'bomb', ownerId: p.id, sx: p.x, sz: p.z, tx, tz, dx, dz, left: flight, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: t4, rarity: w.rarity });
+        } else {
+          detonateWeaponBomb({ ownerId: p.id, tx, tz, dx, dz, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: t4, rarity: w.rarity });
+        }
+      }
+      fx.targets = targets; fx.radius = 3.2;
+    } else if (wk === 'insect_staff') {
+      const count = t4 ? 6 : (rs.count || 4);
+      const sx = aimPt ? aimPt.x : p.x + flat.x * 6;
+      const sz = aimPt ? aimPt.z : p.z + flat.z * 6;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2;
+        const big = t4 && i < 2;
+        const { dmg } = rollDmg(big ? 1.5 : 0.85);
+        if (weaponSummons.length < 28) {
+          weaponSummons.push({
+            id: nextWeaponEntId++, ownerId: p.id,
+            x: sx + Math.cos(ang) * 1.3, y: p.y + 0.5, z: sz + Math.sin(ang) * 1.3,
+            yaw: p.yaw || 0, dmg, speed: big ? 6.8 : 7.8, left: rs.dur || 8.0, atkCd: 0.15,
+            big, rarity: w.rarity, awakened: t4,
+          });
+        }
+      }
+      fx.count = count; fx.tx = r2(sx); fx.tz = r2(sz); fx.radius = 2.6;
+    } else if (wk === 'insect_crossbow') {
+      const count = t4 ? 7 : (rs.count || 5);
+      const spread = t4 ? 0.68 : (rs.spread || 0.52);
+      const range = st.range * 1.1;
+      const ownerId = p.id;
+      const rays = [];
+      for (let i = 0; i < count; i++) {
+        const ang = ((i / Math.max(1, count - 1)) - 0.5) * spread;
+        const dx = flat.x * Math.cos(ang) - flat.z * Math.sin(ang);
+        const dz = flat.x * Math.sin(ang) + flat.z * Math.cos(ang);
+        const endX = p.x + dx * range, endZ = p.z + dz * range;
+        rays.push({ dx: r2(dx), dz: r2(dz), tx: r2(endX), tz: r2(endZ) });
+        let pierced = 0;
+        const maxP = t4 ? 3 : 1;
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          const mx = m.x - p.x, mz = m.z - p.z;
+          const proj = mx * dx + mz * dz;
+          if (proj < 0 || proj > range) continue;
+          const perp = Math.abs(mx * (-dz) + mz * dx);
+          if (perp <= 1.0 + mobRadius(m) * 0.45) {
+            const { dmg, crit } = rollDmg(rs.dmgMult);
+            damageMob(ownerId, m, dmg, crit, 0, 'weapon_crossbow_r', true);
+            m.poisonLeft = Math.max(m.poisonLeft || 0, 3.8);
+            m.poisonDps = Math.max(m.poisonDps || 0, Math.max(6, Math.round(dmg * 0.3)));
+            m.poisonBy = ownerId;
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+            if (++pierced >= maxP) break;
+          }
+        }
+      }
+      fx.rays = rays; fx.count = count;
+    } else if (wk === 'dragon_sword') {
+      const rad = (rs.radius || 5.4) * st.areaMult * (t4 ? 1.18 : 1);
+      const spins = t4 ? 2 : 1;
+      for (let s = 0; s < spins; s++) {
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          if (Math.hypot(m.x - p.x, m.z - p.z) <= rad + mobRadius(m) * 0.5) {
+            const { dmg, crit } = rollDmg(t4 ? 1.45 : rs.dmgMult);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_sword_r', true);
+            applySafeWeaponPush(m, rs.kb || 1.4, now);
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+          }
+        }
+      }
+      if (t4) {
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          const d = Math.hypot(m.x - p.x, m.z - p.z);
+          if (d > rad && d <= rad + 5.5) {
+            const { dmg, crit } = rollDmg(1.2);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_sword_r_wave', true);
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+          }
+        }
+      }
+      fx.radius = +rad.toFixed(2);
+    } else if (wk === 'dragon_shield') {
+      const dashDist = t4 ? 11.0 : (rs.dashDist || 8.0);
+      const width = rs.width || 2.8;
+      p.weaponShieldUntil = Math.max(p.weaponShieldUntil || 0, now + 2200);
+      p.weaponShieldReduce = 0.80;
+      const sx = p.x, sz = p.z;
+      const endX = sx + flat.x * dashDist, endZ = sz + flat.z * dashDist;
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        const dx = m.x - sx, dz = m.z - sz;
+        const proj = dx * flat.x + dz * flat.z;
+        if (proj < -0.8 || proj > dashDist + 1.2) continue;
+        const perp = Math.abs(dx * (-flat.z) + dz * flat.x);
+        if (perp <= width + mobRadius(m) * 0.5) {
+          const { dmg, crit } = rollDmg(rs.dmgMult);
+          damageMob(p.id, m, dmg, crit, 0, 'weapon_shield_r', true);
+          applySafeWeaponPush(m, rs.kb || 2.8, now);
+          m.slowLeft = Math.max(m.slowLeft || 0, m.boss ? 0.5 : 1.8);
+          fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+        }
+      }
+      if (t4) {
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          if (Math.hypot(m.x - endX, m.z - endZ) <= 5.5 + mobRadius(m) * 0.5) {
+            const { dmg, crit } = rollDmg(1.6);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_shield_r_slam', true);
+            applySafeWeaponPush(m, 2.2, now);
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+          }
+        }
+      }
+      fx.tx = r2(endX); fx.tz = r2(endZ); fx.radius = t4 ? 5.5 : 3.2;
+    } else if (wk === 'alien_amplifier') {
+      const rad = rs.radius || 10.0;
+      const dur = rs.dur || 6.0;
+      const haste = t4 ? 0.65 : (rs.speedBonus || 0.45);
+      const dmgB = t4 ? 0.35 : (rs.dmgBonus || 0.25);
+      const buffed = [];
+      for (const t of towers) {
+        if (Math.hypot(t.x - p.x, t.z - p.z) > rad) continue;
+        t.overclockHaste = Math.max(t.overclockHaste || 0, haste);
+        t.overclockDmgMult = Math.max(t.overclockDmgMult || 1, 1 + dmgB);
+        t.overclockLeft = Math.max(t.overclockLeft || 0, dur);
+        buffed.push(t.id);
+      }
+      if (t4) {
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          if (Math.hypot(m.x - p.x, m.z - p.z) <= rad) {
+            const { dmg, crit } = rollDmg(1.4);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_amp_r', true);
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+          }
+        }
+      }
+      fx.radius = rad; fx.towers = buffed; fx.duration = dur;
+      broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) });
+    } else if (wk === 'alien_boomerang') {
+      const orbits = t4 ? 5 : (rs.orbits || 3);
+      const rad = (rs.radius || 4.2) * (t4 ? 1.4 : 1);
+      const tx = aimPt ? aimPt.x : p.x + flat.x * 9;
+      const tz = aimPt ? aimPt.z : p.z + flat.z * 9;
+      const ownerId = p.id;
+      for (let o = 0; o < orbits; o++) {
+        const delay = 0.12 + o * 0.32;
+        const run = () => {
+          const hits = [];
+          withWeaponHit({ sx: tx, sz: tz, charged: t4 }, () => {
+            for (const m of [...mobs]) {
+              if (m._dead) continue;
+              if (Math.hypot(m.x - tx, m.z - tz) <= rad + mobRadius(m) * 0.5) {
+                const { dmg, crit } = rollDmg(rs.dmgMult);
+                damageMob(ownerId, m, dmg, crit, 0, 'weapon_boom_r', true);
+                hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+              }
+            }
+          });
+          broadcast({ type: 'weapon_impact', kind: 'boomerang_orbit', ownerId, x: r2(tx), z: r2(tz), radius: +rad.toFixed(2), hits });
+        };
+        if (weaponShots.length < 64) weaponShots.push({ kind: 'boom_r', left: delay, run }); else run();
+      }
+      fx.tx = r2(tx); fx.tz = r2(tz); fx.radius = +rad.toFixed(2); fx.orbits = orbits;
+    } else if (wk === 'sky_bow') {
+      const range = rs.range || 26;
+      const width = rs.width || 1.8;
+      const maxPierce = rs.pierce || 10;
+      const cands = [];
+      for (const m of mobs) {
+        if (m._dead) continue;
+        const dx = m.x - p.x, dz = m.z - p.z;
+        const proj = dx * flat.x + dz * flat.z;
+        if (proj < 0 || proj > range) continue;
+        const perp = Math.abs(dx * (-flat.z) + dz * flat.x);
+        if (perp <= width + mobRadius(m) * 0.5) cands.push({ m, proj });
+      }
+      cands.sort((a, b) => a.proj - b.proj);
+      const hitList = cands.slice(0, maxPierce);
+      for (const item of hitList) {
+        const m = item.m;
+        if (m._dead) continue;
+        const { dmg, crit } = rollDmg(rs.dmgMult);
+        damageMob(p.id, m, dmg, true, 0, 'weapon_bow_r', true);
+        applySafeWeaponPush(m, 1.0, now);
+        fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit: true });
+        if (t4) {
+          for (const m2 of [...mobs]) {
+            if (m2._dead || m2.id === m.id) continue;
+            if (Math.hypot(m2.x - m.x, m2.z - m.z) <= 2.8 + mobRadius(m2) * 0.4) {
+              const b2 = rollDmg(0.8);
+              damageMob(p.id, m2, b2.dmg, b2.crit, 0, 'weapon_bow_r_blast', true);
+            }
+          }
+        }
+      }
+      fx.tx = r2(p.x + flat.x * range); fx.tz = r2(p.z + flat.z * range); fx.range = range;
+    } else if (wk === 'sky_spear') {
+      const dashDist = rs.dashDist || 9.0;
+      const width = rs.width || 2.4;
+      const freezeDur = rs.freezeDur || 2.2;
+      const sx = p.x, sz = p.z;
+      const endX = sx + flat.x * dashDist, endZ = sz + flat.z * dashDist;
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        const dx = m.x - sx, dz = m.z - sz;
+        const proj = dx * flat.x + dz * flat.z;
+        if (proj < -0.6 || proj > dashDist + 1.2) continue;
+        const perp = Math.abs(dx * (-flat.z) + dz * flat.x);
+        if (perp <= width + mobRadius(m) * 0.5) {
+          const { dmg, crit } = rollDmg(rs.dmgMult);
+          damageMob(p.id, m, dmg, crit, 0, 'weapon_spear_r', true);
+          applySafeWeaponFreeze(m, freezeDur);
+          fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit, frozen: !m.boss });
+        }
+      }
+      if (t4) {
+        for (const m of [...mobs]) {
+          if (m._dead) continue;
+          if (Math.hypot(m.x - endX, m.z - endZ) <= 5.0 + mobRadius(m) * 0.5) {
+            const { dmg, crit } = rollDmg(1.5);
+            damageMob(p.id, m, dmg, crit, 0, 'weapon_spear_r_nova', true);
+            applySafeWeaponFreeze(m, freezeDur);
+            fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit, frozen: !m.boss });
+          }
+        }
+      }
+      fx.tx = r2(endX); fx.tz = r2(endZ); fx.radius = t4 ? 5.0 : 2.6;
+    }
+  } finally { _wpnHitCtx = _prevWpnCtx; }
+
+  if (fx.hits.length) triggerWarGod(p);
+  broadcast(fx);
+  send(p.ws, {
+    type: 'weapon_skill_cd',
+    kind: 'right',
+    cd: effCd,
+    leftMs: cdMs,
+    doubleReadyMs: p.matchWeaponDoubleReadyUntil > now ? (p.matchWeaponDoubleReadyUntil - now) : 0,
+  });
+}
+
+// ---------------- 20261229s 五階覺醒終極大招 [Q] ----------------
+function useWeaponUltimate(p, msg) {
+  if (game.phase !== 'combat' || game.gameover || (p.dead || 0) > 0) return;
+  const w = equippedWeaponOf(p);
+  const tier = w.ascendTier || 0;
+  if (tier < WEAPON_MAX_ASCEND_TIER) {
+    send(p.ws, { type: 'weapon_skill_err', kind: 'ultimate', reason: '需要武器五階覺醒才解鎖終極大招 [Q]' });
+    return;
+  }
+  const st = getWeaponEffectiveStats(w);
+  const ad = WEAPON_ASCEND_DATA[w.weaponKey] || WEAPON_ASCEND_DATA[STARTER_WEAPON_KEY];
+  const ult = ad.t5;
+  const now = Date.now();
+  const cdMs = Math.round((ult.cd || 30) * 1000);
+  if (now < (p.weaponUltCdUntil || 0) - 50) {
+    send(p.ws, { type: 'weapon_skill_cd', kind: 'ultimate', cd: ult.cd, leftMs: (p.weaponUltCdUntil || 0) - now });
+    return;
+  }
+  p.weaponUltCdUntil = now + cdMs;
+
+  const wk = w.weaponKey;
+  const dir = vec(msg && msg.dir);
+  const flatLen = dir ? Math.hypot(dir.x || 0, dir.z || 0) : 0;
+  let flat = flatLen > 1e-4 ? { x: dir.x / flatLen, y: 0, z: dir.z / flatLen } : { x: Math.sin(p.yaw || 0), y: 0, z: Math.cos(p.yaw || 0) };
+  const aimPt = resolveWeaponAim(p, msg, 18);
+  if (aimPt) flat = { x: aimPt.dx, y: 0, z: aimPt.dz };
+  const tx = aimPt ? aimPt.x : p.x + flat.x * 10;
+  const tz = aimPt ? aimPt.z : p.z + flat.z * 10;
+
+  const matchLv = Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(p.matchWeaponLv) || 1));
+  const matchMods = getInMatchWeaponMods(matchLv);
+  const waveScale = 1 + Math.max(0, (game.endlessWave || 1) - 1) * 0.08;
+  const rollDmg = (mult = 1) => ({ dmg: Math.max(1, Math.round(st.baseDmg * waveScale * mult * matchMods.dmgMult * (p.dmgMult || 1) * weaponBuffMult(p) * 1.25)), crit: true });
+
+  const fx = {
+    type: 'weapon_skill_fx',
+    kind: 'ultimate',
+    id: p.id,
+    weaponKey: wk,
+    skillName: ult.name,
+    x: r2(p.x), y: r2(p.y), z: r2(p.z),
+    dir: { x: r2(flat.x), z: r2(flat.z) },
+    tx: r2(tx), tz: r2(tz),
+    radius: ult.radius || 7.5,
+    cd: ult.cd,
+    hits: [],
+  };
+
+  const _prevWpnCtx = _wpnHitCtx;
+  _wpnHitCtx = { sx: p.x, sz: p.z, charged: true };
+  try {
+    if (wk === 'alien_amplifier') {
+      const rad = ult.radius || 18;
+      for (const t of towers) {
+        if (Math.hypot(t.x - p.x, t.z - p.z) <= rad) {
+          t.overclockHaste = Math.max(t.overclockHaste || 0, ult.speedBonus || 0.75);
+          t.overclockDmgMult = Math.max(t.overclockDmgMult || 1, 1 + (ult.dmgBonus || 0.40));
+          t.overclockLeft = Math.max(t.overclockLeft || 0, ult.dur || 8.0);
+        }
+      }
+      broadcast({ type: 'towers_sync_overclock', towers: towers.map(publicTower) });
+      let struck = 0;
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        const { dmg, crit } = rollDmg(ult.dmgMult || 2.5);
+        damageMob(p.id, m, dmg, crit, 0, 'weapon_ult_' + wk, true);
+        fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+        if (++struck >= 12) break;
+      }
+    } else if (wk === 'insect_staff') {
+      const count = ult.count || 8;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2;
+        const { dmg } = rollDmg(ult.dmgMult || 1.5);
+        if (weaponSummons.length < 34) {
+          weaponSummons.push({
+            id: nextWeaponEntId++, ownerId: p.id,
+            x: tx + Math.cos(ang) * 2.0, y: p.y + 0.5, z: tz + Math.sin(ang) * 2.0,
+            yaw: p.yaw || 0, dmg, speed: 9.0, left: ult.dur || 10.0, atkCd: 0.1,
+            big: true, rarity: w.rarity, awakened: true,
+          });
+        }
+      }
+      for (const s of weaponSummons) { if (s.ownerId === p.id) { s.dmg = Math.round(s.dmg * 1.5); s.speed *= 1.3; } }
+    } else if (wk === 'dragon_sword') {
+      const len = ult.length || 16, halfW = (ult.width || 4.8) * 0.5;
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        const dx = m.x - p.x, dz = m.z - p.z;
+        const proj = dx * flat.x + dz * flat.z;
+        const perp = Math.abs(dx * (-flat.z) + dz * flat.x);
+        if (proj >= -1 && proj <= len && perp <= halfW + mobRadius(m) * 0.5) {
+          const { dmg, crit } = rollDmg(ult.dmgMult || 3.8);
+          damageMob(p.id, m, dmg, crit, 0, 'weapon_ult_sword', true);
+          applySafeWeaponPush(m, 2.5, now);
+          fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+        }
+      }
+    } else {
+      // 區域爆發型終極大招（巨木連打、煉獄砲擊、焦土火海、萬毒箭幕、金龍壁壘、星輪風暴、天穹箭雨、極光冰封陣）
+      const cx = (wk === 'wooden_stick' || wk === 'dragon_shield' || wk === 'alien_boomerang') ? p.x : tx;
+      const cz = (wk === 'wooden_stick' || wk === 'dragon_shield' || wk === 'alien_boomerang') ? p.z : tz;
+      const rad = ult.radius || 7.2;
+      if (wk === 'dragon_shield') { p.weaponShieldUntil = Math.max(p.weaponShieldUntil || 0, now + 5000); p.weaponShieldReduce = 0.85; }
+      if ((wk === 'demon_bomb' || wk === 'demon_cannon') && weaponFireZones.length < 20) {
+        weaponFireZones.push({ id: nextWeaponEntId++, ownerId: p.id, x: cx, z: cz, r: rad, left: ult.fireDur || 5.5, tickCd: 0.25, tickDmg: Math.max(12, Math.round(st.baseDmg * waveScale * 0.55)), rarity: w.rarity });
+      }
+      const multi = wk === 'wooden_stick' ? 3 : (wk === 'sky_bow' ? 2 : 1);
+      for (const m of [...mobs]) {
+        if (m._dead) continue;
+        if (Math.hypot(m.x - cx, m.z - cz) <= rad + mobRadius(m) * 0.5) {
+          const { dmg, crit } = rollDmg((ult.dmgMult || 2.5) * (multi > 1 ? 0.75 * multi : 1));
+          damageMob(p.id, m, dmg, crit, 0, 'weapon_ult_' + wk, true);
+          if (wk === 'wooden_stick' || wk === 'dragon_shield') applySafeWeaponPush(m, 3.0, now);
+          if (wk === 'sky_spear') applySafeWeaponFreeze(m, ult.freezeDur || 3.0);
+          if (wk === 'sky_bow') m.slowLeft = Math.max(m.slowLeft || 0, m.boss ? 0.5 : 2.5);
+          if (wk === 'insect_crossbow') { m.poisonLeft = Math.max(m.poisonLeft || 0, 5.0); m.poisonDps = Math.max(m.poisonDps || 0, Math.round(dmg * 0.28)); m.poisonBy = p.id; }
+          fx.hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
+        }
+      }
+      fx.tx = r2(cx); fx.tz = r2(cz);
+    }
+  } finally { _wpnHitCtx = _prevWpnCtx; }
+
+  if (fx.hits.length) triggerWarGod(p);
+  broadcast(fx);
+  send(p.ws, { type: 'weapon_skill_cd', kind: 'ultimate', cd: ult.cd, leftMs: cdMs });
 }
 
 // 敲擊升級錘：對準防禦塔敲擊直接升級（沿用原本升級規則：優先消耗強化鎚，否則 120G）
@@ -4642,6 +5317,7 @@ function killMob(m, by) {
       grantBossCoreDrops();
     }
     grantPlayerExp(killer, m.boss ? PLAYER_EXP_GAIN.bossKill : PLAYER_EXP_GAIN.kill, 'kill');
+    grantInMatchWeaponExp(killer, m.boss ? INMATCH_WEAPON_EXP_GAIN.boss : (m.elite ? INMATCH_WEAPON_EXP_GAIN.elite : INMATCH_WEAPON_EXP_GAIN.normal));
     persistCombatProgress(killer);
     checkAndAwardAchievements(killer);
   } else if (towerOwner && players.get(towerOwner.id) === towerOwner) {
@@ -4660,6 +5336,7 @@ function killMob(m, by) {
     if (killTower && killTower.type) grantMasteryExp(towerOwner, 'tower', killTower.type, m.boss ? 40 : 8);
     if (killTower && killTower.type) grantTowerMetaExp(towerOwner, killTower.type, m.boss ? TOWER_META_EXP_GAIN.bossKill : TOWER_META_EXP_GAIN.kill, 'kill');
     grantPlayerExp(towerOwner, m.boss ? PLAYER_EXP_GAIN.bossKill : PLAYER_EXP_GAIN.kill, 'kill');
+    grantInMatchWeaponExp(towerOwner, Math.round((m.boss ? INMATCH_WEAPON_EXP_GAIN.boss : (m.elite ? INMATCH_WEAPON_EXP_GAIN.elite : INMATCH_WEAPON_EXP_GAIN.normal)) * INMATCH_WEAPON_EXP_GAIN.towerRatio));
     persistCombatProgress(towerOwner);
     checkAndAwardAchievements(towerOwner);
   }
@@ -9120,6 +9797,81 @@ async function handleWeaponTransmog(me, msg) {
   }
 }
 
+
+async function handleWeaponAscend(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '僅限主城安全島進行武器進階' });
+  const coreId = String(msg.coreId || '').trim();
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    const cores = normalizePlantCores(meta.plantCores);
+    const idx = cores.findIndex((c) => c.id === coreId);
+    if (idx < 0) return { ok: false, error: '找不到該把武器' };
+    const r = ascendWeaponCore(cores[idx], meta.materials);
+    if (!r.ok) return r;
+    cores[idx] = r.weapon;
+    meta.plantCores = cores;
+    meta.materials = r.materials;
+    return { ok: true, ...r, core: r.weapon };
+  });
+  if (out && out.extra) {
+    if (me.accountKey) auditLog('weapon_ascend', { account: me.accountKey, weaponKey: out.extra.core.weaponKey, success: out.extra.success, prevTier: out.extra.prevTier, newTier: out.extra.newTier, newPity: out.extra.newPity });
+    broadcast({ type: 'player_weapon_changed', id: me.id, equippedWeapon: publicWeaponOf(me) });
+    send(me.ws, {
+      type: 'weapon_ascend_result',
+      success: out.extra.success,
+      prevTier: out.extra.prevTier,
+      newTier: out.extra.newTier,
+      prevPity: out.extra.prevPity,
+      newPity: out.extra.newPity,
+      effectiveRate: out.extra.effectiveRate,
+      cost: out.extra.cost,
+      core: out.extra.core,
+    });
+  }
+}
+
+async function handleWeaponTemplateRoll(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '僅限主城安全島刷取武器模板' });
+  const coreId = String(msg.coreId || '').trim();
+  const mode = String(msg.mode || 'all').trim();
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    const cores = normalizePlantCores(meta.plantCores);
+    const idx = cores.findIndex((c) => c.id === coreId);
+    if (idx < 0) return { ok: false, error: '找不到該把武器' };
+    const r = rollWeaponTemplate(cores[idx], meta.materials, mode);
+    if (!r.ok) return r;
+    cores[idx] = r.weapon;
+    meta.plantCores = cores;
+    meta.materials = r.materials;
+    return { ok: true, mode: r.mode, rolledSlots: r.rolledSlots, core: r.weapon, cost: r.cost };
+  });
+  if (out && out.extra) {
+    if (me.accountKey) auditLog('weapon_template_roll', { account: me.accountKey, weaponKey: out.extra.core.weaponKey, mode: out.extra.mode, rolledSlots: out.extra.rolledSlots });
+    broadcast({ type: 'player_weapon_changed', id: me.id, equippedWeapon: publicWeaponOf(me) });
+    send(me.ws, { type: 'weapon_template_roll_ok', mode: out.extra.mode, rolledSlots: out.extra.rolledSlots, core: out.extra.core, cost: out.extra.cost });
+  }
+}
+
+async function handleWeaponTemplateLock(me, msg) {
+  if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '僅限主城安全島鎖定模板欄位' });
+  const coreId = String(msg.coreId || '').trim();
+  const slot = String(msg.slot || '').trim();
+  const out = await runPlantCoreMetaMutation(me, (meta) => {
+    const cores = normalizePlantCores(meta.plantCores);
+    const idx = cores.findIndex((c) => c.id === coreId);
+    if (idx < 0) return { ok: false, error: '找不到該把武器' };
+    const r = toggleWeaponTemplateLock(cores[idx], slot, meta.materials);
+    if (!r.ok) return r;
+    cores[idx] = r.weapon;
+    meta.plantCores = cores;
+    meta.materials = r.materials;
+    return { ok: true, slot: r.slot, locked: r.locked, core: r.weapon, cost: r.cost };
+  });
+  if (out && out.extra) {
+    if (me.accountKey) auditLog('weapon_template_lock', { account: me.accountKey, weaponKey: out.extra.core.weaponKey, slot: out.extra.slot, locked: out.extra.locked });
+    send(me.ws, { type: 'weapon_template_lock_ok', slot: out.extra.slot, locked: out.extra.locked, core: out.extra.core, cost: out.extra.cost });
+  }
+}
+
 async function handlePlantCoreSocket(me, msg) {
   if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '請在主城安全島嵌入或更換防禦塔植核' });
   const towerType = String(msg.towerType || '').trim();
@@ -9671,7 +10423,7 @@ function restoreRunSnapshot(p) {
 function resetPlayersForNewRun() {
   for (const p of players.values()) {
     resetPlayerTechBuffs(p);
-    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0;
+    p.gold = p.startGold || START_GOLD; p.kills = 0; p.hp = p.maxHp || 100; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0; resetMatchWeaponState(p);
     p.activeLoadout = normalizeLoadout(p.towerLoadout, p.clearedStages);
     if (!p.accountKey) { p.inventory = []; p.equippedGun = makeLootItem('weapon', 1, 'rifle'); p.equippedBlade = makeLootItem('weapon', 1, 'blade'); }
   }
@@ -9679,6 +10431,7 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  for (const _p of players.values()) resetMatchWeaponState(_p);
   if (activeRoom) activeRoom.debugUsed = false; // 回到主城後重新計算下一局是否使用除錯指令
   for (const p of players.values()) p._moveGraceUntil = Date.now() + 2000;
   clearAutoClaimCountdown(); game.autoClaimPending = false;
@@ -10416,6 +11169,15 @@ function stageVictory() {
     p.clearedStages = normalizeClearedStages([...before, clearedNow]);
     ensurePlayerProgression(p);
     p.careerStats.gamesCleared += 1;
+    if (game.seedId === 'nightmare' || game.seedId === 'hell') {
+      const wCores = normalizePlantCores(p.plantCores);
+      const eqId = normalizeEquippedPlantCoreId(p.equippedPlantCoreId, wCores);
+      const eqIdx = wCores.findIndex((c) => c.id === eqId);
+      if (eqIdx >= 0 && !wCores[eqIdx].nightmareCleared) {
+        wCores[eqIdx] = { ...wCores[eqIdx], nightmareCleared: true };
+        p.plantCores = wCores;
+      }
+    }
     if (game.randomEventCount > 0 || game.goldOresBroken > 0 || game.goldenRunnersKilled > 0) p.careerStats.mutatorClears += 1;
     for (const tk of normalizeLoadout(p.activeLoadout, p.clearedStages)) grantMasteryExp(p, 'tower', tk, 50);
     grantPlayerExp(p, PLAYER_EXP_GAIN.clear, 'clear');
@@ -11252,7 +12014,7 @@ function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' }
     p.x = s[0]; p.z = s[1]; p.y = FLOOR_Y; p.yaw = -Math.PI / 2;
     p.mounted = false; p.hp = p.maxHp || 100;
     p.gold = p.startGold || START_GOLD;
-    p.kills = 0; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0;
+    p.kills = 0; p.damageDealt = 0; p.towerStats = {}; p.matchTowersBuilt = 0; resetMatchWeaponState(p);
     resetPlayerTechBuffs(p); resetPlayerRunBuffs(p);
   }
   p._moveGraceUntil = Date.now() + 2000;
@@ -11768,6 +12530,36 @@ wss.on('connection', (ws, req) => {
           if (msg.type === 'weapon_enhance') { handleWeaponEnhance(me, msg); return; }
           if (msg.type === 'weapon_awaken') { handleWeaponAwaken(me, msg); return; }
           if (msg.type === 'weapon_transmog') { handleWeaponTransmog(me, msg); return; }
+          if (msg.type === 'weapon_ascend') { handleWeaponAscend(me, msg); return; }
+          if (msg.type === 'weapon_template_roll') { handleWeaponTemplateRoll(me, msg); return; }
+          if (msg.type === 'weapon_template_lock') { handleWeaponTemplateLock(me, msg); return; }
+          if (msg.type === 'weapon_right_skill') { useWeaponRightSkill(me, msg); return; }
+          if (msg.type === 'weapon_ultimate') { useWeaponUltimate(me, msg); return; }
+          if (DEBUG && msg.type === 'debug_weapon_state') {
+            const cores = normalizePlantCores(me.plantCores);
+            const eqId = normalizeEquippedPlantCoreId(me.equippedPlantCoreId, cores);
+            const idx = cores.findIndex((c) => msg.weaponKey ? c.weaponKey === msg.weaponKey : c.id === eqId);
+            if (idx >= 0) {
+              const c = { ...cores[idx] };
+              if (msg.ascendTier !== undefined) { c.ascendTier = Math.max(0, Math.min(WEAPON_MAX_ASCEND_TIER, Number(msg.ascendTier) || 0)); c.awakened = c.ascendTier >= WEAPON_MAX_ASCEND_TIER; }
+              if (msg.ascendPity !== undefined) c.ascendPity = Math.max(0, Math.min(10, Number(msg.ascendPity) || 0));
+              if (msg.nightmareCleared !== undefined) c.nightmareCleared = !!msg.nightmareCleared;
+              if (msg.template !== undefined) c.template = normalizeWeaponTemplate(msg.template);
+              cores[idx] = c;
+              me.plantCores = cores;
+              if (msg.equip) me.equippedPlantCoreId = c.id;
+            }
+            if (msg.matchWeaponExp !== undefined) {
+              me.matchWeaponExp = Math.max(0, Number(msg.matchWeaponExp) || 0);
+              me.matchWeaponLv = inMatchWeaponLevelFromExp(me.matchWeaponExp);
+              broadcast({ type: 'match_weapon_lv', id: me.id, lv: me.matchWeaponLv, exp: me.matchWeaponExp, nextExp: inMatchWeaponNextExp(me.matchWeaponLv), leveledUp: true, equippedWeapon: publicWeaponOf(me) });
+            }
+            if (msg.clearCd) { me.weaponCdUntil = 0; me.weaponRightCdUntil = 0; me.weaponUltCdUntil = 0; me.matchWeaponDoubleReadyUntil = 0; me.matchWeaponDoubleUsed = false; }
+            broadcast({ type: 'player_weapon_changed', id: me.id, equippedWeapon: publicWeaponOf(me) });
+            send(me.ws, metaPayload(me));
+            send(me.ws, { type: 'debug_weapon_state_ok', equippedWeapon: publicWeaponOf(me) });
+            return;
+          }
           if (msg.type === 'plant_core_reroll' || msg.type === 'plant_core_inherit' || msg.type === 'plant_core_socket' || msg.type === 'plant_core_set_ace' || msg.type === 'plant_core_star_up') {
             send(me.ws, { type: 'plant_core_error', reason: '植核已重做為玩家武器系統，此舊操作已停用' });
             return;

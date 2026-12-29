@@ -1751,6 +1751,7 @@ function emitHit(h) {
     if (h.shield !== undefined) prev.shield = h.shield;
     if (h.fx && !prev.fx) prev.fx = h.fx;
     if (h.wk && (!prev.wk || (h.wt || 0) > (prev.wt || 0))) { prev.wk = h.wk; prev.wt = h.wt || 0; if (h.sx !== undefined) { prev.sx = h.sx; prev.sz = h.sz; } }
+    if (h.source) { prev.source = h.source; prev.castId = h.castId; }
     prev.x = h.x; prev.y = h.y; prev.z = h.z;
   } else {
     tickHits.set(h.mobId, h);
@@ -3509,14 +3510,46 @@ const WEAPON_KB_DIST = {
 };
 const WEAPON_KB_CD_MS = 450; // 同一隻怪兩次武器擊退最短間隔，避免連打把怪卡在原地
 let _wpnHitCtx = null;
-function withWeaponHit(ctx, fn) { const prev = _wpnHitCtx; _wpnHitCtx = ctx; try { return fn(); } finally { _wpnHitCtx = prev; } }
+let _weaponCastSeq = 1;
+// 同一次普攻／右鍵／Q 共用 castId；延遲結算把 source、castId 存在投射物或區域上。
+function beginWeaponCast(source, sx, sz, charged) {
+  return { sx, sz, charged: !!charged, source, castId: _weaponCastSeq++ };
+}
+function snapshotWeaponCast() {
+  const c = _wpnHitCtx;
+  return c && c.castId != null ? { source: c.source, castId: c.castId } : null;
+}
+function stampWeaponCast(obj, tag) {
+  if (obj && tag && tag.castId != null) { obj.castSource = tag.source; obj.castId = tag.castId; }
+  return obj;
+}
+function castTagOf(obj) {
+  return obj && obj.castId != null ? { source: obj.castSource, castId: obj.castId } : null;
+}
+function withWeaponHit(ctx, fn) {
+  const prev = _wpnHitCtx;
+  // 延遲命中若沒帶標記，且外層仍在同一次施放內，沿用外層的 source / castId。
+  if (ctx && ctx.castId == null && prev && prev.castId != null) ctx = Object.assign({}, ctx, { source: prev.source, castId: prev.castId });
+  _wpnHitCtx = ctx;
+  try { return fn(); } finally { _wpnHitCtx = prev; }
+}
+function weaponImpactPayload(msg, tag) {
+  if (tag && tag.castId != null) { msg.source = tag.source; msg.castId = tag.castId; }
+  return msg;
+}
 function weaponHitInfoFor(m, fx) {
   const info = WEAPON_FX_INFO[fx];
   if (!info) return null;
   let tier = info[1];
   const ctx = _wpnHitCtx;
   if (ctx && ctx.charged && (fx === 'weapon_sword' || fx === 'weapon_bow')) tier = 2;
-  return { wk: info[0], wt: tier, sx: ctx && Number.isFinite(ctx.sx) ? r2(ctx.sx) : undefined, sz: ctx && Number.isFinite(ctx.sz) ? r2(ctx.sz) : undefined };
+  return {
+    wk: info[0], wt: tier,
+    sx: ctx && Number.isFinite(ctx.sx) ? r2(ctx.sx) : undefined,
+    sz: ctx && Number.isFinite(ctx.sz) ? r2(ctx.sz) : undefined,
+    source: ctx && ctx.source ? ctx.source : undefined,
+    castId: ctx && ctx.castId != null ? ctx.castId : undefined,
+  };
 }
 function applyWeaponKnockback(m, fx) {
   let dist = WEAPON_KB_DIST[fx] || 0;
@@ -3603,7 +3636,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
     if (dmg <= 0) {
       const hs = { mobId: m.id, by, dmg: absorbed, crit, hp: m.hp, shield: Math.round(m.shield), fx: 'shield', x: r2(m.x), y: r2(m.y + 2.6), z: r2(m.z) };
       const wiS = weaponHitInfoFor(m, fx);
-      if (wiS) { hs.wk = wiS.wk; hs.wt = wiS.wt; if (wiS.sx !== undefined) { hs.sx = wiS.sx; hs.sz = wiS.sz; } applyWeaponKnockback(m, fx); }
+      if (wiS) { hs.wk = wiS.wk; hs.wt = wiS.wt; if (wiS.sx !== undefined) { hs.sx = wiS.sx; hs.sz = wiS.sz; } if (wiS.source) { hs.source = wiS.source; hs.castId = wiS.castId; } applyWeaponKnockback(m, fx); }
       emitHit(hs);
       return absorbed;
     }
@@ -3623,7 +3656,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (kb > 0 && canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, m.progress - kb); placeMob(m); }
   { const hh = { mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) };
     const wi = weaponHitInfoFor(m, fx);
-    if (wi) { hh.wk = wi.wk; hh.wt = wi.wt; if (wi.sx !== undefined) { hh.sx = wi.sx; hh.sz = wi.sz; } applyWeaponKnockback(m, fx); }
+    if (wi) { hh.wk = wi.wk; hh.wt = wi.wt; if (wi.sx !== undefined) { hh.sx = wi.sx; hh.sz = wi.sz; } if (wi.source) { hh.source = wi.source; hh.castId = wi.castId; } applyWeaponKnockback(m, fx); }
     emitHit(hh); }
   if (m.kind === 'sky_aegis') m.shieldRegenCd = 4.5;
   if (m.kind === 'sky_glider' && dealt > 0) m.dashLeft = Math.max(m.dashLeft || 0, 0.8);
@@ -3855,7 +3888,7 @@ function tickWeaponEntities(dt) {
       for (const m of [...mobs]) {
         if (m._dead || m.flying) continue;
         if (Math.hypot(m.x - f.x, m.z - f.z) <= f.r + mobRadius(m) * 0.4) {
-          damageMob(f.ownerId, m, Math.max(1, Math.round(f.tickDmg)), false, 0, 'weapon_bomb_fire', true);
+          withWeaponHit({ sx: f.x, sz: f.z, source: f.castSource, castId: f.castId }, () => damageMob(f.ownerId, m, Math.max(1, Math.round(f.tickDmg)), false, 0, 'weapon_bomb_fire', true));
           if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 1.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(4, Math.round(f.tickDmg * 0.5))); m.burnBy = f.ownerId; }
         }
       }
@@ -3884,7 +3917,7 @@ function tickWeaponEntities(dt) {
         s.z += (dz / dist) * step;
       } else if (s.atkCd <= 0) {
         s.atkCd = s.big ? 0.55 : 0.72;
-        withWeaponHit({ sx: s.x, sz: s.z }, () => damageMob(s.ownerId, target, Math.max(1, Math.round(s.dmg)), s.big, 0, 'weapon_summon_bite', true));
+        withWeaponHit({ sx: s.x, sz: s.z, source: s.castSource, castId: s.castId }, () => damageMob(s.ownerId, target, Math.max(1, Math.round(s.dmg)), s.big, 0, 'weapon_summon_bite', true));
         if (s.poisonDps > 0) {
           target.poisonLeft = Math.max(target.poisonLeft || 0, 2.5);
           target.poisonDps = Math.max(target.poisonDps || 0, s.poisonDps);
@@ -3919,7 +3952,7 @@ function tickWeaponEntities(dt) {
         if (m._dead || b.hitOut.has(m.id)) continue;
         if (Math.hypot(m.x - b.x, m.z - b.z) <= b.hitR + mobRadius(m) * 0.5) {
           b.hitOut.add(m.id);
-          withWeaponHit({ sx: b.x, sz: b.z }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg)), false, 0, 'weapon_boomerang_out', true));
+          withWeaponHit({ sx: b.x, sz: b.z, source: b.castSource, castId: b.castId }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg)), false, 0, 'weapon_boomerang_out', true));
         }
       }
       if (b.traveled >= b.maxDist) {
@@ -3928,7 +3961,7 @@ function tickWeaponEntities(dt) {
           for (const m of [...mobs]) {
             if (m._dead) continue;
             if (Math.hypot(m.x - b.x, m.z - b.z) <= 3.0 + mobRadius(m) * 0.4) {
-              withWeaponHit({ sx: b.x, sz: b.z }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 0.7)), true, 0, 'weapon_boomerang_apex', true));
+              withWeaponHit({ sx: b.x, sz: b.z, source: b.castSource, castId: b.castId }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 0.7)), true, 0, 'weapon_boomerang_apex', true));
             }
           }
         }
@@ -3950,7 +3983,7 @@ function tickWeaponEntities(dt) {
         if (m._dead || b.hitBack.has(m.id)) continue;
         if (Math.hypot(m.x - b.x, m.z - b.z) <= b.hitR + mobRadius(m) * 0.5) {
           b.hitBack.add(m.id);
-          withWeaponHit({ sx: b.x, sz: b.z }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 1.05)), false, 0, 'weapon_boomerang_back', true));
+          withWeaponHit({ sx: b.x, sz: b.z, source: b.castSource, castId: b.castId }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 1.05)), false, 0, 'weapon_boomerang_back', true));
         }
       }
       if (b.age > 3.5) weaponBoomerangs.splice(i, 1);
@@ -3984,15 +4017,15 @@ function detonateWeaponBomb(b) {
     }
   });
   if (weaponFireZones.length < 18) {
-    weaponFireZones.push({ id: nextWeaponEntId++, ownerId: b.ownerId, x: tx, z: tz, r: b.aoeR * 0.9, left: b.fireDur, tickCd: 0.35, tickDmg: b.tickDmg, rarity: b.rarity });
+    weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId: b.ownerId, x: tx, z: tz, r: b.aoeR * 0.9, left: b.fireDur, tickCd: 0.35, tickDmg: b.tickDmg, rarity: b.rarity }, castTagOf(b) || snapshotWeaponCast()));
   }
   if (b.awakened && weaponFireZones.length < 18) {
     for (const sgn of [-1, 1]) {
       const ex = tx + (-b.dz) * sgn * 2.2, ez = tz + b.dx * sgn * 2.2;
-      weaponFireZones.push({ id: nextWeaponEntId++, ownerId: b.ownerId, x: ex, z: ez, r: b.aoeR * 0.62, left: b.fireDur * 0.75, tickCd: 0.4, tickDmg: Math.round(b.tickDmg * 0.7), rarity: b.rarity });
+      weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId: b.ownerId, x: ex, z: ez, r: b.aoeR * 0.62, left: b.fireDur * 0.75, tickCd: 0.4, tickDmg: Math.round(b.tickDmg * 0.7), rarity: b.rarity }, castTagOf(b) || snapshotWeaponCast()));
     }
   }
-  broadcast({ type: 'weapon_impact', kind: 'bomb', ownerId: b.ownerId, x: r2(tx), z: r2(tz), radius: +b.aoeR.toFixed(2), hits });
+  broadcast(weaponImpactPayload({ type: 'weapon_impact', kind: 'bomb', ownerId: b.ownerId, x: r2(tx), z: r2(tz), radius: +b.aoeR.toFixed(2), hits }, castTagOf(b) || snapshotWeaponCast()));
   if (hits.length) { const owner = players.get(b.ownerId); if (owner) triggerWarGod(owner); }
 }
 function tickWeaponShots(dt) {
@@ -4002,7 +4035,11 @@ function tickWeaponShots(dt) {
     if (b.left > 0) continue;
     weaponShots.splice(i, 1);
     if (game.phase !== 'combat') continue;
+    const tag = castTagOf(b);
+    const prev = _wpnHitCtx;
+    if (tag) _wpnHitCtx = { source: tag.source, castId: tag.castId };
     try { if (typeof b.run === 'function') b.run(); else detonateWeaponBomb(b); } catch (e) { console.error('weapon shot', e); }
+    finally { _wpnHitCtx = prev; }
   }
 }
 
@@ -4085,7 +4122,7 @@ function useWeaponAttack(p, msg) {
     fx.aimed = true;
   }
   const _prevWpnCtx = _wpnHitCtx;
-  _wpnHitCtx = { sx: p.x, sz: p.z, charged: charge >= 0.45 };
+  _wpnHitCtx = beginWeaponCast('attack', p.x, p.z, charge >= 0.45);
   try {
   if (wk === 'wooden_stick') {
     const isAwk = st.awakened && (p._weaponSwingCount % 3 === 0);
@@ -4136,11 +4173,11 @@ function useWeaponAttack(p, msg) {
           }
         }
       });
-      broadcast({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(hitX), z: r2(hitZ), radius: +aoeR.toFixed(2), hits });
+      broadcast(weaponImpactPayload({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(hitX), z: r2(hitZ), radius: +aoeR.toFixed(2), hits }, snapshotWeaponCast()));
       const owner = players.get(ownerId);
       if (hits.length && owner) triggerWarGod(owner);
     };
-    if (weaponShots.length < 48) weaponShots.push({ kind: 'cannon', left: flight, run }); else run();
+    if (weaponShots.length < 48) weaponShots.push(stampWeaponCast({ kind: 'cannon', left: flight, run }, snapshotWeaponCast())); else run();
     fx.tx = r2(hitX); fx.tz = r2(hitZ); fx.radius = +aoeR.toFixed(2); fx.awakenedProc = isAwk;
     fx.flight = +flight.toFixed(3); fx.delayed = true;
     hitOresAndAirdropsBySkill(p, 5.0, flat, Math.PI * 0.4);
@@ -4159,7 +4196,7 @@ function useWeaponAttack(p, msg) {
     const flight = (() => { const pc = WEAPON_ATTACK_CONFIG.demon_bomb.projectile; return Math.max(pc.flightMin, Math.min(pc.flightMax, pc.flightBase + throwDist * pc.flightPerUnit)); })();
     const dmgBase = st.baseDmg * waveScale * (p.dmgMult || 1) * weaponBuffMult(p);
     if (weaponShots.length < 24) {
-      weaponShots.push({ kind: 'bomb', ownerId: p.id, sx: p.x, sz: p.z, tx, tz, dx: flat.x, dz: flat.z, left: flight, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: st.awakened, rarity: w.rarity });
+      weaponShots.push(stampWeaponCast({ kind: 'bomb', ownerId: p.id, sx: p.x, sz: p.z, tx, tz, dx: flat.x, dz: flat.z, left: flight, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: st.awakened, rarity: w.rarity }, snapshotWeaponCast()));
     } else {
       detonateWeaponBomb({ ownerId: p.id, tx, tz, dx: flat.x, dz: flat.z, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: st.awakened, rarity: w.rarity });
     }
@@ -4198,7 +4235,7 @@ function useWeaponAttack(p, msg) {
         rarity: w.rarity,
         awakened: st.awakened,
       };
-      weaponSummons.push(bug);
+      weaponSummons.push(stampWeaponCast(bug, snapshotWeaponCast()));
       spawned.push({ id: bug.id, x: r2(bug.x), z: r2(bug.z), big: isBig });
     }
     fx.summons = spawned;
@@ -4249,11 +4286,11 @@ function useWeaponAttack(p, msg) {
               }
             }
           });
-          broadcast({ type: 'weapon_impact', kind: 'bolt', ownerId, x: r2(hitX), z: r2(hitZ), radius: +aoeR.toFixed(2), hits });
+          broadcast(weaponImpactPayload({ type: 'weapon_impact', kind: 'bolt', ownerId, x: r2(hitX), z: r2(hitZ), radius: +aoeR.toFixed(2), hits }, snapshotWeaponCast()));
           const owner = players.get(ownerId);
           if (hits.length && owner) triggerWarGod(owner);
         };
-        if (weaponShots.length < 48) weaponShots.push({ kind: 'bolt', left: flight, run }); else run();
+        if (weaponShots.length < 48) weaponShots.push(stampWeaponCast({ kind: 'bolt', left: flight, run }, snapshotWeaponCast())); else run();
       }
     }
     fx.radius = +aoeR.toFixed(2);
@@ -4376,7 +4413,7 @@ function useWeaponAttack(p, msg) {
       isMythic: st.isMythic,
       awakened: st.awakened,
     };
-    if (weaponBoomerangs.length < 16) weaponBoomerangs.push(boom);
+    if (weaponBoomerangs.length < 16) weaponBoomerangs.push(stampWeaponCast(boom, snapshotWeaponCast()));
     fx.range = st.range;
     fx.boomId = boom.id;
     fx.awakenedProc = st.awakened;
@@ -4401,7 +4438,7 @@ function useWeaponAttack(p, msg) {
     let endX = p.x + flat.x * range, endZ = p.z + flat.z * range;
     const ownerId = p.id;
     const hitIds = [];
-    const schedule = (left, run) => { if (weaponShots.length < 64) weaponShots.push({ kind: 'arrow', left, run }); else run(); };
+    const schedule = (left, run) => { if (weaponShots.length < 64) weaponShots.push(stampWeaponCast({ kind: 'arrow', left, run }, snapshotWeaponCast())); else run(); };
     const n = Math.min(maxPierce, candidates.length);
     for (let i = 0; i < n; i++) {
       const m = candidates[i].m;
@@ -4649,7 +4686,7 @@ function useWeaponRightSkill(p, msg) {
   };
 
   const _prevWpnCtx = _wpnHitCtx;
-  _wpnHitCtx = { sx: p.x, sz: p.z, charged: true };
+  _wpnHitCtx = beginWeaponCast('right', p.x, p.z, true);
   try {
     if (wk === 'wooden_stick') {
       const range = rs.range * (t4 ? 1.45 : 1);
@@ -4693,11 +4730,11 @@ function useWeaponRightSkill(p, msg) {
             }
           });
           if (isMega && weaponFireZones.length < 18) {
-            weaponFireZones.push({ id: nextWeaponEntId++, ownerId, x: tx, z: tz, r: aoeR * 0.85, left: 3.0, tickCd: 0.25, tickDmg: Math.max(8, Math.round(st.baseDmg * waveScale * 0.35)), rarity: w.rarity });
+            weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId, x: tx, z: tz, r: aoeR * 0.85, left: 3.0, tickCd: 0.25, tickDmg: Math.max(8, Math.round(st.baseDmg * waveScale * 0.35)), rarity: w.rarity }, snapshotWeaponCast()));
           }
-          broadcast({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(tx), z: r2(tz), radius: +aoeR.toFixed(2), hits });
+          broadcast(weaponImpactPayload({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(tx), z: r2(tz), radius: +aoeR.toFixed(2), hits }, snapshotWeaponCast()));
         };
-        if (weaponShots.length < 64) weaponShots.push({ kind: 'cannon_r', left: delay, run }); else run();
+        if (weaponShots.length < 64) weaponShots.push(stampWeaponCast({ kind: 'cannon_r', left: delay, run }, snapshotWeaponCast())); else run();
       }
       fx.shots = shots; fx.radius = 3.5;
     } else if (wk === 'demon_bomb') {
@@ -4716,7 +4753,7 @@ function useWeaponRightSkill(p, msg) {
         const flight = Math.max(0.32, Math.min(0.85, 0.26 + baseDist * 0.045));
         targets.push({ tx: r2(tx), tz: r2(tz), flight: +flight.toFixed(3) });
         if (weaponShots.length < 48) {
-          weaponShots.push({ kind: 'bomb', ownerId: p.id, sx: p.x, sz: p.z, tx, tz, dx, dz, left: flight, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: t4, rarity: w.rarity });
+          weaponShots.push(stampWeaponCast({ kind: 'bomb', ownerId: p.id, sx: p.x, sz: p.z, tx, tz, dx, dz, left: flight, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: t4, rarity: w.rarity }, snapshotWeaponCast()));
         } else {
           detonateWeaponBomb({ ownerId: p.id, tx, tz, dx, dz, aoeR, fireDur, tickDmg, dmgBase, critChance: playerCrit, awakened: t4, rarity: w.rarity });
         }
@@ -4731,12 +4768,12 @@ function useWeaponRightSkill(p, msg) {
         const big = t4 && i < 2;
         const { dmg } = rollDmg(big ? 1.5 : 0.85);
         if (weaponSummons.length < 28) {
-          weaponSummons.push({
+          weaponSummons.push(stampWeaponCast({
             id: nextWeaponEntId++, ownerId: p.id,
             x: sx + Math.cos(ang) * 1.3, y: p.y + 0.5, z: sz + Math.sin(ang) * 1.3,
             yaw: p.yaw || 0, dmg, speed: big ? 6.8 : 7.8, left: rs.dur || 8.0, atkCd: 0.15,
             big, rarity: w.rarity, awakened: t4,
-          });
+          }, snapshotWeaponCast()));
         }
       }
       fx.count = count; fx.tx = r2(sx); fx.tz = r2(sz); fx.radius = 2.6;
@@ -4876,9 +4913,9 @@ function useWeaponRightSkill(p, msg) {
               }
             }
           });
-          broadcast({ type: 'weapon_impact', kind: 'boomerang_orbit', ownerId, x: r2(tx), z: r2(tz), radius: +rad.toFixed(2), hits });
+          broadcast(weaponImpactPayload({ type: 'weapon_impact', kind: 'boomerang_orbit', ownerId, x: r2(tx), z: r2(tz), radius: +rad.toFixed(2), hits }, snapshotWeaponCast()));
         };
-        if (weaponShots.length < 64) weaponShots.push({ kind: 'boom_r', left: delay, run }); else run();
+        if (weaponShots.length < 64) weaponShots.push(stampWeaponCast({ kind: 'boom_r', left: delay, run }, snapshotWeaponCast())); else run();
       }
       fx.tx = r2(tx); fx.tz = r2(tz); fx.radius = +rad.toFixed(2); fx.orbits = orbits;
     } else if (wk === 'sky_bow') {
@@ -5008,7 +5045,7 @@ function useWeaponUltimate(p, msg) {
   };
 
   const _prevWpnCtx = _wpnHitCtx;
-  _wpnHitCtx = { sx: p.x, sz: p.z, charged: true };
+  _wpnHitCtx = beginWeaponCast('ultimate', p.x, p.z, true);
   try {
     if (wk === 'alien_amplifier') {
       const rad = ult.radius || 18;
@@ -5034,12 +5071,12 @@ function useWeaponUltimate(p, msg) {
         const ang = (i / count) * Math.PI * 2;
         const { dmg } = rollDmg(ult.dmgMult || 1.5);
         if (weaponSummons.length < 34) {
-          weaponSummons.push({
+          weaponSummons.push(stampWeaponCast({
             id: nextWeaponEntId++, ownerId: p.id,
             x: tx + Math.cos(ang) * 2.0, y: p.y + 0.5, z: tz + Math.sin(ang) * 2.0,
             yaw: p.yaw || 0, dmg, speed: 9.0, left: ult.dur || 10.0, atkCd: 0.1,
             big: true, rarity: w.rarity, awakened: true,
-          });
+          }, snapshotWeaponCast()));
         }
       }
       for (const s of weaponSummons) { if (s.ownerId === p.id) { s.dmg = Math.round(s.dmg * 1.5); s.speed *= 1.3; } }
@@ -5064,7 +5101,7 @@ function useWeaponUltimate(p, msg) {
       const rad = ult.radius || 7.2;
       if (wk === 'dragon_shield') { p.weaponShieldUntil = Math.max(p.weaponShieldUntil || 0, now + 5000); p.weaponShieldReduce = 0.85; }
       if ((wk === 'demon_bomb' || wk === 'demon_cannon') && weaponFireZones.length < 20) {
-        weaponFireZones.push({ id: nextWeaponEntId++, ownerId: p.id, x: cx, z: cz, r: rad, left: ult.fireDur || 5.5, tickCd: 0.25, tickDmg: Math.max(12, Math.round(st.baseDmg * waveScale * 0.55)), rarity: w.rarity });
+        weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId: p.id, x: cx, z: cz, r: rad, left: ult.fireDur || 5.5, tickCd: 0.25, tickDmg: Math.max(12, Math.round(st.baseDmg * waveScale * 0.55)), rarity: w.rarity }, snapshotWeaponCast()));
       }
       const multi = wk === 'wooden_stick' ? 3 : (wk === 'sky_bow' ? 2 : 1);
       for (const m of [...mobs]) {

@@ -1,6 +1,6 @@
 // 方塊小島 · 錄音音效管理：遊戲事件 → 對照表 → 現有音效引擎的分軌。
 // volume 為相對播放音量；主音量、音樂、音效與靜音沿用現有設定。
-const VERSION = '20261230d';
+const VERSION = '20261230e';
 export const AUDIO_EVENTS = {
   core_crisis:    { file: '/bgm/bgm_tension.mp3',       volume: 0.90, loop: true,  bus: 'music',   fadeIn: 1200, fadeOut: 1200 },
   hub_sea:        { file: '/sfx/amb_hub_sea.mp3',       volume: 0.24, loop: true,  bus: 'ambient', fadeIn: 1200, fadeOut: 1200 },
@@ -238,6 +238,12 @@ export const audioManager = {
     let count = 0;
     for (const v of voices) if (v.name === name) count++;
     if (count >= cfg.max || voices.size >= 16) return true;
+    const budget = globalThis.__voxelVoiceBudget;
+    if (budget) {
+      const cat = budget.categoryOfSample(name, cfg.bus);
+      const durMs = buf && buf.duration ? buf.duration * 1000 : 400;
+      if (!budget.tryAcquire(cat, durMs)) return true;
+    }
     lastAt.set(key, now);
     try {
       const src = g.ctx.createBufferSource();

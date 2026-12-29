@@ -950,6 +950,50 @@
 
   // ---------------- 播放核心 ----------------
   const GLOBAL_MAX = 28;
+  // 一次性音效分類上限：武器 12 + 塔 8 + 介面 4 + 環境 4 = 28，與 GLOBAL_MAX 相同。
+  // 循環音（危機音樂、海浪、風、雨）不計入這 28 聲。
+  const VOICE_CAT_MAX = { weapon: 12, tower: 8, ui: 4, env: 4 };
+  const voiceCatEnds = { weapon: [], tower: [], ui: [], env: [] };
+  function voiceCategoryOf(name, ev) {
+    if (name === 'towerShot' || name === 'combo') return 'tower';
+    const cat = (ev && ev.cat) || '';
+    if (cat === '防禦塔') return 'tower';
+    if (cat === '玩家武器' || cat === '武器打擊' || cat === '戰鬥回饋') return 'weapon';
+    if ((ev && ev.bus) === 'ui' || cat.indexOf('UI') >= 0 || cat === '介面') return 'ui';
+    return 'env';
+  }
+  function pruneEnds(arr, now) { let n = 0; for (const e of arr) if (e > now) arr[n++] = e; arr.length = n; return arr; }
+  const voiceBudget = {
+    total: GLOBAL_MAX,
+    caps: VOICE_CAT_MAX,
+    categoryOfSample(name, bus) {
+      if (name === 'notify') return 'ui';
+      if (bus === 'ui') return 'ui';
+      if (bus === 'ambient') return 'env';
+      if (name === 'thunder' || name === 'bird' || name === 'footstep' || name === 'jump' || name === 'land' || name === 'player_roll' || name.indexOf('break_') === 0 || name.indexOf('place_') === 0) return 'env';
+      return 'weapon';
+    },
+    tryAcquire(cat, durMs) {
+      const now = clock();
+      cat = VOICE_CAT_MAX[cat] ? cat : 'env';
+      let live = 0;
+      for (const k of Object.keys(voiceCatEnds)) live += pruneEnds(voiceCatEnds[k], now).length;
+      if (live >= GLOBAL_MAX) return false;
+      const ends = pruneEnds(voiceCatEnds[cat], now);
+      if (ends.length >= VOICE_CAT_MAX[cat]) return false;
+      ends.push(now + Math.max(30, durMs || 300));
+      return true;
+    },
+    snapshot() {
+      const now = clock();
+      const out = {};
+      let live = 0;
+      for (const k of Object.keys(voiceCatEnds)) { out[k] = pruneEnds(voiceCatEnds[k], now).length; live += out[k]; }
+      out.total = live;
+      return out;
+    },
+  };
+  globalThis.__voxelVoiceBudget = voiceBudget;
 
   function resolveGroup(name, o) {
     if (name === 'towerShot') return 'tower_' + towerCat(o && o.towerType);
@@ -985,6 +1029,12 @@
     if (ends.length >= lim.max) { stats.voiceCapped++; return false; }
     prune(globalEnds, nowMs);
     if (globalEnds.length >= GLOBAL_MAX) { stats.globalCapped++; return false; }
+    const voiceCat = voiceCategoryOf(name, ev);
+    const catEnds = pruneEnds(voiceCatEnds[voiceCat], nowMs);
+    // 錄音音效也寫入同一份分類帳，合計不超過 28。
+    let sharedLive = 0;
+    for (const k of Object.keys(voiceCatEnds)) sharedLive += voiceCatEnds[k].length;
+    if (catEnds.length >= VOICE_CAT_MAX[voiceCat] || sharedLive >= GLOBAL_MAX) { stats.voiceCapped++; return false; }
     lastAt[group] = nowMs;
 
     const t = now + (offline ? 0 : 0.006);
@@ -1000,6 +1050,7 @@
     const voiceMs = (name === 'towerShot' ? (TOWER_DUR[group.slice(6)] || ev.dur) : ev.dur) * 1000;
     const endMs = nowMs + voiceMs;
     ends.push(endMs); globalEnds.push(endMs);
+    catEnds.push(endMs);
     if (ok) { stats.played++; stats.byName[rawName] = (stats.byName[rawName] || 0) + 1; }
     const rec = { name: rawName, resolved: name, group, t: Math.round(nowMs), comboStep: ev.combo ? cs : null, comboGroup: ev.combo || null, dist: dist.d, distGain: Math.round(dist.gain * 1000) / 1000, pitchMul: Math.round(k * 10000) / 10000, ok };
     if (ev.combo) rec.comboFreq = Math.round(penta(ev.combo === 'coin' ? 7 + cs : ev.combo === 'kill' ? 5 + cs : cs) * 100) / 100;

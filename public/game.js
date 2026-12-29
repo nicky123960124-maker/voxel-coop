@@ -3467,9 +3467,10 @@ function syncWeaponFireZones(list) {
         const a = (Math.PI * 2 * i) / 5;
         const rad = (f.r || 2.5) * 0.48;
         const fl = new THREE.Mesh(
-          new THREE.BoxGeometry(0.36, 0.95, 0.36),
+          boxGeo,
           new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xe8622a : 0xffb347, transparent: true, opacity: 0.55 })
         );
+        fl.scale.set(0.36, 0.95, 0.36);
         fl.position.set(Math.cos(a) * rad, 0.48, Math.sin(a) * rad);
         g.add(fl);
       }
@@ -3481,7 +3482,11 @@ function syncWeaponFireZones(list) {
     g.scale.set(1, pulse, 1);
   }
   for (const [id, g] of [...weaponFireZoneViews]) {
-    if (!seen.has(id)) { scene.remove(g); weaponFireZoneViews.delete(id); }
+    if (!seen.has(id)) {
+      scene.remove(g);
+      g.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+      weaponFireZoneViews.delete(id);
+    }
   }
 }
 
@@ -5761,6 +5766,64 @@ function spawnRing(x, y, z, radius, color, dur = 0.6) {
   scene.add(mesh);
   fxRings.push({ mesh, radius, dur, t: 0 });
 }
+
+// 技能環／光束：幾何依半徑快取、材質物件池重複使用，動畫由 updateWeaponFx 統一推進，不再每次施放新建後銷毀。
+const skillRingGeoCache = new Map();
+const skillFxMatPool = [];
+const skillFxLive = [];
+const SKILL_FX_LIVE_MAX = 48;
+const shieldRingGeoCache = new Map();
+function shieldRingGeometry(radius) {
+  const key = Math.round(radius * 100);
+  let g = shieldRingGeoCache.get(key);
+  if (!g) { g = new THREE.RingGeometry(0.6, radius, 18); shieldRingGeoCache.set(key, g); }
+  return g;
+}
+function skillRingGeometry(rad) {
+  const key = Math.round(rad * 100);
+  let g = skillRingGeoCache.get(key);
+  if (!g) { g = new THREE.RingGeometry(0.4, rad, 24); skillRingGeoCache.set(key, g); }
+  return g;
+}
+function acquireSkillFxMat(color, opacity, side) {
+  const m = skillFxMatPool.pop() || new THREE.MeshBasicMaterial({ transparent: true });
+  m.color.setHex(color);
+  m.opacity = opacity;
+  m.transparent = true;
+  m.side = side;
+  return m;
+}
+function releaseSkillFxMat(m) {
+  if (m && skillFxMatPool.length < 64) skillFxMatPool.push(m);
+  else if (m) m.dispose();
+}
+function pushSkillFx(entry) {
+  if (skillFxLive.length >= SKILL_FX_LIVE_MAX) {
+    const old = skillFxLive.shift();
+    scene.remove(old.mesh);
+    releaseSkillFxMat(old.mesh.material);
+  }
+  skillFxLive.push(entry);
+}
+function updateSkillFx(dt) {
+  for (let i = skillFxLive.length - 1; i >= 0; i--) {
+    const a = skillFxLive[i];
+    a.t += dt;
+    const p = a.t / a.dur;
+    if (p >= 1) {
+      scene.remove(a.mesh);
+      releaseSkillFxMat(a.mesh.material);
+      skillFxLive.splice(i, 1);
+      continue;
+    }
+    if (a.kind === 'ring') {
+      a.mesh.scale.setScalar(0.25 + p * 0.95);
+      a.mesh.material.opacity = (1 - p) * a.fade;
+    } else {
+      a.mesh.material.opacity = (1 - p) * 0.82;
+    }
+  }
+}
 // 雙層交錯能量斬擊弧光（共用幾何體 + 上限保護）
 const FX_ARC_MAX = 20;
 const fxArcs = [];
@@ -5860,6 +5923,7 @@ function weaponSwingRate(p, baseRate) {
 
 function updateWeaponFx(dt) {
   updateWeaponProjectiles(dt);
+  updateSkillFx(dt);
   for (let i = fxRings.length - 1; i >= 0; i--) {
     const r = fxRings[i]; r.t += dt;
     const k = Math.min(1, r.t / r.dur);
@@ -6021,6 +6085,7 @@ function weaponFxProjectiles(m) {
   }
   return false;
 }
+// weapon_impact 可能帶 source / castId（20261230e）；舊格式沒有這兩個欄位，這裡不依賴它們。
 function handleWeaponImpact(m) {
   if (!m || m.kind === 'bomb' || m.kind === 'cannon' || m.kind === 'bolt') return; // 爆點特效由投射物抵達時播放，避免重複
 }
@@ -6048,13 +6113,15 @@ function spawnVoxelLineFx(x1, y1, z1, x2, y2, z2, colorHex, dur = 0.24, thicknes
   const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
   const len = Math.max(0.2, Math.hypot(dx, dy, dz));
   const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(thickness, thickness, len),
+    boxGeo,
     new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.55 })
   );
+  mesh.scale.set(thickness, thickness, len);
   mesh.position.set((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
   mesh.lookAt(x2, y2, z2);
   scene.add(mesh);
-  fxArcs.push({ mesh, age: 0, life: dur });
+  // updateWeaponFx 讀 t/dur/baseOp/baseScale；舊欄位 age/life 會讓 t 變成 NaN，線段永遠不回收
+  fxArcs.push({ mesh, t: 0, dur, spin: 0, baseOp: 0.55, baseScale: 1 });
 }
 
 
@@ -6105,7 +6172,7 @@ function handleWeaponSkillFx(m) {
   if (isMe) {
     try { audio.playSfx(isUlt ? 'levelUp' : 'hit', { crit: true }); } catch {}
     // 自己的大招使用現有畫面震動，並在施放位置產生輕微震動。
-    if (isUlt && settings.vfx !== 'off') addCameraShake(0.14, me.pos.x, me.pos.z);
+    if (isUlt && settings.vfxLevel !== 'off') addCameraShake(0.14, me.pos.x, me.pos.z);
   }
 
   // Skill name float
@@ -6113,28 +6180,19 @@ function handleWeaponSkillFx(m) {
     floatText((isUlt ? '👑 ' : '⚡ ') + m.skillName + (m.doubleCast ? ' ×2' : ''), sx, sy + 1.8, sz, isUlt ? '#fde047' : '#7dd3fc', true);
   }
 
-  if (settings.vfx === 'off') return;
-  const dense = settings.vfx === 'low' ? 0.5 : 1;
+  if (settings.vfxLevel === 'off') return;
+  const dense = settings.vfxLevel === 'reduced' ? 0.5 : 1;
 
-  // Expanding ground shockwave ring
-  const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: isUlt ? 0.85 : 0.72, side: THREE.DoubleSide });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, rad, 24), ringMat);
+  // Expanding ground shockwave ring（共用幾何快取 + 材質池）
+  const ringMat = acquireSkillFxMat(col, isUlt ? 0.85 : 0.72, THREE.DoubleSide);
+  const ring = new THREE.Mesh(skillRingGeometry(rad), ringMat);
   ring.rotation.x = -Math.PI / 2;
   const cx = (wk === 'demon_cannon' || wk === 'demon_bomb' || wk === 'insect_staff' || wk === 'alien_boomerang' || (isUlt && wk === 'sky_bow') || (isUlt && wk === 'sky_spear')) ? tx : sx;
   const cz = (wk === 'demon_cannon' || wk === 'demon_bomb' || wk === 'insect_staff' || wk === 'alien_boomerang' || (isUlt && wk === 'sky_bow') || (isUlt && wk === 'sky_spear')) ? tz : sz;
   ring.position.set(cx, FLOOR_Y + 0.18, cz);
   ring.scale.setScalar(0.25);
   scene.add(ring);
-  const startT = performance.now();
-  const durMs = isUlt ? 750 : 520;
-  const tickRing = () => {
-    const p = (performance.now() - startT) / durMs;
-    if (p >= 1) { scene.remove(ring); ring.geometry.dispose(); ringMat.dispose(); return; }
-    ring.scale.setScalar(0.25 + p * 0.95);
-    ringMat.opacity = (1 - p) * (isUlt ? 0.85 : 0.7);
-    requestAnimationFrame(tickRing);
-  };
-  requestAnimationFrame(tickRing);
+  pushSkillFx({ mesh: ring, t: 0, dur: (isUlt ? 750 : 520) / 1000, kind: 'ring', fade: isUlt ? 0.85 : 0.7 });
 
   // Beam / line / projectile trail for directional skills
   if (wk === 'sky_bow' || wk === 'dragon_shield' || wk === 'sky_spear' || wk === 'insect_crossbow' || wk === 'demon_cannon' || (isUlt && wk === 'dragon_sword')) {
@@ -6142,19 +6200,13 @@ function handleWeaponSkillFx(m) {
     for (const r of rays) {
       const dx = (r.tx ?? tx) - sx, dz = (r.tz ?? tz) - sz;
       const len = Math.max(1.5, Math.hypot(dx, dz));
-      const bMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.82 });
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(isUlt ? 1.1 : 0.45, isUlt ? 0.7 : 0.35, len), bMat);
+      const bMat = acquireSkillFxMat(col, 0.82, THREE.FrontSide);
+      const beam = new THREE.Mesh(boxGeo, bMat);
+      beam.scale.set(isUlt ? 1.1 : 0.45, isUlt ? 0.7 : 0.35, len);
       beam.position.set(sx + dx * 0.5, sy, sz + dz * 0.5);
       beam.rotation.y = Math.atan2(dx, dz);
       scene.add(beam);
-      const bStart = performance.now();
-      const tickBeam = () => {
-        const p = (performance.now() - bStart) / 380;
-        if (p >= 1) { scene.remove(beam); beam.geometry.dispose(); bMat.dispose(); return; }
-        bMat.opacity = (1 - p) * 0.82;
-        requestAnimationFrame(tickBeam);
-      };
-      requestAnimationFrame(tickBeam);
+      pushSkillFx({ mesh: beam, t: 0, dur: 0.38, kind: 'beam', fade: 0.82 });
     }
   }
 
@@ -6179,7 +6231,7 @@ function handleMatchWeaponLv(m) {
     if (m.leveledUp) {
       try { audio.playSfx('levelUp'); } catch {}
       floatText('⚔️ 武器 Lv.' + me.matchWeaponLv + '！', me.pos.x, me.pos.y + 2.7, me.pos.z, me.matchWeaponLv >= 5 ? '#fde047' : '#7dd3fc', true);
-      if (me.matchWeaponLv >= 5 && settings.vfx !== 'off') burst(me.pos.x, me.pos.y + 1.2, me.pos.z, 0xfde047, 18, 5.5);
+      if (me.matchWeaponLv >= 5 && settings.vfxLevel !== 'off') burst(me.pos.x, me.pos.y + 1.2, me.pos.z, 0xfde047, 18, 5.5);
     }
     updateHud();
   } else {
@@ -6229,13 +6281,13 @@ function handleWeaponFx(m) {
     burst(m.x + dx * (r * 0.65), y0, m.z + dz * (r * 0.65), 0xf0c040, m.charged ? 10 : 6, 3.2);
   } else if (wk === 'dragon_shield') {
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.6, m.radius || 4.5, 18),
+      shieldRingGeometry(m.radius || 4.5),
       new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(m.x, FLOOR_Y + 0.15, m.z);
     scene.add(ring);
-    fxArcs.push({ mesh: ring, age: 0, life: 0.28 });
+    fxArcs.push({ mesh: ring, t: 0, dur: 0.28, spin: 0, baseOp: 0.45, baseScale: 1 });
     burst(m.x, y0, m.z, 0xf6d36a, 8, 3.2);
   } else if (wk === 'alien_amplifier') {
     showAmplifierAuraRing(m.id, m.x, m.z, m.radius || 7.2, m.duration || 6);
@@ -17601,6 +17653,17 @@ function merchantClicked(e) {
   return true;
 }
 const _merchantTmpV = new THREE.Vector3();
+const _merchantCamDir = new THREE.Vector3();
+const _merchantDirTmp = new THREE.Vector3();
+// 畫面尺寸只在 resize 時讀取，避免每格讀 clientHeight / innerWidth 觸發強制重排。
+const merchantViewport = { w: window.innerWidth || 1280, hWin: window.innerHeight || 1080, h: window.innerHeight || 1080 };
+function refreshMerchantViewport() {
+  merchantViewport.w = window.innerWidth || 1280;
+  merchantViewport.hWin = window.innerHeight || 1080;
+  merchantViewport.h = (renderer && renderer.domElement && renderer.domElement.clientHeight) || merchantViewport.hWin;
+}
+window.addEventListener('resize', refreshMerchantViewport);
+refreshMerchantViewport();
 const _merchantAnchor = new THREE.Vector3();
 const _merchantViewPos = new THREE.Vector3();
 const _merchantUp = new THREE.Vector3();
@@ -17620,7 +17683,9 @@ function updateMerchantView(dt) {
   const t = performance.now() / 1000;
   if (merchantView.moving) merchantView.walkPhase += dt * 7; else merchantView.walkPhase *= 0.8;
   const sw = Math.sin(merchantView.walkPhase) * (merchantView.moving ? 0.5 : 0);
-  const legL = merchantView.body.getObjectByName('legL'), legR = merchantView.body.getObjectByName('legR');
+  if (!merchantView.legL) merchantView.legL = merchantView.body.getObjectByName('legL');
+  if (!merchantView.legR) merchantView.legR = merchantView.body.getObjectByName('legR');
+  const legL = merchantView.legL, legR = merchantView.legR;
   if (legL) legL.rotation.x = sw; if (legR) legR.rotation.x = -sw;
   merchantView.body.position.y = merchantView.moving ? Math.abs(Math.sin(merchantView.walkPhase)) * 0.06 : Math.sin(t * 1.8) * 0.02;
   syncMerchantShopGold();
@@ -17634,7 +17699,7 @@ function updateMerchantView(dt) {
   _merchantAnchor.set(0, 2.12, 0);
   root.localToWorld(_merchantAnchor);
   const depth = -_merchantViewPos.copy(_merchantAnchor).applyMatrix4(camera.matrixWorldInverse).z;
-  const viewH = renderer.domElement.clientHeight || window.innerHeight || 1080;
+  const viewH = merchantViewport.h;
   const perPx = 2 * Math.max(0.1, depth) / (Math.abs(camera.projectionMatrix.elements[5]) * viewH);
   _merchantUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
   const pulse = flashing ? Math.abs(Math.sin(t * 9)) : 0;
@@ -17655,22 +17720,27 @@ function updateMerchantView(dt) {
   // 畫面邊緣箭頭：商人在畫面外時顯示
   const arrow = merchantView.arrow;
   _merchantTmpV.set(merchantView.x, gy + 1.4, merchantView.z);
-  const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir);
-  const behind = camDir.dot(_merchantTmpV.clone().sub(camera.position)) < 0;
+  camera.getWorldDirection(_merchantCamDir);
+  const behind = _merchantCamDir.dot(_merchantDirTmp.copy(_merchantTmpV).sub(camera.position)) < 0;
   _merchantTmpV.project(camera);
-  let sx = (_merchantTmpV.x * 0.5 + 0.5) * window.innerWidth, sy = (-_merchantTmpV.y * 0.5 + 0.5) * window.innerHeight;
-  if (behind) { sx = window.innerWidth - sx; sy = window.innerHeight - sy; }
+  const vw = merchantViewport.w, vh = merchantViewport.hWin;
+  let sx = (_merchantTmpV.x * 0.5 + 0.5) * vw, sy = (-_merchantTmpV.y * 0.5 + 0.5) * vh;
+  if (behind) { sx = vw - sx; sy = vh - sy; }
   const margin = 46;
   const marginBottom = 150; // 避開底部技能列
-  const off = behind || sx < margin || sx > window.innerWidth - margin || sy < margin || sy > window.innerHeight - margin;
-  if (!off || merchantView.shopOpen || lobbyOpen) { arrow.classList.add('hidden'); return; }
-  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  const off = behind || sx < margin || sx > vw - margin || sy < margin || sy > vh - margin;
+  if (!off || merchantView.shopOpen || lobbyOpen) { if (!arrow.classList.contains('hidden')) arrow.classList.add('hidden'); return; }
+  const cx = vw / 2, cy = vh / 2;
   let dx = sx - cx, dyy = sy - cy;
   if (Math.abs(dx) < 1e-3 && Math.abs(dyy) < 1e-3) dyy = 1;
   const scale = Math.min((cx - margin) / Math.max(1e-3, Math.abs(dx)), (dyy >= 0 ? cy - marginBottom : cy - margin) / Math.max(1e-3, Math.abs(dyy)));
   const ax = cx + dx * scale, ay = cy + dyy * scale;
-  arrow.classList.remove('hidden');
-  arrow.style.left = ax + 'px'; arrow.style.top = ay + 'px';
-  arrow.querySelector('.mArrowIco').style.transform = 'rotate(' + Math.atan2(dyy, dx) + 'rad)';
-  arrow.classList.toggle('flash', flashing);
+  if (arrow.classList.contains('hidden')) arrow.classList.remove('hidden');
+  const left = ax + 'px', top = ay + 'px';
+  if (arrow.style.left !== left) arrow.style.left = left;
+  if (arrow.style.top !== top) arrow.style.top = top;
+  const rot = 'rotate(' + Math.atan2(dyy, dx) + 'rad)';
+  if (!merchantView.arrowIco) merchantView.arrowIco = arrow.querySelector('.mArrowIco');
+  if (merchantView.arrowIco && merchantView.arrowIco.style.transform !== rot) merchantView.arrowIco.style.transform = rot;
+  if (arrow.classList.contains('flash') !== flashing) arrow.classList.toggle('flash', flashing);
 }

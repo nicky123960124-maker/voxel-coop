@@ -9779,7 +9779,7 @@ function phaseInfo() {
   return {
     phase: game.phase, stage: game.stage, biome: game.biome, landmarkSeed: game.landmarkSeed, pillars: game.pillars,
     launchStage: game.launchStage, launchDifficulty: game.launchDifficulty || 'normal', launchLeft: launchLeftSec(), launchBy: game.launchBy || '',
-    selectedStageId: game.selectedStageId || null, selectedDifficulty: game.selectedDifficulty || 'normal', lastPlayedStage: game.lastPlayedStage || null,
+    selectedStageId: game.selectedStageId || null, selectedDifficulty: game.selectedDifficulty || 'normal', selectedPreviewMissionId: game.selectedPreviewMissionId || null, lastPlayedStage: game.lastPlayedStage || null,
     result: game.result, resultLeft: resultLeftSec(),
     retreatVotes: [...game.retreatVotes],
     crop: cropInfo(),
@@ -9954,9 +9954,12 @@ function selectStagePreview(p, msg) {
   const id = String(msg.stage || msg.stageId || '');
   if (!STAGES[id]) return;
   const diff = validStageDifficulty(id, msg.difficulty || msg.seed || msg.seedId);
+  const board = currentMissionBoard();
+  const mission = msg.missionId ? board.missions.find((m) => m.id === String(msg.missionId) && m.biomeId === id) : null;
   game.selectedStageId = id;
   game.selectedDifficulty = diff;
-  broadcast({ type: 'stage_preview_selected', stageId: id, difficulty: diff, by: p.id, byName: p.name });
+  game.selectedPreviewMissionId = mission ? mission.id : null;
+  broadcast({ type: 'stage_preview_selected', stageId: id, difficulty: diff, missionId: game.selectedPreviewMissionId, by: p.id, byName: p.name });
 }
 
 function launchMission(p, msg) {
@@ -9993,6 +9996,7 @@ function selectStage(p, msg) {
   const diff = validStageDifficulty(id, msg.difficulty || msg.seed || msg.seedId);
   game.selectedStageId = id;
   game.selectedDifficulty = diff;
+  game.selectedPreviewMissionId = game.activeMission ? game.activeMission.id : null;
   game.phase = 'launching';
   game.launchStage = id;
   game.launchDifficulty = diff;
@@ -11922,6 +11926,9 @@ wss.on('connection', (ws, req) => {
     const prevStage = game.stage || game.lastPlayedStage || null;
     if (game.phase !== 'hub') returnToHub('next_map');
     if (prevStage) game.lastPlayedStage = prevStage;
+    // 下一張地圖：由房主依推薦重新預選，避免上一局的選擇覆蓋推薦島嶼
+    game.selectedStageId = null;
+    game.selectedPreviewMissionId = null;
     broadcast({ type: 'open_map_select', lastPlayedStage: game.lastPlayedStage || null, selectedStageId: game.selectedStageId || null, selectedDifficulty: game.selectedDifficulty || 'normal', by: me.id, byName: me.name, hostId: activeRoom ? activeRoom.hostId : me.id });
     return;
   }

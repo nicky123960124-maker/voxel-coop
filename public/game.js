@@ -8043,6 +8043,8 @@ function handle(m) {
     case 'stage_preview_selected':
       if (m.stageId && STAGES[m.stageId]) {
         expSelectedStageId = m.stageId;
+        expSelectedMissionId = m.missionId || null;
+        if (!isClientMissionHost() && lobbyOpen && lobbyTab === 'stages') missionBoardState.drawerOpen = true;
         if (m.difficulty) expSelectedDiffMap[m.stageId] = validStageDifficulty(m.stageId, m.difficulty);
         missionBoardState.selectedBy = m.byName || '';
         if (lobbyOpen && lobbyTab === 'stages') renderExpeditionMapSelect();
@@ -8050,10 +8052,19 @@ function handle(m) {
       break;
     case 'open_map_select':
       if (m.lastPlayedStage) expLastPlayedStage = m.lastPlayedStage;
-      if (m.selectedStageId && STAGES[m.selectedStageId]) expSelectedStageId = m.selectedStageId;
-      if (m.selectedStageId && m.selectedDifficulty) expSelectedDiffMap[m.selectedStageId] = validStageDifficulty(m.selectedStageId, m.selectedDifficulty);
+      if (m.selectedStageId && STAGES[m.selectedStageId]) {
+        expSelectedStageId = m.selectedStageId;
+        expSelectedMissionId = m.missionId || null;
+        if (m.selectedDifficulty) expSelectedDiffMap[m.selectedStageId] = validStageDifficulty(m.selectedStageId, m.selectedDifficulty);
+      } else {
+        expSelectedStageId = computeRecommendedStage();
+        expSelectedMissionId = null;
+      }
       hideHarvestModal();
       openStation('core');
+      missionBoardState.drawerOpen = true;
+      renderMissionBoard();
+      if (isClientMissionHost()) expSyncPreview();
       break;
     case 'launch_countdown': applyGame(m); hub.launchByName = m.byName || ''; if (m.launchDifficulty) hub.launchDifficulty = m.launchDifficulty; hubBannerSig = ''; updateHubBanner(); audio.playSfx('socketCore', { level: 3 }); break;
     case 'launch_cancelled': applyGame(m); showMsg('✖ ' + (m.byName || '玩家') + ' 取消了出征'); break;
@@ -10782,7 +10793,10 @@ function closeLobbyToGame() {
     expReturnAfterShortcut = false;
     closeTblDrawer();
     lobbyStation = 'core';
+    const keepDrawer = missionBoardState.drawerOpen;
     setLobbyTab('stages');
+    missionBoardState.drawerOpen = keepDrawer;
+    renderMissionBoard();
     applyStationTabs();
     renderLobby();
     return;
@@ -13141,7 +13155,12 @@ function applyPhase(m) {
   if (m.launchStage !== undefined) hub.launchStage = m.launchStage;
   if (m.launchDifficulty !== undefined) hub.launchDifficulty = m.launchDifficulty;
   if (m.lastPlayedStage !== undefined && m.lastPlayedStage) expLastPlayedStage = m.lastPlayedStage;
-  if (m.selectedStageId && STAGES[m.selectedStageId]) expSelectedStageId = m.selectedStageId;
+  if (m.selectedStageId && STAGES[m.selectedStageId]) {
+    if (expSelectedStageId !== m.selectedStageId || m.selectedPreviewMissionId !== undefined) {
+      expSelectedMissionId = m.selectedPreviewMissionId || (expSelectedStageId === m.selectedStageId ? expSelectedMissionId : null);
+    }
+    expSelectedStageId = m.selectedStageId;
+  }
   if (m.selectedStageId && m.selectedDifficulty) expSelectedDiffMap[m.selectedStageId] = validStageDifficulty(m.selectedStageId, m.selectedDifficulty);
   if (m.launchLeft !== undefined) { hub.launchLeft = m.launchLeft || 0; hub.launchSeen = performance.now(); }
   if (m.resultLeft !== undefined) { hub.resultLeft = m.resultLeft || 0; hub.resultSeen = performance.now(); }
@@ -14232,7 +14251,7 @@ function archEndlessButtonHtml(selected) {
     + '<canvas class="archIslandCanvas" id="archEndlessIslandCanvas" width="240" height="170"></canvas>'
     + '</span>'
     + '<span class="archIslandPill archEndlessPill"><span class="archPillName">♾️ 無盡深淵島</span>'
-    + '<span class="archPillSub">🌀 無限波次・島內選種子</span></span>'
+    + '<span class="archPillSub">🌀 無限波次</span></span>'
     + '</button>';
 }
 
@@ -14363,29 +14382,6 @@ function setArchDrawerOpen(open) {
   if (hint) hint.classList.toggle('hidden', !!open);
 }
 
-function renderEndlessDrawer() {
-  const info = $('missionDetailInfo');
-  const btn = $('missionEndlessBtn');
-  const canLaunch = isClientMissionHost();
-  if (info) {
-    info.innerHTML = '<div class="archDrawerTitle endless">♾️ 無盡深淵島</div>'
-      + '<div class="archBadgeRow"><span class="archBadge void">🌀 深淵海域</span><span class="archBadge">♾️ 無限波次</span><span class="archBadge">🏆 榮譽排行榜</span></div>'
-      + '<div style="color:#94a3b8;font-size:12px;">黑曜浮島中央盤旋著深淵漩渦，怪物一波比一波更強，直到守不住為止。</div>'
-      + '<div class="archEndlessSeedBox"><b style="color:#e9d5ff;">🌱 難度在島上的世界樹選擇</b>'
-      + '<div style="margin-top:4px;">進入無盡模式後，到中央世界樹（沃土）按 [E]，從 3 顆無盡種子中挑選難度：</div>'
-      + '<div class="archSeedRow"><span class="archSeed">🌱 <b>普通</b><small>標準無盡・掉落 ×1.0</small></span>'
-      + '<span class="archSeed">👹 <b>噩夢</b><small>每 5 波 1 詞綴・掉落 ×1.5</small></span>'
-      + '<span class="archSeed">🕳️ <b>深淵</b><small>每 5 波 2 詞綴・掉落 ×2.2</small></span></div></div>'
-      + '<div><b style="color:#e2e8f0;">📈 波次強度：</b><span style="color:#cbd5e1;">怪物血量與攻擊隨波次持續提升，每 5 波為一個階段。</span></div>'
-      + '<div><b style="color:#e2e8f0;">🎁 階段獎勵：</b><ul class="mdDrops"><li>每 5 波階段豐收：藍鑽 ＋ 種族魔核與核心素材</li><li>噩夢／深淵種子依難度提高掉落倍率</li></ul></div>'
-      + '<div style="font-size:11.5px;color:#93c5fd;">🏆 撐過的最高波數會記入單人／合作榮譽排行榜。</div>';
-  }
-  if (btn) {
-    btn.disabled = !canLaunch;
-    btn.textContent = canLaunch ? '♾️ 進入無盡模式' : '⏳ 等待房主發起出征';
-  }
-}
-
 const LS_STAGE_DIFF = 'voxel_stage_diff_v1';
 const RACE_THEME_COLOR = { demon: '#f97316', insect: '#22c55e', dragon: '#eab308', alien: '#a855f7', sky: '#38bdf8', endless: '#818cf8' };
 const DIFF_BADGE_KEY = { normal: 'normal', hard: 'hard', nightmare: 'nightmare', hell: 'hell', beanstalk: 'normal', beanstalk_nightmare: 'nightmare', beanstalk_abyss: 'hell' };
@@ -14393,6 +14389,7 @@ const DIFF_BTN_CLASS = { normal: 'd-normal', hard: 'd-hard', nightmare: 'd-night
 const DIFF_SHORT_LABEL = { normal: '普通', hard: '困難', nightmare: '噩夢', hell: '地獄', beanstalk: '普通', beanstalk_nightmare: '噩夢', beanstalk_abyss: '深淵' };
 let expSelectedStageId = null;
 let expLastPlayedStage = null;
+let expSelectedMissionId = null;
 let expSelectedDiffMap = (() => {
   try { const raw = localStorage.getItem(LS_STAGE_DIFF); const obj = raw ? JSON.parse(raw) : {}; return (obj && typeof obj === 'object') ? obj : {}; } catch { return {}; }
 })();
@@ -14417,10 +14414,34 @@ function computeRecommendedStage() {
     : null;
   return (golden && golden.biomeId) || racial[0];
 }
+function expMissionFor(sid) {
+  const missions = (missionBoardState.board && missionBoardState.board.missions) || [];
+  if (sid === 'endless') return null;
+  const exact = missions.find((m) => m.id === expSelectedMissionId && m.biomeId === sid);
+  return exact || missions.find((m) => m.biomeId === sid && !m.isGolden) || missions.find((m) => m.biomeId === sid) || null;
+}
+function expTags(sid, cleared, recId) {
+  const tags = [];
+  if (recId === sid) tags.push({ cls: 'rec', text: '推薦' });
+  if (expLastPlayedStage === sid) tags.push({ cls: 'just', text: '剛打過' });
+  if (sid !== 'endless') {
+    if (cleared.includes(sid)) tags.push({ cls: 'cleared', text: '已通關' });
+    else if (expLastPlayedStage !== sid) tags.push({ cls: 'new', text: '還沒打過' });
+  }
+  return tags.map((t) => '<span class="expTag ' + t.cls + '">' + t.text + '</span>').join('');
+}
+function expSyncPreview() {
+  if (!isClientMissionHost() || !ws || ws.readyState !== 1) return;
+  const sid = expSelectedStageId;
+  if (!sid) return;
+  const m = expMissionFor(sid);
+  send({ type: 'select_stage_preview', stage: sid, difficulty: getPickedDiffForStage(sid), missionId: m ? m.id : null });
+}
 function renderExpeditionMapSelect() {
   syncVfxBodyClasses();
-  const grid = $('expMapGrid');
-  if (!grid) return;
+  const listEl = $('missionList');
+  const detailEl = $('missionDetailInfo');
+  if (!listEl || !detailEl) return;
   const now = Date.now();
   if (!missionBoardState.board || (missionBoardState.board.expiresAt && now >= missionBoardState.board.expiresAt)) {
     missionBoardState.board = generateMissionBoard(now);
@@ -14432,141 +14453,144 @@ function renderExpeditionMapSelect() {
 
   const cleared = normalizeClearedStages([...(meta.clearedStages || []), ...(hub.cleared || [])]);
   const recId = computeRecommendedStage();
-  if (!expSelectedStageId || !STAGES[expSelectedStageId]) expSelectedStageId = recId;
+  if (!expSelectedStageId || !STAGES[expSelectedStageId] || !STAGE_IDS.includes(expSelectedStageId)) expSelectedStageId = recId;
+  const sid = expSelectedStageId;
+  const st = STAGES[sid];
+  const sel = expMissionFor(sid);
   const isHost = isClientMissionHost();
   const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
 
   const syncHint = $('missionRoomSyncHint');
   if (syncHint) {
-    if (multi) {
-      syncHint.classList.remove('hidden');
-      syncHint.textContent = isHost ? '👑 你是房主（可選圖出征）' : ('📡 等待房主選圖' + (missionBoardState.selectedBy ? '：' + missionBoardState.selectedBy : ''));
-    } else {
-      syncHint.classList.add('hidden');
-      syncHint.textContent = '';
-    }
-  }
-
-  grid.innerHTML = STAGE_IDS.map((sid) => {
-    const st = STAGES[sid];
-    if (!st) return '';
-    const isSel = expSelectedStageId === sid;
-    const unlocked = stageUnlocked(sid, cleared);
-    const isCleared = cleared.includes(sid);
-    const isJust = expLastPlayedStage === sid;
-    const isRec = recId === sid;
-    const matchedM = missions.find((m) => m.biomeId === sid);
-    const isGolden = !!(matchedM && matchedM.isGolden);
-    const routeCnt = (matchedM && matchedM.preview && matchedM.preview.routeCount) || 1;
-    const routeMult = routeCnt >= 3 ? 1.5 : routeCnt === 2 ? 1.25 : 1;
-    const missionMult = routeMult * (isGolden ? 2 : 1);
-    const raceColor = RACE_THEME_COLOR[st.raceId || (sid === 'endless' ? 'endless' : 'sky')] || '#64748b';
-    const pickedDiff = getPickedDiffForStage(sid);
-    const pv = stageDropPreview(sid, pickedDiff, missionMult);
-    const diffIds = sid === 'endless' ? SEED_IDS_ENDLESS : SEED_IDS_STAGE;
-
-    const tagsLeft = [];
-    if (isRec) tagsLeft.push('<span class="expTag rec">⭐ 推薦</span>');
-    if (isJust) tagsLeft.push('<span class="expTag just">🕒 剛打過</span>');
-    if (sid !== 'endless') {
-      if (isCleared) tagsLeft.push('<span class="expTag cleared">✅ 已通關</span>');
-      else if (!isJust) tagsLeft.push('<span class="expTag new">🆕 還沒打過</span>');
-    }
-    const tagsRight = [];
-    if (isGolden) tagsRight.push('<span class="expTag golden">👑 2× 雙倍懸賞</span>');
-
-    const dropsHtml = [
-      '<span class="expDropChip" title="種族魔核"><img src="/ui/items/' + pv.coreKey + '.png" alt="" />×' + pv.cores + '</span>',
-      '<span class="expDropChip" title="生命樹露"><img src="/ui/items/tree_dew.png" alt="" />×' + pv.tree_dew + '</span>',
-      '<span class="expDropChip" title="精煉微塵"><img src="/ui/items/refine_dust.png" alt="" />×' + pv.refine_dust + '</span>',
-      pv.lord_essence > 0 ? '<span class="expDropChip" title="領主精魄"><img src="/ui/items/lord_essence.png" alt="" />×' + pv.lord_essence + '</span>' : '',
-      '<span class="expDropChip dia" title="通關鑽石">💎×' + pv.diamonds + (pv.endlessPerMilestone ? '/5波' : '') + '</span>',
-    ].filter(Boolean).join('');
-
-    const diffsHtml = diffIds.map((did) => {
-      const on = did === pickedDiff;
-      const bKey = DIFF_BADGE_KEY[did] || 'normal';
-      const bCls = DIFF_BTN_CLASS[did] || 'd-normal';
-      const label = DIFF_SHORT_LABEL[did] || (SEED_DEFS[did] && SEED_DEFS[did].diff) || did;
-      return '<button type="button" class="expDiffBtn ' + bCls + (on ? ' on' : '') + '" data-exp-stage="' + sid + '" data-exp-diff="' + did + '"' + (!isHost || !unlocked ? ' disabled' : '') + '>'
-        + '<img class="expDiffBadge" src="/ui/difficulty/' + bKey + '_48.png" alt="" />'
-        + '<span>' + esc(label) + '</span>'
-        + '</button>';
-    }).join('');
-
-    return '<div class="expCard' + (isSel ? ' selected' : '') + (!unlocked ? ' locked' : '') + '" data-exp-card="' + sid + '" style="--race-c:' + raceColor + '">'
-      + '<div class="expThumbWrap">'
-      + '<img class="expThumbImg" src="/ui/maps/' + sid + '.webp?v=20261229o" alt="' + esc(st.name) + '" />'
-      + '<div class="expThumbScrim"></div>'
-      + '<div class="expTags"><div class="expTagGroup">' + tagsLeft.join('') + '</div><div class="expTagGroup">' + tagsRight.join('') + '</div></div>'
-      + '<div class="expCardTitleOverlay">'
-      + '<div class="expCardName">' + st.icon + ' ' + esc(st.name) + '</div>'
-      + '<div class="expCardBoss"><span>👑 ' + esc(st.bossName || '未知領主') + '</span><span>' + (st.waves ? ('🌊 ' + st.waves + ' 波') : '♾️ 無限波次') + '</span></div>'
-      + '</div>'
-      + '</div>'
-      + '<div class="expCardBody">'
-      + '<div class="expDropRow" aria-label="預估通關掉落">' + dropsHtml + '</div>'
-      + '<div class="expDiffRow' + (diffIds.length === 3 ? ' endless3' : '') + '">' + diffsHtml + '</div>'
-      + '</div>'
-      + '</div>';
-  }).join('');
-
-  const selSt = STAGES[expSelectedStageId] || STAGES.lava_rift;
-  const selDiff = getPickedDiffForStage(selSt.id);
-  const selSd = SEED_DEFS[selDiff] || SEED_DEFS.normal;
-  const sumEl = $('expSelSummary');
-  if (sumEl) {
-    sumEl.innerHTML = '已選地圖：<b>' + selSt.icon + ' ' + esc(selSt.name) + '</b>'
-      + '<span class="expSelDiffPill"><img class="px-ico px-ico-sm" src="/ui/difficulty/' + (DIFF_BADGE_KEY[selDiff] || 'normal') + '_48.png" alt="" />' + esc(DIFF_SHORT_LABEL[selDiff] || selSd.diff || '普通') + '</span>';
-  }
-  const launchBtn = $('expLaunchBtn');
-  if (launchBtn) {
-    const canLaunch = isHost && stageUnlocked(selSt.id, cleared);
-    launchBtn.disabled = !canLaunch;
-    launchBtn.textContent = isHost ? '⚔️ 立即出征' : '⏳ 等待房主發起出征';
+    syncHint.classList.toggle('hidden', !multi);
+    syncHint.textContent = multi ? (isHost ? '👑 你是房主' : ('📡 等待房主選圖' + (missionBoardState.selectedBy ? '：' + missionBoardState.selectedBy : ''))) : '';
   }
   const leaveBtn = $('expLeaveBtn');
   if (leaveBtn) leaveBtn.classList.toggle('hidden', !(multi && !isHost));
+
+  // 保留原本海島；只有任務輪換時才重建，避免浮動動畫一直重來
+  const sig = missions.map((m) => m.id + (m.isGolden ? 'g' : '')).join('|');
+  if (listEl.dataset.sig !== sig || listEl.children.length !== Math.min(missions.length, ARCH_SLOTS.length) + 1) {
+    listEl.dataset.sig = sig;
+    listEl.innerHTML = missions.slice(0, ARCH_SLOTS.length).map((m, i) => archIslandButtonHtml(m, ARCH_SLOTS[i], false)).join('')
+      + archEndlessButtonHtml(false);
+    for (const cv of listEl.querySelectorAll('canvas[data-arch-mid]')) {
+      const m = missions.find((x) => x.id === cv.dataset.archMid);
+      if (m) drawMissionPreviewCanvas(m, cv, { transparent: true, compact: true });
+    }
+    drawEndlessVoidIsland($('archEndlessIslandCanvas'), { transparent: true });
+    drawArchRoutes(missions);
+  }
+  for (const b of listEl.querySelectorAll('.archIsland')) {
+    const m = b.dataset.endless ? null : missions.find((x) => x.id === b.dataset.mid);
+    const bs = b.dataset.endless ? 'endless' : (m && m.biomeId);
+    const isSel = !!missionBoardState.drawerOpen && (b.dataset.endless ? sid === 'endless' : !!(sel && m && sel.id === m.id));
+    b.classList.toggle('selected', isSel);
+    b.dataset.archStage = bs || '';
+    b.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+    // 推薦與其他狀態優先標在一般島上，避免金色雙倍島重複顯示太多標記
+    const primary = b.dataset.endless || (m && !m.isGolden);
+    const tags = bs && primary ? expTags(bs, cleared, recId) : '';
+    b.classList.toggle('archRecommended', !!(primary && bs === recId));
+    b.classList.toggle('archJustPlayed', !!(primary && bs === expLastPlayedStage));
+    let tagEl = b.querySelector('.archStatusTags');
+    if (!tagEl) {
+      tagEl = document.createElement('span');
+      tagEl.className = 'archStatusTags';
+      b.appendChild(tagEl);
+    }
+    if (tagEl.innerHTML !== tags) tagEl.innerHTML = tags;
+  }
+
+  const endless = sid === 'endless';
+  const race = MONSTER_RACES[(sel && sel.raceId) || st.raceId];
+  const biome = RACIAL_BIOMES[sid];
+  const unlocked = stageUnlocked(sid, cleared);
+  const pickedDiff = getPickedDiffForStage(sid);
+  const diffIds = endless ? SEED_IDS_ENDLESS : SEED_IDS_STAGE;
+  const pv0 = (sel && sel.preview) || {};
+  const routes = pv0.routeCount || (pv0.spawnTowers ? pv0.spawnTowers.length : 1);
+  // 與伺服器 missionDropMult() 一致的路線與金色懸賞加成
+  const routeMult = !sel ? 1 : routes >= 3 ? 1.30 : routes === 2 ? 1.15 : 1;
+  const missionMult = routeMult * (sel && sel.isGolden ? (sel.dropMult || 2) : 1);
+  const pv = stageDropPreview(sid, pickedDiff, missionMult);
+  const raceColor = RACE_THEME_COLOR[st.raceId || (endless ? 'endless' : 'sky')] || '#64748b';
+
+  const diffsHtml = diffIds.map((did) => {
+    const on = did === pickedDiff;
+    const bKey = DIFF_BADGE_KEY[did] || 'normal';
+    const bCls = DIFF_BTN_CLASS[did] || 'd-normal';
+    const label = DIFF_SHORT_LABEL[did] || did;
+    return '<button type="button" class="expDiffBtn ' + bCls + (on ? ' on' : '') + '" data-exp-stage="' + sid + '" data-exp-diff="' + did + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (!isHost || !unlocked ? ' disabled' : '') + '>'
+      + '<img class="expDiffBadge" src="/ui/difficulty/' + bKey + '_48.png" alt="" />'
+      + '<span>' + esc(label) + '</span></button>';
+  }).join('');
+
+  const dropItems = [
+    ['/ui/items/' + pv.coreKey + '.png', endless ? '魔核' : ((sel && sel.coreName) || '種族魔核'), pv.cores],
+    ['/ui/items/tree_dew.png', '生命樹露', pv.tree_dew],
+    ['/ui/items/refine_dust.png', '精煉微塵', pv.refine_dust],
+    ...(pv.lord_essence > 0 ? [['/ui/items/lord_essence.png', '領主精魄', pv.lord_essence]] : []),
+    ['/ui/icons/diamond.png', '鑽石', pv.diamonds],
+  ];
+  const dropsHtml = dropItems.map(([src, name, n]) => '<div class="archDrop" title="' + esc(name) + '"><img src="' + src + '" alt="" /><span class="archDropCount">×' + n + '</span><span class="archDropName">' + esc(name) + '</span></div>').join('');
+
+  const html = '<div class="archDetailTitleRow"><h3 class="archDrawerTitle' + (endless ? ' endless' : sel && sel.isGolden ? ' golden' : '') + '">' + st.icon + ' ' + esc(st.name) + '</h3>'
+    + '<div class="archDetailTags">' + expTags(sid, cleared, recId) + (sel && sel.isGolden ? '<span class="expTag golden">👑 雙倍懸賞</span>' : '') + '</div></div>'
+    + '<div class="archShot" style="--race-c:' + raceColor + '"><img src="/ui/maps/' + sid + '.webp?v=20261229p" alt="' + esc(st.name) + '實拍圖" />'
+    + '<span class="archShotMeta">' + (endless ? '♾️ 無限波次' : '🌊 ' + esc((sel && sel.waves) || st.waves || 30) + ' 波・' + routes + ' 路出怪') + '</span></div>'
+    + '<div class="archEnemyInfo"><div><span>Boss</span><b><img src="/ui/icons/tp_boss.png" alt="" />' + esc(st.bossName || (sel && sel.bossName) || '未知領主') + '</b></div>'
+    + '<div><span>種族</span><b>' + (race ? race.icon + ' ' + esc(race.name) : '🌀 五大種族輪替') + '</b></div></div>'
+    + (sel && sel.affix ? '<div class="mdAffix">' + sel.affix.icon + ' <b>' + esc(sel.affix.name) + '</b>：' + esc(sel.affix.desc) + '</div>' : '')
+    + '<div class="archSection"><div class="archSectionTitle">選擇難度</div><div class="expDiffRow' + (diffIds.length === 3 ? ' endless3' : '') + '">' + diffsHtml + '</div></div>'
+    + '<div class="archSection"><div class="archSectionTitle">掉落預覽' + (pv.endlessPerMilestone ? '<small>每 5 波</small>' : '<small>' + esc(DIFF_SHORT_LABEL[pickedDiff] || '') + '難度</small>') + '</div><div class="archDrops">' + dropsHtml + '</div></div>'
+    + '<div class="archDesc">' + esc(endless ? '黑曜浮島中央盤旋著深淵漩渦，怪物一波比一波更強，直到守不住為止。' : ((biome && biome.desc) || '')) + '</div>';
+  if (detailEl.dataset.render !== html) {
+    const sameStage = detailEl.dataset.stageKey === sid + ':' + (sel ? sel.id : '');
+    const scroll = detailEl.parentElement;
+    const top = scroll ? scroll.scrollTop : 0;
+    detailEl.innerHTML = html;
+    detailEl.dataset.render = html;
+    detailEl.dataset.stageKey = sid + ':' + (sel ? sel.id : '');
+    if (scroll) scroll.scrollTop = sameStage ? top : 0;
+  }
+
+  const kindEl = $('archDrawerKind');
+  if (kindEl) kindEl.textContent = endless ? '♾️ 無盡深淵簡報' : sel && sel.isGolden ? '👑 金色雙倍懸賞簡報' : '🏝️ 海島出征簡報';
+  const drawer = $('missionDetailPanel');
+  if (drawer) drawer.classList.toggle('endless', endless);
+  const launchBtn = $('expLaunchBtn');
+  if (launchBtn) {
+    launchBtn.disabled = !(isHost && unlocked) || hub.phase === 'launching';
+    launchBtn.textContent = isHost ? '⚔️ 立即出征' : '⏳ 等待房主發起出征';
+  }
+  setArchDrawerOpen(missionBoardState.drawerOpen);
 }
-if ($('expMapGrid')) {
-  $('expMapGrid').addEventListener('click', (e) => {
+if ($('missionDetailInfo')) {
+  $('missionDetailInfo').addEventListener('click', (e) => {
     const diffBtn = e.target.closest('[data-exp-diff]');
-    if (diffBtn) {
-      e.stopPropagation();
-      if (!isClientMissionHost()) { showMsg('多人房僅限房主選擇地圖與難度'); return; }
-      const sid = diffBtn.dataset.expStage;
-      const did = diffBtn.dataset.expDiff;
-      expSelectedStageId = sid;
-      expSelectedDiffMap[sid] = validStageDifficulty(sid, did);
-      saveStageDiffMap();
-      audio.playSfx('uiClick');
-      if (currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1) {
-        send({ type: 'select_stage_preview', stage: sid, difficulty: expSelectedDiffMap[sid] });
-      }
-      renderExpeditionMapSelect();
-      return;
-    }
-    const card = e.target.closest('[data-exp-card]');
-    if (card) {
-      if (!isClientMissionHost()) { showMsg('多人房僅限房主選擇地圖與難度'); return; }
-      const sid = card.dataset.expCard;
-      if (!STAGES[sid] || !stageUnlocked(sid, meta.clearedStages)) return;
-      expSelectedStageId = sid;
-      audio.playSfx('uiClick');
-      if (currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1) {
-        send({ type: 'select_stage_preview', stage: sid, difficulty: getPickedDiffForStage(sid) });
-      }
-      renderExpeditionMapSelect();
-    }
+    if (!diffBtn) return;
+    e.stopPropagation();
+    if (!isClientMissionHost()) { showMsg('多人房僅限房主選擇地圖與難度'); return; }
+    const sid = diffBtn.dataset.expStage;
+    expSelectedStageId = sid;
+    expSelectedDiffMap[sid] = validStageDifficulty(sid, diffBtn.dataset.expDiff);
+    saveStageDiffMap();
+    audio.playSfx('uiClick');
+    expSyncPreview();
+    renderExpeditionMapSelect();
   });
 }
 if ($('expLaunchBtn')) {
   $('expLaunchBtn').addEventListener('click', () => {
     if (!isClientMissionHost()) { showMsg('多人房僅限房主發起出征'); return; }
+    if (!ws || ws.readyState !== 1) return;
     const sid = expSelectedStageId || computeRecommendedStage();
     const did = getPickedDiffForStage(sid);
+    const m = expMissionFor(sid);
     audio.playSfx('uiClick');
-    send({ type: 'select_stage', stage: sid, difficulty: did });
+    if (m) send({ type: 'launch_mission', missionId: m.id, difficulty: did });
+    else send({ type: 'select_stage', stage: sid, difficulty: did });
   });
 }
 if ($('expLeaveBtn')) {
@@ -14586,7 +14610,10 @@ if ($('expShortcutBlacksmith')) {
       onClose: () => {
         if (expReturnAfterShortcut) {
           expReturnAfterShortcut = false;
+          const keepDrawer = missionBoardState.drawerOpen;
           openStation('core');
+          missionBoardState.drawerOpen = keepDrawer;
+          renderMissionBoard();
         }
       },
     });
@@ -14605,121 +14632,32 @@ if ($('expShortcutTactics')) {
 
 function renderMissionBoard() {
   renderExpeditionMapSelect();
-  return;
-  const listEl = $('missionList');
-  const detailEl = $('missionDetailInfo');
-  const launchBtn = $('missionLaunchBtn');
-  if (!listEl || !detailEl) return;
-  const now = Date.now();
-  if (!missionBoardState.board || (missionBoardState.board.expiresAt && now >= missionBoardState.board.expiresAt)) {
-    missionBoardState.board = generateMissionBoard(now);
-  }
-  const board = missionBoardState.board;
-  const missions = board.missions || [];
-  if (!missions.some((m) => m.id === missionBoardState.selectedMissionId) && missions.length) {
-    missionBoardState.selectedMissionId = missions[0].id;
-  }
-  const endlessSel = missionBoardState.drawerKind === 'endless';
-  const sel = missions.find((m) => m.id === missionBoardState.selectedMissionId) || missions[0];
-
-  const cdEl = $('missionCountdown');
-  if (cdEl && board.expiresAt) cdEl.textContent = formatCountdownMs(board.expiresAt - now);
-
-  const sig = missions.map((m) => m.id + (m.isGolden ? 'g' : '')).join('|');
-  if (listEl.dataset.sig !== sig || listEl.children.length !== missions.length + 1) {
-    listEl.dataset.sig = sig;
-    listEl.innerHTML = missions.slice(0, ARCH_SLOTS.length).map((m, i) => archIslandButtonHtml(m, ARCH_SLOTS[i], false)).join('')
-      + archEndlessButtonHtml(false);
-    for (const cv of listEl.querySelectorAll('canvas[data-arch-mid]')) {
-      const m = missions.find((x) => x.id === cv.dataset.archMid);
-      if (m) drawMissionPreviewCanvas(m, cv, { transparent: true, compact: true });
-    }
-    drawEndlessVoidIsland($('archEndlessIslandCanvas'), { transparent: true });
-    drawArchRoutes(missions);
-  }
-  for (const b of listEl.querySelectorAll('.archIsland')) {
-    const isSel = missionBoardState.drawerOpen && (b.dataset.endless ? endlessSel : (!endlessSel && sel && b.dataset.mid === sel.id));
-    b.classList.toggle('selected', !!isSel);
-  }
-
-  const syncHint = $('missionRoomSyncHint');
-  if (syncHint) {
-    const multi = !!(currentRoomInfo && Array.isArray(currentRoomInfo.members) && currentRoomInfo.members.length > 1);
-    syncHint.textContent = (multi && missionBoardState.selectedBy) ? ('📡 房內選擇：' + missionBoardState.selectedBy) : '';
-  }
-
-  const kindEl = $('archDrawerKind');
-  const mBox = $('missionPreviewBox');
-  const eBox = $('endlessPreviewBox');
-  const eBtn = $('missionEndlessBtn');
-  if (mBox) mBox.classList.toggle('hidden', endlessSel);
-  if (eBox) eBox.classList.toggle('hidden', !endlessSel);
-  if (launchBtn) launchBtn.classList.toggle('hidden', endlessSel);
-  if (eBtn) eBtn.classList.toggle('hidden', !endlessSel);
-  if (kindEl) kindEl.textContent = endlessSel ? '♾️ 無盡深淵簡報' : '🏝️ 海島出征簡報';
-  const drawer = $('missionDetailPanel');
-  if (drawer) drawer.classList.toggle('endless', endlessSel);
-
-  if (endlessSel) {
-    renderEndlessDrawer();
-    drawEndlessVoidIsland($('endlessPreviewCanvas'), { transparent: false });
-  } else if (sel) {
-    const race = MONSTER_RACES[sel.raceId];
-    const biome = RACIAL_BIOMES[sel.biomeId];
-    const pv = sel.preview || {};
-    const prevLbl = $('missionPreviewLabel');
-    if (prevLbl) {
-      prevLbl.textContent = (pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + '・' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 路出怪';
-    }
-    const mobPills = (sel.mobs || []).map((k) => {
-      const md = RACIAL_MOBS[k];
-      return md ? '<span class="mdPill">' + (md.boss ? '👑 ' : '') + esc(md.name) + '</span>' : '';
-    }).join('');
-    detailEl.innerHTML = '<div class="archDrawerTitle' + (sel.isGolden ? ' golden' : '') + '">' + esc(sel.title) + '</div>'
-      + '<div class="archBadgeRow">'
-      + (race ? '<span class="archBadge">' + race.icon + ' ' + esc(race.name) + '</span>' : '')
-      + (biome ? '<span class="archBadge">' + esc(biome.short || biome.name) + '</span>' : '')
-      + '<span class="archBadge">' + esc((pv.archetypeIcon || '🏝️') + ' ' + (pv.archetypeName || '隨機島嶼') + ' · ' + (pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + ' 路出怪') + '</span>'
-      + '<span class="archBadge">🌊 ' + (sel.waves || 30) + ' 波 · 第 10/20/30 波王戰</span>'
-      + '<span class="archBadge">' + spawnerScheduleText(pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1)) + '</span>'
-      + routeDropBadge(pv.routeCount || (pv.spawnTowers ? pv.spawnTowers.length : 1), sel.isGolden)
-      + (sel.isGolden ? '<span class="archBadge gold">👑 2× 雙倍懸賞</span>' : '')
-      + '</div>'
-      + (sel.affix ? '<div class="mdAffix">' + sel.affix.icon + ' <b>金色懸賞詞綴・' + esc(sel.affix.name) + '</b>：' + esc(sel.affix.desc) + '</div>' : '')
-      + '<div style="color:#94a3b8;font-size:12px;">' + esc((biome && biome.desc) || '') + '</div>'
-      + '<div><b style="color:#e2e8f0;">👾 出沒種族怪物：</b><div class="mdPills" style="margin-top:4px;">' + mobPills + '</div></div>'
-      + '<div><b style="color:#e2e8f0;">🎁 戰利品預覽：</b><ul class="mdDrops">' + (sel.dropPreview || []).map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul></div>'
-      + (race ? '<div style="font-size:11.5px;color:#93c5fd;">🎯 克制建議：' + esc(race.weakness) + '</div>' : '');
-    drawMissionPreviewCanvas(sel);
-    const canLaunch = isClientMissionHost();
-    if (launchBtn) {
-      launchBtn.disabled = !canLaunch;
-      launchBtn.textContent = canLaunch ? '⚔️ 立即出征' : '⏳ 等待房主發起出征';
-    }
-  }
-  setArchDrawerOpen(missionBoardState.drawerOpen);
 }
-
 
 if ($('missionList')) {
   $('missionList').addEventListener('click', (e) => {
-    const endless = e.target.closest('[data-endless]');
-    if (endless) {
-      missionBoardState.drawerKind = 'endless';
-      missionBoardState.drawerOpen = true;
-      renderMissionBoard();
-      return;
-    }
-    const card = e.target.closest('[data-mid]');
+    const card = e.target.closest('.archIsland');
     if (!card) return;
-    const mid = card.dataset.mid;
-    missionBoardState.selectedMissionId = mid;
-    missionBoardState.drawerKind = 'mission';
-    missionBoardState.drawerOpen = true;
-    renderMissionBoard();
-    if (ws && ws.readyState === 1 && isClientMissionHost()) {
-      send({ type: 'select_mission', missionId: mid });
+    if (!isClientMissionHost()) { showMsg('多人房僅限房主選擇地圖與難度'); return; }
+    let sid;
+    let mid = null;
+    if (card.dataset.endless) sid = 'endless';
+    else {
+      const missions = (missionBoardState.board && missionBoardState.board.missions) || [];
+      const m = missions.find((x) => x.id === card.dataset.mid);
+      if (!m) return;
+      sid = m.biomeId;
+      mid = m.id;
     }
+    if (!STAGES[sid] || !stageUnlocked(sid, normalizeClearedStages([...(meta.clearedStages || []), ...(hub.cleared || [])]))) return;
+    expSelectedStageId = sid;
+    expSelectedMissionId = mid;
+    missionBoardState.selectedMissionId = mid;
+    missionBoardState.drawerKind = sid === 'endless' ? 'endless' : 'mission';
+    missionBoardState.drawerOpen = true;
+    audio.playSfx('uiClick');
+    renderMissionBoard();
+    expSyncPreview();
   });
 }
 if ($('missionBoardWrap')) {
@@ -14737,24 +14675,6 @@ if ($('archDrawerClose')) {
     renderMissionBoard();
   });
 }
-if ($('missionLaunchBtn')) {
-  $('missionLaunchBtn').addEventListener('click', () => {
-    const mid = missionBoardState.selectedMissionId;
-    if (!mid || !ws || ws.readyState !== 1) return;
-    if (!isClientMissionHost()) return;
-    send({ type: 'launch_mission', missionId: mid });
-    closeLobbyToGame();
-  });
-}
-if ($('missionEndlessBtn')) {
-  $('missionEndlessBtn').addEventListener('click', () => {
-    if (!ws || ws.readyState !== 1) return;
-    if (!isClientMissionHost()) return;
-    send({ type: 'select_stage', stage: 'endless' });
-    closeLobbyToGame();
-  });
-}
-
 function renderStagePane() {
   renderMissionBoard();
   const map = $('stageGrid');

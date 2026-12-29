@@ -3333,3 +3333,153 @@ body.vfx-off .expCard, body.vfx-off .expCard.selected { transition: none !import
 @media (max-width: 900px) {
   .expMapGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ===== 20261229p 恢復群島海圖，右側面板選擇難度 ===== */
+.lobbyPane[data-pane="stages"], .lobbyPane[data-pane="stages"] * { font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, -apple-system, sans-serif !important; }
+.lobbyPane[data-pane="stages"] .missionBoardBar { flex-wrap: nowrap; gap: 10px; }
+.lobbyPane[data-pane="stages"] .missionBoardTitle { min-width: 0; }
+.lobbyPane[data-pane="stages"] .missionBoardMeta { flex: 0 0 auto; gap: 7px; }
+.lobbyPane[data-pane="stages"] .missionSyncHint { white-space: nowrap; font-size: 12px; color: #ffd45c; }
+.lobbyPane[data-pane="stages"] .missionBoardMeta .hidden { display: none !important; }
+.lobbyPane[data-pane="stages"] { --arch-drawer-w: min(440px, 34%); }
+#missionBoardWrap.drawer-open .archipelagoIslands,
+#missionBoardWrap.drawer-open .archipelagoRoutes { right: calc(var(--arch-drawer-w) + 8px); width: auto; }
+
+#missionBoardWrap .archStatusTags {
+  position: absolute; left: 50%; top: 0; transform: translate(-50%, -65%);
+  display: flex; align-items: center; justify-content: center; gap: 3px;
+  white-space: nowrap; pointer-events: none; z-index: 4;
+}
+#missionBoardWrap .archStatusTags:empty { display: none; }
+#missionBoardWrap .archStatusTags .expTag { font-size: 11px; padding: 1px 5px; line-height: 1.3; }
+#missionBoardWrap .archIsland.archRecommended .archIslandCanvas { filter: drop-shadow(0 8px 6px rgba(0,0,0,.45)) drop-shadow(0 0 10px rgba(250,204,21,.85)); }
+#missionBoardWrap .archIsland.archRecommended .archIslandPill { border-color: rgba(250,204,21,.85); }
+#missionBoardWrap .archIsland.archJustPlayed .archIslandPill { border-color: rgba(96,165,250,.85); }
+#missionBoardWrap .archIsland.selected .archIslandPill { border-color: #6ee7b7; box-shadow: 0 0 0 1px rgba(110,231,183,.65), 0 0 14px rgba(52,211,153,.35); }
+#missionBoardWrap .archIsland.archEndless.selected .archIslandPill { border-color: #c4b5fd; }
+
+#missionDetailPanel.archipelago-drawer.px-panel {
+  position: absolute; top: 4px; right: 4px; bottom: 4px;
+  width: var(--arch-drawer-w); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 12px; color: #e2ecff;
+  border-style: solid !important; border-width: 10px !important;
+  border-image-source: var(--px-frame-panel) !important;
+  border-image-slice: 10 fill !important; border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background-color: #172033 !important;
+  box-shadow: -12px 0 30px rgba(0,0,0,.5) !important;
+  image-rendering: auto;
+}
+/* 外框左側不遮住海島；抽屜收合時完全移出 */
+#missionDetailPanel.archipelago-drawer:not(.open) { pointer-events: none; }
+#missionDetailPanel .archDrawerHead { padding: 0 4px; }
+#missionDetailPanel .archDrawerKind { font-size: 13px; color: #f2d58d; }
+#missionDetailPanel .archDrawerClose {
+  width: 30px; min-width: 30px; height: 30px; padding: 0 !important;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+}
+#missionDetailPanel .archDrawerScroll { display: block; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 0 2px 0 0; scrollbar-width: thin; }
+#missionDetailPanel #missionDetailInfo { display: flex; flex-direction: column; gap: 10px; color: #dbe5f5; font-size: 13px; }
+#missionDetailPanel #missionDetailInfo > * { margin: 0; min-width: 0; }
+.archDetailTitleRow { display: flex; flex-direction: column; gap: 6px; }
+#missionDetailPanel .archDrawerTitle { font-size: 20px; line-height: 1.3; font-weight: 800; color: #fff6d6; }
+#missionDetailPanel .archDrawerTitle.golden { color: #fde68a; }
+#missionDetailPanel .archDrawerTitle.endless { color: #e9d5ff; }
+.archDetailTags { display: flex; flex-wrap: wrap; gap: 4px; }
+#missionDetailPanel .archShot { position: relative; width: 100%; height: 170px; flex: 0 0 auto; overflow: hidden; box-sizing: border-box; border: 2px solid color-mix(in srgb, var(--race-c) 70%, #1e293b); background: #0b1220; }
+#missionDetailPanel .archShot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#missionDetailPanel .archShotMeta { position: absolute; right: 6px; bottom: 6px; padding: 2px 7px; background: rgba(9,14,26,.85); color: #f1f5f9; font-size: 12px; font-weight: 700; }
+#missionDetailPanel .archEnemyInfo { display: grid; gap: 4px; padding: 7px 9px; background: rgba(8,13,24,.55); border: 1px solid rgba(148,175,220,.2); }
+#missionDetailPanel .archEnemyInfo > div { display: flex; align-items: center; gap: 10px; line-height: 1.35; }
+#missionDetailPanel .archEnemyInfo span { width: 34px; flex: 0 0 34px; color: #a9b8d0; font-size: 12px; }
+#missionDetailPanel .archEnemyInfo b { display: flex; align-items: center; gap: 5px; color: #f8fafc; font-weight: 700; }
+#missionDetailPanel .archEnemyInfo img { width: 18px; height: 18px; image-rendering: pixelated; }
+#missionDetailPanel .archSection { display: flex; flex-direction: column; gap: 6px; }
+#missionDetailPanel .archSectionTitle { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 800; color: #f2d58d; }
+#missionDetailPanel .archSectionTitle small { color: #a9b8d0; font-size: 11px; font-weight: 500; }
+#missionDetailPanel .expDiffRow { gap: 7px; }
+#missionDetailPanel .expDiffBtn {
+  min-height: 68px; padding: 6px 3px 5px; gap: 3px; border-radius: 0;
+  border: 2px solid #0b101a;
+  color: #dbe5f5; font-size: 13px;
+  background: linear-gradient(180deg, #35435d, #253149);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.16), inset 0 -3px 0 rgba(0,0,0,.35);
+}
+#missionDetailPanel .expDiffBtn .expDiffBadge { width: 34px; height: 34px; }
+#missionDetailPanel .expDiffBtn.on {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--diff-c) 43%, #182338), color-mix(in srgb, var(--diff-c) 24%, #101827));
+  border-color: var(--diff-c); color: #fff;
+  box-shadow: 0 0 10px var(--diff-glow), inset 0 2px 0 rgba(255,255,255,.25), inset 0 -3px 0 rgba(0,0,0,.35);
+}
+#missionDetailPanel .expDiffBtn:active:not(:disabled) { transform: translateY(2px); }
+#missionDetailPanel .archDrops { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+#missionDetailPanel .archDrop {
+  display: grid; grid-template-columns: 26px minmax(0,1fr); align-items: center; column-gap: 5px;
+  padding: 5px 6px; background: rgba(8,13,24,.62); border: 1px solid rgba(148,175,220,.22);
+}
+#missionDetailPanel .archDrop img { grid-row: 1 / span 2; width: 26px; height: 26px; object-fit: contain; image-rendering: pixelated; }
+#missionDetailPanel .archDropCount { font-size: 14px; font-weight: 800; color: #fff; line-height: 1.15; font-variant-numeric: tabular-nums; }
+#missionDetailPanel .archDropName { font-size: 10.5px; color: #b6c4d9; line-height: 1.2; overflow-wrap: anywhere; }
+#missionDetailPanel .archDesc { color: #aebcd0; font-size: 12px; line-height: 1.5; }
+#missionDetailPanel .mdAffix { font-size: 12px; line-height: 1.35; padding: 5px 7px; }
+#missionDetailPanel .archDrawerFoot { padding: 0 0 2px; }
+#missionDetailPanel #expLaunchBtn { width: 100%; min-height: 44px; font-size: 16px !important; }
+
+@media (max-height: 780px) {
+  .lobbyPane[data-pane="stages"] { --arch-drawer-w: min(390px, 33%); padding-top: 0; }
+  .lobbyPane[data-pane="stages"] .missionBoardBar { margin-bottom: 5px; padding: 4px 8px; }
+  .lobbyPane[data-pane="stages"] .missionBoardSub { display: none; }
+  .lobbyPane[data-pane="stages"] .missionBoardTitle { font-size: 14px; }
+  .lobbyPane[data-pane="stages"] .expShortcutBtn { min-height: 28px; padding: 2px 8px !important; }
+  #missionDetailPanel.archipelago-drawer.px-panel { padding: 5px 7px; gap: 5px; }
+  #missionDetailPanel #missionDetailInfo { gap: 6px; font-size: 12px; }
+  .archDetailTitleRow { gap: 3px; }
+  #missionDetailPanel .archDrawerTitle { font-size: 16px; }
+  #missionDetailPanel .archDrawerClose { width: 25px; min-width: 25px; height: 25px; }
+  #missionDetailPanel .archShot { height: 88px; }
+  #missionDetailPanel .archEnemyInfo { padding: 4px 7px; gap: 2px; }
+  #missionDetailPanel .archSection { gap: 3px; }
+  #missionDetailPanel .archSectionTitle { font-size: 12px; }
+  #missionDetailPanel .expDiffBtn { min-height: 45px; flex-direction: row; gap: 3px; padding: 3px 1px; font-size: 12px; }
+  #missionDetailPanel .expDiffBtn .expDiffBadge { width: 24px; height: 24px; }
+  #missionDetailPanel .archDrops { grid-template-columns: repeat(5, minmax(0,1fr)); gap: 4px; }
+  #missionDetailPanel .archDrop { display: flex; flex-direction: column; justify-content: center; text-align: center; padding: 3px 2px; gap: 1px; }
+  #missionDetailPanel .archDrop img { width: 20px; height: 20px; }
+  #missionDetailPanel .archDropCount { font-size: 12px; }
+  #missionDetailPanel .archDropName { font-size: 10px; }
+  #missionDetailPanel .archDesc { display: none; }
+  #missionDetailPanel #expLaunchBtn { min-height: 34px; padding: 4px 10px !important; font-size: 14px !important; }
+  #missionDetailPanel .archDrawerKind { font-size: 12px; }
+  #missionBoardWrap .archStatusTags .expTag { font-size: 10px; padding: 1px 4px; }
+}
+@media (min-height: 721px) and (max-height: 780px) { #missionDetailPanel .archShot { height: 100px; } }
+
+/* 右側面板開啟時，縮小海島標籤字，避免相鄰海島的標籤重疊 */
+@media (max-width: 1500px) {
+  #missionBoardWrap.drawer-open .archIsland { width: clamp(96px, 9.5vw, 140px); }
+  #missionBoardWrap.drawer-open .archIslandPill { padding: 2px 5px; max-width: 160%; }
+  #missionBoardWrap.drawer-open .archPillName { font-size: 11px; }
+}
+@media (max-width: 760px) {
+  .lobbyPane[data-pane="stages"] { --arch-drawer-w: 62%; }
+  .lobbyPane[data-pane="stages"] .missionBoardBar { flex-wrap: wrap; }
+}
+body.vfx-off #missionBoardWrap .archSeaWaves,
+body.vfx-off #missionBoardWrap .archRoute,
+body.vfx-off #missionBoardWrap .archIslandBob,
+body.vfx-off #missionBoardWrap .archVortex,
+body.vfx-off #missionBoardWrap .archBeacon,
+body.vfx-off #missionBoardWrap .archGoldTag,
+body.vfx-off #missionBoardWrap .archIsland.golden .archIslandBob::before { animation: none; }
+
+#missionDetailPanel .archDesc { display: none; }
+
+
+@media (min-height: 781px) {
+  #missionDetailPanel .archShot { height: 150px; }
+  #missionDetailPanel #missionDetailInfo { gap: 9px; }
+}
+@media (min-height: 781px) and (max-height: 1100px) {
+  #missionDetailPanel #missionDetailInfo:has(.mdAffix) .archShot { height: 110px; }
+}

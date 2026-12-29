@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229o" />
-<link rel="stylesheet" href="/codex.css?v=20261229o" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229o" />
+<link rel="stylesheet" href="/style.css?v=20261229p" />
+<link rel="stylesheet" href="/codex.css?v=20261229p" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229p" />
 <script type="importmap">
-{ "imports": { "/coin-drops-view.js": "/coin-drops-view.js?v=20261229o", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229o", "/audio.js": "/audio.js?v=20261229o", "/icons.js": "/icons.js?v=20261229o", "/avatar-models.js": "/avatar-models.js?v=20261229o", "/player-outfits.js": "/player-outfits.js?v=20261229o", "/shop-3d.js": "/shop-3d.js?v=20261229o", "/shared/progression.js": "/shared/progression.js?v=20261229o", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229o", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229o", "/profile-ui.js": "/profile-ui.js?v=20261229o", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229o", "/stage-intro.js": "/stage-intro.js?v=20261229o", "/soldier-models.js": "/soldier-models.js?v=20261229o", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229o", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229o", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229o", "/weapon-models.js": "/weapon-models.js?v=20261229o", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229o", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229o", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229o", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229o", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229o" } }
+{ "imports": { "/coin-drops-view.js": "/coin-drops-view.js?v=20261229p", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229p", "/audio.js": "/audio.js?v=20261229p", "/icons.js": "/icons.js?v=20261229p", "/avatar-models.js": "/avatar-models.js?v=20261229p", "/player-outfits.js": "/player-outfits.js?v=20261229p", "/shop-3d.js": "/shop-3d.js?v=20261229p", "/shared/progression.js": "/shared/progression.js?v=20261229p", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229p", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229p", "/profile-ui.js": "/profile-ui.js?v=20261229p", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229p", "/stage-intro.js": "/stage-intro.js?v=20261229p", "/soldier-models.js": "/soldier-models.js?v=20261229p", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229p", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229p", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229p", "/weapon-models.js": "/weapon-models.js?v=20261229p", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229p", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229p", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229p", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229p", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229p" } }
 </script>
 </head>
 <body>
@@ -418,28 +418,52 @@
         <p class="small" id="mailHint">管理員發放的獎品會寄到這裡，登入帳號後可永久領取保存。</p>
       </div>
       <div class="lobbyPane hidden" data-pane="stages">
-        <div id="expStageWrap" class="expStageWrap px-panel exp-rivets">
-          <span class="exp-rivet tl" aria-hidden="true"></span><span class="exp-rivet tr" aria-hidden="true"></span><span class="exp-rivet bl" aria-hidden="true"></span><span class="exp-rivet br" aria-hidden="true"></span>
-          <div class="expTopBar">
-            <div class="expTopLeft">
-              <div class="expTitle">🗺️ 選擇出征地圖與難度</div>
-              <div class="expSub">先選定地圖與難度即可直接出征 · 獎勵數量隨難度即時呈現</div>
-            </div>
-            <div class="expTopRight">
-              <span class="expTimerPill" title="限時雙倍懸賞輪換倒數">⏱️ 懸賞刷新 <b id="missionCountdown" class="px-num">--:--</b></span>
-              <span id="missionRoomSyncHint" class="expSyncPill hidden"></span>
-              <button type="button" id="expShortcutBlacksmith" class="px-btn px-btn-slate expShortcutBtn" title="前往鐵匠鋪強化武器／鑑定魔核">🔨 鐵匠鋪</button>
-              <button type="button" id="expShortcutTactics" class="px-btn px-btn-slate expShortcutBtn" title="前往戰術台調整配裝與科技">📘 戰術台</button>
-            </div>
+        <div class="missionBoardBar">
+          <div class="missionBoardTitle">🗺️ 群島出征海圖 <span class="missionBoardSub">點選海島後，在右側選擇難度即可出征</span></div>
+          <div class="missionBoardMeta">
+            <span class="missionTimerPill" title="限時雙倍懸賞輪換倒數">⏱️ 距離刷新 <b id="missionCountdown">--:--</b></span>
+            <span id="missionRoomSyncHint" class="missionSyncHint hidden"></span>
+            <button type="button" id="expLeaveBtn" class="px-btn px-btn-slate expShortcutBtn hidden">🏠 返回主城</button>
+            <button type="button" id="expShortcutBlacksmith" class="px-btn px-btn-slate expShortcutBtn" title="前往鐵匠鋪強化武器／鑑定魔核">🔨 鐵匠鋪</button>
+            <button type="button" id="expShortcutTactics" class="px-btn px-btn-slate expShortcutBtn" title="前往戰術台調整配裝與科技">📘 戰術台</button>
           </div>
-          <div id="expMapGrid" class="expMapGrid"></div>
-          <div class="expFootBar">
-            <div id="expSelSummary" class="expSelSummary"></div>
-            <div class="expFootBtns">
-              <button type="button" id="expLeaveBtn" class="px-btn px-btn-slate expLeaveBtn hidden">🏠 返回主城</button>
+        </div>
+        <div id="missionBoardWrap" class="missionBoardWrap archipelago-stage">
+          <div class="archipelagoSeaDecor" aria-hidden="true">
+            <div class="archSeaWaves archSeaWavesA"></div>
+            <div class="archSeaWaves archSeaWavesB"></div>
+            <div class="archSeaGrid"></div>
+            <svg class="archCompassRose" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="86" fill="none" stroke="currentColor" stroke-width="1.2"/>
+              <circle cx="100" cy="100" r="70" fill="none" stroke="currentColor" stroke-width="0.8" stroke-dasharray="2 4"/>
+              <circle cx="100" cy="100" r="30" fill="none" stroke="currentColor" stroke-width="0.8"/>
+              <polygon points="100,8 108,100 100,112 92,100" fill="currentColor"/>
+              <polygon points="100,192 108,100 100,88 92,100" fill="currentColor" opacity="0.55"/>
+              <polygon points="8,100 100,92 112,100 100,108" fill="currentColor" opacity="0.55"/>
+              <polygon points="192,100 100,92 88,100 100,108" fill="currentColor" opacity="0.55"/>
+              <polygon points="40,40 96,96 100,100 92,104" fill="currentColor" opacity="0.35"/>
+              <polygon points="160,40 104,96 100,100 108,96" fill="currentColor" opacity="0.35"/>
+              <polygon points="40,160 96,104 100,100 96,96" fill="currentColor" opacity="0.35"/>
+              <polygon points="160,160 104,104 100,100 104,96" fill="currentColor" opacity="0.35"/>
+              <text x="100" y="6" text-anchor="middle" font-size="12" fill="currentColor">N</text>
+            </svg>
+          </div>
+          <svg id="archipelagoRoutes" class="archipelagoRoutes" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div id="missionList" class="missionList archipelagoIslands"></div>
+          <div class="archipelagoHint" id="archipelagoHint">🧭 點選任一座海島查看地形與出征</div>
+          <aside id="missionDetailPanel" class="missionDetailPanel archipelago-drawer px-panel exp-rivets" aria-hidden="true">
+            <span class="exp-rivet tl" aria-hidden="true"></span><span class="exp-rivet tr" aria-hidden="true"></span><span class="exp-rivet bl" aria-hidden="true"></span><span class="exp-rivet br" aria-hidden="true"></span>
+            <div class="archDrawerHead">
+              <span id="archDrawerKind" class="archDrawerKind">🏝️ 海島出征簡報</span>
+              <button type="button" id="archDrawerClose" class="archDrawerClose px-btn px-btn-slate" title="收合面板" aria-label="收合面板">✕</button>
+            </div>
+            <div class="archDrawerScroll">
+              <div id="missionDetailInfo" class="missionDetailInfo"></div>
+            </div>
+            <div class="archDrawerFoot">
               <button type="button" id="expLaunchBtn" class="px-btn px-btn-green expLaunchBtn">⚔️ 立即出征</button>
             </div>
-          </div>
+          </aside>
         </div>
         <div id="stageGrid" class="stageMap hidden"></div>
       </div>
@@ -836,13 +860,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229o"></script>
-<script type="module" src="/mount-models.js?v=20261229o"></script>
-<script type="module" src="/crop-models.js?v=20261229o"></script>
-<script src="/sfx-synth.js?v=20261229o"></script>
-<script type="module" src="/game.js?v=20261229o"></script>
-<script src="/ui-proto.js?v=20261229o"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229o"></script>
-<script type="module" src="/codex.js?v=20261229o"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229p"></script>
+<script type="module" src="/mount-models.js?v=20261229p"></script>
+<script type="module" src="/crop-models.js?v=20261229p"></script>
+<script src="/sfx-synth.js?v=20261229p"></script>
+<script type="module" src="/game.js?v=20261229p"></script>
+<script src="/ui-proto.js?v=20261229p"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229p"></script>
+<script type="module" src="/codex.js?v=20261229p"></script>
 </body>
 </html>

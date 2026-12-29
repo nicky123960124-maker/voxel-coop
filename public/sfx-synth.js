@@ -332,6 +332,66 @@
     fm({ f: 600 * k, f2: 1800 * k, ratio: 1.41, index: 0.6, indexEnd: 0.1, t, dur: 0.12, vol: 0.06, out: v });
   } });
 
+  // ===== 20261229i 武器專屬打擊音（全部短促 ≤0.22s，無長音；共用 whHit 群組節流避免大量命中爆音）=====
+  const WH = { group: 'whHit', gap: 45, max: 3, jitter: 0.05, cat: '武器打擊' };
+  def('whStick', { ...WH, dur: 0.12, label: '小木棒命中（咚・木頭敲擊）', fn(v, t, o, k) {
+    nz({ t, dur: 0.025, vol: 0.35, freq: 1500 * k, freq2: 600, q: 1.2, out: v });
+    osc({ f: 240 * k, f2: 120 * k, t, dur: 0.09, vol: 0.42, a: 0.001, type: 'triangle', out: v });
+    fm({ f: 520 * k, f2: 300 * k, ratio: 1.7, index: 0.8, indexEnd: 0.05, t, dur: 0.05, vol: 0.1, out: v });
+  } });
+  def('whCannon', { ...WH, dur: 0.22, label: '手砲命中（轟・爆裂）', fn(v, t, o, k) {
+    nz({ t, dur: 0.18, vol: 0.5, freq: 1800 * k, freq2: 180, q: 0.7, filter: 'lowpass', out: v });
+    sub({ t, f: 130 * k, f2: 42, dur: 0.2, vol: 0.5, out: v });
+    nz({ t, dur: 0.03, vol: 0.3, freq: 4200, q: 1.0, out: v });
+  } });
+  def('whBomb', { ...WH, dur: 0.2, label: '燃燒炸彈命中（砰・悶爆）', fn(v, t, o, k) {
+    nz({ t, dur: 0.15, vol: 0.42, freq: 1100 * k, freq2: 220, q: 0.8, filter: 'lowpass', out: v });
+    sub({ t, f: 170 * k, f2: 60, dur: 0.16, vol: 0.4, out: v });
+    nz({ t: t + 0.03, dur: 0.08, vol: 0.12, freq: 3200, freq2: 1800, q: 0.9, out: v });
+  } });
+  def('whStaff', { ...WH, dur: 0.1, label: '召喚小蟲咬擊（喀・輕咬）', fn(v, t, o, k) {
+    nz({ t, dur: 0.018, vol: 0.28, freq: 3600 * k, q: 2.2, out: v });
+    nz({ t: t + 0.028, dur: 0.018, vol: 0.22, freq: 3000 * k, q: 2.2, out: v });
+    osc({ f: 900 * k, f2: 520 * k, t, dur: 0.05, vol: 0.12, a: 0.001, type: 'square', filter: { type: 'lowpass', freq: 2400 }, out: v });
+  } });
+  def('whCrossbow', { ...WH, dur: 0.12, label: '毒爆弩命中（噗・弩箭入肉）', fn(v, t, o, k) {
+    nz({ t, dur: 0.05, vol: 0.4, freq: 900 * k, freq2: 300, q: 1.0, filter: 'lowpass', out: v });
+    osc({ f: 320 * k, f2: 110 * k, t, dur: 0.07, vol: 0.32, a: 0.001, type: 'sine', out: v });
+    nz({ t: t + 0.02, dur: 0.06, vol: 0.1, freq: 2600, freq2: 1200, q: 1.4, out: v });
+  } });
+  def('whSword', { ...WH, dur: 0.2, label: '龍鱗重劍命中（鏘・金屬）', fn(v, t, o, k) {
+    const heavy = o && o.heavy ? 1 : 0;
+    nz({ t, dur: 0.03, vol: 0.3, freq: 5200, q: 1.2, out: v });
+    fm({ f: (heavy ? 1500 : 1850) * k, ratio: 2.76, index: 1.2, indexEnd: 0.05, t, dur: heavy ? 0.19 : 0.14, vol: heavy ? 0.26 : 0.2, out: v });
+    fm({ f: (heavy ? 2260 : 2790) * k, ratio: 5.4, index: 0.6, indexEnd: 0.02, t, dur: 0.1, vol: 0.08, out: v });
+    if (heavy) sub({ t, f: 140, f2: 60, dur: 0.14, vol: 0.32, body: false, out: v });
+  } });
+  def('whShield', { ...WH, dur: 0.2, label: '龍鱗盾反擊（噹・盾擊）', fn(v, t, o, k) {
+    nz({ t, dur: 0.035, vol: 0.36, freq: 2200 * k, freq2: 700, q: 0.9, out: v });
+    fm({ f: 420 * k, ratio: 1.41, index: 1.6, indexEnd: 0.1, t, dur: 0.18, vol: 0.3, out: v });
+    sub({ t, f: 120, f2: 55, dur: 0.15, vol: 0.36, body: false, out: v });
+  } });
+  def('whAmp', { ...WH, dur: 0.16, label: '增幅法器命中（叮・柔和水晶）', fn(v, t, o, k) {
+    chime({ f: 1320 * k, t, dur: 0.15, vol: 0.16, bright: 0.7, out: v });
+    chime({ f: 1980 * k, t: t + 0.018, dur: 0.11, vol: 0.08, bright: 0.5, out: v });
+  } });
+  def('whBoomerang', { ...WH, dur: 0.16, label: '光刃迴力標命中（咻—鏘）', fn(v, t, o, k) {
+    nz({ t, dur: 0.07, vol: 0.2, freq: 1800 * k, freq2: 5200 * k, q: 2.0, out: v });
+    fm({ f: 2100 * k, ratio: 3.1, index: 0.9, indexEnd: 0.04, t: t + 0.035, dur: 0.11, vol: 0.18, out: v });
+  } });
+  def('whBow', { ...WH, dur: 0.14, label: '疾風長弓命中（篤・箭矢）', fn(v, t, o, k) {
+    const heavy = o && o.heavy ? 1 : 0;
+    nz({ t, dur: 0.03, vol: 0.32, freq: 2800 * k, freq2: 900, q: 1.1, out: v });
+    osc({ f: (heavy ? 380 : 520) * k, f2: (heavy ? 140 : 220) * k, t, dur: heavy ? 0.11 : 0.07, vol: heavy ? 0.36 : 0.26, a: 0.001, type: 'triangle', out: v });
+    if (heavy) nz({ t, dur: 0.09, vol: 0.16, freq: 1400, freq2: 400, q: 0.8, out: v });
+  } });
+  def('whSpear', { ...WH, dur: 0.16, label: '寒霜長槍命中（冰裂突刺）', fn(v, t, o, k) {
+    nz({ t, dur: 0.025, vol: 0.26, freq: 1200 * k, freq2: 500, q: 1.0, out: v });
+    nz({ t: t + 0.012, dur: 0.05, vol: 0.2, freq: 6400 * k, freq2: 4200, q: 3.0, filter: 'highpass', out: v });
+    fm({ f: 3100 * k, f2: 2400 * k, ratio: 2.2, index: 0.7, indexEnd: 0.03, t: t + 0.015, dur: 0.1, vol: 0.1, out: v });
+    osc({ f: 260 * k, f2: 150 * k, t, dur: 0.07, vol: 0.2, a: 0.001, type: 'sine', out: v });
+  } });
+
   // ===== 命中 / 死亡 =====
   def('hit', { gap: 55, max: 3, jitter: 0.07, dur: 0.14, label: '命中', cat: '戰鬥回饋', fn(v, t, o, k) {
     nz({ t, dur: 0.04, vol: 0.3, freq: 2400 * k, freq2: 700, q: 1.0, out: v });

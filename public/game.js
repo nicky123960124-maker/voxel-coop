@@ -88,6 +88,7 @@ window.__voxelTest = {
   openForge: (tab = 'starup') => plantCoreUI && plantCoreUI.open(tab),
   closeForge: () => plantCoreUI && plantCoreUI.close(),
   me: () => me,
+  hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length, flashSlots: [...mobViews.values()].map((mv) => (mv._flashSlots ? mv._flashSlots.length : 0)) }),
   meta: () => meta,
   attack: (charge = 0) => useWeaponAttackClient(charge),
 };
@@ -4137,7 +4138,7 @@ function updateComboLabels(dt) {
 }
 
 // ---------- 視覺升級：擊殺爆小方塊粒子（物件池 + 上限） ----------
-const VOXEL_MAX = 64;
+const VOXEL_MAX = 140; // 20261229i 擊殺碎裂加量，仍用物件池與硬上限
 const voxelBits = [];
 const voxelBitGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
 sharedGeos.add(voxelBitGeo);
@@ -4170,6 +4171,33 @@ function voxelBurst(x, y, z, color, n = 8) {
   }
 }
 let voxelBitCursor = 0;
+const BIG_MOB_KINDS = new Set(['sky_cloudwhale', 'sky_stormbird', 'magma_golem', 'magma_warden', 'magma_juggernaut', 'golem']);
+function deathShatter(x, y, z, color, isBoss, mv) {
+  if (vfxOff()) return;
+  const big = !!(mv && BIG_MOB_KINDS.has(mv.kind));
+  let n = isBoss ? 22 : big ? 12 : 8;
+  if (settings.quality === 'low') n = Math.max(3, Math.ceil(n * 0.6));
+  if (vfxReduced()) n = Math.max(2, Math.round(n * 0.4));
+  const mat = sharedLambert(color);
+  for (let i = 0; i < n; i++) {
+    let b = null;
+    for (let j = 0; j < voxelBits.length; j++) if (!voxelBits[j].active) { b = voxelBits[j]; break; }
+    if (!b) {
+      if (voxelBits.length >= VOXEL_MAX) { b = voxelBits[(voxelBitCursor = (voxelBitCursor + 1) % voxelBits.length)]; }
+      else { const m = new THREE.Mesh(voxelBitGeo, mat); m.castShadow = false; m.receiveShadow = false; b = { m, v: new THREE.Vector3(), active: false, life: 0, bounced: 0 }; voxelBits.push(b); scene.add(m); }
+    }
+    b.m.material = mat;
+    b.m.visible = true; b.active = true;
+    const spread = isBoss ? 1.4 : 0.6;
+    b.m.position.set(x + (Math.random() - 0.5) * spread, y + Math.random() * (isBoss ? 1.6 : 0.6), z + (Math.random() - 0.5) * spread);
+    b.m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    b.m.scale.setScalar((isBoss ? 1.0 : 0.75) + Math.random() * 0.6);
+    b.baseScale = b.m.scale.x;
+    const a = Math.random() * Math.PI * 2, sp = (isBoss ? 3.0 : 2.2) + Math.random() * 2.8;
+    b.v.set(Math.cos(a) * sp, 3.4 + Math.random() * 3.0, Math.sin(a) * sp);
+    b.life = 0.85; b.bounced = 0;
+  }
+}
 function updateVoxelBits(dt) {
   for (const b of voxelBits) {
     if (!b.active) continue;
@@ -8812,6 +8840,138 @@ function handleGearFx(m) {
     burst(m.x, m.y + 0.6, m.z, 0xef4444, 18, 5.5);
   }
 }
+// ---------- 20261229i 怪物打擊感：受擊閃白 / 依武器輕重頓幀震動 / 武器打擊音 / 打擊火花 / 擊殺碎裂 ----------
+const HIT_FLASH_SEC = 0.08;
+const _hitWhite = new THREE.Color(0xffffff);
+const WEAPON_HIT_SFX = {
+  wooden_stick: 'whStick', demon_cannon: 'whCannon', demon_bomb: 'whBomb', insect_staff: 'whStaff', insect_crossbow: 'whCrossbow',
+  dragon_sword: 'whSword', dragon_shield: 'whShield', alien_amplifier: 'whAmp', alien_boomerang: 'whBoomerang', sky_bow: 'whBow', sky_spear: 'whSpear',
+};
+// 打擊火花顏色：魔焰橘紅、蟲群毒綠、古龍金、星界青紫、雲翼冰藍、木棒木屑棕
+const WEAPON_SPARK_COLOR = {
+  wooden_stick: 0xc9965a, demon_cannon: 0xff8a3d, demon_bomb: 0xff7a45, insect_staff: 0xa3e635, insect_crossbow: 0xbef264,
+  dragon_sword: 0xf6cf4e, dragon_shield: 0xf6cf4e, alien_amplifier: 0xc4a6ff, alien_boomerang: 0x67e8f9, sky_bow: 0xbae6fd, sky_spear: 0xa5d8ff,
+};
+// 頓幀（秒）與鏡頭震動：輕 / 中 / 重
+const HIT_TIER_STOP = [0.012, 0.03, 0.06];
+const HIT_TIER_SHAKE = [0.0, 0.035, 0.11];
+function isDescendantOf(o, root) { for (let q = o; q; q = q.parent) if (q === root) return true; return false; }
+function prepareMobFlashMats(mv) {
+  if (mv._flashSlots) return;
+  const remap = new Map();
+  const slots = [];
+  mv.group.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    if (mv.bar && isDescendantOf(o, mv.bar)) return;
+    if (o === mv.shieldDome || o === mv.shadowDisc) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (mats.some((mm) => mm && mm.wireframe)) return;
+    const out = mats.map((mat) => {
+      if (!mat || (!mat.color && !mat.emissive)) return mat;
+      let use = mat;
+      if (mat.userData && mat.userData.shared && !mat.userData.hitFlashClone) {
+        // 種族／新怪物材質是全域共用快取：先複製一份給這隻怪，閃白才不會影響其他怪，也不會改壞快取
+        if (!remap.has(mat)) { const c = mat.clone(); c.userData = { ...(mat.userData || {}) }; delete c.userData.shared; c.userData.hitFlashClone = true; remap.set(mat, c); }
+        use = remap.get(mat);
+      }
+      if (!slots.some((sl) => sl.mat === use)) slots.push({ mat: use, color: use.color ? use.color.getHex() : null, emissive: use.emissive ? use.emissive.getHex() : null, ei: use.emissiveIntensity });
+      return use;
+    });
+    o.material = Array.isArray(o.material) ? out : out[0];
+  });
+  if (mv.emissiveMats && remap.size) mv.emissiveMats = mv.emissiveMats.map((mm) => remap.get(mm) || mm);
+  mv._flashSlots = slots;
+}
+function triggerMobHitFlash(mv) {
+  if (!mv || vfxOff()) return;
+  prepareMobFlashMats(mv);
+  mv.hitFlash = HIT_FLASH_SEC;
+}
+function updateMobHitFlash(mv, dt) {
+  const slots = mv._flashSlots;
+  if (!slots) return;
+  if (mv.hitFlash > 0) {
+    mv.hitFlash = Math.max(0, mv.hitFlash - dt);
+    const k = mv.hitFlash > 0 ? Math.min(1, 0.35 + 0.65 * (mv.hitFlash / HIT_FLASH_SEC)) : 0;
+    if (k > 0) {
+      for (const sl of slots) {
+        if (sl.mat.color && sl.color != null) { sl.mat.color.setHex(sl.color); sl.mat.color.lerp(_hitWhite, 0.8 * k); }
+        if (sl.mat.emissive) { sl.mat.emissive.setHex(0xffffff); sl.mat.emissiveIntensity = 0.25 + 0.55 * k; }
+      }
+      mv._flashOn = true;
+      return;
+    }
+  }
+  if (mv._flashOn) {
+    mv._flashOn = false;
+    for (const sl of slots) {
+      if (sl.mat.color && sl.color != null) sl.mat.color.setHex(sl.color);
+      if (sl.mat.emissive && sl.emissive != null) { sl.mat.emissive.setHex(sl.emissive); sl.mat.emissiveIntensity = sl.ei; }
+    }
+    mv.lastTint = 0; // 無狀態時保留原本發光色；有狀態時下一步會重新套用染色
+  }
+}
+function applyWeaponHitImpact(m) {
+  if (!m.wk || String(m.by) !== String(me.id)) return;
+  if (vfxOff()) return;
+  const tier = Math.max(0, Math.min(2, m.wt | 0));
+  let stop = HIT_TIER_STOP[tier];
+  if (m.crit && tier < 2) stop = Math.max(stop, 0.03);
+  if (vfxReduced()) stop *= 0.5;
+  if (stop > 0) hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, stop));
+  const shake = HIT_TIER_SHAKE[tier];
+  if (shake > 0 && !vfxReduced()) {
+    const dist = Math.hypot((m.x || 0) - me.pos.x, (m.z || 0) - me.pos.z);
+    const atten = Math.max(0.35, 1 - dist / 46);
+    camShake = Math.min(0.22, Math.max(camShake, shake * atten));
+  }
+}
+// 打擊火花：專用小物件池（上限 72），沿攻擊反方向少量噴出
+const HIT_SPARK_MAX = 72;
+const hitSparks = [];
+let hitSparkCursor = 0;
+const hitSparkGeo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+sharedGeos.add(hitSparkGeo);
+function spawnHitSparks(m, tier) {
+  if (vfxOff()) return;
+  let count = tier >= 2 ? 7 : tier === 1 ? 5 : 4;
+  if (settings.quality === 'low') count = Math.max(2, Math.ceil(count / 2));
+  if (vfxReduced()) count = Math.max(1, Math.round(count * 0.4));
+  const col = WEAPON_SPARK_COLOR[m.wk] ?? 0xffffff;
+  const mat = sharedLambert(col);
+  let bx = 0, bz = 0;
+  if (m.sx !== undefined && m.sz !== undefined) { bx = m.x - m.sx; bz = m.z - m.sz; const l = Math.hypot(bx, bz); if (l > 0.01) { bx /= l; bz /= l; } else { bx = 0; bz = 0; } }
+  const y = (m.y ?? FLOOR_Y) - 0.2;
+  for (let i = 0; i < count; i++) {
+    let p = null;
+    for (let j = 0; j < hitSparks.length; j++) if (!hitSparks[j].active) { p = hitSparks[j]; break; }
+    if (!p) {
+      if (hitSparks.length >= HIT_SPARK_MAX) p = hitSparks[(hitSparkCursor = (hitSparkCursor + 1) % hitSparks.length)];
+      else { const mesh = new THREE.Mesh(hitSparkGeo, mat); mesh.castShadow = false; mesh.receiveShadow = false; scene.add(mesh); p = { m: mesh, v: new THREE.Vector3(), life: 0, active: false }; hitSparks.push(p); }
+    }
+    p.m.material = mat;
+    p.m.visible = true; p.active = true;
+    p.m.position.set(m.x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.3, m.z + (Math.random() - 0.5) * 0.3);
+    p.m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    p.base = 0.7 + Math.random() * 0.6 + tier * 0.15;
+    p.m.scale.setScalar(p.base);
+    const a = Math.random() * Math.PI * 2, sp = 1.6 + Math.random() * 2.2 + tier * 0.6;
+    p.v.set(Math.cos(a) * sp + bx * 2.2, 1.6 + Math.random() * 2.0, Math.sin(a) * sp + bz * 2.2);
+    p.life = 0.26 + Math.random() * 0.1;
+    p.maxLife = p.life;
+  }
+}
+function updateHitSparks(dt) {
+  for (const p of hitSparks) {
+    if (!p.active) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.active = false; p.m.visible = false; continue; }
+    p.v.y -= 14 * dt;
+    p.m.position.addScaledVector(p.v, dt);
+    p.m.rotation.x += dt * 9;
+    p.m.scale.setScalar(p.base * Math.max(0.05, p.life / p.maxLife));
+  }
+}
 function handleHit(m) {
   const mv = mobViews.get(m.mobId);
   // 🛡️ 20261228a 護盾破裂：護盾歸零時播放清脆碎裂聲
@@ -8821,18 +8981,22 @@ function handleHit(m) {
     else if (m.fx === 'shield') { /* 仍有護盾 */ }
     else if ((mv.lastShield || 0) > 0) { shieldBroke = true; mv.lastShield = 0; }
   }
-  audio.playSfx(shieldBroke ? 'shieldBreak' : m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
+  const wpnSfx = !shieldBroke && m.wk ? WEAPON_HIT_SFX[m.wk] : null;
+  if (wpnSfx) audio.playSfx(wpnSfx, { x: m.x, y: m.y, z: m.z, listener: camera.position, heavy: (m.wt | 0) >= 2 });
+  else audio.playSfx(shieldBroke ? 'shieldBreak' : m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
   if (mv) {
     // 20261228a 受擊改為壓扁回彈，不再整隻閃白
     mv.squash = 1;
     mv.recoilTilt = 1;
+    if (m.fx !== 'dodge' && (m.dmg || 0) > 0) triggerMobHitFlash(mv);
   }
   if (m.by === me.id || (typeof m.by === 'string' && m.by === me.id)) {
     if (m.crit) { triggerHitstop(0.03); addCameraShake(0.05, m.x, m.z); }
   }
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit, true);
-  burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
+  if (m.wk && m.fx !== 'dodge') { spawnHitSparks(m, Math.max(0, Math.min(2, m.wt | 0))); applyWeaponHitImpact(m); }
+  else burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
 }
 function handleSpawnerFx(m) {
   const x = m.x, y = m.y, z = m.z;
@@ -8868,7 +9032,7 @@ function handleMobDied(m) {
   const mv = mobViews.get(m.mobId);
   if (mv) { mv.alive = false; mv.group.visible = false; }
   { const isBossDeath = !!(BOSS_DEFS[m.kind] || NEW_BOSS_UI[m.kind]);
-    voxelBurst(m.x, m.y + 0.4, m.z, mobColor(m.kind), isBossDeath ? 6 : 4 + (m.mobId % 3 === 0 ? 2 : 1));
+    deathShatter(m.x, m.y + 0.4, m.z, mobColor(m.kind), isBossDeath, mv);
     if (isBossDeath) { triggerHitstop(0.035); addCameraShake(0.09, m.x, m.z); } }
   if (m.gold > 0) floatText('+' + m.gold + 'G', m.x, m.y + 1.6, m.z, '#ffd54f');
   if (m.by === me.id) { me.kills = m.kills; $('killsText').textContent = me.kills; }
@@ -11153,7 +11317,7 @@ window.addEventListener('wheel', (e) => {
 const _camBack = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camDesired = new THREE.Vector3(), _camLookDir = new THREE.Vector3(), _tmpPrevPos = new THREE.Vector3();
 let camShake = 0;
 let hitstopLeft = 0;
-function triggerHitstop(sec) { if (vfxOff()) return; hitstopLeft = Math.max(hitstopLeft, Math.min(0.04, sec || 0.03)); }
+function triggerHitstop(sec) { if (vfxOff()) return; hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, sec || 0.03)); }
 function addCameraShake(amount, wx, wz) {
   if (!me.id) return;
   if (settings.vfxLevel === 'off' || settings.vfxLevel === 'reduced') return;
@@ -11491,6 +11655,7 @@ function tick() {
           if (sfx.corrodeAcc > 0.26) { sfx.corrodeAcc = 0; burst(g.position.x, g.position.y + 0.5, g.position.z, 0x84cc16, 2, 1.9); }
         }
       }
+      updateMobHitFlash(mv, dt);
       if (tint !== mv.lastTint) {
         mv.lastTint = tint;
         for (const mat of mv.emissiveMats) mat.emissive.setHex(tint);
@@ -11561,6 +11726,7 @@ function tick() {
     if (t.life <= 0) { t.active = false; t.m.visible = false; }
   }
   updateVoxelBits(dt);
+  updateHitSparks(dt);
   updateSniperFx(dt);
   updateEnvironment(dt, elapsed);
   updatePathPreview(dt, elapsed);
@@ -15207,7 +15373,7 @@ if ($('stageIntroSkipBtn')) {
 
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { me: () => me, hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length }), send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------

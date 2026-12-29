@@ -5,8 +5,8 @@ import * as SceneLM from '/voxel-scene-landmarks.js?v=20261225a';
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const matCache = new Map();
-function lam(c) { let m = matCache.get('l' + c); if (!m) { m = new THREE.MeshLambertMaterial({ color: c }); matCache.set('l' + c, m); } return m; }
-function em(c, ei = 0.9) { const k = 'e' + c + '_' + ei; let m = matCache.get(k); if (!m) { m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: ei }); matCache.set(k, m); } return m; }
+function lam(c) { let m = matCache.get('l' + c); if (!m) { m = new THREE.MeshLambertMaterial({ color: c }); m.userData.shared = true; matCache.set('l' + c, m); } return m; }
+function em(c, ei = 0.9) { const k = 'e' + c + '_' + ei; let m = matCache.get(k); if (!m) { m = new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: ei }); m.userData.shared = true; matCache.set(k, m); } return m; }
 function bx(w, h, d, mat, x, y, z) { const m = new THREE.Mesh(boxGeo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); return m; }
 // 積木零件預設自動掛到目前建模中的怪物群組（呼叫端若再指定父節點，會自動改掛過去）
 let autoParent = null;

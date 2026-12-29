@@ -1809,6 +1809,7 @@ function emitHit(h) {
     prev.hp = h.hp;
     if (h.shield !== undefined) prev.shield = h.shield;
     if (h.fx && !prev.fx) prev.fx = h.fx;
+    if (h.wk && (!prev.wk || (h.wt || 0) > (prev.wt || 0))) { prev.wk = h.wk; prev.wt = h.wt || 0; if (h.sx !== undefined) { prev.sx = h.sx; prev.sz = h.sz; } }
     prev.x = h.x; prev.y = h.y; prev.z = h.z;
   } else {
     tickHits.set(h.mobId, h);
@@ -3269,6 +3270,64 @@ function grantCappedMinerTechGold(owner, tower, amount, towerCap = 24) {
   return give;
 }
 function markDisplaced(m, nowMs = Date.now()) { m.kbImmuneUntil = nowMs + (m.boss ? DISPLACE_IMMUNE_BOSS_MS : DISPLACE_IMMUNE_MS); }
+// ---------- 20261229i 武器打擊感：命中標記（wk 武器 / wt 輕重 0 輕 1 中 2 重）＋沿路徑小擊退 ----------
+const WEAPON_FX_INFO = {
+  weapon_stick: ['wooden_stick', 0], weapon_crossbow: ['insect_crossbow', 0],
+  weapon_boomerang_out: ['alien_boomerang', 0], weapon_boomerang_back: ['alien_boomerang', 0], weapon_boomerang_apex: ['alien_boomerang', 0],
+  weapon_summon_bite: ['insect_staff', 0], weapon_amp: ['alien_amplifier', 0],
+  weapon_spear: ['sky_spear', 1], weapon_spear_frost: ['sky_spear', 1], weapon_bow: ['sky_bow', 1], weapon_bow_gust: ['sky_bow', 1],
+  weapon_bomb: ['demon_bomb', 1], weapon_bomb_fire: ['demon_bomb', 0],
+  weapon_sword: ['dragon_sword', 1], weapon_sword_wave: ['dragon_sword', 2],
+  weapon_cannon: ['demon_cannon', 2], weapon_shield: ['dragon_shield', 2],
+};
+// 擊退距離（路徑進度單位，約等於格）：輕 0.10～0.20、中 0.26～0.42、重 0.55～0.72（蓄力再 ×1.7）；Boss 只退 8%
+const WEAPON_KB_DIST = {
+  weapon_stick: 0.20, weapon_crossbow: 0.16, weapon_boomerang_out: 0.14, weapon_boomerang_back: 0.14, weapon_boomerang_apex: 0.18,
+  weapon_summon_bite: 0.10, weapon_amp: 0.12,
+  weapon_spear: 0.38, weapon_spear_frost: 0.30, weapon_bow: 0.32, weapon_bow_gust: 0.26,
+  weapon_bomb: 0.42, weapon_bomb_fire: 0,
+  weapon_sword: 0.40, weapon_sword_wave: 0.55,
+  weapon_cannon: 0.72, weapon_shield: 0.30,
+};
+const WEAPON_KB_CD_MS = 450; // 同一隻怪兩次武器擊退最短間隔，避免連打把怪卡在原地
+let _wpnHitCtx = null;
+function withWeaponHit(ctx, fn) { const prev = _wpnHitCtx; _wpnHitCtx = ctx; try { return fn(); } finally { _wpnHitCtx = prev; } }
+function weaponHitInfoFor(m, fx) {
+  const info = WEAPON_FX_INFO[fx];
+  if (!info) return null;
+  let tier = info[1];
+  const ctx = _wpnHitCtx;
+  if (ctx && ctx.charged && (fx === 'weapon_sword' || fx === 'weapon_bow')) tier = 2;
+  return { wk: info[0], wt: tier, sx: ctx && Number.isFinite(ctx.sx) ? r2(ctx.sx) : undefined, sz: ctx && Number.isFinite(ctx.sz) ? r2(ctx.sz) : undefined };
+}
+function applyWeaponKnockback(m, fx) {
+  let dist = WEAPON_KB_DIST[fx] || 0;
+  if (dist <= 0 || !m || m._dead || m.hp <= 0) return;
+  const ctx = _wpnHitCtx;
+  if (ctx && ctx.charged && (fx === 'weapon_sword' || fx === 'weapon_bow')) dist *= 1.7;
+  const now = Date.now();
+  if ((m.wpnKbUntil || 0) > now) return;
+  // 沿攻擊方向：只取攻擊方向在路徑切線上的「往回」分量；側向或從背後打也至少保留 35% 的往回推力
+  let factor = 1;
+  if (ctx && Number.isFinite(ctx.sx) && Number.isFinite(ctx.sz) && !m.flying) {
+    const ax = m.x - ctx.sx, az = m.z - ctx.sz, al = Math.hypot(ax, az);
+    if (al > 0.05) {
+      const pt = pointAtProgress(m.progress || 0, m.islandId || 0);
+      const back = -((ax / al) * pt.dx + (az / al) * pt.dz); // >0 表示攻擊把怪往出生點方向推
+      factor = Math.max(0.35, Math.min(1, back));
+    }
+  }
+  if (m.boss) factor *= 0.08;
+  else if (m.elite) factor *= 0.6;
+  const push = dist * factor;
+  if (push < 0.005) return;
+  m.wpnKbUntil = now + WEAPON_KB_CD_MS;
+  m.progress = Math.max(0, (m.progress || 0) - push);
+  if (m.flying) {
+    const ap = m.airPoly || (game.airPolys && game.airPolys[m.islandId || 0]);
+    if (ap) { const pt = sampleAirPoly(ap, m.progress); m.x = pt.x; m.z = pt.z; }
+  } else placeMob(m);
+}
 function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
   // 🪽 雲翼滑翔兵：受到傷害時有機率滑翔閃避
@@ -3324,7 +3383,10 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
     if (cpS) cpS.damageDealt = (cpS.damageDealt || 0) + absorbed;
     dmg -= absorbed;
     if (dmg <= 0) {
-      emitHit({ mobId: m.id, by, dmg: absorbed, crit, hp: m.hp, shield: Math.round(m.shield), fx: 'shield', x: r2(m.x), y: r2(m.y + 2.6), z: r2(m.z) });
+      const hs = { mobId: m.id, by, dmg: absorbed, crit, hp: m.hp, shield: Math.round(m.shield), fx: 'shield', x: r2(m.x), y: r2(m.y + 2.6), z: r2(m.z) };
+      const wiS = weaponHitInfoFor(m, fx);
+      if (wiS) { hs.wk = wiS.wk; hs.wt = wiS.wt; if (wiS.sx !== undefined) { hs.sx = wiS.sx; hs.sz = wiS.sz; } applyWeaponKnockback(m, fx); }
+      emitHit(hs);
       return absorbed;
     }
     fx = fx || 'shield';
@@ -3341,7 +3403,10 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   }
   m.hp = Math.max(0, m.hp - dmg);
   if (kb > 0 && canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, m.progress - kb); placeMob(m); }
-  emitHit({ mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) });
+  { const hh = { mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) };
+    const wi = weaponHitInfoFor(m, fx);
+    if (wi) { hh.wk = wi.wk; hh.wt = wi.wt; if (wi.sx !== undefined) { hh.sx = wi.sx; hh.sz = wi.sz; } applyWeaponKnockback(m, fx); }
+    emitHit(hh); }
   if (m.kind === 'sky_aegis') m.shieldRegenCd = 4.5;
   if (m.kind === 'sky_glider' && dealt > 0) m.dashLeft = Math.max(m.dashLeft || 0, 0.8);
   if (m.kind === 'magma_warden' && dealt > 0) broadcast({ type: 'spawner_fx', fx: 'sparks', mobId: m.id, x: r2(m.x), y: r2(m.y + 1.4), z: r2(m.z) });
@@ -3687,7 +3752,7 @@ function tickWeaponEntities(dt) {
         s.z += (dz / dist) * step;
       } else if (s.atkCd <= 0) {
         s.atkCd = s.big ? 0.55 : 0.72;
-        damageMob(s.ownerId, target, Math.max(1, Math.round(s.dmg)), s.big, 0, 'weapon_summon_bite', true);
+        withWeaponHit({ sx: s.x, sz: s.z }, () => damageMob(s.ownerId, target, Math.max(1, Math.round(s.dmg)), s.big, 0, 'weapon_summon_bite', true));
         if (s.poisonDps > 0) {
           target.poisonLeft = Math.max(target.poisonLeft || 0, 2.5);
           target.poisonDps = Math.max(target.poisonDps || 0, s.poisonDps);
@@ -3722,7 +3787,7 @@ function tickWeaponEntities(dt) {
         if (m._dead || b.hitOut.has(m.id)) continue;
         if (Math.hypot(m.x - b.x, m.z - b.z) <= b.hitR + mobRadius(m) * 0.5) {
           b.hitOut.add(m.id);
-          damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg)), false, 0, 'weapon_boomerang_out', true);
+          withWeaponHit({ sx: b.x, sz: b.z }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg)), false, 0, 'weapon_boomerang_out', true));
         }
       }
       if (b.traveled >= b.maxDist) {
@@ -3731,7 +3796,7 @@ function tickWeaponEntities(dt) {
           for (const m of [...mobs]) {
             if (m._dead) continue;
             if (Math.hypot(m.x - b.x, m.z - b.z) <= 3.0 + mobRadius(m) * 0.4) {
-              damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 0.7)), true, 0, 'weapon_boomerang_apex', true);
+              withWeaponHit({ sx: b.x, sz: b.z }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 0.7)), true, 0, 'weapon_boomerang_apex', true));
             }
           }
         }
@@ -3753,7 +3818,7 @@ function tickWeaponEntities(dt) {
         if (m._dead || b.hitBack.has(m.id)) continue;
         if (Math.hypot(m.x - b.x, m.z - b.z) <= b.hitR + mobRadius(m) * 0.5) {
           b.hitBack.add(m.id);
-          damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 1.05)), false, 0, 'weapon_boomerang_back', true);
+          withWeaponHit({ sx: b.x, sz: b.z }, () => damageMob(b.ownerId, m, Math.max(1, Math.round(b.dmg * 1.05)), false, 0, 'weapon_boomerang_back', true));
         }
       }
       if (b.age > 3.5) weaponBoomerangs.splice(i, 1);
@@ -3804,6 +3869,9 @@ function useWeaponAttack(p, msg) {
   };
 
   const wk = w.weaponKey;
+  const _prevWpnCtx = _wpnHitCtx;
+  _wpnHitCtx = { sx: p.x, sz: p.z, charged: charge >= 0.45 };
+  try {
   if (wk === 'wooden_stick') {
     const isAwk = st.awakened && (p._weaponSwingCount % 3 === 0);
     const range = st.range * (isAwk ? 1.35 : 1);
@@ -3850,6 +3918,7 @@ function useWeaponAttack(p, msg) {
   } else if (wk === 'demon_bomb') {
     const throwDist = Math.min(st.range, Math.max(4.5, Number(msg && msg.dist) || st.range * 0.72));
     const tx = p.x + flat.x * throwDist, tz = p.z + flat.z * throwDist;
+    _wpnHitCtx = { sx: tx, sz: tz, charged: false };
     const aoeR = (def.aoeRadius || 3.1) * st.areaMult;
     for (const m of [...mobs]) {
       if (m._dead) continue;
@@ -4141,6 +4210,7 @@ function useWeaponAttack(p, msg) {
     hitOresAndAirdropsBySkill(p, range + 0.8, flat, Math.PI * 0.35);
   }
 
+  } finally { _wpnHitCtx = _prevWpnCtx; }
   if (fx.hits.length) triggerWarGod(p);
   broadcast(fx);
   send(p.ws, { type: 'weapon_cd', weaponKey: w.weaponKey, left: Math.round(st.cd * 1000), cd: st.cd });

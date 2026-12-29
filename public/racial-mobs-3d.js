@@ -18,7 +18,7 @@ function getMat(THREE, color, emissive = 0x000000, emissiveIntensity = 0) {
       emissive: emissive || 0x000000,
       emissiveIntensity: emissive ? Math.min(0.35, emissiveIntensity) : 0,
     });
-    _matCache.set(key, m);
+    m.userData.shared = true; _matCache.set(key, m);
   }
   return m;
 }

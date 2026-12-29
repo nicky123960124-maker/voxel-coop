@@ -1514,7 +1514,9 @@ function groundHeight(x, z) {
 function blocked(x, z, feetY) {
   const cx = Math.round(x), cz = Math.round(z);
   if (!blockCells.has(cx + ',' + cz)) return false;
-  return Math.abs(x - cx) < 0.85 && Math.abs(z - cz) < 0.85 && feetY < heightAt(cx, cz) + 2.5;
+  // 🌳 20261229m 中央大樹縮小為 60%，核心格（世界樹）的碰撞範圍也跟著縮小，讓出中央走動空間
+  const half = (cx === 0 && cz === 0 && blockCells.has('0,0') && cropRoot && cropRoot.visible) ? 0.85 * CENTER_TREE_SCALE : 0.85;
+  return Math.abs(x - cx) < half && Math.abs(z - cz) < half && feetY < heightAt(cx, cz) + 2.5;
 }
 // ---------------- characters ----------------
 // ---------- 視覺升級：小巧半透明圓角膠囊頭頂標籤 ----------
@@ -4997,7 +4999,7 @@ const towerCapReached = () => personalCapReached() || towerViews.size >= teamCap
 const towerCapHint = () => {
   const tm = teamCapNow();
   return personalCapReached()
-    ? ('已達你的個人防禦塔上限 ' + personalCapNow() + ' 座' + (coopActivePlayers() >= 2 ? '（全隊上限 ' + tm + ' 座）' : '') + '，可在波末三選一選上限卡擴編，或先按 [6] 拆塔')
+    ? ('已達你的個人防禦塔上限 ' + personalCapNow() + ' 座' + (coopActivePlayers() >= 2 ? '（全隊上限 ' + tm + ' 座）' : '') + '，可向流浪商人購買「哨塔擴編」，或先按 [6] 拆塔')
     : ('防禦塔已達上限 ' + tm + ' 座，請先按 [6] 拆塔');
 };
 function updateTowerCap() {
@@ -5196,7 +5198,7 @@ function updateGhostCore() {
     ghostValid = !floorPillarBlocked && !floorHighlandBlocked && !canyonWalls.has(tkey(gx, gz)) && canPlaceTile(gx, gz, playerTiles, monsterTiles) && me.gold >= FLOOR_COST && hasFloorQuota;
     if (floorPillarBlocked) ghostRejectReason = '柱子阻擋，無法鋪設地板';
     else if (floorHighlandBlocked) ghostRejectReason = '這裡是高地岩盤，無法鋪設地板';
-    else if (!hasFloorQuota) ghostRejectReason = '地板建材不足！每波結束三選一可選取地板建材，或敲金礦／開空投／拆舊地板補充';
+    else if (!hasFloorQuota) ghostRejectReason = '地板建材不足！每波結束會補充地板建材，也可向流浪商人購買，或敲金礦／開空投／拆舊地板補充';
     setBuildRejectHint(ghostRejectReason);
     ghostMat.color.setHex(ghostValid ? 0x39ff14 : 0xff1744);
     const c = tileToWorld(gx, gz);
@@ -5588,6 +5590,8 @@ document.addEventListener('keydown', (e) => {
     if (playerInteractTarget && hub.phase === 'hub') { requestInspectPlayer(playerInteractTarget.id); return; }
     if (hubTarget && hubActive()) { openStation(hubTarget.id); return; }
     if (seedPanelOpen) { closeSeedPanel(); return; }
+    if (merchantView.shopOpen) { closeMerchantShop(); return; }
+    if (merchantCanInteract()) { openMerchantShop(); return; }
     if (cropInStage() && hub.phase !== 'gameover' && nearCropClient()) { send({ type: 'crop_interact' }); return; }
     if (hub.phase === 'combat') {
       const nearBox = nearAirdropClient();
@@ -5674,6 +5678,7 @@ canvas.addEventListener('mousedown', (e) => {
   }
   if (e.button === 0) {
     if (hub.phase === 'hub' && e.target === canvas) { tryHubSwing(); return; }
+    if (hub.phase === 'combat' && !buildMode && merchantClicked(e)) return;
     if (!locked) return;
     mouseLeftHeld = true;
     const eqW = myEquippedWeapon();
@@ -7376,6 +7381,7 @@ function handle(m) {
       break;
     }
     case 'state': {
+      merchantApplyState(m.merchant || null);
       { const mp = (m.players || []).find((q) => q.id === me.id); if (mp) { myTrialFlight = typeof mp.trialFlight === 'number' ? mp.trialFlight : 0; if (mounted && !mp.mounted && myTrialFlight <= 0 && !(normalizeOwnedMounts(meta.ownedMounts).length > 0 && meta.equippedMount)) { mounted = false; showToast('🦅 試飛時間結束，已降落', 3); } } }
       if (m.towerFx) applyTowerFx(m.towerFx);
       if (m.towerAim) for (const [aid, ay, ap] of m.towerAim) { const atv = towerViews.get(aid); if (atv) { atv.yaw = ay; atv.pitch = ap; atv.aimSynced = true; } }
@@ -7483,16 +7489,46 @@ function handle(m) {
       audio.playSfx('victory');
       const minerTxt = m.minerTotalGold > 0 ? (' · ⛏️ 挖礦塔結算 +' + m.minerTotalGold + 'G') : '';
       if (m.newIsland) {
-        showMsg('⚠️ 第 ' + m.wave + ' 波完成！' + minerTxt + ' · 新怪物島出現在' + m.newIsland.label + '，請選取本波卡片並鋪地板連上！');
+        showMsg('⚠️ 第 ' + m.wave + ' 波完成！' + minerTxt + ' · 新怪物島出現在' + m.newIsland.label + '，請鋪地板連上！');
       } else {
-        showMsg('🎉 第 ' + m.wave + ' 波完成！' + minerTxt + ' · 請選擇本波「三選一」強化卡（' + (m.nextWaveIn || 15) + ' 秒）');
+        showMsg('🎉 第 ' + m.wave + ' 波完成！' + minerTxt + (m.nextWaveIn ? ' · 準備時間 ' + m.nextWaveIn + ' 秒（按 [N] 可提早開下一波）' : ''));
       }
       break;
     }
     case 'wave_draft': {
+      break; // 20261229m 三選一已移除
       openWaveDraftModal(m);
       break;
     }
+    case 'wave_end_gold': {
+      if (m.gold !== undefined) { me.gold = m.gold; updateGoldUI(); }
+      if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; if (m.floorQuotaMax !== undefined) gs.floorQuotaMax = m.floorQuotaMax; updateFloorQuotaHud(0); }
+      showToast('💰 第 ' + m.wave + ' 波獎勵 +' + m.amount + 'G' + (m.floor > 0 ? ' · 🧱 地板建材 +' + m.floor : ''), 3.6);
+      break;
+    }
+    case 'merchant_shop': {
+      if (merchantView.shopOpen) renderMerchantShop(m);
+      break;
+    }
+    case 'merchant_bought': {
+      if (m.gold !== undefined) { me.gold = m.gold; updateGoldUI(); }
+      merchantShopMsg((m.icon || '🛒') + ' ' + (m.name || '') + '：' + (m.summary || '已購買'), false);
+      showToast('🛒 購買 ' + (m.icon || '') + ' ' + (m.name || '') + '：' + (m.summary || ''), 3.2);
+      break;
+    }
+    case 'merchant_rerolled': {
+      if (m.gold !== undefined) { me.gold = m.gold; updateGoldUI(); }
+      merchantShopMsg('🔄 已刷新商品（-' + m.cost + 'G）', false);
+      break;
+    }
+    case 'merchant_rejected': {
+      merchantShopMsg('⚠️ ' + (m.reason || '無法交易'));
+      if (!merchantView.shopOpen) showMsg('🛒 ' + (m.reason || '無法交易'));
+      break;
+    }
+    case 'merchant_restock': break;
+    case 'merchant_free_tower_used': showToast('🗼 使用免費塔券！' + (m.left > 0 ? '（剩 ' + m.left + ' 張）' : ''), 2.6); break;
+    case 'weapon_buff': break;
     case 'wave_draft_applied': {
       closeWaveDraftModal();
       if (m.gold !== undefined) { me.gold = m.gold; updateGoldUI(); }
@@ -7536,7 +7572,7 @@ function handle(m) {
     case 'crystal_ready': applyGame(m); showMsg('已連通怪物水晶！到中央沃土按 [E] 種下難度種子，種下後 3 秒自動開戰'); break;
     case 'seed_autostart': applyCropInfo(m); applyGame(m); break;
     case 'seed_autostart_cancel': applyCropInfo(m); applyGame(m); break;
-    case 'auto_next_changed': applyGame(m); showMsg('⚡ ' + (m.byName || '玩家') + (m.autoNextWave ? ' 開啟了「自動下一波」：選完三選一後自動開下一波' : ' 關閉了「自動下一波」：波間休整時按 [N] 開下一波')); break;
+    case 'auto_next_changed': applyGame(m); showMsg('⚡ ' + (m.byName || '玩家') + (m.autoNextWave ? ' 開啟了「自動下一波」：準備時間結束後自動開下一波' : ' 關閉了「自動下一波」：波間休整時按 [N] 開下一波')); break;
     case 'auto_next_state': applyGame(m); break;
     case 'challenge_started': audio.playSfx('seedGo'); audio.setMode('battle'); applyGame(m); showMsg('怪物水晶甦醒！' + (m.stageName || m.label) + '挑戰開始'); burst(CRYSTAL_POS.x, CRYSTAL_POS.y + 3, CRYSTAL_POS.z, 0xff1744, 30, 6); break;
     case 'next_wave_called':
@@ -8103,7 +8139,7 @@ function handle(m) {
       srSig = ''; updateStageResult();
       break;
     }
-    case 'hub_returned': { voxelVfx.clear(); closeWaveDraftModal();
+    case 'hub_returned': { voxelVfx.clear(); closeWaveDraftModal(); merchantApplyState(null); closeMerchantShop(true);
       if (stageIntro && stageIntro.isActive()) stageIntro.abort();
       freePathTiles.clear(); freePathOrder = []; freePathHidden.clear(); pathRevealState = 'idle';
       clearRandomEventUi();
@@ -11770,6 +11806,7 @@ function tick() {
   if (me.id) updateOverheadLabels();
   animateTowerStatusBadges();
   tickMazeStones(performance.now());
+  updateMerchantView(dt);
   renderer.render(scene, camera);
   if (window.__perfHook) window.__perfHook(renderer.info, { bossFx: bossFx.length, fxRings: fxRings.length, fxArcs: fxArcs.length, sniperFx: sniperFx.length, floaters: floaters.length });
 }
@@ -12723,7 +12760,7 @@ function closeSettings() { if (!settingsOpen) return; settingsOpen = false; $('s
 function toggleSettings() { if (settingsOpen) closeSettings(); else openSettings(); }
 function keysClear() { for (const k in keys) keys[k] = false; }
 // 🪟 任何彈窗／覆蓋層開啟中：解除滑鼠鎖定時不可自動彈出 Esc 設定（含鐵匠鋪植核工坊、玩家市場、排行榜、房間大廳、圖鑑等）
-const OVERLAY_MODAL_IDS = ['plantCoreModal', 'marketModal', 'lbOverlay', 'roomHallModal', 'roomPwModal', 'lobby', 'codexPanel', 'harvestModal', 'stageResult', 'seedPanel', 'playerProfileModal', 'waveDraftModal', 'lootSpotlightModal', 'gearFusionPanel', 'tblOverlay', 'chestTenModal', 'gachaModal', 'settingsPanel', 'inventory', 'classPanel', 'classMetaOverlay', 'tradeModal'];
+const OVERLAY_MODAL_IDS = ['plantCoreModal', 'marketModal', 'lbOverlay', 'roomHallModal', 'roomPwModal', 'lobby', 'codexPanel', 'harvestModal', 'stageResult', 'seedPanel', 'playerProfileModal', 'waveDraftModal', 'merchantShop', 'lootSpotlightModal', 'gearFusionPanel', 'tblOverlay', 'chestTenModal', 'gachaModal', 'settingsPanel', 'inventory', 'classPanel', 'classMetaOverlay', 'tradeModal'];
 function anyOverlayModalOpen() {
   for (const id of OVERLAY_MODAL_IDS) {
     const el = document.getElementById(id);
@@ -12737,6 +12774,7 @@ function anyOverlayModalOpen() {
 }
 function modalVisible(id) { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); }
 function handleEscapeKey() {
+  if (merchantView.shopOpen) { closeMerchantShop(); escJustClosedInv = performance.now(); return; }
   if (modalVisible('plantCoreModal')) { document.getElementById('pcCloseBtn')?.click(); escJustClosedInv = performance.now(); return; }
   if (modalVisible('lbOverlay')) { document.querySelector('#lbOverlay .lbClose')?.click(); escJustClosedInv = performance.now(); return; }
   if (modalVisible('codexPanel')) { escJustClosedInv = performance.now(); return; }
@@ -15325,6 +15363,9 @@ if ($('stageIntroSkipBtn')) {
   });
 }
 
+var merchantView = { root: null, body: null, bag: null, label: null, prompt: null, arrow: null, shop: null,
+  active: false, x: 0, z: 0, yaw: 0, tx: 0, tz: 0, moving: false, paused: false, seq: 0, flashUntil: 0, flashSeen: 0,
+  shopOpen: false, shopData: null, walkPhase: 0, lastGold: 0 };
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
 if (params.get('debug') === '1') window.__voxelTest = { coins: () => getCoinView().debug(), setVfx: (v) => { settings.vfxLevel = v; }, me: () => me, hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length }), send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
@@ -15581,6 +15622,7 @@ $('hubClassBtn')?.addEventListener('mousedown', (e) => e.stopPropagation());
 // ==================== 🌱 難度種子土坑 / 作物成長 / 豐收慶典（T-78）====================
 const cropState = { seedId: null, cropStage: 0, beanMilestone: 0, endlessEnded: false, harvestClaims: {}, info: null };
 let cropRoot = null, cropPit = null, cropModel = null, cropLabel = null;
+var CENTER_TREE_SCALE = 0.6; // 🌳 20261229m 地圖中央大樹縮小為 60%
 // 🏷️ 種子招牌瘦身：縮小到原本一半以下，且只有玩家靠近中央沃土土坑（≤ 5.5 格）時才淡入
 const CROP_LABEL_SCALE = { x: 2.2, y: 0.56 };
 const CROP_LABEL_NEAR = 5.5 * TILE_SIZE;
@@ -15735,10 +15777,10 @@ function updateCrop(dt, t) {
   if (cropModel && window.CropModels) {
     window.CropModels.animateCrop(cropModel, dt, t);
     const age = (performance.now() - (cropModel.userData.born || 0)) / 1000;
-    if (age < 0.6) { const k = age / 0.6; cropModel.scale.setScalar(0.3 + 0.7 * k + Math.sin(k * Math.PI) * 0.15); } else cropModel.scale.setScalar(1);
+    if (age < 0.6) { const k = age / 0.6; cropModel.scale.setScalar(CENTER_TREE_SCALE * (0.3 + 0.7 * k + Math.sin(k * Math.PI) * 0.15)); } else cropModel.scale.setScalar(CENTER_TREE_SCALE);
   }
   if (cropLabel) {
-    cropLabel.position.y = (cropState.cropStage >= 4 ? 11.5 : cropState.cropStage >= 2 ? 6.2 : 3.2) + Math.sin(t * 2) * 0.1;
+    cropLabel.position.y = (cropState.cropStage >= 4 ? 11.5 : cropState.cropStage >= 2 ? 6.2 : 3.2) * (cropModel ? CENTER_TREE_SCALE : 1) + 0.6 + Math.sin(t * 2) * 0.1;
     const dCore = me.pos ? Math.hypot(me.pos.x - CORE_POS.x, me.pos.z - CORE_POS.z) : Infinity;
     const want = dCore <= CROP_LABEL_NEAR ? 1 : 0;
     cropLabelFade += (want - cropLabelFade) * Math.min(1, dt * 7);
@@ -17634,3 +17676,216 @@ function b7TrackEndless(m) {
   if (changed) renderEndlessAffixHud(b7EndlessState);
 }
 window.__lb7 = { leaderboardUI, endlessDiffSel, b7EndlessState };
+
+// ==================== 🛒 20261229m 流浪商人（客戶端）====================
+/* merchantView 宣告已移到 tick() 之前 */
+const MERCHANT_NEAR_DIST = 3 * TILE_SIZE + 0.6;
+
+function merchantBox(w, h, d, color, x, y, z, emissive = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: emissive ? 0.6 : 0 }));
+  m.position.set(x, y, z); m.castShadow = true;
+  return m;
+}
+function merchantMakeBagSprite() {
+  const tex = new THREE.TextureLoader().load('/ui/merchant/money_bag_64.png');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.renderOrder = 21; sp.scale.set(0.95, 0.95, 1);
+  return sp;
+}
+function merchantEnsureView() {
+  if (merchantView.root) return;
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  // 體素小商人：配色對齊南瓜的頭像（青綠寬帽、圍巾、背包、金色點綴），膚色／髮色沿用主城商店老闆
+  const SKIN = 0xf1c9a5, HAIR = 0x7c2d12;
+  const TEAL = 0x4fb3a9, TEAL_D = 0x3a8f88, SCARF = 0xd99a4e, SCARF_D = 0xb8772f, PACK = 0x8a5a33, PACK_D = 0x6b4226, GOLD = 0xf2c14e, COAT = 0x2f7f78;
+  const legL = merchantBox(0.26, 0.5, 0.28, 0x4a3426, -0.16, 0.25, 0); legL.name = 'legL';
+  const legR = merchantBox(0.26, 0.5, 0.28, 0x4a3426, 0.16, 0.25, 0); legR.name = 'legR';
+  body.add(legL, legR);
+  body.add(merchantBox(0.66, 0.66, 0.42, COAT, 0, 0.83, 0));              // 青綠外套
+  body.add(merchantBox(0.7, 0.1, 0.46, 0x5b3a22, 0, 0.56, 0));            // 腰帶
+  body.add(merchantBox(0.12, 0.12, 0.04, GOLD, 0, 0.56, 0.24));           // 金色腰帶扣
+  body.add(merchantBox(0.2, 0.46, 0.2, COAT, -0.44, 0.88, 0));           // 袖子
+  body.add(merchantBox(0.2, 0.46, 0.2, COAT, 0.44, 0.88, 0));
+  body.add(merchantBox(0.2, 0.14, 0.2, SKIN, -0.44, 0.6, 0));            // 手
+  body.add(merchantBox(0.2, 0.14, 0.2, SKIN, 0.44, 0.6, 0));
+  body.add(merchantBox(0.56, 0.2, 0.48, SCARF, 0, 1.2, 0));               // 圍巾
+  body.add(merchantBox(0.18, 0.34, 0.08, SCARF_D, 0.14, 0.98, 0.25));     // 圍巾垂下的一端
+  body.add(merchantBox(0.54, 0.46, 0.46, HAIR, 0, 1.47, -0.02));          // 頭髮
+  body.add(merchantBox(0.5, 0.42, 0.44, SKIN, 0, 1.45, 0.03));            // 臉
+  body.add(merchantBox(0.07, 0.09, 0.03, 0x1f2937, -0.11, 1.48, 0.26));   // 眼睛
+  body.add(merchantBox(0.07, 0.09, 0.03, 0x1f2937, 0.11, 1.48, 0.26));
+  body.add(merchantBox(0.14, 0.04, 0.03, 0xb45309, 0, 1.34, 0.26));       // 微笑
+  // 青綠寬帽：大帽簷＋帽冠＋金色帽帶＋羽毛
+  body.add(merchantBox(1.15, 0.08, 0.95, TEAL, 0, 1.72, 0));
+  body.add(merchantBox(1.17, 0.03, 0.97, TEAL_D, 0, 1.675, 0));
+  body.add(merchantBox(0.56, 0.34, 0.52, TEAL, 0, 1.92, 0));
+  body.add(merchantBox(0.58, 0.09, 0.54, GOLD, 0, 1.8, 0));
+  body.add(merchantBox(0.1, 0.1, 0.04, 0x8a5a2b, 0, 1.8, 0.28));
+  const feather = merchantBox(0.08, 0.36, 0.05, 0xf5ecd7, 0.3, 2.02, -0.05); feather.rotation.z = -0.55; body.add(feather);
+  // 背包＋側掛小錢袋
+  body.add(merchantBox(0.58, 0.66, 0.32, PACK, 0, 0.92, -0.37));
+  body.add(merchantBox(0.62, 0.14, 0.36, PACK_D, 0, 1.22, -0.37));
+  body.add(merchantBox(0.1, 0.12, 0.04, GOLD, -0.16, 1.02, -0.54));
+  body.add(merchantBox(0.1, 0.12, 0.04, GOLD, 0.16, 1.02, -0.54));
+  body.add(merchantBox(0.2, 0.22, 0.18, GOLD, 0.34, 0.66, -0.5));
+  root.add(body);
+  const bag = merchantMakeBagSprite(); bag.position.y = 2.8; root.add(bag);
+  const prompt = makeCapsuleLabel('[E] 交易', '#fde68a'); prompt.position.y = 2.25; prompt.scale.set(1.6, 0.5, 1); prompt.visible = false; root.add(prompt);
+  root.visible = false;
+  scene.add(root);
+  merchantView.root = root; merchantView.body = body; merchantView.bag = bag; merchantView.prompt = prompt;
+
+  const arrow = document.createElement('div');
+  arrow.id = 'merchantArrow'; arrow.className = 'merchantArrow hidden';
+  arrow.innerHTML = '<img class="mArrowIco" src="/ui/merchant/merchant_pointer_48.png" alt="流浪商人方向" draggable="false">';
+  arrow.title = '流浪商人';
+  document.body.appendChild(arrow);
+  merchantView.arrow = arrow;
+
+  const shop = document.createElement('div');
+  shop.id = 'merchantShop'; shop.className = 'merchantShop hidden';
+  shop.innerHTML = '<div class="msBox"><div class="msHead"><img class="msPortrait" src="/ui/merchant/merchant_portrait_128.png" alt="流浪商人" draggable="false"><div class="msTitle">流浪商人</div><div class="msGold" id="msGold"></div><button type="button" class="msClose" id="msClose" title="關閉 (Esc / E)">✕</button></div>'
+    + '<div class="msSub" id="msSub"></div><div class="msItems" id="msItems"></div>'
+    + '<div class="msFoot"><button type="button" class="msReroll" id="msReroll">🔄 刷新商品</button><span class="msHint">靠近商人按 [E] 或點商人開啟 · Esc 關閉</span></div><div class="msMsg" id="msMsg"></div></div>';
+  document.body.appendChild(shop);
+  merchantView.shop = shop;
+  shop.addEventListener('mousedown', (e) => e.stopPropagation());
+  $('msClose').addEventListener('click', () => closeMerchantShop());
+  $('msReroll').addEventListener('click', () => { if (merchantView.shopData) send({ type: 'merchant_reroll', stockId: merchantView.shopData.stockId }); });
+  $('msItems').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-slot]');
+    if (!b || b.disabled || !merchantView.shopData) return;
+    send({ type: 'merchant_buy', stockId: merchantView.shopData.stockId, slot: Number(b.dataset.slot) });
+  });
+}
+function merchantApplyState(m) {
+  merchantEnsureView();
+  if (!m) { merchantView.active = false; merchantView.root.visible = false; if (merchantView.shopOpen) closeMerchantShop(true); merchantView.arrow.classList.add('hidden'); return; }
+  if (!merchantView.active) { merchantView.x = m.x; merchantView.z = m.z; }
+  merchantView.active = true;
+  merchantView.tx = m.x; merchantView.tz = m.z; merchantView.yaw = m.yaw || 0;
+  merchantView.moving = !!m.moving; merchantView.paused = !!m.paused;
+  if (m.seq !== undefined && m.seq !== merchantView.seq) {
+    merchantView.seq = m.seq;
+    if (m.seq > 0 && merchantView.flashSeen !== m.seq) { merchantView.flashSeen = m.seq; merchantView.flashUntil = performance.now() + 6000; showToast('🛒 流浪商人換新貨了！' + (m.rare ? '（Boss 後加碼稀有商品）' : ''), 3.5); }
+  }
+  if (m.flash && merchantView.flashUntil < performance.now() && m.seq > 0 && merchantView.flashSeen !== m.seq) merchantView.flashUntil = performance.now() + 3000;
+}
+function merchantNearClient() {
+  return merchantView.active && hub.phase === 'combat' && me.pos && Math.hypot(me.pos.x - merchantView.x, me.pos.z - merchantView.z) <= MERCHANT_NEAR_DIST;
+}
+function merchantSeedPending() {
+  // 尚未種下難度種子時，中央沃土的 [E] 仍優先用於種種子
+  return cropInStage() && !cropState.seedId;
+}
+function merchantCanInteract() { return merchantNearClient() && !merchantSeedPending() && !buildMode; }
+function openMerchantShop() {
+  if (!merchantNearClient()) return;
+  merchantEnsureView();
+  merchantView.shopOpen = true;
+  send({ type: 'merchant_open' });
+  if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); }
+  keysClear(); clearHeldButtons();
+}
+function closeMerchantShop(silent = false) {
+  if (!merchantView.shopOpen) return;
+  merchantView.shopOpen = false;
+  if (merchantView.shop) merchantView.shop.classList.add('hidden');
+  if (!silent) send({ type: 'merchant_close' });
+}
+function renderMerchantShop(d) {
+  merchantEnsureView();
+  merchantView.shopData = d;
+  if (!merchantView.shopOpen) return;
+  merchantView.shop.classList.remove('hidden');
+  $('msGold').textContent = '💰 ' + Math.floor(d.gold || 0) + ' G';
+  let sub = '第 ' + (d.wave || 0) + ' 波 · 第 ' + d.nextRestockWave + ' 波結束後換新貨';
+  if (d.rare) sub += ' · 👑 稀有商品上架中';
+  if (d.freeTower > 0) sub += ' · 🗼 免費塔券 ×' + d.freeTower;
+  if (d.weaponBuffLeft > 0) sub += ' · 🗡️ 武器強化剩 ' + d.weaponBuffLeft + ' 秒';
+  $('msSub').textContent = sub;
+  $('msItems').innerHTML = d.items.map((it) => {
+    const afford = (d.gold || 0) >= it.price;
+    return '<div class="msItem' + (it.rare ? ' rare' : '') + (it.sold ? ' sold' : '') + '">'
+      + (it.rare ? '<div class="msRareTag">稀有</div>' : '')
+      + '<div class="msIco">' + (it.icon || '🎁') + '</div><div class="msName">' + esc(it.name || '') + '</div>'
+      + '<div class="msDesc">' + esc(it.desc || '') + '</div>'
+      + '<button type="button" class="msBuy" data-slot="' + it.slot + '"' + (it.sold || !afford ? ' disabled' : '') + '>' + (it.sold ? '已售出' : ('💰 ' + it.price + ' G')) + '</button></div>';
+  }).join('');
+  $('msReroll').textContent = '🔄 刷新商品（💰 ' + d.rerollCost + ' G）';
+  $('msReroll').disabled = (d.gold || 0) < d.rerollCost;
+}
+let merchantMsgTimer = null;
+function merchantShopMsg(text, bad = true) {
+  merchantEnsureView();
+  const el = $('msMsg'); if (!el) return;
+  el.textContent = text; el.classList.toggle('bad', bad);
+  clearTimeout(merchantMsgTimer); merchantMsgTimer = setTimeout(() => { el.textContent = ''; }, 2600);
+}
+function merchantClicked(e) {
+  if (!merchantView.active || !merchantView.root || !merchantView.root.visible) return false;
+  const rc = new THREE.Raycaster();
+  if (locked) rc.setFromCamera(new THREE.Vector2(0, 0), camera);
+  else { const r = canvas.getBoundingClientRect(); rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera); }
+  const hits = rc.intersectObject(merchantView.root, true);
+  if (!hits.length || hits[0].distance > 40) return false;
+  if (!merchantNearClient()) { showMsg('🛒 再靠近一點流浪商人才能交易'); return true; }
+  if (merchantSeedPending()) { showMsg('🌱 請先到中央沃土按 [E] 種下難度種子'); return true; }
+  openMerchantShop();
+  return true;
+}
+const _merchantTmpV = new THREE.Vector3();
+function updateMerchantView(dt) {
+  if (!merchantView.root) { if (!merchantView.active) return; merchantEnsureView(); }
+  const show = merchantView.active && hub.phase === 'combat';
+  merchantView.root.visible = show;
+  if (!show) { if (merchantView.arrow) merchantView.arrow.classList.add('hidden'); if (merchantView.shopOpen) closeMerchantShop(); return; }
+  const k = Math.min(1, dt * 8);
+  merchantView.x += (merchantView.tx - merchantView.x) * k;
+  merchantView.z += (merchantView.tz - merchantView.z) * k;
+  const gy = typeof groundHeight === 'function' ? groundHeight(merchantView.x, merchantView.z) : FLOOR_Y;
+  merchantView.root.position.set(merchantView.x, gy, merchantView.z);
+  let dy = merchantView.yaw - merchantView.root.rotation.y;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  merchantView.root.rotation.y += dy * Math.min(1, dt * 6);
+  const t = performance.now() / 1000;
+  if (merchantView.moving) merchantView.walkPhase += dt * 7; else merchantView.walkPhase *= 0.8;
+  const sw = Math.sin(merchantView.walkPhase) * (merchantView.moving ? 0.5 : 0);
+  const legL = merchantView.body.getObjectByName('legL'), legR = merchantView.body.getObjectByName('legR');
+  if (legL) legL.rotation.x = sw; if (legR) legR.rotation.x = -sw;
+  merchantView.body.position.y = merchantView.moving ? Math.abs(Math.sin(merchantView.walkPhase)) * 0.06 : Math.sin(t * 1.8) * 0.02;
+  // 金色錢袋：平常輕微浮動；換貨後閃爍 6 秒
+  const flashing = performance.now() < merchantView.flashUntil;
+  merchantView.bag.position.y = 2.75 + Math.sin(t * 2.4) * 0.08;
+  const bs = flashing ? 0.9 + Math.abs(Math.sin(t * 9)) * 0.55 : 0.9;
+  merchantView.bag.scale.set(bs, bs, 1);
+  merchantView.bag.material.opacity = flashing ? 0.45 + Math.abs(Math.sin(t * 9)) * 0.55 : 1;
+  merchantView.bag.material.color.setHex(flashing && Math.sin(t * 9) > 0 ? 0xfff3b0 : 0xffffff);
+  const near = merchantCanInteract() && !merchantView.shopOpen;
+  merchantView.prompt.visible = near;
+  if (merchantView.shopOpen && !merchantNearClient()) closeMerchantShop();
+  // 畫面邊緣箭頭：商人在畫面外時顯示
+  const arrow = merchantView.arrow;
+  _merchantTmpV.set(merchantView.x, gy + 1.4, merchantView.z);
+  const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir);
+  const behind = camDir.dot(_merchantTmpV.clone().sub(camera.position)) < 0;
+  _merchantTmpV.project(camera);
+  let sx = (_merchantTmpV.x * 0.5 + 0.5) * window.innerWidth, sy = (-_merchantTmpV.y * 0.5 + 0.5) * window.innerHeight;
+  if (behind) { sx = window.innerWidth - sx; sy = window.innerHeight - sy; }
+  const margin = 46;
+  const marginBottom = 150; // 避開底部技能列
+  const off = behind || sx < margin || sx > window.innerWidth - margin || sy < margin || sy > window.innerHeight - margin;
+  if (!off || merchantView.shopOpen || lobbyOpen) { arrow.classList.add('hidden'); return; }
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  let dx = sx - cx, dyy = sy - cy;
+  if (Math.abs(dx) < 1e-3 && Math.abs(dyy) < 1e-3) dyy = 1;
+  const scale = Math.min((cx - margin) / Math.max(1e-3, Math.abs(dx)), (dyy >= 0 ? cy - marginBottom : cy - margin) / Math.max(1e-3, Math.abs(dyy)));
+  const ax = cx + dx * scale, ay = cy + dyy * scale;
+  arrow.classList.remove('hidden');
+  arrow.style.left = ax + 'px'; arrow.style.top = ay + 'px';
+  arrow.querySelector('.mArrowIco').style.transform = 'rotate(' + Math.atan2(dyy, dx) + 'rad)';
+  arrow.classList.toggle('flash', flashing);
+}

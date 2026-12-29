@@ -298,10 +298,10 @@ try {
   const afterWave = s;
   await A.wait(() => A.msgs.find((m) => m.type === 'wave_cleared'), 'wave cleared');
   const wc = A.msgs.find((m) => m.type === 'wave_cleared');
-  check('wave end gives 50% to nearest player, no fixed wave reward', () => {
+  check('wave end gives 50% to nearest player, plus 20261229m fixed wave-end gold (boss wave 132G each)', () => {
     assert.equal(afterWave.coins.length, 0);
     for (const id of [A.id, B.id]) {
-      assert.equal(gold(afterWave, id) - gold(beforeWave, id), Math.round((groups.get(id) || 0) * .5));
+      assert.equal(gold(afterWave, id) - gold(beforeWave, id), Math.round((groups.get(id) || 0) * .5) + 132);
     }
     assert.equal(wc.reward, 0);
   });

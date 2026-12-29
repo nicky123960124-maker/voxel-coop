@@ -9,7 +9,7 @@ import {
   WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
   BOSS_AFFIXES, BOSS_AFFIX_IDS, createCanyonLayout,
-  tkey, TILE_SIZE, worldToTile, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
+  tkey, TILE_SIZE, worldToTile, tileToWorld, createInitialTiles, isStarterPlayerTile, canRemoveTile, unionTiles, getTileHeight, canPlaceTile, findPath, findPathFrom, canBuildTower,
   monsterTilesForCount, isAnyMonsterCrystalTile, mazeStoneCheck, NATIVE_TILE_LOCKED_MSG, STONE_TOWER_MSG, setMonsterIslandPositions, resetMonsterIslandPositions, CRYSTAL_SAFE_DIST,
   RARITIES, WEAPON_DEFS, LOOT_DROP_CHANCE, PICKUP_RADIUS, SOCKET_RANGE, rollLootDrop, makeLootItem,
   towerLevelMult, BOSS_DEFS, BOSS_KINDS, bossForWave, isBossKind, TOWER_MAX_LEVEL, TOWER_TIER_NAMES, getTowerUpgradeGoldCost, towerEquivLegacyLevel, sellPrice, normalizeItem,
@@ -39,6 +39,7 @@ import {
   CLASS_IDS, DEFAULT_CLASS, CLASS_DEFS, CLASS_MAX_LEVEL, validClass, classSkillStats, classUpgradeCost,
   CLASS_TECH_MAX, CLASS_TECH_DEFS, normalizeClassTech, classTechCost, classTechBonus,
   coopHpScale, effectiveDifficultyProfile, WAVE_DRAFT_DURATION_SEC, WAVE_DRAFT_CARDS, WAVE_DRAFT_CARD_MAP, computeDraftGoldAmount, materializeDraftCard, rollWaveDraftChoices,
+  WAVE_PREP_SEC, WAVE_END_FLOOR, waveEndGoldAmount, MERCHANT_INTERACT_DIST, MERCHANT_SPEED, MERCHANT_RESTOCK_EVERY, merchantRerollCost, MERCHANT_GOODS_MAP, rollMerchantStock,
 } from './shared/world.js';
 import * as db from './db.js';
 import * as market from './market.js';
@@ -2792,7 +2793,9 @@ function endlessWaveCleared() {
   settledThrough = Math.max(settledThrough, w);
   for (const p of players.values()) scheduleSave(p);
 
-  startWaveDraftForAll(w, isBossWave);
+  // 🛒 20261229m 拿掉波末三選一：改為每波結束固定發金幣＋地板建材，並處理商人換貨
+  const waveEndRes = grantWaveEndRewards(w, isBossWave);
+  merchantOnWaveCleared(w, isBossWave);
 
   const targetIslands = targetIslandsForWave(w);
   if (targetIslands > game.unlockedIslands) {
@@ -2807,13 +2810,281 @@ function endlessWaveCleared() {
     game.awaitingIslandLink = true;
     game.nextWaveIn = 0;
     const islandPayload = { id: newIsl.id, dir: newIsl.dir, label: newIsl.label, gx: newIsl.tile.gx, gz: newIsl.tile.gz, x: newIsl.pos.x, z: newIsl.pos.z };
-    broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, minerTotalGold: minerRes.totalAll, isBossWave, drop, bonusHammer, nextWaveIn: 0, newIsland: islandPayload, ...gameInfo() });
+    broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, minerTotalGold: minerRes.totalAll, isBossWave, drop, bonusHammer, nextWaveIn: 0, newIsland: islandPayload, waveEndFloor: waveEndRes.floor, ...gameInfo() });
     broadcast({ type: 'island_unlocked', island: islandPayload, wave: w, ...gameInfo() });
     return;
   }
 
-  game.nextWaveIn = WAVE_DRAFT_DURATION_SEC;
-  broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, minerTotalGold: minerRes.totalAll, isBossWave, drop, bonusHammer, nextWaveIn: WAVE_DRAFT_DURATION_SEC, ...gameInfo() });
+  game.nextWaveIn = WAVE_PREP_SEC;
+  broadcast({ type: 'wave_cleared', wave: w, reward, floorBonus, minerTotalGold: minerRes.totalAll, isBossWave, drop, bonusHammer, nextWaveIn: WAVE_PREP_SEC, waveEndFloor: waveEndRes.floor, ...gameInfo() });
+}
+
+
+// ==================== 🛒 20261229m 波末固定獎勵 ＋ 流浪商人 ====================
+function grantWaveEndRewards(w, isBossWave) {
+  const floor = grantFloorQuota(WAVE_END_FLOOR);
+  for (const p of players.values()) {
+    const rb = runBuffsOf(p);
+    const overdrive = rb.goldOverdriveNext || 0;
+    const amount = waveEndGoldAmount(isBossWave, techOf(p).bountyPct || 0, overdrive);
+    rb.goldOverdriveNext = 0;
+    p.gold = (p.gold || 0) + amount;
+    if (p.ws) {
+      send(p.ws, { type: 'wave_end_gold', wave: w, amount, isBossWave: !!isBossWave, gold: Math.floor(p.gold), floor, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, overdrive });
+      send(p.ws, invPayload(p));
+    }
+  }
+  return { floor };
+}
+
+const merchant = {
+  active: false, x: 0, z: 0, yaw: 0, tx: null, tz: null, wait: 0, moving: false,
+  cell: null, shops: new Map(), openBy: new Set(), restockSeq: 0, flashUntil: 0, lastRestockWave: 0, rareStock: false, stockSerial: 0,
+};
+function merchantActive() { return merchant.active && game.phase === 'combat'; }
+
+function merchantPathTiles() {
+  const s = new Set();
+  const addPath = (pth) => { if (Array.isArray(pth)) for (const pt of pth) { const { gx, gz } = worldToTile(pt.x, pt.z); s.add(tkey(gx, gz)); } };
+  for (const isl of Object.values(game.islandPaths || {})) addPath(isl);
+  // 尚未鋪路時，預覽路線也避開，免得鋪好後商人站在路上
+  if (!s.size) { try { for (const isl of Object.values(computePreviewPaths() || {})) addPath(isl); } catch (e) { /* ignore */ } }
+  s.add('0,0');
+  return s;
+}
+function merchantWalkCells() {
+  const pathTiles = merchantPathTiles();
+  const blocked = blockingTowerTilesOf(towers);
+  for (const k of ruinsGateBlockedTiles()) blocked.add(k);
+  const land = unionTiles(game.playerTiles, game.monsterTiles);
+  const out = [];
+  for (let gx = -3; gx <= 3; gx++) for (let gz = -3; gz <= 3; gz++) {
+    const k = tkey(gx, gz);
+    if (!land.has(k) || pathTiles.has(k) || blocked.has(k)) continue;
+    if (game.mazeStones && game.mazeStones.has(k)) continue;
+    if (game.canyonWalls && game.canyonWalls.has(k)) continue;
+    if (game.pillarTiles && game.pillarTiles.has(k)) continue;
+    out.push({ gx, gz, k });
+  }
+  return out;
+}
+function merchantCellKey(x, z) { const { gx, gz } = worldToTile(x, z); return tkey(gx, gz); }
+function merchantPlaceAt(cell) {
+  const w = tileToWorld(cell.gx, cell.gz);
+  merchant.x = w.x; merchant.z = w.z; merchant.cell = cell.k; merchant.tx = null; merchant.tz = null; merchant.wait = 1;
+}
+function merchantSpawn() {
+  merchant.active = true;
+  merchant.shops = new Map(); merchant.openBy = new Set();
+  merchant.restockSeq = 0; merchant.flashUntil = 0; merchant.lastRestockWave = 0; merchant.rareStock = false;
+  merchant.yaw = 0; merchant.moving = false;
+  const cells = merchantWalkCells();
+  // 偏好離中央樹 2 格左右的位置
+  const pref = cells.filter((c) => Math.max(Math.abs(c.gx), Math.abs(c.gz)) === 2);
+  const pick = (pref.length ? pref : cells)[0] || { gx: 2, gz: 2, k: '2,2' };
+  merchantPlaceAt(pick);
+  for (const p of players.values()) merchantShopOf(p);
+}
+function merchantDespawn() { merchant.active = false; merchant.shops = new Map(); merchant.openBy = new Set(); }
+
+function merchantEnsureValid() {
+  const cells = merchantWalkCells();
+  if (!cells.length) return;
+  const ok = new Set(cells.map((c) => c.k));
+  const here = merchantCellKey(merchant.x, merchant.z);
+  const targetOk = merchant.tx === null || ok.has(merchantCellKey(merchant.tx, merchant.tz));
+  if (ok.has(here) && targetOk) return;
+  if (ok.has(here)) { merchant.tx = null; merchant.tz = null; merchant.wait = 0.5; return; }
+  // 目前位置或目標被塔／石頭佔走：移到最近的可走格
+  const { gx, gz } = worldToTile(merchant.x, merchant.z);
+  let best = cells[0], bd = Infinity;
+  for (const c of cells) { const d = Math.abs(c.gx - gx) + Math.abs(c.gz - gz); if (d < bd) { bd = d; best = c; } }
+  merchantPlaceAt(best);
+}
+
+function merchantTick(dt) {
+  if (!merchantActive()) return;
+  if (game.gameover) return;
+  merchantEnsureValid();
+  merchant.moving = false;
+  if (merchant.openBy.size) { for (const id of [...merchant.openBy]) if (!players.has(id)) merchant.openBy.delete(id); }
+  if (merchant.openBy.size) return; // 有任何玩家開著商店：商人停下
+  if (merchant.tx === null) {
+    merchant.wait -= dt;
+    if (merchant.wait > 0) return;
+    const cells = merchantWalkCells();
+    const ok = new Set(cells.map((c) => c.k));
+    const { gx, gz } = worldToTile(merchant.x, merchant.z);
+    const neigh = [];
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ok.has(tkey(gx + dx, gz + dz))) neigh.push({ gx: gx + dx, gz: gz + dz });
+    if (!neigh.length) {
+      if (cells.length && !ok.has(tkey(gx, gz))) merchantPlaceAt(cells[0]);
+      merchant.wait = 1; return;
+    }
+    // 偶爾原地停留
+    if (Math.random() < 0.25) { merchant.wait = 1 + Math.random() * 2; return; }
+    const n = neigh[Math.floor(Math.random() * neigh.length)];
+    const w = tileToWorld(n.gx, n.gz);
+    merchant.tx = w.x + (Math.random() - 0.5) * 0.6; merchant.tz = w.z + (Math.random() - 0.5) * 0.6;
+    // 目標點仍須落在該格內
+    const tc = worldToTile(merchant.tx, merchant.tz);
+    if (tc.gx !== n.gx || tc.gz !== n.gz) { merchant.tx = w.x; merchant.tz = w.z; }
+    return;
+  }
+  const dx = merchant.tx - merchant.x, dz = merchant.tz - merchant.z;
+  const d = Math.hypot(dx, dz);
+  const step = MERCHANT_SPEED * dt;
+  if (d <= step || d < 1e-4) { merchant.x = merchant.tx; merchant.z = merchant.tz; merchant.tx = null; merchant.tz = null; merchant.wait = 0.8 + Math.random() * 2.2; return; }
+  merchant.x += dx / d * step; merchant.z += dz / d * step;
+  merchant.yaw = Math.atan2(dx, dz);
+  merchant.moving = true;
+}
+
+function merchantShopOf(p) {
+  let sh = merchant.shops.get(p.id);
+  if (!sh) {
+    sh = { stockId: ++merchant.stockSerial, items: rollMerchantStock(merchant.rareStock), rerolls: 0, rare: merchant.rareStock };
+    merchant.shops.set(p.id, sh);
+  }
+  return sh;
+}
+function merchantRestock(rare) {
+  merchant.rareStock = !!rare;
+  for (const p of players.values()) {
+    merchant.shops.set(p.id, { stockId: ++merchant.stockSerial, items: rollMerchantStock(merchant.rareStock), rerolls: 0, rare: merchant.rareStock });
+  }
+  merchant.restockSeq++;
+  merchant.flashUntil = Date.now() + 6000;
+  broadcast({ type: 'merchant_restock', seq: merchant.restockSeq, rare: merchant.rareStock, wave: game.endlessWave });
+  for (const p of players.values()) if (merchant.openBy.has(p.id)) sendMerchantShop(p);
+}
+function merchantOnWaveCleared(w, isBossWave) {
+  if (!merchantActive()) return;
+  if (w > 0 && w % MERCHANT_RESTOCK_EVERY === 0) { merchant.lastRestockWave = w; merchantRestock(!!isBossWave); }
+  else if (isBossWave) merchantRestock(true);
+}
+function merchantPublic() {
+  if (!merchantActive()) return null;
+  return { x: r2(merchant.x), z: r2(merchant.z), yaw: r2(merchant.yaw), moving: merchant.moving, paused: merchant.openBy.size > 0, seq: merchant.restockSeq, flash: Date.now() < merchant.flashUntil, rare: merchant.rareStock };
+}
+function merchantNear(p) {
+  return merchantActive() && Math.hypot((p.x || 0) - merchant.x, (p.z || 0) - merchant.z) <= MERCHANT_INTERACT_DIST;
+}
+function merchantShopPayload(p) {
+  const sh = merchantShopOf(p);
+  return {
+    type: 'merchant_shop', stockId: sh.stockId, rare: !!sh.rare, gold: Math.floor(p.gold || 0),
+    rerollCost: merchantRerollCost(sh.rerolls), wave: game.endlessWave,
+    nextRestockWave: (Math.floor((game.endlessWave || 0) / MERCHANT_RESTOCK_EVERY) + 1) * MERCHANT_RESTOCK_EVERY,
+    freeTower: p.freeTowerCharges || 0,
+    weaponBuffLeft: p.weaponBuffUntil && p.weaponBuffUntil > Date.now() ? Math.ceil((p.weaponBuffUntil - Date.now()) / 1000) : 0,
+    items: sh.items.map((it) => {
+      const g = MERCHANT_GOODS_MAP[it.id] || {};
+      return { slot: it.slot, id: it.id, rare: !!it.rare, sold: !!it.sold, icon: g.icon, name: g.name, desc: g.desc, price: g.price };
+    }),
+  };
+}
+function sendMerchantShop(p) { if (p && p.ws) send(p.ws, merchantShopPayload(p)); }
+
+function merchantOpen(p) {
+  const reject = (reason) => send(p.ws, { type: 'merchant_rejected', reason });
+  if (!merchantActive() || game.gameover) return reject('商人目前不在場上');
+  if (!merchantNear(p)) return reject('請靠近流浪商人再交易');
+  merchantShopOf(p);
+  merchant.openBy.add(p.id);
+  sendMerchantShop(p);
+}
+function merchantClose(p) { merchant.openBy.delete(p.id); }
+function merchantBuy(p, msg) {
+  const reject = (reason) => { send(p.ws, { type: 'merchant_rejected', reason }); sendMerchantShop(p); };
+  if (!merchantActive() || game.gameover) return reject('商人目前不在場上');
+  if (!merchantNear(p)) return reject('離流浪商人太遠了，請靠近再購買');
+  const sh = merchantShopOf(p);
+  if (Number(msg.stockId) !== sh.stockId) return reject('商品已更新，請重新選擇');
+  const it = sh.items.find((q) => q.slot === Number(msg.slot));
+  if (!it) return reject('沒有這個商品');
+  if (it.sold) return reject('這個商品已經買過了');
+  const g = MERCHANT_GOODS_MAP[it.id];
+  if (!g) return reject('沒有這個商品');
+  if ((p.gold || 0) < g.price) return reject('金幣不足（需要 ' + g.price + 'G）');
+  if (g.effect === 'freeUpgrades' && !towers.some((tw) => tw.ownerId === p.id && (tw.level || 1) < TOWER_MAX_LEVEL)) return reject('你場上沒有可以升級的防禦塔');
+  if (g.effect === 'towerCap' && personalTowerCap(p) >= effectiveMaxTowers() && activePlayerCount() >= 2) return reject('全隊防禦塔上限已滿');
+  it.sold = true;
+  p.gold -= g.price;
+  const summary = applyMerchantGood(p, g);
+  send(p.ws, { type: 'merchant_bought', slot: it.slot, id: it.id, name: g.name, icon: g.icon, price: g.price, summary, gold: Math.floor(p.gold) });
+  send(p.ws, invPayload(p));
+  sendMerchantShop(p);
+}
+function merchantReroll(p, msg) {
+  const reject = (reason) => { send(p.ws, { type: 'merchant_rejected', reason }); sendMerchantShop(p); };
+  if (!merchantActive() || game.gameover) return reject('商人目前不在場上');
+  if (!merchantNear(p)) return reject('離流浪商人太遠了');
+  const sh = merchantShopOf(p);
+  if (msg.stockId !== undefined && Number(msg.stockId) !== sh.stockId) return reject('商品已更新，請重新選擇');
+  const cost = merchantRerollCost(sh.rerolls);
+  if ((p.gold || 0) < cost) return reject('金幣不足（刷新需要 ' + cost + 'G）');
+  p.gold -= cost;
+  sh.rerolls++;
+  sh.stockId = ++merchant.stockSerial;
+  sh.items = rollMerchantStock(sh.rare);
+  send(p.ws, { type: 'merchant_rerolled', cost, gold: Math.floor(p.gold) });
+  send(p.ws, invPayload(p));
+  sendMerchantShop(p);
+}
+function applyMerchantGood(p, g) {
+  const rb = runBuffsOf(p);
+  let needTowerSync = false, needGameSync = false;
+  let summary = '';
+  switch (g.effect) {
+    case 'ratePct': rb.ratePct = +((rb.ratePct || 0) + g.v).toFixed(3); summary = '全塔攻速 +' + Math.round(g.v * 100) + '%'; needTowerSync = true; break;
+    case 'dmgPct': rb.dmgPct = +((rb.dmgPct || 0) + g.v).toFixed(3); summary = '全塔傷害 +' + Math.round(g.v * 100) + '%'; needTowerSync = true; break;
+    case 'rangePct': rb.rangePct = +((rb.rangePct || 0) + g.v).toFixed(3); summary = '全塔射程 +' + Math.round(g.v * 100) + '%'; needTowerSync = true; break;
+    case 'crit': rb.critChance = +((rb.critChance || 0) + g.v).toFixed(3); rb.critDmg = +((rb.critDmg || 0) + (g.v2 || 0)).toFixed(3); summary = '暴擊率 +' + Math.round(g.v * 100) + '%、暴擊傷害 +' + Math.round((g.v2 || 0) * 100) + '%'; needTowerSync = true; break;
+    case 'coreHp':
+      game.coreMaxHp = (game.coreMaxHp || MAX_CORE_HP) + g.v;
+      game.coreHp = Math.min(game.coreMaxHp, (game.coreHp || 0) + g.v);
+      summary = '核心血量 +' + g.v + '（' + game.coreHp + '/' + game.coreMaxHp + '）'; needGameSync = true; break;
+    case 'weaponBuff': {
+      const now = Date.now();
+      const base = p.weaponBuffUntil && p.weaponBuffUntil > now ? p.weaponBuffUntil : now;
+      p.weaponBuffPct = Math.max(p.weaponBuffUntil && p.weaponBuffUntil > now ? (p.weaponBuffPct || 0) : 0, g.v);
+      p.weaponBuffUntil = base + g.dur * 1000;
+      summary = '武器傷害 +' + Math.round(p.weaponBuffPct * 100) + '%（剩 ' + Math.ceil((p.weaponBuffUntil - now) / 1000) + ' 秒）';
+      send(p.ws, { type: 'weapon_buff', pct: p.weaponBuffPct, until: p.weaponBuffUntil, serverNow: now });
+      break;
+    }
+    case 'freeTower': p.freeTowerCharges = (p.freeTowerCharges || 0) + 1; summary = '下一座建造的防禦塔免費'; break;
+    case 'freeUpgrades': {
+      let up = 0;
+      for (let k = 0; k < g.v; k++) {
+        const avail = towers.filter((tw) => tw.ownerId === p.id && (tw.level || 1) < TOWER_MAX_LEVEL);
+        if (!avail.length) break;
+        const t = avail[Math.floor(Math.random() * avail.length)];
+        t.level = (t.level || 1) + 1;
+        if (t.type === 'barracks') syncBarracksSoldiers(t);
+        if (t.type === 'miner') refreshMinerOreTarget(t);
+        up++;
+      }
+      summary = '免費升級 ' + up + ' 座防禦塔'; needTowerSync = true; break;
+    }
+    case 'floor': { const added = grantFloorQuota(g.v); summary = '全隊地板建材 +' + added; needGameSync = true; break; }
+    case 'towerCap':
+      rb.extraTowerCap = (rb.extraTowerCap || 0) + g.v;
+      game.extraTeamTowerCap = (game.extraTeamTowerCap || 0) + g.v;
+      summary = '個人防禦塔上限 +' + g.v; needGameSync = true; needTowerSync = true; break;
+    case 'discountPct': rb.buildDiscount = Math.min(0.36, +((rb.buildDiscount || 0) + g.v).toFixed(3)); summary = '建塔／升塔費用 -' + Math.round(rb.buildDiscount * 100) + '%'; break;
+    case 'overdrivePct': rb.goldOverdriveNext = +((rb.goldOverdriveNext || 0) + g.v).toFixed(3); summary = '下波挖礦與波末金幣 +' + Math.round(rb.goldOverdriveNext * 100) + '%'; break;
+    case 'armorPierce': rb.armorPierce = Math.min(1, +((rb.armorPierce || 0) + g.v).toFixed(3)); summary = '無視敵人 ' + Math.round(rb.armorPierce * 100) + '% 護甲'; needTowerSync = true; break;
+    default: summary = '已購買';
+  }
+  if (needTowerSync) { recomputeAuras(); broadcast({ type: 'towers_sync', towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier) }); }
+  if (needGameSync) broadcast({ type: 'path_updated', ...lightGameInfo() });
+  return summary;
+}
+function weaponBuffMult(p) {
+  if (p && p.weaponBuffUntil && Date.now() < p.weaponBuffUntil) return 1 + (p.weaponBuffPct || 0);
+  return 1;
 }
 
 function startWaveDraftForAll(wave, isBossWave) {
@@ -3867,7 +4138,7 @@ function useWeaponAttack(p, msg) {
   const playerCrit = techOf(p).critChance || 0;
   const rollDmg = (mult = 1) => {
     const crit = playerCrit > 0 && Math.random() < playerCrit;
-    let d = st.baseDmg * waveScale * mult * (p.dmgMult || 1);
+    let d = st.baseDmg * waveScale * mult * (p.dmgMult || 1) * weaponBuffMult(p);
     if (crit) d *= PLAYER_CRIT_MULT;
     return { dmg: Math.max(1, Math.round(d)), crit };
   };
@@ -5306,7 +5577,7 @@ function placeTower(p, msg) {
   // 個人防禦塔上限（開局 5 座，三選一上限卡只加自己的個人上限）：單人也一律檢查，且優先於全隊上限提示
   {
     const pCap = personalTowerCap(p);
-    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('已達你的個人防禦塔上限 ' + pCap + ' 座' + (activePlayerCount() >= 2 ? '（全隊上限 ' + teamCap + ' 座）' : '') + '，可在波末三選一選上限卡擴編，或先按 [6] 拆塔');
+    if (towers.filter((tw) => tw.ownerId === p.id).length >= pCap) return reject('已達你的個人防禦塔上限 ' + pCap + ' 座' + (activePlayerCount() >= 2 ? '（全隊上限 ' + teamCap + ' 座）' : '') + '，可向流浪商人購買「哨塔擴編」，或先按 [6] 拆塔');
   }
   if (towers.length >= teamCap) return reject('防禦塔已達全隊上限 ' + teamCap + ' 座，請先按 [6] 拆塔騰出空位');
   const locked = towerLockedReason(p, type);
@@ -5318,7 +5589,8 @@ function placeTower(p, msg) {
   const rawCost = getTowerCost(type, towers.filter((tw) => tw.ownerId === p.id)); // 漲價只看自己蓋的同種塔
   const ptBuild = personalTechSnapshotOf(p, type);
   const disc = Math.min(0.42, (runBuffsOf(p).buildDiscount || 0) + ((ptBuild && ptBuild.buildCostDisc) || 0));
-  const cost = Math.max(10, Math.round(rawCost * (1 - disc)));
+  const useFreeTower = (p.freeTowerCharges || 0) > 0; // 🛒 商人「免費塔券」
+  const cost = useFreeTower ? 0 : Math.max(10, Math.round(rawCost * (1 - disc)));
   if (p.gold < cost) return reject('金幣不足（需要 ' + cost + 'G）');
   const others = towers;
   if (!Number.isInteger(x) || !Number.isInteger(z)) return reject('這裡不能建造');
@@ -5365,6 +5637,7 @@ function placeTower(p, msg) {
     broadcast({ type: 'tile_placed', gx: tgx, gz: tgz, by: p.id, gold: p.gold, auto: true, floorDelta: -1, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, playerTiles: [...game.playerTiles] });
   }
   p.gold -= cost;
+  if (useFreeTower) { p.freeTowerCharges = Math.max(0, (p.freeTowerCharges || 0) - 1); send(p.ws, { type: 'merchant_free_tower_used', left: p.freeTowerCharges }); }
   const gears = []; // 舊版防禦塔裝備已全面停用
   const onHighland = game.highlandTiles.has(tKey);
   ensurePlayerBranchData(p);
@@ -9728,6 +10001,8 @@ function beginStageCombat() {
   // 直接玩家交易已移除
   game.phase = 'combat';
   resetWaveEconomyCounters();
+  merchantSpawn(); // 🛒 20261229m 流浪商人開局就出現
+  for (const p of players.values()) { p.freeTowerCharges = 0; p.weaponBuffUntil = 0; p.weaponBuffPct = 0; }
   game.stage = st.id;
   game.biome = st.biome;
   game.landmarkSeed = carryLandmarkSeed || nextLandmarkSeed();
@@ -10840,7 +11115,7 @@ const server = http.createServer(async (req, res) => {
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
   // 20261228y /fonts/* 與 /ui/(frames|icons|towers|cores|items)/*.png 像素 UI 靜態資源
   const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
-  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons)\/([a-z0-9_-]+\.png)$/.exec(url);
+  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant)\/([a-z0-9_-]+\.png)$/.exec(url);
   const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
   const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], 'image/png'] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
@@ -11138,6 +11413,7 @@ function detachPlayerFromCurrentRoom(p, { disconnected = false, saveSnapshot = t
     try { lbNoteParticipant(p); const _lp = game.runParticipants instanceof Map ? game.runParticipants.get(lbPlayerKey(p)) : null; if (_lp) { _lp.damage = Math.max(_lp.damage || 0, p.damageDealt || 0); const _eq = getEquippedPlantCoreOf(p); if (_eq) _lp.ace = { towerType: _eq.towerType, id: _eq.id, name: _eq.name, rarity: _eq.rarity, level: _eq.level }; } } catch {}
     if (disconnected && !p.joining && game.phase !== 'hub') offlineOwners.set(p.id, { at: Date.now(), name: p.name });
     players.delete(p.id);
+    merchant.openBy.delete(p.id);
     game.retreatVotes.delete(p.id);
     game.harvestReturnVotes.delete(p.id);
     if (refreshCoreMaxHp()) broadcast({ type: 'core_max_changed', ...gameInfo() });
@@ -11622,7 +11898,7 @@ wss.on('connection', (ws, req) => {
   if (msg.type === 'ping_marker') { handlePingMarker(me, msg); return; }
   if (msg.type === 'ruins_gate') { switchRuinsGate(me, msg); return; }
   if (msg.type === 'ore_mine') { mineGoldOre(me, msg); return; }
-  if (msg.type === 'wave_draft_pick') { applyWaveDraftCard(me, Number(msg.wave) || 0, String(msg.cardId || ''), false); return; }
+  if (msg.type === 'wave_draft_pick') { return; } // 20261229m 三選一已移除
   if (msg.type === 'airdrop_open') { openAirdropBox(me, msg); return; }
   if (DEBUG && msg.type === 'debug_set_floor_quota') { game.floorQuota = Math.max(0, Math.min(FLOOR_MAX_QUOTA, Math.round(Number(msg.amount) || 0))); broadcast({ type: 'path_updated', ...lightGameInfo() }); return; }
   if (DEBUG && msg.type === 'debug_map') { send(ws, { type: 'debug_map', stage: game.stage, phase: game.phase, crystalState: game.crystalState, wave: game.endlessWave, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, freePathTiles: [...game.freePathTiles], freePathOrder: [...game.freePathOrder], overclockTiles: game.overclockTiles, randomHighlands: game.randomHighlands, curseTiles: game.curseTiles, goldOres: game.goldOres, powerTiles: game.powerTiles, healTiles: game.healTiles, terrainBuffs: game.terrainBuffs, airdrops: game.airdrops, activeWeather: game.activeWeather ? { id: game.activeWeather.id, name: RANDOM_WEATHER_DEFS[game.activeWeather.id]?.name, left: Math.max(0, Math.ceil((game.activeWeather.expiresAt - Date.now()) / 1000)) } : null, teamBuff: game.teamBuff && Date.now() < game.teamBuff.expiresAt ? { name: game.teamBuff.name, hasteBonus: game.teamBuff.hasteBonus, dmgBonus: game.teamBuff.dmgBonus, left: Math.ceil((game.teamBuff.expiresAt - Date.now()) / 1000) } : null, highlandTiles: [...game.highlandTiles], ruinsGate: game.ruinsGate, path: game.currentPath, previewPaths: computePreviewPaths(), islands: publicIslands(), monsterTiles: [...game.monsterTiles], playerTilesAll: [...game.playerTiles], pillars: game.pillars, stormRods: game.stormRods, stormActive: game.stormActive, lanterns: game.lanterns, walls: game.canyonWalls.size, golds: [...players.values()].map((q) => ({ id: q.id, gold: q.gold, diamonds: q.diamonds })), towers: towers.map((t) => ({ id: t.id, type: t.type, x: t.x, z: t.z, level: t.level, onHighland: !!t.onHighland, onPowerTile: onPowerTile(t), onOverclockTile: onOverclockTile(t), damage: towerStatsOf(t).damage, range: towerStatsOf(t).range, haste: mapHasteFactor(t), paidCost: t.paidCost })), mobs: mobs.map((m) => ({ id: m.id, kind: m.kind, x: r2(m.x), z: r2(m.z), hp: m.hp, isGoldenRunner: !!m.isGoldenRunner, inCurse: inCurseTile(m.x, m.z) })) }); return; }
@@ -11728,6 +12004,30 @@ wss.on('connection', (ws, req) => {
       const expiresAt = Date.now() + WAVE_DRAFT_DURATION_SEC * 1000;
       game.waveDrafts.set(me.id, { wave: w, isBossWave: false, choices, expiresAt, picked: false });
       send(me.ws, { type: 'wave_draft', wave: w, isBossWave: false, durationSec: WAVE_DRAFT_DURATION_SEC, expiresAt, serverNow: Date.now(), choices });
+      return;
+    }
+    if (DEBUG && msg.type === 'debug_merchant') {
+      const act = msg.action || 'get';
+      let result = null;
+      if (act === 'gold') { me.gold = Math.max(0, Number(msg.gold) || 0); }
+      else if (act === 'near') { me.x = merchant.x + 1.5; me.z = merchant.z; me.y = FLOOR_Y; me._moveGraceUntil = Date.now() + 1500; send(me.ws, { type: 'position_correct', x: me.x, y: me.y, z: me.z }); }
+      else if (act === 'far') { me.x = merchant.x + 30; me.z = merchant.z + 30; me._moveGraceUntil = Date.now() + 1500; }
+      else if (act === 'restock') merchantRestock(!!msg.rare);
+      else if (act === 'wave') { game.activeSpawners = []; mobs = []; game.endlessWave = Number(msg.wave) || game.endlessWave || 1; endlessWaveCleared(); }
+      else if (act === 'tower') {
+        const gx = Number(msg.gx), gz = Number(msg.gz);
+        if (msg.remove) { const i = towers.findIndex((t) => t.x === gx * TILE_SIZE && t.z === gz * TILE_SIZE && t._debugMerchant); if (i >= 0) towers.splice(i, 1); }
+        else towers.push({ id: nextTowerId++, type: 'mg', x: gx * TILE_SIZE, y: FLOOR_Y, z: gz * TILE_SIZE, level: 1, ownerId: msg.mine ? me.id : -99, _debugMerchant: true, cd: 0 });
+        setAllPaths(computeIslandPaths(game.playerTiles, blockingTowerTileSet()));
+      }
+      else if (act === 'stone') { const k2 = tkey(Number(msg.gx), Number(msg.gz)); if (msg.remove) game.mazeStones.delete(k2); else game.mazeStones.add(k2); }
+      else if (act === 'cells') result = merchantWalkCells();
+      else if (act === 'setstock') { const sh = merchantShopOf(me); sh.items = (msg.ids || []).map((id, i) => ({ slot: i, id, rare: !!(MERCHANT_GOODS_MAP[id] && MERCHANT_GOODS_MAP[id].rare), sold: false })); sh.stockId++; }
+      else if (act === 'step') { for (let i = 0; i < (Number(msg.n) || 1); i++) merchantTick(Number(msg.dt) || 0.1); }
+      const sh = merchant.shops.get(me.id) || null;
+      send(me.ws, { type: 'debug_merchant', req: msg.req, result, merchant: { ...merchant, shops: undefined, openBy: [...merchant.openBy], active: merchantActive() }, shop: sh, shops: [...merchant.shops.entries()].map(([id, q]) => ({ id, stockId: q.stockId, ids: q.items.map((it) => it.id + (it.sold ? '*' : '')), rerolls: q.rerolls, rare: q.rare })),
+        gold: me.gold, floorQuota: game.floorQuota, coreHp: game.coreHp, coreMaxHp: game.coreMaxHp, runBuffs: { ...runBuffsOf(me) }, freeTowerCharges: me.freeTowerCharges || 0, weaponBuffPct: weaponBuffMult(me) - 1,
+        nextWaveIn: game.nextWaveIn, wave: game.endlessWave, phase: game.phase, towers: towers.map((t) => ({ id: t.id, type: t.type, level: t.level, ownerId: t.ownerId, paidCost: t.paidCost, x: t.x, z: t.z })) });
       return;
     }
     if (DEBUG && msg.type === 'debug_coins') {
@@ -11962,6 +12262,10 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'plant_seed') { plantSeed(me, msg); return; }
     if (DEBUG && msg.type === 'debug_crop') { send(ws, { type: 'debug_crop', phase: game.phase, wave: game.endlessWave, drops: lootDrops.map((d) => d.item && d.item.kind), bag: (me.towerGearBag || []).length, diamonds: me.diamonds || 0, ...cropInfo() }); return; }
     if (msg.type === 'next_wave') { callNextWave(me); return; }
+    if (msg.type === 'merchant_open') { merchantOpen(me); return; }
+    if (msg.type === 'merchant_close') { merchantClose(me); return; }
+    if (msg.type === 'merchant_buy') { merchantBuy(me, msg); return; }
+    if (msg.type === 'merchant_reroll') { merchantReroll(me, msg); return; }
     if (msg.type === 'continue_after_island') { continueAfterIsland(me); return; }
 
     if (msg.type === 'shoot' || msg.type === 'melee' || msg.type === 'class_skill' || msg.type === 'weapon_attack') {
@@ -12235,6 +12539,7 @@ function runRoomTick() {
   tailRushTick(sdt);
   pickupTick(dt);
   coinSystem.tick(dt);
+  merchantTick(dt);
   phaseTick(dt);
 
   seedAutoStartTick();
@@ -12266,7 +12571,7 @@ function runRoomTick() {
     const sig = JSON.stringify(p.towerStats || {});
     if (sig !== p._tsSig) { p._tsSig = sig; send(p.ws, { type: 'tower_stats', stats: p.towerStats || {} }); }
   }
-  broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), coins: coinSystem.sync(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
+  broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), merchant: merchantPublic() || undefined, coins: coinSystem.sync(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
   } finally {
     inTick = false;
     const tMs = performance.now() - tickT0;

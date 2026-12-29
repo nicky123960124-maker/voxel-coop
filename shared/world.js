@@ -3308,3 +3308,76 @@ export function mazeStoneCheck(gx, gz, ctx) {
   }
   return { ok: true, reason: '' };
 }
+
+// ==================== 🛒 20261229m 流浪商人（取代波末三選一）====================
+// 波末準備倒數（原本 15 秒選卡時間改為 8 秒準備）
+export const WAVE_PREP_SEC = 8;
+// 每波結束固定金幣：依原三選一卡池（稀有度機率 × 各卡附帶隨機金幣）模擬，玩家隨機挑一張的期望值
+// 一般波 ≈107G、Boss 波（保底傳說卡）≈132G；再套用全域科技「波末賞金」bountyPct 與「黃金超載」
+export const WAVE_END_GOLD = 107;
+export const WAVE_END_GOLD_BOSS = 132;
+// 地板建材原本幾乎只靠三選一地板卡（隨機挑約 1.2 塊／波、自動選最高稀有度約 1.5 塊／波）→ 每波結束全隊固定 +2
+export const WAVE_END_FLOOR = 2;
+export function waveEndGoldAmount(isBossWave = false, bountyPct = 0, overdrivePct = 0) {
+  const base = isBossWave ? WAVE_END_GOLD_BOSS : WAVE_END_GOLD;
+  return Math.max(1, Math.round(base * (1 + Math.max(0, Number(bountyPct) || 0)) * (1 + Math.max(0, Number(overdrivePct) || 0))));
+}
+
+export const MERCHANT_INTERACT_TILES = 3;          // 靠近約 3 格可交易
+export const MERCHANT_INTERACT_DIST = MERCHANT_INTERACT_TILES * TILE_SIZE + 0.6;
+export const MERCHANT_SPEED = 1.1;                // 世界單位／秒（慢慢走）
+export const MERCHANT_RESTOCK_EVERY = 5;          // 每 5 波換貨
+export const MERCHANT_REROLL_BASE = 15;           // 手動刷新起始價
+export const MERCHANT_REROLL_STEP = 10;           // 每次刷新 +10G
+export function merchantRerollCost(rerolls = 0) {
+  return MERCHANT_REROLL_BASE + MERCHANT_REROLL_STEP * Math.max(0, Math.floor(Number(rerolls) || 0));
+}
+// 一般商品池（沿用原三選一效果池 ＋ 新增武器暫時強化、免費塔）
+export const MERCHANT_GOODS = [
+  { id: 'rate',        icon: '⚡', name: '快速填裝',   price: 110, weight: 12, effect: 'ratePct', v: 0.15, desc: '本局你的所有防禦塔攻速 +15%' },
+  { id: 'dmg',         icon: '⚔️', name: '火力增幅',   price: 120, weight: 12, effect: 'dmgPct', v: 0.15, desc: '本局你的所有防禦塔傷害 +15%' },
+  { id: 'range',       icon: '🔭', name: '精密光學',   price: 90,  weight: 9,  effect: 'rangePct', v: 0.12, desc: '本局你的所有防禦塔射程 +12%' },
+  { id: 'core',        icon: '💖', name: '核心修補',   price: 90,  weight: 9,  effect: 'coreHp', v: 5, desc: '基地核心最大生命 +5 並回復 5' },
+  { id: 'weapon',      icon: '🗡️', name: '磨刀石',     price: 80,  weight: 10, effect: 'weaponBuff', v: 0.30, dur: 60, desc: '60 秒內你的武器傷害 +30%' },
+  { id: 'free_tower',  icon: '🗼', name: '免費塔券',   price: 130, weight: 8,  effect: 'freeTower', v: 1, desc: '下一座建造的防禦塔免費' },
+  { id: 'free_upgrade',icon: '⬆️', name: '戰地技師',   price: 150, weight: 8,  effect: 'freeUpgrades', v: 1, desc: '隨機免費升級 1 座你的防禦塔' },
+  { id: 'floor',       icon: '🧱', name: '建材包',     price: 60,  weight: 10, effect: 'floor', v: 5, desc: '全隊地板建材 +5 塊' },
+  { id: 'cap',         icon: '🏰', name: '哨塔擴編',   price: 160, weight: 7,  effect: 'towerCap', v: 1, desc: '本局個人防禦塔上限 +1 座' },
+  { id: 'discount',    icon: '🏷️', name: '工程折扣',   price: 140, weight: 6,  effect: 'discountPct', v: 0.12, desc: '本局建塔／升塔費用 -12%（最多 -36%）' },
+  { id: 'overdrive',   icon: '✨', name: '黃金超載',   price: 70,  weight: 6,  effect: 'overdrivePct', v: 0.50, desc: '下一波結算時挖礦塔產金與波末金幣 +50%' },
+];
+// Boss 波後多出的稀有格（較貴、較強）
+export const MERCHANT_RARE_GOODS = [
+  { id: 'r_dmg',       icon: '🔥', name: '重裝火網',   price: 260, weight: 10, rare: true, effect: 'dmgPct', v: 0.30, desc: '本局你的所有防禦塔傷害 +30%' },
+  { id: 'r_rate',      icon: '💨', name: '疾風填裝',   price: 240, weight: 10, rare: true, effect: 'ratePct', v: 0.30, desc: '本局你的所有防禦塔攻速 +30%' },
+  { id: 'r_crit',      icon: '💥', name: '致命校準',   price: 250, weight: 9,  rare: true, effect: 'crit', v: 0.10, v2: 0.35, desc: '本局你的所有防禦塔暴擊率 +10%、暴擊傷害 +35%' },
+  { id: 'r_pierce',    icon: '🗡️', name: '破甲彈藥',   price: 280, weight: 8,  rare: true, effect: 'armorPierce', v: 0.50, desc: '本局你的防禦塔與技能無視敵人 50% 護甲' },
+  { id: 'r_upgrade',   icon: '🌟', name: '宗師改造',   price: 300, weight: 8,  rare: true, effect: 'freeUpgrades', v: 2, desc: '隨機免費升級 2 座你的防禦塔' },
+  { id: 'r_weapon',    icon: '🔱', name: '戰神磨刀石', price: 180, weight: 8,  rare: true, effect: 'weaponBuff', v: 0.60, dur: 90, desc: '90 秒內你的武器傷害 +60%' },
+  { id: 'r_core',      icon: '💗', name: '核心大修',   price: 200, weight: 7,  rare: true, effect: 'coreHp', v: 10, desc: '基地核心最大生命 +10 並回復 10' },
+];
+export const MERCHANT_GOODS_MAP = Object.fromEntries([...MERCHANT_GOODS, ...MERCHANT_RARE_GOODS].map((g) => [g.id, g]));
+function pickWeightedGoods(pool, used, rng) {
+  const avail = pool.filter((g) => !used.has(g.effect));
+  const list = avail.length ? avail : pool;
+  let total = 0;
+  for (const g of list) total += g.weight || 1;
+  let r = rng() * total;
+  for (const g of list) { r -= g.weight || 1; if (r <= 0) return g; }
+  return list[list.length - 1];
+}
+// 產生一份個人商品：3 樣一般商品；withRare 時多 1 格稀有商品
+export function rollMerchantStock(withRare = false, rng = Math.random) {
+  const used = new Set();
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const g = pickWeightedGoods(MERCHANT_GOODS, used, rng);
+    used.add(g.effect);
+    out.push({ slot: i, id: g.id, rare: false, sold: false });
+  }
+  if (withRare) {
+    const g = pickWeightedGoods(MERCHANT_RARE_GOODS, new Set(), rng);
+    out.push({ slot: 3, id: g.id, rare: true, sold: false });
+  }
+  return out;
+}

@@ -4,11 +4,11 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261229l" />
-<link rel="stylesheet" href="/codex.css?v=20261229l" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261229l" />
+<link rel="stylesheet" href="/style.css?v=20261229m" />
+<link rel="stylesheet" href="/codex.css?v=20261229m" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261229m" />
 <script type="importmap">
-{ "imports": { "/coin-drops-view.js": "/coin-drops-view.js?v=20261229l", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229l", "/audio.js": "/audio.js?v=20261229l", "/icons.js": "/icons.js?v=20261229l", "/avatar-models.js": "/avatar-models.js?v=20261229l", "/player-outfits.js": "/player-outfits.js?v=20261229l", "/shop-3d.js": "/shop-3d.js?v=20261229l", "/shared/progression.js": "/shared/progression.js?v=20261229l", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229l", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229l", "/profile-ui.js": "/profile-ui.js?v=20261229l", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229l", "/stage-intro.js": "/stage-intro.js?v=20261229l", "/soldier-models.js": "/soldier-models.js?v=20261229l", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229l", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229l", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229l", "/weapon-models.js": "/weapon-models.js?v=20261229l", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229l", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229l", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229l", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229l", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229l" } }
+{ "imports": { "/coin-drops-view.js": "/coin-drops-view.js?v=20261229m", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261229m", "/audio.js": "/audio.js?v=20261229m", "/icons.js": "/icons.js?v=20261229m", "/avatar-models.js": "/avatar-models.js?v=20261229m", "/player-outfits.js": "/player-outfits.js?v=20261229m", "/shop-3d.js": "/shop-3d.js?v=20261229m", "/shared/progression.js": "/shared/progression.js?v=20261229m", "/shared/class-meta.js": "/shared/class-meta.js?v=20261229m", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261229m", "/profile-ui.js": "/profile-ui.js?v=20261229m", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261229m", "/stage-intro.js": "/stage-intro.js?v=20261229m", "/soldier-models.js": "/soldier-models.js?v=20261229m", "/voxel-turrets.js": "/voxel-turrets.js?v=20261229m", "/voxel-vfx.js": "/voxel-vfx.js?v=20261229m", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261229m", "/weapon-models.js": "/weapon-models.js?v=20261229m", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261229m", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261229m", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261229m", "/plant-core-ui.js": "/plant-core-ui.js?v=20261229m", "/shared/endless-config.js": "/shared/endless-config.js?v=20261229m" } }
 </script>
 </head>
 <body>
@@ -29,7 +29,7 @@
         <div class="waveBadge" id="crystalText">怪物水晶：沉睡中</div>
         <div class="row coreRow"><span class="hudIco" data-ico="crystal"></span><div class="bar core"><div id="coreFill"></div></div><b id="coreText">20/20</b></div>
       </div>
-      <button id="autoNextToggle" type="button" class="tcAutoNext hidden" role="switch" aria-checked="true" title="[G] 開關｜自動下一波：開啟時，每波清完並選完三選一後會自動開下一波；關閉時停在波間休整，按 [N] 手動開下一波"><span class="anTrack"><span class="anKnob"></span></span><span class="anTxt">自動下一波</span><span class="anKey" style="opacity:.7;font-size:.85em;margin-left:2px">[G]</span><span class="anState">開</span></button>
+      <button id="autoNextToggle" type="button" class="tcAutoNext hidden" role="switch" aria-checked="true" title="[G] 開關｜自動下一波：開啟時，每波清完並經過準備時間後會自動開下一波；關閉時停在波間休整，按 [N] 手動開下一波"><span class="anTrack"><span class="anKnob"></span></span><span class="anTxt">自動下一波</span><span class="anKey" style="opacity:.7;font-size:.85em;margin-left:2px">[G]</span><span class="anState">開</span></button>
       <button id="startEndlessBtn" type="button" class="hidden" data-diff="endless" hidden aria-hidden="true" tabindex="-1"></button>
     </div>
     <div class="waveInfo" id="crystalInfo">準備中…</div>
@@ -55,7 +55,7 @@
     <div class="row diaRow" title="鑽石：過關與任務獲得，專用於升級全域科技樹與購買外觀造型"><span class="diaIco"><img class="px-ico" src="/ui/icons/diamond.png" alt="" /></span><b id="diamondText" class="dia">0</b></div>
     <div class="row redDiaRow" id="redDiaRow" title="紅鑽：尊榮貨幣，用於尊榮商品與精選禮包；訂閱方案獎勵為紅鑽"><span class="curIco" data-ico="red_diamond"></span><b id="redDiamondText" class="redDia">0</b></div>
     <div class="row marketCoinRow" id="marketCoinRow" title="市場幣：通關關卡、擊敗 Boss、無盡里程碑或在玩家市場售出物品獲得，專用於玩家市場"><span class="mcIco"><img class="px-ico" src="/ui/icons/market_coin.png" alt="" /></span><b id="marketCoinText" class="mcVal">0</b></div>
-    <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束「三選一」可選取地板建材，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
+    <div class="row floorQuotaRow hidden" id="floorQuotaRow" title="地板建材配額：開局 1 塊，每波結束 +2 塊，流浪商人也有販售，敲金礦 +4、空投 +5，拆地板 100% 退還"><span class="hudIco" data-ico="tile_add"></span><span class="fqLbl">地板</span><b id="floorQuotaText" class="fqVal">1</b><span id="floorQuotaDelta" class="fqDelta hidden"></span></div>
     <div class="row legacyWeapon"><span>武器</span><b id="weaponText">小木棒</b><span id="ammoText"></span></div>
   </div>
 
@@ -855,13 +855,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261229l"></script>
-<script type="module" src="/mount-models.js?v=20261229l"></script>
-<script type="module" src="/crop-models.js?v=20261229l"></script>
-<script src="/sfx-synth.js?v=20261229l"></script>
-<script type="module" src="/game.js?v=20261229l"></script>
-<script src="/ui-proto.js?v=20261229l"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261229l"></script>
-<script type="module" src="/codex.js?v=20261229l"></script>
+<script type="module" src="/tower-branch-models.js?v=20261229m"></script>
+<script type="module" src="/mount-models.js?v=20261229m"></script>
+<script type="module" src="/crop-models.js?v=20261229m"></script>
+<script src="/sfx-synth.js?v=20261229m"></script>
+<script type="module" src="/game.js?v=20261229m"></script>
+<script src="/ui-proto.js?v=20261229m"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261229m"></script>
+<script type="module" src="/codex.js?v=20261229m"></script>
 </body>
 </html>

@@ -7180,7 +7180,7 @@ function updateTopHud() {
   // 保持狀態面板位於畫面上方中央，避免在主城時疊在角色與底部互動提示上
   const tcPanel = badge.closest('.top-center');
   if (tcPanel) tcPanel.classList.remove('hubDock');
-  $('goldText').textContent = me.gold;
+  $('goldText').textContent = me.gold; syncMerchantShopGold();
   const banner = $('diffBanner');
   const startBtn = $('startEndlessBtn');
   updateAutoNextToggle();
@@ -9224,7 +9224,7 @@ function updateHud() {
   const rc = (lv) => (lv >= 2 ? RARITIES[lv].color : '#ffffff');
   { const ew = myEquippedWeapon(); $('weaponText').textContent = me.weapon === 'hammer' ? '升級錘' : ew.name; }
   $('killsText').textContent = me.kills;
-  $('goldText').textContent = me.gold;
+  $('goldText').textContent = me.gold; syncMerchantShopGold();
   updateHotbar();
 }
 
@@ -15368,7 +15368,7 @@ var merchantView = { root: null, body: null, bag: null, label: null, prompt: nul
   shopOpen: false, shopData: null, walkPhase: 0, lastGold: 0 };
 tick(); // 所有主城 / 關卡狀態初始化完成後才開始渲染迴圈
 initShopOverlays();
-if (params.get('debug') === '1') window.__voxelTest = { coins: () => getCoinView().debug(), setVfx: (v) => { settings.vfxLevel = v; }, me: () => me, hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length }), send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
+if (params.get('debug') === '1') window.__voxelTest = { merchant: () => ({ view: merchantView, camera }), coins: () => getCoinView().debug(), setVfx: (v) => { settings.vfxLevel = v; }, me: () => me, hitFeel: () => ({ hitstopLeft, camShake, sparksActive: hitSparks.filter((p) => p.active).length, sparkPool: hitSparks.length, bitsActive: voxelBits.filter((b) => b.active).length, bitPool: voxelBits.length, flashing: [...mobViews.values()].filter((mv) => mv.hitFlash > 0).length }), send: (o) => send(o), openLobby: (st, tab) => { lobbyStation = st || 'blacksmith'; openLobby({ fromGame: true, tab: tab || 'gear' }); applyStationTabs(); setLobbyTab(tab || 'gear'); renderLobby(); }, closeLobby: () => closeLobbyToGame(), openTower: (id) => { const tv = towerViews.get(id); if (tv) openTowerInspector(tv); }, closeTower: () => closeTowerInspector(), towers: () => [...towerViews.values()].map((tv) => ({ id: tv.id, type: tv.type, level: tv.level, branch: tv.branch, branchChoices: tv.branchChoices })), jets: () => jetViews.size, pods: () => podViews.size, comboLinks: () => comboLinkActiveCount, comboStats: () => gs.comboStats || {}, triggerComboFx: (fx) => handleGearFx(fx), setCam: (yaw, pitch, dist) => { if (yaw !== null && yaw !== undefined) camYaw = yaw; if (pitch !== null && pitch !== undefined) camPitch = pitch; if (dist) { camDistTarget = dist; camDistCur = dist; } orbitYawCur = 0; orbitPitchCur = 0; }, islandFx: () => ({ unlocked: gs.unlockedIslands, pathIds: [...mobPathIds], pathLens: mobPaths.map((p) => p.length), paths: mobPaths.map((p) => p.map((q) => [q.x, q.z])), lines: islandPathLineCount, groupVisible: islandPathGroup.visible, opacity: +islandPathOpacity.toFixed(2), children: islandPathGroup.children.length, anims: islandSpawnAnims.map((a) => ({ id: a.id, t: +a.t.toFixed(2), y: +a.view.root.position.y.toFixed(2), beam: +a.beamMat.opacity.toFixed(2) })), animCount: islandSpawnAnimCount, deferred: [...islandSpawnDeferred], fxInScene: islandSpawnAnims.length, hiddenTiles: islandRiseHidden.size, banner: (() => { const el = document.getElementById('islandSpawnBanner'); return el ? { hidden: el.classList.contains('hidden'), text: el.textContent, rect: (() => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })() } : null; })(), hub: hubActive() }), pathRibbon: () => ({ hasRibbon: false, state: pathRevealState, freePathCount: freePathTiles.size, freePathHidden: freePathHidden.size, freePathTiles: [...freePathTiles], freePathOrder: [...freePathOrder], introActive: !!(stageIntro && stageIntro.isActive()), sfxOk: pathRevealSfxOk, reveals: pathRevealCount, paths: mobPaths.map((p) => p.map((q) => [Math.round(q.x / 2), Math.round(q.z / 2)])) }), crystals: () => [...monsterCrystalViews.values()].map((v) => ({ id: v.id, x: v.root.position.x, y: +v.root.position.y.toFixed(2), z: v.root.position.z, visible: v.root.visible })), islands: () => MONSTER_ISLANDS.map((m) => ({ id: m.id, gx: m.tile.gx, gz: m.tile.gz, label: m.label })), stageIntro, audio, shop3dApi, setShopSubTab, setPreviewSkin: (id) => { previewSkinId = id; previewMountId = ''; renderLobby(); syncShopTurntable(); }, setPreviewMount: (id) => { previewMountId = id; renderLobby(); syncShopTurntable(); },  getPillars: () => solidPillars.map((p) => ({ ...p, bounds: pillarBounds(p) })), getPillarMeshCount: () => solidPillarGroup.children.length, getLandmarkSeed: () => hub.landmarkSeed, playerTiles: () => [...playerTiles], mazeStones: () => [...mazeStones], mazeStoneMeshCount: () => mazeStoneMeshes.size, nativeTiles: () => [...nativeTiles], stoneGhostState: () => ({ visible: stoneGhost.visible, mode: ghostStoneMode, valid: ghostValid, reason: ghostRejectReason, color: stoneGhostOutline.material.color.getHexString(), cell: ghostCell }), floorQuota: () => ({ quota: gs.floorQuota, max: gs.floorQuotaMax }), placeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tile', gx, gz })), removeTile: (gx, gz) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'remove_tile', gx, gz })), placeTower: (x, z, towerType) => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'place_tower', x, z, towerType })), moveTest: (x, z) => { me.pos.x = x; me.pos.z = z; const c = resolvePillarCollision(me.pos.x, me.pos.z, 0.55, solidPillars, me.pos.y); me.pos.x = c.x; me.pos.z = c.z; return c; }, setBuildMode, setBuildType: (t) => { buildType = t; updateBuildBar(); updateGhost(); }, applyBiome, upsertMob, syncTowers, openTowerInspector, closeTowerInspector, setInspectorTab: (tb) => { inspectorTab = tb; renderTowerInspector(); }, towerViews, mobViews, scene, countMinerBeams, clearAllMinerBeams, openLobby, camera, me, avatar: () => avatar, getCamYaw: () => camYaw, orbitState: () => ({ orbitYaw, orbitPitch, orbitYawCur, orbitPitchCur, orbitActive, orbitPending, camDistCur, camDistTarget, locked, camPitch, meYaw: me.yaw, phase: hub.phase }), setCamYaw: (y) => { camYaw = y; }, forwardFlat, useClassSkill, spawnSlashArc, getSlashArcs: () => fxArcs, send, THREE, simulatePointerUnlock: () => { locked = true; document.dispatchEvent(new Event('pointerlockchange')); }, openSeedPanel: () => openSeedPanel(), isSeedPanelOpen: () => seedPanelOpen };
 if (params.get('debug') === '1') window.__voxelHub = () => ({ phase: hub.phase, stage: hub.stage, biome: currentBiome, weather: weather.kind, weatherVisible: weather.pts.visible, npcVisible: hubGroup.visible, stations: hubStations.length, islands: [...monsterCrystalViews.values()].map((v) => v.root.visible), monsterTiles: monsterTiles.size, tiles: tileMeshes.size, chest: !!victoryChest, skyTop: skyDome.material.uniforms.topColor.value.getHexString(), sea: seaMesh ? seaMesh.material.color.getHexString() + '/' + seaMesh.material.emissive.getHexString() : null, fog: scene.fog.color.getHexString(), result: !$('stageResult').classList.contains('hidden') });
 
 // ---------- 裝備共鳴徽章 ----------
@@ -17228,7 +17228,7 @@ tileTipReady = true;
 
 
 // ==================== 🃏 波末 Roguelike 三選一 UI（v20261223k → v20261223u 肉鴿大字速讀卡）====================
-function updateGoldUI() { const el = $('goldText'); if (el) el.textContent = String(Math.floor(me.gold || 0)); }
+function updateGoldUI() { const el = $('goldText'); if (el) el.textContent = String(Math.floor(me.gold || 0)); syncMerchantShopGold(); }
 const WAVE_DRAFT_LOCK_MS = 500; // 開啟後前 0.5 秒防誤觸（滑鼠點擊與鍵盤 1/2/3 一律忽略）
 const waveDraftState = { open: false, wave: 0, choices: [], expiresAt: 0, durationMs: 15000, timerId: null, picking: false, openedAt: -1e9, lockTimer: null, lockRaf: 0 };
 
@@ -17796,19 +17796,46 @@ function closeMerchantShop(silent = false) {
   if (merchantView.shop) merchantView.shop.classList.add('hidden');
   if (!silent) send({ type: 'merchant_close' });
 }
+// 商店金幣與左上 HUD 使用同一份 me.gold；只更新金額與按鈕，不重建商品DOM
+function merchantLiveGold(d) {
+  const g = me.gold !== undefined && me.gold !== null ? Number(me.gold) : Number(d && d.gold);
+  return Number.isFinite(g) ? g : 0;
+}
+function syncMerchantShopGold(force = false) {
+  if (typeof merchantView === 'undefined' || !merchantView || !merchantView.shopOpen || !merchantView.shop) return;
+  const d = merchantView.shopData;
+  if (!d || merchantView.shop.classList.contains('hidden')) return;
+  const gold = merchantLiveGold(d);
+  if (!force && merchantView.lastGold === gold && merchantView.goldData === d) return;
+  merchantView.lastGold = gold; merchantView.goldData = d;
+  const text = '💰 ' + Math.floor(gold) + ' G';
+  const el = $('msGold');
+  if (el.textContent !== text) el.textContent = text;
+  const buttons = $('msItems').querySelectorAll('.msBuy');
+  buttons.forEach((b, i) => {
+    const it = d.items[i];
+    if (!it) return;
+    const disabled = !!(it.sold || gold < it.price);
+    if (b.disabled !== disabled) b.disabled = disabled;
+  });
+  const rerollDisabled = gold < d.rerollCost;
+  const rr = $('msReroll');
+  if (rr.disabled !== rerollDisabled) rr.disabled = rerollDisabled;
+}
 function renderMerchantShop(d) {
   merchantEnsureView();
   merchantView.shopData = d;
   if (!merchantView.shopOpen) return;
   merchantView.shop.classList.remove('hidden');
-  $('msGold').textContent = '💰 ' + Math.floor(d.gold || 0) + ' G';
+  const gold = merchantLiveGold(d);
+  $('msGold').textContent = '💰 ' + Math.floor(gold) + ' G';
   let sub = '第 ' + (d.wave || 0) + ' 波 · 第 ' + d.nextRestockWave + ' 波結束後換新貨';
   if (d.rare) sub += ' · 👑 稀有商品上架中';
   if (d.freeTower > 0) sub += ' · 🗼 免費塔券 ×' + d.freeTower;
   if (d.weaponBuffLeft > 0) sub += ' · 🗡️ 武器強化剩 ' + d.weaponBuffLeft + ' 秒';
   $('msSub').textContent = sub;
   $('msItems').innerHTML = d.items.map((it) => {
-    const afford = (d.gold || 0) >= it.price;
+    const afford = gold >= it.price;
     return '<div class="msItem' + (it.rare ? ' rare' : '') + (it.sold ? ' sold' : '') + '">'
       + (it.rare ? '<div class="msRareTag">稀有</div>' : '')
       + '<div class="msIco">' + (it.icon || '🎁') + '</div><div class="msName">' + esc(it.name || '') + '</div>'
@@ -17816,7 +17843,8 @@ function renderMerchantShop(d) {
       + '<button type="button" class="msBuy" data-slot="' + it.slot + '"' + (it.sold || !afford ? ' disabled' : '') + '>' + (it.sold ? '已售出' : ('💰 ' + it.price + ' G')) + '</button></div>';
   }).join('');
   $('msReroll').textContent = '🔄 刷新商品（💰 ' + d.rerollCost + ' G）';
-  $('msReroll').disabled = (d.gold || 0) < d.rerollCost;
+  $('msReroll').disabled = gold < d.rerollCost;
+  syncMerchantShopGold(true);
 }
 let merchantMsgTimer = null;
 function merchantShopMsg(text, bad = true) {
@@ -17838,6 +17866,9 @@ function merchantClicked(e) {
   return true;
 }
 const _merchantTmpV = new THREE.Vector3();
+const _merchantAnchor = new THREE.Vector3();
+const _merchantViewPos = new THREE.Vector3();
+const _merchantUp = new THREE.Vector3();
 function updateMerchantView(dt) {
   if (!merchantView.root) { if (!merchantView.active) return; merchantEnsureView(); }
   const show = merchantView.active && hub.phase === 'combat';
@@ -17857,15 +17888,34 @@ function updateMerchantView(dt) {
   const legL = merchantView.body.getObjectByName('legL'), legR = merchantView.body.getObjectByName('legR');
   if (legL) legL.rotation.x = sw; if (legR) legR.rotation.x = -sw;
   merchantView.body.position.y = merchantView.moving ? Math.abs(Math.sin(merchantView.walkPhase)) * 0.06 : Math.sin(t * 1.8) * 0.02;
-  // 金色錢袋：平常輕微浮動；換貨後閃爍 6 秒
+  syncMerchantShopGold();
+  // 金色錢袋與 [E] 提示：固定螢幕像素大小；換貨後閃爍 6 秒
   const flashing = performance.now() < merchantView.flashUntil;
-  merchantView.bag.position.y = 2.75 + Math.sin(t * 2.4) * 0.08;
-  const bs = flashing ? 0.9 + Math.abs(Math.sin(t * 9)) * 0.55 : 0.9;
-  merchantView.bag.scale.set(bs, bs, 1);
-  merchantView.bag.material.opacity = flashing ? 0.45 + Math.abs(Math.sin(t * 9)) * 0.55 : 1;
-  merchantView.bag.material.color.setHex(flashing && Math.sin(t * 9) > 0 ? 0xfff3b0 : 0xffffff);
   const near = merchantCanInteract() && !merchantView.shopOpen;
   merchantView.prompt.visible = near;
+  const root = merchantView.root, bag = merchantView.bag, prompt = merchantView.prompt;
+  root.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  _merchantAnchor.set(0, 2.12, 0);
+  root.localToWorld(_merchantAnchor);
+  const depth = -_merchantViewPos.copy(_merchantAnchor).applyMatrix4(camera.matrixWorldInverse).z;
+  const viewH = renderer.domElement.clientHeight || window.innerHeight || 1080;
+  const perPx = 2 * Math.max(0.1, depth) / (Math.abs(camera.projectionMatrix.elements[5]) * viewH);
+  _merchantUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+  const pulse = flashing ? Math.abs(Math.sin(t * 9)) : 0;
+  const promptH = 44, promptVisibleH = promptH * 58 / 80;
+  if (near) {
+    prompt.scale.set(promptH * 3.2 * perPx, promptH * perPx, 1);
+    prompt.position.copy(_merchantAnchor).addScaledVector(_merchantUp, (6 + promptVisibleH / 2) * perPx);
+    root.worldToLocal(prompt.position);
+  }
+  const bagBase = (near ? 6 + promptVisibleH + 6 : 8);
+  const bagH = 44 + pulse * 4;
+  bag.scale.set(bagH * perPx, bagH * perPx, 1);
+  bag.position.copy(_merchantAnchor).addScaledVector(_merchantUp, (bagBase + 24 + Math.sin(t * 2.4) * 1.5) * perPx);
+  root.worldToLocal(bag.position);
+  bag.material.opacity = flashing ? 0.45 + pulse * 0.55 : 1;
+  bag.material.color.setHex(flashing && Math.sin(t * 9) > 0 ? 0xfff3b0 : 0xffffff);
   if (merchantView.shopOpen && !merchantNearClient()) closeMerchantShop();
   // 畫面邊緣箭頭：商人在畫面外時顯示
   const arrow = merchantView.arrow;

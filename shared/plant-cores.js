@@ -1382,7 +1382,9 @@ export function getInMatchWeaponMods(lv) {
 // 3. 舊 transmogKey（曾花 1 鎖定印記）→ 保留原幻化外觀不破壞，同時退回 1 鎖定印記
 export function migrateWeaponAscensionAndTemplates(profile) {
   if (!profile || typeof profile !== 'object') return { changed: false, migratedWeapons: 0, refund: { refine_dust: 0, lord_essence: 0, lock_seal: 0 } };
-  const cores = normalizePlantCores(profile.plantCores);
+  const useSnake = 'plant_cores' in profile && !Array.isArray(profile.plantCores);
+  const rawList = Array.isArray(profile.plantCores) ? profile.plantCores : (Array.isArray(profile.plant_cores) ? profile.plant_cores : []);
+  const cores = normalizePlantCores(rawList);
   const mats = normalizeMaterials(profile.materials);
   const refund = { refine_dust: 0, lord_essence: 0, lock_seal: 0 };
   let changed = false;
@@ -1425,7 +1427,8 @@ export function migrateWeaponAscensionAndTemplates(profile) {
   }
 
   if (changed) {
-    profile.plantCores = cores;
+    if (useSnake) profile.plant_cores = cores;
+    else profile.plantCores = cores;
     profile.materials = mats;
   }
   return { changed, migratedWeapons, refund };

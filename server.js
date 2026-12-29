@@ -74,6 +74,7 @@ import {
   ENDLESS_DIFFICULTIES, ENDLESS_AFFIXES, normalizeEndlessDifficulty, endlessDifficultyDef, combineEndlessAffixes, rollEndlessAffixes, isEndlessAffixWave, publicEndlessAffix,
 } from './shared/endless-config.js';
 import * as leaderboard from './leaderboard.js';
+import { createCoinSystem } from './coin-drops.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -87,6 +88,7 @@ const ROUTES = {
   '/index.html': ['public/index.html', 'text/html; charset=utf-8'],
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/game.js': ['public/game.js', 'text/javascript; charset=utf-8'],
+  '/coin-drops-view.js': ['public/coin-drops-view.js', 'text/javascript; charset=utf-8'],
   '/weapon-models.js': ['public/weapon-models.js', 'text/javascript; charset=utf-8'],
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
@@ -328,7 +330,18 @@ function towerMvpList() {
 }
 function towerMvpInfo() { return { towerMvp: towerMvpList(), towerDamageTotal: Math.round([...towerDamageLog.values()].reduce((s, r) => s + (r.totalDamage || 0), 0)) }; }
 
+const coinSystem = createCoinSystem({
+  game: () => game, players: () => players, towers: () => towers,
+  gates: () => ruinsGateBlockedTiles(), mobDef: (k) => MOB_TYPES[k],
+  rewardMult: () => {
+    const base = currentDifficultyProfile().rewardMult || 1;
+    return endlessRunActive() ? Math.max(base, endlessRunDiff().dropMult || 1) : base;
+  },
+  tech: (p) => techOf(p), broadcast: (o) => broadcast(o), save: (p) => scheduleSave(p, 500),
+});
+
 function initWorld() {
+  coinSystem.reset();
   const t = createInitialTiles();
   game.playerTiles = t.playerTiles; game.monsterTiles = t.monsterTiles; game.freePathTiles = new Set(); game.freePathOrder = []; game.highlandTiles = new Set(); game.canyonWalls = new Set();
   game.pillars = []; game.pillarTiles = new Set(); game.airPolys = {};
@@ -1737,7 +1750,7 @@ function gameInfo() {
     crystalState: game.crystalState, difficulty: game.difficulty, gameover: game.gameover, ...spawnerKindsInfo(),
     remainingMobs: queuedCount() + mobs.length, totalMobs: game.totalMobs, spawningWaves: spawningWaves(), gameSpeed: game.gameSpeed, ...damageBoard(),
     coreHp: game.coreHp, maxCoreHp: game.coreMaxHp || MAX_CORE_HP, floorQuota: game.floorQuota, floorQuotaMax: FLOOR_MAX_QUOTA, maxTowers: effectiveMaxTowers(), towers: towers.map(publicTower), soldiers: soldiers.map(publicSoldier),
-    path: game.currentPath, lootDrops: lootDrops.map(publicDrop),
+    path: game.currentPath, lootDrops: lootDrops.map(publicDrop), coins: coinSystem.snapshot(),
     endlessWave: game.endlessWave, nextWaveIn: nextWaveIn(), nextWaveBlockedByIsland: targetIslandsForWave(game.endlessWave) > game.unlockedIslands,
     ...endlessInfo(),
     comboStats: game.comboStats || {},
@@ -2752,7 +2765,8 @@ function endlessWaveCleared() {
   const stRun = stageDef();
   // 關卡最終波清完但關底 Boss 已不在場上（保險）：直接判定通關
   if (stRun && isStageRun() && w >= stRun.waves) { stageVictory(); return; }
-  // T-122 + T-125：每波結束不自動發放金幣與地板，改為「挖礦塔波末結算」＋「每位玩家獨立 Roguelike 三選一（限時 15 秒）」
+  coinSystem.settle();
+  // 波末只回收剩下的掉落金幣（50%），不另發固定過波獎勵
   const reward = 0;
   const floorBonus = 0;
   const minerRes = settleMinersForWave(w);
@@ -4642,8 +4656,9 @@ function killMob(m, by) {
       });
     }
   }
-    // T-122：取消怪物死亡掉金（0G），經濟改為開局資金 + 波末三選一 + 挖礦塔波末結算
-  const bountyShown = 0;
+    // 20261229j：怪物死亡掉落地上金幣，玩家須靠近撿取
+  const coinDrop = coinSystem.drop(m);
+  const bountyShown = coinDrop ? coinDrop.lastValue : 0;
   if (m.isGoldenRunner) {
     game.goldenRunnersKilled = (game.goldenRunnersKilled || 0) + 1;
     const diaGain = 3;
@@ -10304,6 +10319,7 @@ function harvestReopen(p) {
 function stageVictory() {
   const st = stageDef();
   if (!st || game.phase !== 'combat') return;
+  coinSystem.settle();
   lbRecordRun('stage_clear');
   game.phase = 'harvest'; // 🎁 20261228u 過關後留在關卡，伺服器直接結算並彈出獎勵介面（不再按 E 採收）
   game.defeatHarvest = false;
@@ -11706,6 +11722,74 @@ wss.on('connection', (ws, req) => {
       send(me.ws, { type: 'wave_draft', wave: w, isBossWave: false, durationSec: WAVE_DRAFT_DURATION_SEC, expiresAt, serverNow: Date.now(), choices });
       return;
     }
+    if (DEBUG && msg.type === 'debug_coins') {
+      const act = msg.action || 'get';
+      let result = null;
+      if (act === 'clear') { const cs = coinSystem.state(); cs.drops = []; cs.picks = []; cs.dirty = true; }
+      else if (act === 'teleport') {
+        const p = msg.playerId ? players.get(Number(msg.playerId)) : me;
+        if (p) { p.x = Number(msg.x); p.z = Number(msg.z); p.y = FLOOR_Y; p._moveGraceUntil = Date.now() + 1500; send(p.ws, { type: 'position_correct', x: p.x, y: p.y, z: p.z }); }
+      } else if (act === 'kill') {
+        const before = new Set(mobs.map((q) => q.id));
+        if (msg.kind === 'boss') spawnBoss(Number(msg.wave) || 10);
+        else spawnMob(MOB_TYPES[msg.kind] ? msg.kind : 'slime', Number(msg.wave) || 1, { noLineage: true, noElite: true });
+        const mm = mobs.find((q) => !before.has(q.id));
+        if (mm) {
+          mm.wave = Number(msg.wave) || mm.wave || 1;
+          mm.elite = !!msg.elite || undefined;
+          if (msg.kind === 'golden_slime') mm.isGoldenRunner = true;
+          if (msg.summoned) mm.summoned = true;
+          mm.x = Number(msg.x); mm.z = Number(msg.z);
+          if (mm.flying || msg.flying) { mm.flying = true; mm.y = FLOOR_Y + 4; }
+          const by = msg.killer === 'tower' ? 'tower:999999' : me.id;
+          killMob(mm, by);
+          result = { mobId: mm.id, flying: !!mm.flying };
+          if (msg.repeat) killMob(mm, by);
+        }
+      } else if (act === 'terrain') {
+        const k = tkey(Number(msg.gx), Number(msg.gz));
+        const set = msg.kind === 'wall' ? game.canyonWalls : msg.kind === 'pillar' ? game.pillarTiles : game.mazeStones;
+        if (msg.remove) set.delete(k); else set.add(k);
+        broadcast({ type: 'path_updated', ...gameInfo() });
+      } else if (act === 'tech') {
+        me.techTree = { ...(me.techTree || {}), e_bounty: Number(msg.level) || 0 };
+      } else if (act === 'collect') {
+        result = { amount: coinSystem.collect(Number(msg.id), me) };
+        coinSystem.flush();
+      } else if (act === 'age') {
+        for (const c of coinSystem.state().drops) c.left = Number(msg.left) || 0;
+        coinSystem.state().dirty = true;
+      } else if (act === 'settle' || act === 'wave') {
+        if (act === 'wave') {
+          game.activeSpawners = []; mobs = [];
+          game.endlessWave = Number(msg.wave) || game.endlessWave || 1;
+          endlessWaveCleared();
+        } else coinSystem.settle();
+      } else if (act === 'fill') {
+        const cs = coinSystem.state();
+        for (let i = 0; i < 120; i++) {
+          const x = -6 + (i % 10) * 0.02, z = -6;
+          cs.drops.push({ id: -1 - i, x, y: FLOOR_Y, z, homeX: x, homeZ: z, fromY: FLOOR_Y, value: 1, tier: 2, age: 0, left: 25, target: null });
+        }
+        cs.dirty = true;
+      } else if (act === 'hold') {
+        // 阻止所有怪物清空時自動結束波次，供瀏覽器測試使用
+        game.activeSpawners = [{ wave: game.endlessWave || 1, queue: ['slime'], timer: 9999, interval: 9999, islandId: 0 }];
+      } else if (act === 'queue') {
+        const out = [];
+        for (let w = 1; w <= (Number(msg.waves) || 10); w++) out.push({ wave: w, queue: endlessQueue(w) });
+        result = out;
+      }
+      const tr = msg.terrainCheck ? coinSystem.terrain() : null;
+      send(me.ws, {
+        type: 'debug_coins', req: msg.req, result, coins: coinSystem.snapshot(),
+        valid: tr ? coinSystem.state().drops.map((c) => tr.valid(c.x, c.z)) : undefined,
+        players: [...players.values()].map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, gold: p.gold, hp: p.hp })),
+        phase: game.phase, wave: game.endlessWave, nextWaveIn: game.nextWaveIn,
+      });
+      return;
+    }
+
     if (DEBUG && msg.type === 'debug_skip_launch') { if (game.phase === 'launching') beginStageCombat(); return; }
     if (DEBUG && msg.type === 'debug_victory') { if (game.phase === 'combat') stageVictory(); return; }
     if (DEBUG && msg.type === 'debug_hub') { returnToHub('debug'); return; }
@@ -12142,6 +12226,7 @@ function runRoomTick() {
   if (!game.gameover) { bossTick(sdt); towerTick(sdt, now); statusTick(sdt); tickRandomEvents(sdt, now); }
   tailRushTick(sdt);
   pickupTick(dt);
+  coinSystem.tick(dt);
   phaseTick(dt);
 
   seedAutoStartTick();
@@ -12159,6 +12244,7 @@ function runRoomTick() {
   }
 
   if (game.crystalState === 'active' && !isEndless() && queuedCount() === 0 && mobs.length === 0 && game.coreHp > 0) {
+    coinSystem.settle();
     game.crystalState = 'shattered';
     const diff = DIFFICULTIES[game.difficulty] || DIFFICULTIES.easy;
     for (const p of players.values()) p.gold += diff.reward;
@@ -12172,7 +12258,7 @@ function runRoomTick() {
     const sig = JSON.stringify(p.towerStats || {});
     if (sig !== p._tsSig) { p._tsSig = sig; send(p.ws, { type: 'tower_stats', stats: p.towerStats || {} }); }
   }
-  broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
+  broadcast({ type: 'state', players: [...players.values()].map(publicPlayer), mobs: mobs.map(publicMob), ...lightGameInfo(), coins: coinSystem.sync(), lootMotion: lootDrops.length ? lootDrops.map((d) => [d.id, r2(d.x), r2(d.y), r2(d.z), d.targetPlayerId ?? 0]) : undefined, t: now });
   } finally {
     inTick = false;
     const tMs = performance.now() - tickT0;

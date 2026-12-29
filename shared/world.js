@@ -1330,7 +1330,7 @@ export const TECH_NODES = {
   // 💰 經濟與刷寶
   gold: { tier: 1, id: 'gold', group: 'player', branch: 'econ', name: '初始資金', icon: '💰', max: 5, base: 20, step: 20, per: 40, desc: '開局金幣 +40G / 級' },
   luck: { tier: 1, id: 'luck', group: 'player', branch: 'econ', name: '幸運尋寶', icon: '🍀', max: 5, base: 25, step: 25, per: 0.10, desc: '掉落與強化鎚機率 +10% / 級' },
-  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '波末賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.08, desc: '每波結束「三選一」所有卡片附帶的金幣 +8% / 級' },
+  e_bounty: { tier: 2, id: 'e_bounty', group: 'econ', branch: 'econ', name: '波末賞金', icon: '💰', max: 5, base: 20, step: 20, per: 0.08, desc: '撿取地上金幣與每波結束「三選一」卡片的金幣 +8% / 級' },
   e_refund: { tier: 2, id: 'e_refund', group: 'econ', branch: 'econ', name: '精準拆解', icon: '♻️', max: 5, base: 25, step: 25, per: 0.05, desc: '拆塔退費比例 +5% / 級（70% → 最高 95%）' },
   e_appraise: { tier: 2, id: 'e_appraise', group: 'econ', branch: 'econ', name: '鑑定大師', icon: '🔮', max: 5, base: 25, step: 25, per: 0.05, desc: '種族魔核掉落率與史詩以上植核鑑定機率 +5% / 級' },
   e_smith: { tier: 2, id: 'e_smith', group: 'econ', branch: 'econ', name: '植核工匠', icon: '🌱', max: 5, base: 25, step: 25, per: 0.04, desc: '防禦塔科技樹與植核重洗材料消耗 -4% / 級' },

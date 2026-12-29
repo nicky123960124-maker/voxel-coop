@@ -8770,3 +8770,13 @@ body.stageIntroActive #autoNextToggle { opacity: 0 !important; pointer-events: n
   cursor: not-allowed;
   box-shadow: none;
 }
+
+/* 20261229j 撿取金幣飄字 */
+#coinFloatLayer .coinFloat {
+  position: absolute; left: 0; top: 0; white-space: nowrap;
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+  font-size: 20px; font-weight: 700; color: #ffe066;
+  text-shadow: 0 1px 2px #000, 0 0 4px rgba(0,0,0,.85);
+  pointer-events: none;
+}
+#goldText { display: inline-block; }

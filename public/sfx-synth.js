@@ -415,6 +415,15 @@
     chime({ f: a, t, dur: 0.1, vol: 0.2, bright: 1.1, out: v });
     chime({ f: b, t: t + 0.055, dur: 0.3, vol: 0.2, bright: 1.1, out: v });
   } });
+  def('coinPickup', { bus: 'ui', group: 'coinPickup', gap: 75, max: 2, dur: 0.2, label: '撿取地上金幣', cat: '戰鬥回饋', fn(v, t, o, k) {
+    chime({ f: 1568, t, dur: 0.08, vol: 0.17, bright: 1.2, out: v });
+    chime({ f: 2093, t: t + 0.045, dur: 0.15, vol: 0.16, bright: 1.2, out: v });
+  } });
+  def('coinPickupBig', { bus: 'ui', group: 'coinPickup', gap: 75, max: 2, dur: 0.3, label: '撿取大量金幣', cat: '戰鬥回饋', fn(v, t, o, k) {
+    chime({ f: 1319, t, dur: 0.1, vol: 0.18, bright: 1.2, out: v });
+    chime({ f: 1760, t: t + 0.06, dur: 0.12, vol: 0.17, bright: 1.2, out: v });
+    chime({ f: 2349, t: t + 0.12, dur: 0.18, vol: 0.15, bright: 1.2, out: v });
+  } });
   def('hurt', { gap: 120, max: 2, jitter: 0.04, dur: 0.26, label: '玩家受傷', cat: '戰鬥回饋', fn(v, t, o, k) {
     fm({ f: 300 * k, f2: 120, ratio: 0.5, index: 3, indexEnd: 0.4, t, dur: 0.2, vol: 0.26, out: v, filter: { freq: 2200, freq2: 500 } });
     sub({ t, f: 130, f2: 60, dur: 0.2, vol: 0.34, out: v });

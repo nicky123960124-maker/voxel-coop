@@ -41,7 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel } from '/weapon-feel.js?v=20261230h';
+import { createWeaponFeel } from '/weapon-feel.js?v=20261230i';
+import { createCannonLava } from '/cannon-lava.js?v=20261230i';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -3459,6 +3460,14 @@ function syncWeaponFireZones(list) {
   for (const f of arr) {
     seen.add(f.id);
     let g = weaponFireZoneViews.get(f.id);
+    // 手砲 Q 使用熔岩外觀；火海的存在與傷害範圍仍由伺服器決定。
+    if (!g && f.cannonLava) {
+      g = createCannonLava(THREE, f);
+      g.position.set(f.x, FLOOR_Y + 0.08, f.z);
+      scene.add(g);
+      weaponFireZoneViews.set(f.id, g);
+    }
+    if (g && g.userData.syncLava) { g.userData.syncLava(f.left); continue; }
     if (!g) {
       g = new THREE.Group();
       const ring = new THREE.Mesh(
@@ -3488,7 +3497,7 @@ function syncWeaponFireZones(list) {
   for (const [id, g] of [...weaponFireZoneViews]) {
     if (!seen.has(id)) {
       scene.remove(g);
-      g.traverse((o) => { if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+      g.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && o.geometry !== boxGeo) o.geometry.dispose(); if (o.material) o.material.dispose(); });
       weaponFireZoneViews.delete(id);
     }
   }
@@ -3599,6 +3608,7 @@ function burst(x, y, z, color, n = 10, power = 4) {
     p.active = true;
     p.v.set((Math.random() - 0.5) * power, Math.random() * power * 0.9 + 1.5, (Math.random() - 0.5) * power);
     p.life = 0.65 + Math.random() * 0.35;
+    p.expiresAt = performance.now() + p.life * 1000;
   }
 }
 
@@ -4028,6 +4038,7 @@ function voxelBurst(x, y, z, color, n = 8) {
     const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 2.6;
     b.v.set(Math.cos(a) * sp, 3.2 + Math.random() * 2.6, Math.sin(a) * sp);
     b.life = 0.55; b.bounced = 0;
+    b.expiresAt = performance.now() + b.life * 1000;
   }
 }
 let voxelBitCursor = 0;
@@ -4056,13 +4067,17 @@ function deathShatter(x, y, z, color, isBoss, mv) {
     const a = Math.random() * Math.PI * 2, sp = (isBoss ? 3.0 : 2.2) + Math.random() * 2.8;
     b.v.set(Math.cos(a) * sp, 3.4 + Math.random() * 3.0, Math.sin(a) * sp);
     b.life = 0.85; b.bounced = 0;
+    b.expiresAt = performance.now() + b.life * 1000;
   }
 }
 function updateVoxelBits(dt) {
+  const now = performance.now();
   for (const b of voxelBits) {
     if (!b.active) continue;
     b.life -= dt;
-    if (b.life <= 0) { b.active = false; b.m.visible = false; continue; }
+    // 擊殺碎塊依實際壽命消失，不受每幀 dt 上限影響。
+    if (b.expiresAt != null) b.life = Math.min(b.life, (b.expiresAt - now) / 1000);
+    if (b.life <= 0) { b.active = false; b.m.visible = false; b.m.scale.setScalar(0); continue; }
     b.v.y -= 16 * dt;
     b.m.position.addScaledVector(b.v, dt);
     b.m.rotation.x += dt * 7; b.m.rotation.z += dt * 5;
@@ -11295,12 +11310,13 @@ function tick() {
   requestAnimationFrame(tick);
   if (tileTipReady) updateTileTip();
   floatersThisFrame = 0;
-  let dt = Math.min(0.05, clock.getDelta());
+  const frameDt = clock.getDelta();
+  let dt = Math.min(0.05, frameDt);
   if (hitstopLeft > 0) { hitstopLeft = Math.max(0, hitstopLeft - dt); dt *= 0.12; } // 20261228a 極短頓幀
   elapsed += dt;
   updateWeaponFx(dt);
   if (!weaponFeel && scene) bootWeaponFeel();
-  if (weaponFeel) weaponFeel.update(dt, camera);
+  if (weaponFeel) weaponFeel.update(dt, camera, frameDt); // 特效壽命跟著實際時間，低影格率也不殘留
   updateSwordFeelHud();
   noteLongFrame();
   updateSkillNameLabel();
@@ -11629,7 +11645,9 @@ function tick() {
     const p = particles[i];
     if (!p.active) continue;
     p.life -= dt;
-    if (p.life <= 0) { p.active = false; p.m.visible = false; continue; }
+    // 低影格率或停頓時也依實際時間回收，避免碎塊留在空中。
+    if (p.expiresAt != null) p.life = Math.min(p.life, (p.expiresAt - performance.now()) / 1000);
+    if (p.life <= 0) { p.active = false; p.m.visible = false; p.m.scale.setScalar(0); continue; }
     p.v.y -= 14 * dt;
     p.m.position.addScaledVector(p.v, dt);
     p.m.rotation.x += dt * 6;

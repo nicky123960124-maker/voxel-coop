@@ -2,7 +2,7 @@
 // 資料流：伺服器 weapon_fx / weapon_skill_fx / hit（帶 source、castId）
 //   → 本模組用 castId 去重施放、用 castId＋目標＋同一 tick 合併命中
 //   → 交給葡萄的粒子池（weapon-polish-vfx.js）與 audio-manager 播放，並回報 hitstop／鏡頭震動／揮擊時間點。
-import { createWeaponPolishVfx } from './weapon-polish-vfx.js';
+import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230i';
 
 // 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。
 export const WEAPON_FEEL = {
@@ -117,7 +117,7 @@ export function createWeaponFeel(opts) {
     const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult', 'stick_attack', 'stick_hit', 'stick_skill', 'stick_ult', 'cannon_attack', 'cannon_hit', 'cannon_skill', 'cannon_ult'];
     const defs = {};
     await Promise.all(names.map(async (n) => {
-      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230h');
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230i');
       if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
       defs[n] = await res.json();
     }));
@@ -267,11 +267,21 @@ export function createWeaponFeel(opts) {
     return true;
   }
 
-  function update(dt, camera) {
+  function update(dt, camera, frameDt = dt) {
     if (!ready || !vfx) return;
     const lv = level();
     if (vfx.getLevel() !== lv) vfx.setLevel(lv);
-    vfx.update(dt, camera);
+    // 低影格率時依實際時間推進；命中停頓最多只讓特效停一小段，不放大成整個長影格。
+    const normalDt = Math.min(Math.max(0, frameDt), 0.05);
+    const pauseLoss = Math.max(0, normalDt - dt);
+    let remaining = Math.max(dt, Math.max(0, frameDt) - pauseLoss);
+    // 長時間切到背景後直接清除舊特效，避免一次補算過多影格。
+    if (remaining > 10) { vfx.clear(); samplePeaks(); return; }
+    do {
+      const step = Math.min(remaining, 0.05);
+      vfx.update(step, camera);
+      remaining -= step;
+    } while (remaining > 0.00001);
     samplePeaks();
   }
 

@@ -72,8 +72,8 @@
         300
       ],
       "sizeVoxels": [
-        8.0,
-        8.0
+        8.5,
+        8.5
       ],
       "speed": [
         1.0,
@@ -86,7 +86,7 @@
         1
       ],
       "colors": [
-        "#ff9a24"
+        "#ff9d1c"
       ],
       "opacity": [
         1.0,
@@ -104,8 +104,8 @@
       "projectileBody": true,
       "repeat": 5,
       "repeatIntervalMs": 120,
-      "fallFrom": 14.0,
-      "fallMs": 260,
+      "fallFrom": 4.5,
+      "fallMs": 380,
       "notes": "5 顆火砲在 0.6 秒內依次落下（不算粒子）"
     },
     {
@@ -216,8 +216,8 @@
       "emitRate": 0,
       "durationMs": 0,
       "lifetimeMs": [
-        5500,
-        5500
+        4900,
+        4900
       ],
       "sizeVoxels": [
         1.2,
@@ -238,7 +238,7 @@
       ],
       "opacity": [
         0.61,
-        0.3
+        0.0
       ],
       "blend": "normal",
       "sheet": null,
@@ -265,7 +265,7 @@
       "attach": "target",
       "burst": 0,
       "emitRate": 4.0,
-      "durationMs": 5500,
+      "durationMs": 4400,
       "lifetimeMs": [
         600,
         850

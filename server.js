@@ -125,6 +125,7 @@ const ROUTES = {
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
   '/audio-manager.js': ['public/audio-manager.js', 'application/javascript; charset=utf-8'],
   '/weapon-feel.js': ['public/weapon-feel.js', 'text/javascript; charset=utf-8'],
+  '/cannon-lava.js': ['public/cannon-lava.js', 'text/javascript; charset=utf-8'],
   '/weapon-polish-vfx.js': ['public/weapon-polish-vfx.js', 'text/javascript; charset=utf-8'],
   '/weapon-polish/sword_attack.json': ['public/weapon-polish/sword_attack.json', 'application/json; charset=utf-8'],
   '/weapon-polish/sword_hit.json': ['public/weapon-polish/sword_hit.json', 'application/json; charset=utf-8'],
@@ -1738,7 +1739,7 @@ function lightGameInfo() {
   if (dropPods.length || game._hadPods) { out.dropPods = dropPods.map((d) => ({ id: d.id, x: r2(d.x), y: r2(d.y), z: r2(d.z), left: +d.left.toFixed(1) })); game._hadPods = dropPods.length > 0; }
   if (weaponSummons.length || game._hadWSum) { out.weaponSummons = weaponSummons.map((s) => ({ id: s.id, x: r2(s.x), y: r2(s.y), z: r2(s.z), yaw: r2(s.yaw || 0), big: !!s.big, rarity: s.rarity || 'rare', awakened: !!s.awakened })); game._hadWSum = weaponSummons.length > 0; }
   if (weaponBoomerangs.length || game._hadWBoom) { out.weaponBoomerangs = weaponBoomerangs.map((b) => ({ id: b.id, x: r2(b.x), y: r2(b.y), z: r2(b.z), rarity: b.rarity || 'rare', awakened: !!b.awakened, spin: +(b.age * 18).toFixed(2) })); game._hadWBoom = weaponBoomerangs.length > 0; }
-  if (weaponFireZones.length || game._hadWFire) { out.weaponFireZones = weaponFireZones.map((f) => ({ id: f.id, x: r2(f.x), z: r2(f.z), r: r2(f.r), left: +f.left.toFixed(1), rarity: f.rarity || 'rare' })); game._hadWFire = weaponFireZones.length > 0; }
+  if (weaponFireZones.length || game._hadWFire) { out.weaponFireZones = weaponFireZones.map((f) => ({ id: f.id, x: r2(f.x), z: r2(f.z), r: r2(f.r), left: +f.left.toFixed(1), rarity: f.rarity || 'rare', ...(f.cannonLava ? { cannonLava: true } : {}) })); game._hadWFire = weaponFireZones.length > 0; }
   return out;
 }
 function nextWavePaused() { return game.nextWaveIn > 0 && game.autoNextWave === false; }
@@ -4745,7 +4746,7 @@ function useWeaponRightSkill(p, msg) {
             }
           });
           if (isMega && weaponFireZones.length < 18) {
-            weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId, x: tx, z: tz, r: aoeR * 0.85, left: 3.0, tickCd: 0.25, tickDmg: Math.max(8, Math.round(st.baseDmg * waveScale * 0.35)), rarity: w.rarity }, snapshotWeaponCast()));
+            weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId, x: tx, z: tz, r: aoeR * 0.85, left: 3.0, tickCd: 0.25, tickDmg: Math.max(8, Math.round(st.baseDmg * waveScale * 0.35)), rarity: w.rarity, cannonLava: true }, snapshotWeaponCast()));
           }
           broadcast(weaponImpactPayload({ type: 'weapon_impact', kind: 'cannon', ownerId, x: r2(tx), z: r2(tz), radius: +aoeR.toFixed(2), hits }, snapshotWeaponCast()));
         };
@@ -5117,7 +5118,7 @@ function useWeaponUltimate(p, msg) {
       const rad = ult.radius || 7.2;
       if (wk === 'dragon_shield') { p.weaponShieldUntil = Math.max(p.weaponShieldUntil || 0, now + 5000); p.weaponShieldReduce = 0.85; }
       if ((wk === 'demon_bomb' || wk === 'demon_cannon') && weaponFireZones.length < 20) {
-        weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId: p.id, x: cx, z: cz, r: rad, left: ult.fireDur || 5.5, tickCd: 0.25, tickDmg: Math.max(12, Math.round(st.baseDmg * waveScale * 0.55)), rarity: w.rarity }, snapshotWeaponCast()));
+        weaponFireZones.push(stampWeaponCast({ id: nextWeaponEntId++, ownerId: p.id, x: cx, z: cz, r: rad, left: ult.fireDur || 5.5, tickCd: 0.25, tickDmg: Math.max(12, Math.round(st.baseDmg * waveScale * 0.55)), rarity: w.rarity, ...(wk === 'demon_cannon' ? { cannonLava: true } : {}) }, snapshotWeaponCast()));
       }
       const multi = wk === 'wooden_stick' ? 3 : (wk === 'sky_bow' ? 2 : 1);
       for (const m of [...mobs]) {

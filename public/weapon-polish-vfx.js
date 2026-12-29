@@ -1,12 +1,12 @@
 // 《方塊小島》三把樣板武器特效：JSON 驅動的參考播放器（葡萄，2026-12-30）
 // - 只依賴呼叫端傳入的 THREE（遊戲使用 three@0.170.0）與 12 組 JSON。
-// - 粒子：2 個預先配置的 InstancedMesh（normal／additive-soft），容量 180；輪廓（arc／ring／line）共用 1 個 InstancedMesh，容量 36。
+// - 粒子：2 個預先配置的 InstancedMesh（normal／additive-soft），容量 120；輪廓（arc／ring／line）共用 1 個 InstancedMesh，容量 36。
 // - 每次施放建立一個 cast 記錄，記錄這次施放累計產生的粒子數，確保「一次完整施放」不超過 JSON 的 maxParticles。
 // - 精簡 reduced：粒子減半（真的少產生）；全關 off：不產生裝飾粒子與裝飾輪廓，只保留砲彈本體與必要範圍提示。
 // - 不在每幀 new 物件：所有暫存向量、矩陣、顏色都在建立時配置好。
 
 export const VOXEL = 0.0625;
-export const MAX_WEAPON_PARTICLES = 180;   // 新武器特效全畫面上限
+export const MAX_WEAPON_PARTICLES = 120;   // 新武器特效全畫面上限
 export const MAX_OUTLINES = 36;            // 輪廓網格（實例）上限
 export const MAX_SHELLS = 48;              // 砲彈本體上限
 export const MAX_CASTS = 64;
@@ -95,7 +95,10 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
   const particlesN = makeInstanced(cubeGeoN, matNormal, MAX_WEAPON_PARTICLES, [['iOpacity', 1]]);
   const particlesA = makeInstanced(cubeGeoA, matAdd, MAX_WEAPON_PARTICLES, [['iOpacity', 1]]);
   const outlines = makeInstanced(outlineGeo, outlineMat, MAX_OUTLINES, [['iColor', 3], ['iOpacity', 1], ['iShape', 3]]);
-  const shells = makeInstanced(cubeGeo.clone(), matNormal, MAX_SHELLS);
+  // 砲彈與粒子共用材質，缺少透明度屬性時 WebGL 會使用預設值 0，使砲彈完全透明。
+  const shells = makeInstanced(cubeGeo.clone(), matNormal, MAX_SHELLS, [['iOpacity', 1]]);
+  shells.geometry.getAttribute('iOpacity').array.fill(1);
+  shells.geometry.getAttribute('iOpacity').needsUpdate = true;
   particlesN.name = 'wpvfx_particles_normal'; particlesA.name = 'wpvfx_particles_add';
   outlines.name = 'wpvfx_outlines'; shells.name = 'wpvfx_shells';
 
@@ -581,8 +584,12 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
       const shellLayer = def.layers.find((l) => l.projectileBody) || {};
       for (let i = 0; i < 5; i++) {
         schedule(c, () => {
-          const a = (i / 5) * Math.PI * 2 + 0.4, rr = i === 0 ? 0 : (c.radius || 6.5) * 0.55;
-          const tx = c.tx + Math.cos(a) * rr, tz = c.tz + Math.sin(a) * rr;
+          // 五個落點分散在目標前方與兩側，避免火砲靠近鏡頭而遮住畫面。
+          const spread = Math.min(c.radius || 6.5, 6.5) * 0.35;
+          const side = i === 0 ? 0 : (i % 2 === 1 ? -1 : 1) * (i <= 2 ? 1 : 0.65);
+          const forward = i === 0 ? 0 : (i <= 2 ? 0.25 : 0.95);
+          const tx = c.tx + (c.dz * side + c.dx * forward) * spread;
+          const tz = c.tz + (-c.dx * side + c.dz * forward) * spread;
           const gy = groundY(tx, tz);
           spawnShell(c, shellLayer, { x: tx + 1.2, y: gy + (shellLayer.fallFrom || 14), z: tz - 0.8, fall: true }, { x: tx, y: gy + 0.3, z: tz }, (shellLayer.fallMs || 260) / 1000, null);
           schedule(c, () => {
@@ -592,7 +599,7 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
         }, i * (shellLayer.repeatIntervalMs || 120));
       }
       const lingerLayers = def.layers.filter((l) => l.phase === 'linger');
-      schedule(c, () => { for (const l of lingerLayers) startLingerLayer(c, l, c.tx, c.tz, c.radius || 6.5, 5.5); }, 600);
+      schedule(c, () => { for (const l of lingerLayers) startLingerLayer(c, l, c.tx, c.tz, c.radius || 6.5, 4.9); /* 與伺服器 5.5 秒火海同時結束 */ }, 600);
     }
     // 近戰技能命中
     if (prefix !== 'cannon' && Array.isArray(m.hits) && m.hits.length) {
@@ -760,6 +767,9 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
     return best;
   }
 
+  const renderMeshes = [particlesN, particlesA, outlines, shells];
+  const previousCounts = [0, 0, 0, 0];
+  const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function writeBuffers() {
     let nN = 0, nA = 0;
     const opN = cubeGeoN.getAttribute('iOpacity'), opA = cubeGeoA.getAttribute('iOpacity');
@@ -845,7 +855,7 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
       _p.set(s.sx + (s.tx - s.sx) * k, s.sy + (s.ty - s.sy) * k + (s.fall ? 0 : Math.sin(k * Math.PI) * 0.3), s.sz + (s.tz - s.sz) * k);
       _e.set(s.fall ? 0 : 0, Math.atan2(s.tx - s.sx, s.tz - s.sz), s.t * 6);
       _q.setFromEuler(_e);
-      _s.set(s.size, s.size, s.size * (s.fall ? 1 : 1.25));
+      _s.set(s.size, s.size * (s.fall ? 1.65 : 1), s.size * (s.fall ? 1 : 1.25));
       _m.compose(_p, _q, _s);
       shells.setMatrixAt(nS, _m);
       _c.setRGB(s.r, s.g, s.b); shells.setColorAt(nS, _c);
@@ -854,6 +864,12 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
     shells.count = nS;
     shells.instanceMatrix.needsUpdate = true;
     if (shells.instanceColor) shells.instanceColor.needsUpdate = true;
+    // 清除上一幀使用過、這一幀已回收的實例。
+    for (let i = 0; i < renderMeshes.length; i++) {
+      const mesh = renderMeshes[i];
+      for (let j = mesh.count; j < previousCounts[i]; j++) mesh.setMatrixAt(j, _zero);
+      previousCounts[i] = mesh.count;
+    }
     let dc = 0;
     if (nN) dc++; if (nA) dc++; if (nO) dc++; if (nS) dc++;
     if (dc > stats.peakDrawCalls) stats.peakDrawCalls = dc;

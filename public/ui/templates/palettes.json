@@ -1,0 +1,156 @@
+{
+  "slot": "color",
+  "note": "純外觀，不附加數值。primary 為主染色，secondary 為暗部，accent 為亮部／鑲邊，emissive 為發光部位。",
+  "rarities": {
+    "rare": "#4f8fe0",
+    "epic": "#9a5ce0",
+    "legendary": "#f0c040",
+    "mythic": "#d8324a",
+    "hidden": "prismatic"
+  },
+  "palettes": [
+    {
+      "key": "ocean_blue",
+      "rarity": "rare",
+      "primary": "#2f6fd6",
+      "secondary": "#1b3f86",
+      "accent": "#8fd0ff",
+      "emissive": "#4aa3ff",
+      "tintStrength": 0.35,
+      "name_zh": "海藍",
+      "icon": "palette_icon_ocean_blue.png",
+      "swatch": "palette_swatch_ocean_blue.png"
+    },
+    {
+      "key": "forest_jade",
+      "rarity": "rare",
+      "primary": "#2fae62",
+      "secondary": "#176b3e",
+      "accent": "#a6f0b8",
+      "emissive": "#4fe08a",
+      "tintStrength": 0.35,
+      "name_zh": "翠綠",
+      "icon": "palette_icon_forest_jade.png",
+      "swatch": "palette_swatch_forest_jade.png"
+    },
+    {
+      "key": "amber_gold",
+      "rarity": "rare",
+      "primary": "#e8951c",
+      "secondary": "#9a5410",
+      "accent": "#ffe08a",
+      "emissive": "#ffb83a",
+      "tintStrength": 0.35,
+      "name_zh": "琥珀",
+      "icon": "palette_icon_amber_gold.png",
+      "swatch": "palette_swatch_amber_gold.png"
+    },
+    {
+      "key": "royal_purple",
+      "rarity": "epic",
+      "primary": "#8f4fd6",
+      "secondary": "#52277f",
+      "accent": "#e0b8ff",
+      "emissive": "#b46cff",
+      "tintStrength": 0.42,
+      "name_zh": "皇紫",
+      "icon": "palette_icon_royal_purple.png",
+      "swatch": "palette_swatch_royal_purple.png"
+    },
+    {
+      "key": "crimson_rose",
+      "rarity": "epic",
+      "primary": "#d8324f",
+      "secondary": "#7e1630",
+      "accent": "#ff9fb0",
+      "emissive": "#ff4f6e",
+      "tintStrength": 0.42,
+      "name_zh": "緋紅",
+      "icon": "palette_icon_crimson_rose.png",
+      "swatch": "palette_swatch_crimson_rose.png"
+    },
+    {
+      "key": "sun_gold",
+      "rarity": "legendary",
+      "primary": "#e8b62a",
+      "secondary": "#9a6a12",
+      "accent": "#fff1a8",
+      "emissive": "#ffd84a",
+      "tintStrength": 0.48,
+      "name_zh": "鎏金",
+      "icon": "palette_icon_sun_gold.png",
+      "swatch": "palette_swatch_sun_gold.png"
+    },
+    {
+      "key": "frost_cyan",
+      "rarity": "legendary",
+      "primary": "#22c3d6",
+      "secondary": "#146e8c",
+      "accent": "#b8fff0",
+      "emissive": "#5ff0e0",
+      "tintStrength": 0.48,
+      "gradient": [
+        "#22c3d6",
+        "#5ff0e0",
+        "#7fe0a8",
+        "#b08cff"
+      ],
+      "name_zh": "極光青",
+      "icon": "palette_icon_frost_cyan.png",
+      "swatch": "palette_swatch_frost_cyan.png"
+    },
+    {
+      "key": "void_obsidian",
+      "rarity": "mythic",
+      "primary": "#23202e",
+      "secondary": "#100e18",
+      "accent": "#f0c040",
+      "emissive": "#b070ff",
+      "tintStrength": 0.55,
+      "name_zh": "虛空黑金",
+      "icon": "palette_icon_void_obsidian.png",
+      "swatch": "palette_swatch_void_obsidian.png"
+    },
+    {
+      "key": "phoenix_flame",
+      "rarity": "mythic",
+      "primary": "#e8481e",
+      "secondary": "#8e1c14",
+      "accent": "#ffd24a",
+      "emissive": "#ff8a2a",
+      "tintStrength": 0.55,
+      "name_zh": "鳳凰熾紅",
+      "icon": "palette_icon_phoenix_flame.png",
+      "swatch": "palette_swatch_phoenix_flame.png"
+    },
+    {
+      "key": "rainbow_prism",
+      "rarity": "hidden",
+      "primary": "#f4f0ff",
+      "secondary": "#b8b0e0",
+      "accent": "#ffffff",
+      "emissive": "#ffffff",
+      "tintStrength": 0.55,
+      "rainbow": true,
+      "gradient": [
+        "#ff5d7a",
+        "#ffb347",
+        "#f6e05e",
+        "#4ade80",
+        "#38bdf8",
+        "#c084fc"
+      ],
+      "hueCycle": {
+        "mode": "hsl",
+        "huePerSecond": 0.12,
+        "saturation": 0.75,
+        "lightness": 0.62,
+        "secondsPerLoop": 8.3,
+        "note": "每秒色相前進 0.12 圈，約 8.3 秒繞完一圈；飽和度刻意壓在 0.75 左右，避免刺眼。"
+      },
+      "name_zh": "彩虹漸變",
+      "icon": "palette_icon_rainbow_prism.png",
+      "swatch": "palette_swatch_rainbow_prism.png"
+    }
+  ]
+}

@@ -1,46 +1,10 @@
 // 純方塊體素玩家武器 3D 模型建構器（11 把武器，依南瓜 weapons-design.md 規格配色與輪廓）
 import * as THREE from 'three';
 import { findTemplateEntry } from '/shared/plant-cores.js';
+import { getPatternTexture, attachWeaponTemplateFx, getWeaponTemplateVfx } from '/weapon-template-art.js';
+export { getPatternTexture, disposeWeaponModel, setWeaponTemplateVfx, weaponTemplateParticleStats } from '/weapon-template-art.js';
 
-const _patternTexCache = new Map();
-function getPatternTexture(patternEntry) {
-  if (!patternEntry || typeof document === 'undefined') return null;
-  const key = patternEntry.key;
-  if (_patternTexCache.has(key)) return _patternTexCache.get(key);
-  const c = document.createElement('canvas');
-  c.width = 16; c.height = 16;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 16, 16);
-  ctx.fillStyle = patternEntry.accent || '#fbbf24';
-  const st = patternEntry.style || 'stripe';
-  if (st === 'stripe') {
-    for (let i = -16; i < 32; i += 4) { ctx.fillRect(i, 0, 2, 16); }
-  } else if (st === 'grid') {
-    for (let i = 0; i < 16; i += 4) { ctx.fillRect(i, 0, 1, 16); ctx.fillRect(0, i, 16, 1); }
-  } else if (st === 'rune') {
-    ctx.fillRect(2, 2, 12, 2); ctx.fillRect(7, 2, 2, 12); ctx.fillRect(3, 12, 10, 2);
-  } else if (st === 'scale') {
-    for (let y = 0; y < 16; y += 4) for (let x = (y % 8 ? 2 : 0); x < 16; x += 4) ctx.fillRect(x, y, 2, 2);
-  } else if (st === 'filigree' || st === 'crest') {
-    ctx.fillRect(0, 0, 16, 2); ctx.fillRect(0, 14, 16, 2); ctx.fillRect(6, 5, 4, 6); ctx.fillRect(4, 7, 8, 2);
-  } else if (st === 'vein' || st === 'crack') {
-    ctx.fillRect(2, 1, 2, 5); ctx.fillRect(4, 5, 3, 2); ctx.fillRect(7, 6, 2, 6); ctx.fillRect(9, 10, 4, 2);
-  } else if (st === 'starry') {
-    ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 0, 16, 16);
-    ctx.fillStyle = '#7dd3fc'; ctx.fillRect(2, 3, 2, 2); ctx.fillRect(11, 2, 1, 1); ctx.fillRect(7, 9, 2, 2);
-    ctx.fillStyle = '#fde047'; ctx.fillRect(13, 11, 2, 2); ctx.fillRect(4, 13, 1, 1);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  _patternTexCache.set(key, tex);
-  return tex;
-}
-
-
+const _white = new THREE.Color(0xffffff);
 const V = 0.0625; // 1 體素 = 0.0625 遊戲單位
 
 const RARITY_ACCENT = {
@@ -267,6 +231,10 @@ export function buildVoxelWeaponModel(weaponKey, rarity = 'common', opts = {}) {
     addBox(g, 1.2, 1.2, 2.2, 0, 0, 21.4, 0xe0f4ff, 0xe0f4ff, 0.7);
   }
 
+  const bodyParts = [];
+  g.traverse((o) => { if (o.isMesh) bodyParts.push(o); });
+  g.userData.weaponBodyParts = bodyParts;
+
   // 稀有度／覺醒繞行小光點（柔和體素小方塊）
   const moteCount = Math.min(4, (rar ? rar.motes : 0) + (awakened ? 1 : 0) + (vfxTier >= 3 ? 1 : 0));
   if (moteCount > 0) {
@@ -302,76 +270,135 @@ export function buildVoxelWeaponModel(weaponKey, rarity = 'common', opts = {}) {
   const patEntry = tpl && tpl.pattern ? findTemplateEntry('pattern', tpl.pattern.key) : null;
   const colEntry = tpl && tpl.color ? findTemplateEntry('color', tpl.color.key) : null;
   const fxEntry  = tpl && tpl.effect ? findTemplateEntry('effect', tpl.effect.key) : null;
-  const patTex = patEntry ? getPatternTexture(patEntry) : null;
+  const starry = !!patEntry && patEntry.key === 'starry_sky';
+  const patTex = patEntry ? getPatternTexture(patEntry, colEntry && !starry ? 'tint' : 'color') : null;
 
   if (patTex || colEntry || matchLv >= 5 || awakened) {
-    const tintColor = colEntry ? new THREE.Color(colEntry.hex || 0x38bdf8) : null;
     const tintStr = colEntry ? (colEntry.tintStrength || 0.4) : 0;
     const matsToAnimate = [];
+    const bodySet = new Set(bodyParts);
+    const palette = {};
+    if (colEntry) {
+      for (const k of ['primary', 'secondary', 'accent', 'emissive']) palette[k] = new THREE.Color(colEntry[k] || colEntry.css || '#38bdf8');
+    }
+    // 依各部件體積找出主要材質，讓武器主體使用主色
+    const lumOf = (m) => {
+      const c = m.color.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+      return c.l;
+    };
+    const ranks = bodyParts.map((o) => {
+      const pr = o.geometry.parameters || {};
+      return { o, l: lumOf(o.material), vol: (pr.width || 1) * (pr.height || 1) * (pr.depth || 1) };
+    });
+    const sorted = ranks.slice().sort((x, y) => x.l - y.l);
+    const totalVol = sorted.reduce((n, x) => n + x.vol, 0) || 1;
+    let accVol = 0, median = 0.5;
+    for (const x of sorted) { accVol += x.vol; if (accVol >= totalVol / 2) { median = x.l; break; } }
+    const roleOf = new Map();
+    for (const x of ranks) {
+      const m = x.o.material;
+      let role = 'primary';
+      if (m.emissive && m.emissive.getHex() !== 0 && m.emissiveIntensity > 0) role = 'emissive';
+      else if (median - x.l > 0.2) role = 'secondary';
+      else if (x.l - median > 0.16) role = 'accent';
+      roleOf.set(x.o, role);
+    }
+    // 沒有自然點綴部位的武器，選較小的亮色部件當鑲邊
+    if (colEntry && !Array.from(roleOf.values()).includes('accent')) {
+      const candidates = ranks.filter((x) => roleOf.get(x.o) === 'primary').sort((x, y) => y.l - x.l);
+      const n = Math.max(1, Math.floor(candidates.length / 5));
+      for (const x of candidates.slice(0, n)) if (candidates.length > 2) roleOf.set(x.o, 'accent');
+    }
+    const glowTex = patEntry && patEntry.rarity === 'mythic' ? getPatternTexture(patEntry, 'glow') : null;
+
     g.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
       const mat = obj.material;
+      const role = bodySet.has(obj) ? (roleOf.get(obj) || 'primary') : 'accent';
       if (patTex) {
         mat.map = patTex;
         mat.needsUpdate = true;
       }
-      if (tintColor && mat.color) {
-        mat.color.lerp(tintColor, tintStr);
+      if (starry && mat.color) {
+        // 星空紋路保留原彩色，不染色
+        mat.color.set(0xffffff);
+      } else if (colEntry && mat.color) {
+        const target = role === 'emissive' ? palette.accent : palette[role];
+        // 主體直接呈現調色盤；極少數顏色強度仍依資料略作保留
+        const strength = Math.min(1, 0.55 + tintStr * 0.8);
+        mat.color.lerp(target, strength);
+      } else if (patTex && mat.color && bodySet.has(obj)) {
+        // 只有紋路時保留紋路本身的色調
+        mat.color.lerp(new THREE.Color(0xffffff), role === 'secondary' ? 0.55 : 0.85);
       }
-      if (colEntry && colEntry.rainbow) {
-        matsToAnimate.push(mat);
+      mat.userData.templateRole = role;
+      if (colEntry && !starry) {
+        if (role === 'emissive') {
+          mat.emissive.copy(palette.emissive);
+          mat.emissiveIntensity = 0.4;
+        } else if (glowTex && bodySet.has(obj)) {
+          mat.emissive.copy(palette.emissive);
+          mat.emissiveMap = glowTex;
+          mat.emissiveIntensity = 0.4;
+          mat.needsUpdate = true;
+        }
+      } else if (glowTex && bodySet.has(obj) && role !== 'emissive') {
+        mat.emissive = new THREE.Color(patEntry.accent);
+        mat.emissiveMap = glowTex;
+        mat.emissiveIntensity = 0.35;
+        mat.needsUpdate = true;
+      }
+      if (colEntry && colEntry.rainbow && !starry) {
+        matsToAnimate.push({ mat, role });
       }
       if (matchLv >= 5) {
         if (!mat.emissive || mat.emissiveIntensity < 0.35) {
-          mat.emissive = new THREE.Color(colEntry ? (colEntry.hex || 0xfacc15) : 0xfacc15);
+          mat.emissive = new THREE.Color(colEntry ? (colEntry.emissive || 0xfacc15) : 0xfacc15);
           mat.emissiveIntensity = Math.max(mat.emissiveIntensity || 0, 0.45);
         }
-      } else if (awakened && mat.emissiveIntensity < 0.2) {
-        mat.emissive = new THREE.Color(0xffe58a);
-        mat.emissiveIntensity = 0.22;
+      } else if (awakened && mat.emissiveIntensity < 0.2 && !starry) {
+        mat.emissive = new THREE.Color(colEntry ? colEntry.emissive : 0xffe58a);
+        mat.emissiveIntensity = colEntry && colEntry.key === 'void_obsidian' ? 0.08 : 0.22;
       }
     });
-    if (matsToAnimate.length) {
-      const tmpC = new THREE.Color();
+
+    if (starry) {
       animParts.push((t) => {
-        tmpC.setHSL((t * 0.35) % 1, 0.85, 0.62);
-        for (const m of matsToAnimate) {
-          m.emissive = tmpC.clone();
-          m.emissiveIntensity = 0.42;
+        if (getWeaponTemplateVfx() !== 'off') {
+          patTex.offset.x = (t * 0.02) % 1;
+          patTex.offset.y = (t * 0.01) % 1;
+        }
+      });
+    }
+    if (matsToAnimate.length) {
+      const grad = (colEntry.gradient || []).map((c) => new THREE.Color(c));
+      const tmpC = new THREE.Color();
+      const tmpE = new THREE.Color();
+      const speed = colEntry.huePerSecond || 0.12;
+      animParts.push((t) => {
+        const phase = ((t * speed) % 1 + 1) % 1;
+        for (let i = 0; i < matsToAnimate.length; i++) {
+          const { mat, role } = matsToAnimate[i];
+          const f = (phase + (i % 6) / 6) % 1;
+          if (grad.length) {
+            const q = f * grad.length;
+            const k = Math.floor(q) % grad.length;
+            tmpC.copy(grad[k]).lerp(grad[(k + 1) % grad.length], q - Math.floor(q));
+          } else tmpC.setHSL(f, 0.75, 0.62);
+          mat.color.copy(tmpC);
+          if (role === 'accent') mat.color.lerp(_white, 0.2);
+          tmpE.copy(tmpC);
+          mat.emissive.copy(tmpE);
+          mat.emissiveIntensity = 0.25;
         }
       });
     }
   }
 
-  // 模板特效粒子（體素方塊環繞／上升）
+  // 模板特效粒子：共用平面 geometry 與各特效材質，一個武器一次繪製
   if (fxEntry) {
-    const fxGrp = new THREE.Group();
-    if (!isVert) fxGrp.position.set(0, 0, 7 * V);
-    else fxGrp.position.set(0, 5 * V, 0);
-    const fxCount = Math.min(10, fxEntry.count || 4);
-    const fxBits = [];
-    for (let i = 0; i < fxCount; i++) {
-      const col = fxEntry.color || 0x7dd3fc;
-      const sz = (fxEntry.rarity === 'hidden' || fxEntry.rarity === 'mythic' ? 1.0 : 0.78) * V;
-      const bm = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), makeMat(col, col, 0.85, 0.82));
-      fxGrp.add(bm);
-      fxBits.push({ m: bm, phase: (Math.PI * 2 * i) / fxCount, i });
-    }
-    g.add(fxGrp);
-    const tmpC = new THREE.Color();
-    animParts.push((t) => {
-      for (const b of fxBits) {
-        const a = t * (fxEntry.rarity === 'hidden' ? 3.2 : 2.4) + b.phase;
-        const r = (fxEntry.kind === 'halo' || fxEntry.kind === 'galaxy' ? 5.8 : 4.2) * V;
-        if (isVert) b.m.position.set(Math.cos(a) * r, Math.sin(a * 1.4) * 3.0 * V, Math.sin(a) * r);
-        else b.m.position.set(Math.cos(a) * r, Math.sin(a) * r, Math.sin(a * 0.9) * 3.4 * V);
-        if (fxEntry.rainbow) {
-          tmpC.setHSL(((t * 0.45) + b.i / fxCount) % 1, 0.9, 0.65);
-          b.m.material.color.copy(tmpC);
-          b.m.material.emissive.copy(tmpC);
-        }
-      }
-    });
+    const updateFx = attachWeaponTemplateFx(g, fxEntry, isVert, fxEntry.count);
+    if (updateFx) animParts.push(updateFx);
   }
 
   // 當局 Lv.5 爆發光環＋拖尾方塊

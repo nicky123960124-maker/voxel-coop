@@ -1,0 +1,446 @@
+{
+  "slot": "effect",
+  "note": "純外觀粒子特效。單位：emitRate 每秒、lifetimeMs 毫秒、sizeVoxels 以 1 體素 = 0.0625 遊戲單位、speed 為遊戲單位／秒、gravity 正值向下。opacity 為柔和不刺眼範圍。attach 為建議附著位置。",
+  "effects": [
+    {
+      "key": "soft_glint",
+      "rarity": "rare",
+      "emitRate": 2.0,
+      "lifetimeMs": [
+        500,
+        800
+      ],
+      "sizeVoxels": [
+        0.4,
+        0.7
+      ],
+      "speed": [
+        0.05,
+        0.15
+      ],
+      "gravity": 0.0,
+      "colors": [
+        "#ffffff",
+        "#dff2ff",
+        "#8fc8f0"
+      ],
+      "opacity": [
+        0.0,
+        0.75
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "blade_mid",
+        "head"
+      ],
+      "motion": "原地閃爍：四角星由小變大再縮小，隨機位置重生",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "name_zh": "微光閃爍",
+      "sheet": "fx_soft_glint.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_soft_glint.png",
+      "frameMs": 120
+    },
+    {
+      "key": "dust_motes",
+      "rarity": "rare",
+      "emitRate": 3.0,
+      "lifetimeMs": [
+        1800,
+        2600
+      ],
+      "sizeVoxels": [
+        0.3,
+        0.5
+      ],
+      "speed": [
+        0.08,
+        0.18
+      ],
+      "gravity": -0.02,
+      "colors": [
+        "#fff4c8",
+        "#f6e7a8",
+        "#e8d28a"
+      ],
+      "opacity": [
+        0.25,
+        0.65
+      ],
+      "blend": "normal",
+      "attach": [
+        "around_weapon"
+      ],
+      "motion": "緩慢上飄並左右輕微擺動，亮度呼吸",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "name_zh": "漂浮微塵",
+      "sheet": "fx_dust_motes.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_dust_motes.png",
+      "frameMs": 120
+    },
+    {
+      "key": "ember_sparks",
+      "rarity": "epic",
+      "emitRate": 6.0,
+      "lifetimeMs": [
+        600,
+        1000
+      ],
+      "sizeVoxels": [
+        0.3,
+        0.55
+      ],
+      "speed": [
+        0.6,
+        1.1
+      ],
+      "gravity": -0.15,
+      "colors": [
+        "#fff0b0",
+        "#ffd27a",
+        "#ff9a3c",
+        "#c8501e"
+      ],
+      "opacity": [
+        0.35,
+        0.85
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "weapon_base",
+        "edge"
+      ],
+      "motion": "從武器底部往上迸出，越往上越小越暗，帶一點左右偏移",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "name_zh": "火星迸發",
+      "sheet": "fx_ember_sparks.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_ember_sparks.png",
+      "frameMs": 120
+    },
+    {
+      "key": "frost_mist",
+      "rarity": "epic",
+      "emitRate": 3.5,
+      "lifetimeMs": [
+        1400,
+        2000
+      ],
+      "sizeVoxels": [
+        0.8,
+        1.4
+      ],
+      "speed": [
+        0.05,
+        0.12
+      ],
+      "gravity": 0.04,
+      "colors": [
+        "#e6fbff",
+        "#b4ecf6",
+        "#7fd0e4"
+      ],
+      "opacity": [
+        0.15,
+        0.5
+      ],
+      "blend": "normal",
+      "attach": [
+        "blade_mid",
+        "around_weapon"
+      ],
+      "motion": "霧團緩慢下沉並擴散，邊緣用棋盤抖動做柔邊",
+      "direction": [
+        0,
+        -1,
+        0
+      ],
+      "name_zh": "寒霜霧氣",
+      "sheet": "fx_frost_mist.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_frost_mist.png",
+      "frameMs": 120
+    },
+    {
+      "key": "gold_halo",
+      "rarity": "legendary",
+      "emitRate": 0,
+      "lifetimeMs": 0,
+      "sizeVoxels": [
+        2.5,
+        2.5
+      ],
+      "speed": [
+        0,
+        0
+      ],
+      "gravity": 0.0,
+      "colors": [
+        "#ffe89a",
+        "#f0c040",
+        "#b8862a"
+      ],
+      "opacity": [
+        0.45,
+        0.7
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "weapon_center"
+      ],
+      "motion": "常駐光環繞武器中段緩慢旋轉（每圈約 4 秒），環上一點亮光繞行；emitRate 0 代表常駐不發射",
+      "direction": [
+        0,
+        0,
+        0
+      ],
+      "persistent": true,
+      "rotationSecPerTurn": 4.0,
+      "name_zh": "金色光環",
+      "sheet": "fx_gold_halo.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_gold_halo.png",
+      "frameMs": 120
+    },
+    {
+      "key": "lightning_arc",
+      "rarity": "legendary",
+      "emitRate": 5.0,
+      "lifetimeMs": [
+        90,
+        180
+      ],
+      "sizeVoxels": [
+        0.25,
+        0.4
+      ],
+      "speed": [
+        0,
+        0
+      ],
+      "gravity": 0.0,
+      "colors": [
+        "#bfeeff",
+        "#7fd4f4",
+        "#2f6fa8"
+      ],
+      "opacity": [
+        0.4,
+        0.85
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "weapon_base",
+        "weapon_tip"
+      ],
+      "motion": "沿武器長軸螺旋纏繞的短電弧，每 0.2 秒左右換一次形狀，偶爾分叉",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "flickerHz": 6,
+      "name_zh": "電弧纏繞",
+      "sheet": "fx_lightning_arc.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_lightning_arc.png",
+      "frameMs": 60
+    },
+    {
+      "key": "void_flame",
+      "rarity": "mythic",
+      "emitRate": 7.0,
+      "lifetimeMs": [
+        700,
+        1100
+      ],
+      "sizeVoxels": [
+        0.6,
+        1.0
+      ],
+      "speed": [
+        0.3,
+        0.6
+      ],
+      "gravity": -0.1,
+      "colors": [
+        "#f0b8ff",
+        "#b060e8",
+        "#7a3cc0",
+        "#4a1f78",
+        "#1a0e2a"
+      ],
+      "opacity": [
+        0.35,
+        0.8
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "edge",
+        "weapon_tip"
+      ],
+      "motion": "紫色火焰沿刃口向上舔，焰心是深色虛空，頂端飄出小火舌",
+      "direction": [
+        0,
+        1,
+        0
+      ],
+      "name_zh": "虛空烈焰",
+      "sheet": "fx_void_flame.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_void_flame.png",
+      "frameMs": 120
+    },
+    {
+      "key": "divine_wings",
+      "rarity": "mythic",
+      "emitRate": 0,
+      "lifetimeMs": 0,
+      "sizeVoxels": [
+        3.0,
+        3.0
+      ],
+      "speed": [
+        0,
+        0
+      ],
+      "gravity": 0.0,
+      "colors": [
+        "#ffffff",
+        "#fff6cc",
+        "#f6dc7a",
+        "#d8b04a"
+      ],
+      "opacity": [
+        0.45,
+        0.8
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "weapon_center",
+        "guard"
+      ],
+      "motion": "常駐一對小光翼在武器兩側，約每 1.2 秒展開再收合一次（像拍動）",
+      "direction": [
+        0,
+        0,
+        0
+      ],
+      "persistent": true,
+      "flapPeriodMs": 1200,
+      "name_zh": "聖光羽翼粒子",
+      "sheet": "fx_divine_wings.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_divine_wings.png",
+      "frameMs": 120
+    },
+    {
+      "key": "galaxy_aura",
+      "rarity": "hidden",
+      "emitRate": 4.0,
+      "lifetimeMs": [
+        1200,
+        1800
+      ],
+      "sizeVoxels": [
+        0.3,
+        0.6
+      ],
+      "speed": [
+        0.1,
+        0.2
+      ],
+      "gravity": 0.0,
+      "colors": [
+        "#ff5d7a",
+        "#ffb347",
+        "#f6e05e",
+        "#4ade80",
+        "#38bdf8",
+        "#c084fc",
+        "#ffffff"
+      ],
+      "opacity": [
+        0.4,
+        0.85
+      ],
+      "blend": "additive-soft",
+      "attach": [
+        "around_weapon",
+        "weapon_center"
+      ],
+      "motion": "彩虹小星沿傾斜橢圓軌道繞武器旋轉，中央不時閃一次白色星芒；每顆星顏色隨時間循環",
+      "direction": [
+        0,
+        0,
+        0
+      ],
+      "rainbow": true,
+      "orbitSecPerTurn": 3.0,
+      "hueCyclePerSecond": 0.15,
+      "name_zh": "星海幻光",
+      "sheet": "fx_galaxy_aura.png",
+      "frames": 6,
+      "frameSize": [
+        16,
+        16
+      ],
+      "layout": "horizontal",
+      "icon": "fx_icon_galaxy_aura.png",
+      "frameMs": 120
+    }
+  ]
+}

@@ -87,6 +87,9 @@ const ROUTES = {
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
   '/game.js': ['public/game.js', 'text/javascript; charset=utf-8'],
   '/coin-drops-view.js': ['public/coin-drops-view.js', 'text/javascript; charset=utf-8'],
+  '/weapon-template-art.js': ['public/weapon-template-art.js', 'text/javascript; charset=utf-8'],
+  '/blacksmith-weapon-preview.js': ['public/blacksmith-weapon-preview.js', 'text/javascript; charset=utf-8'],
+  '/blacksmith-weapon.css': ['public/blacksmith-weapon.css', 'text/css; charset=utf-8'],
   '/weapon-models.js': ['public/weapon-models.js', 'text/javascript; charset=utf-8'],
   '/icons.js': ['public/icons.js', 'text/javascript; charset=utf-8'],
   '/player-outfits.js': ['public/player-outfits.js', 'text/javascript; charset=utf-8'],
@@ -9832,7 +9835,8 @@ async function handleWeaponAscend(me, msg) {
 async function handleWeaponTemplateRoll(me, msg) {
   if (game.phase !== 'hub') return send(me.ws, { type: 'plant_core_error', reason: '僅限主城安全島刷取武器模板' });
   const coreId = String(msg.coreId || '').trim();
-  const mode = String(msg.mode || 'all').trim();
+  const mode = msg.mode === undefined ? 'all' : msg.mode;
+  if (mode !== 'all') return send(me.ws, { type: 'plant_core_error', reason: '已移除單格刷新，請使用全部刷新' });
   const out = await runPlantCoreMetaMutation(me, (meta) => {
     const cores = normalizePlantCores(meta.plantCores);
     const idx = cores.findIndex((c) => c.id === coreId);
@@ -11674,7 +11678,7 @@ const server = http.createServer(async (req, res) => {
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
   // 20261228y /fonts/* 與 /ui/(frames|icons|towers|cores|items)/*.png 像素 UI 靜態資源
   const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
-  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant|difficulty|maps)\/([a-z0-9_-]+\.(?:png|webp|jpg|jpeg))$/.exec(url);
+  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant|difficulty|maps|templates)\/([a-z0-9_-]+\.(?:png|webp|jpg|jpeg))$/.exec(url);
   const uiMime = uim ? (uim[2].endsWith('.webp') ? 'image/webp' : (uim[2].endsWith('.jpg') || uim[2].endsWith('.jpeg')) ? 'image/jpeg' : 'image/png') : null;
   const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
   const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], uiMime] : ROUTES[url];

@@ -204,7 +204,7 @@ export const WEAPON_TEMPLATE_RARITIES = {
   hidden:    { key: 'hidden',    name: '隱藏', prob: 0.005, color: '#38bdf8', rank: 5 },
 };
 export const WEAPON_TEMPLATE_RARITY_ORDER = ['rare', 'epic', 'legendary', 'mythic', 'hidden'];
-export const WEAPON_TEMPLATE_ROLL_COSTS = { all0: 3, all1: 5, all2: 8, single: 2 };
+export const WEAPON_TEMPLATE_ROLL_COSTS = { all0: 3, all1: 5, all2: 8 };
 export const WEAPON_TEMPLATE_LOCK_SEAL_COST = 1; // 鎖定該欄一次性消耗 1 顆鎖定印記（解鎖免費）
 
 export const WEAPON_TEMPLATE_POOL = {
@@ -231,24 +231,24 @@ export const WEAPON_TEMPLATE_POOL = {
   },
   color: {
     rare: [
-      { key: 'ocean_blue',  name: '海藍', hex: 0x3b82f6, css: '#3b82f6', tintStrength: 0.35 },
-      { key: 'forest_jade', name: '翠綠', hex: 0x22c55e, css: '#22c55e', tintStrength: 0.35 },
-      { key: 'amber_gold',  name: '琥珀', hex: 0xf59e0b, css: '#f59e0b', tintStrength: 0.35 },
+      { key: 'ocean_blue', name: '海藍', hex: 0x2f6fd6, css: '#2f6fd6', primary: '#2f6fd6', secondary: '#1b3f86', accent: '#8fd0ff', emissive: '#4aa3ff', tintStrength: 0.35 },
+      { key: 'forest_jade', name: '翠綠', hex: 0x2fae62, css: '#2fae62', primary: '#2fae62', secondary: '#176b3e', accent: '#a6f0b8', emissive: '#4fe08a', tintStrength: 0.35 },
+      { key: 'amber_gold', name: '琥珀', hex: 0xe8951c, css: '#e8951c', primary: '#e8951c', secondary: '#9a5410', accent: '#ffe08a', emissive: '#ffb83a', tintStrength: 0.35 },
     ],
     epic: [
-      { key: 'royal_purple', name: '皇紫', hex: 0xa855f7, css: '#a855f7', tintStrength: 0.42 },
-      { key: 'crimson_rose', name: '緋紅', hex: 0xf43f5e, css: '#f43f5e', tintStrength: 0.42 },
+      { key: 'royal_purple', name: '皇紫', hex: 0x8f4fd6, css: '#8f4fd6', primary: '#8f4fd6', secondary: '#52277f', accent: '#e0b8ff', emissive: '#b46cff', tintStrength: 0.42 },
+      { key: 'crimson_rose', name: '緋紅', hex: 0xd8324f, css: '#d8324f', primary: '#d8324f', secondary: '#7e1630', accent: '#ff9fb0', emissive: '#ff4f6e', tintStrength: 0.42 },
     ],
     legendary: [
-      { key: 'sun_gold',   name: '鎏金',   hex: 0xfacc15, css: '#facc15', tintStrength: 0.48 },
-      { key: 'frost_cyan', name: '極光青', hex: 0x22d3ee, css: '#22d3ee', tintStrength: 0.48 },
+      { key: 'sun_gold', name: '鎏金', hex: 0xe8b62a, css: '#e8b62a', primary: '#e8b62a', secondary: '#9a6a12', accent: '#fff1a8', emissive: '#ffd84a', tintStrength: 0.48 },
+      { key: 'frost_cyan', name: '極光青', hex: 0x22c3d6, css: '#22c3d6', primary: '#22c3d6', secondary: '#146e8c', accent: '#b8fff0', emissive: '#5ff0e0', tintStrength: 0.48, gradient: ["#22c3d6", "#5ff0e0", "#7fe0a8", "#b08cff"] },
     ],
     mythic: [
-      { key: 'void_obsidian', name: '虛空黑金', hex: 0x6366f1, css: '#6366f1', tintStrength: 0.55 },
-      { key: 'phoenix_flame', name: '鳳凰熾紅', hex: 0xff5722, css: '#ff5722', tintStrength: 0.55 },
+      { key: 'void_obsidian', name: '虛空黑金', hex: 0x23202e, css: '#23202e', primary: '#23202e', secondary: '#100e18', accent: '#f0c040', emissive: '#b070ff', tintStrength: 0.55 },
+      { key: 'phoenix_flame', name: '鳳凰熾紅', hex: 0xe8481e, css: '#e8481e', primary: '#e8481e', secondary: '#8e1c14', accent: '#ffd24a', emissive: '#ff8a2a', tintStrength: 0.55 },
     ],
     hidden: [
-      { key: 'rainbow_prism', name: '彩虹漸變', hex: 0x38bdf8, css: 'linear-gradient(90deg,#f43f5e,#facc15,#4ade80,#38bdf8,#c084fc)', rainbow: true, tintStrength: 0.55 },
+      { key: 'rainbow_prism', name: '彩虹漸變', hex: 0xf4f0ff, css: 'linear-gradient(90deg,#ff5d7a,#ffb347,#f6e05e,#4ade80,#38bdf8,#c084fc)', primary: '#f4f0ff', secondary: '#b8b0e0', accent: '#ffffff', emissive: '#ffffff', tintStrength: 0.55, gradient: ["#ff5d7a", "#ffb347", "#f6e05e", "#4ade80", "#38bdf8", "#c084fc"], rainbow: true, huePerSecond: 0.12 },
     ],
   },
   effect: {
@@ -1193,10 +1193,7 @@ export function rollTemplateSlot(slot, rng = Math.random) {
 
 export function weaponTemplateRollCost(mode = 'all', locks = null) {
   const lk = normalizeWeaponTemplateLocks(locks);
-  if (mode !== 'all') {
-    if (!WEAPON_TEMPLATE_SLOTS.includes(mode)) return 0;
-    return WEAPON_TEMPLATE_ROLL_COSTS.single;
-  }
+  if (mode !== 'all') return 0;
   const lockedCount = WEAPON_TEMPLATE_SLOTS.filter((s) => lk[s]).length;
   if (lockedCount >= 3) return 0;
   if (lockedCount === 2) return WEAPON_TEMPLATE_ROLL_COSTS.all2;
@@ -1227,11 +1224,9 @@ export function toggleWeaponTemplateLock(weapon, slot, materials) {
 export function rollWeaponTemplate(weapon, materials, mode = 'all', rng = Math.random) {
   const w = normalizePlantCore(weapon);
   if (!w) return { ok: false, error: '找不到武器' };
-  const validMode = mode === 'all' || WEAPON_TEMPLATE_SLOTS.includes(mode);
-  if (!validMode) return { ok: false, error: '無效的刷取模式' };
+  if (mode !== 'all') return { ok: false, error: '已移除單格刷新，請使用全部刷新' };
   const locks = normalizeWeaponTemplateLocks(w.templateLocks);
-  if (mode !== 'all' && locks[mode]) return { ok: false, error: '該欄位已鎖定，請先解鎖再單獨刷取' };
-  const targetSlots = mode === 'all' ? WEAPON_TEMPLATE_SLOTS.filter((s) => !locks[s]) : [mode];
+  const targetSlots = WEAPON_TEMPLATE_SLOTS.filter((s) => !locks[s]);
   if (!targetSlots.length) return { ok: false, error: '所有欄位皆已鎖定，無法重刷' };
   const cost = weaponTemplateRollCost(mode, locks);
   const mats = normalizeMaterials(materials);

@@ -84,7 +84,7 @@ ok('template Monte Carlo probability distribution (20,000 rolls)', () => {
   assert.ok(counts.hidden / N >= 0.002 && counts.hidden / N <= 0.01, 'hidden ' + counts.hidden / N);
 });
 
-ok('template roll costs, lock_seal deduction, locked slot preserved, single-slot roll', () => {
+ok('template roll costs, lock_seal deduction, locked slot preserved, single-slot roll rejected', () => {
   let w = createStarterWeapon();
   let mats = { refine_dust: 50, lock_seal: 5 };
   // Roll all (0 locked) -> cost 3
@@ -117,10 +117,15 @@ ok('template roll costs, lock_seal deduction, locked slot preserved, single-slot
   const lk3 = toggleWeaponTemplateLock(w, 'effect', mats);
   assert.equal(lk3.ok, false);
 
-  // Single-slot roll on unlocked effect -> cost 2
-  const single = rollWeaponTemplate(w, mats, 'effect');
-  assert.equal(single.ok, true);
-  assert.equal(single.cost.refine_dust, 2);
+  // 舊的單格刷新一律拒絕，且不扣微塵
+  const before = JSON.stringify({ w, mats });
+  for (const mode of ['pattern', 'color', 'effect', 'single']) {
+    assert.equal(weaponTemplateRollCost(mode, w.templateLocks), 0);
+    const single = rollWeaponTemplate(w, mats, mode);
+    assert.equal(single.ok, false);
+    assert.match(single.error, /單格/);
+  }
+  assert.equal(JSON.stringify({ w, mats }), before);
 
   // Unlock pattern -> free
   const unlk = toggleWeaponTemplateLock(w, 'pattern', mats);
@@ -248,6 +253,16 @@ try {
   const p2Saw = await p2Watch;
   assert.ok(p2Saw.equippedWeapon.template.pattern && p2Saw.equippedWeapon.template.color && p2Saw.equippedWeapon.template.effect);
   passed++; console.log('PASS - server template roll synced to multiplayer teammate');
+
+  for (const mode of ['pattern', 'color', 'effect']) {
+    p1.send({ type: 'weapon_template_roll', coreId: bow.id, mode });
+    const rejected = await p1.wait((m) => m.type === 'plant_core_error', 4000, 'reject ' + mode);
+    assert.match(rejected.reason, /單格/);
+  }
+  p1.send({ type: 'debug_weapon_state', weaponKey: bow.weaponKey });
+  const unchanged = await p1.wait((m) => m.type === 'debug_weapon_state_ok', 4000, 'unchanged template');
+  assert.deepEqual(unchanged.equippedWeapon.template, tplRes.core.template);
+  passed++; console.log('PASS - server rejects legacy single-slot template rolls');
 
   // Test server template lock
   p1.send({ type: 'weapon_template_lock', coreId: bow.id, slot: 'color' });

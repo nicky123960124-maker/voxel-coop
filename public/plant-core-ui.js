@@ -1,6 +1,9 @@
 // 前端模組：鐵匠鋪（雙分頁：植核升星 ｜ 魔核開獎區）
 // 20261229g：整個鐵匠鋪換裝深藍灰石板像素框；魔核開獎區重做為「中央鑑定祭壇＋假紫破格翻金＋5 連翻牌」
 import audio from '/audio.js';
+import { createBlacksmithPreview } from '/blacksmith-weapon-preview.js';
+
+const BS_PEDESTAL_SVG = "<svg class=\"bsPedestalSvg\" viewBox=\"0 0 440 180\" width=\"440\" height=\"180\"> <defs> <linearGradient id=\"bsPed-side\" x1=\"0\" x2=\"1\"> <stop offset=\"0\" stop-color=\"#171e2d\"/><stop offset=\".22\" stop-color=\"#303b51\"/><stop offset=\".5\" stop-color=\"#3b465c\"/><stop offset=\".78\" stop-color=\"#293347\"/><stop offset=\"1\" stop-color=\"#141a28\"/> </linearGradient> <radialGradient id=\"bsPed-top\"> <stop offset=\"0\" stop-color=\"#54452f\"/><stop offset=\".5\" stop-color=\"#343743\"/><stop offset=\"1\" stop-color=\"#252e40\"/> </radialGradient> <linearGradient id=\"bsPed-beam\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#f0c040\" stop-opacity=\"0\"/><stop offset=\"1\" stop-color=\"#f0c040\" stop-opacity=\".22\"/></linearGradient> </defs> <ellipse cx=\"220\" cy=\"157\" rx=\"192\" ry=\"19\" fill=\"#050810\" opacity=\".65\"/> <path d=\"M35 115 L35 137 Q35 164 220 166 Q405 164 405 137 L405 115Z\" fill=\"url(#bsPed-side)\" stroke=\"#090d15\" stroke-width=\"3\"/> <ellipse cx=\"220\" cy=\"115\" rx=\"185\" ry=\"32\" fill=\"#394354\" stroke=\"#090d15\" stroke-width=\"3\"/> <ellipse cx=\"220\" cy=\"114\" rx=\"177\" ry=\"27\" fill=\"none\" stroke=\"#596176\" stroke-width=\"2\"/> <path d=\"M55 78 L55 121 Q55 145 220 148 Q385 145 385 121 L385 78Z\" fill=\"url(#bsPed-side)\" stroke=\"#090d15\" stroke-width=\"3\"/> <g stroke=\"#171e2c\" stroke-width=\"3\"> <path d=\"M92 104V132M145 116V143M295 116V143M348 104V132\"/> <path d=\"M65 143V154M120 153V161M320 153V161M375 143V154\"/> </g> <ellipse cx=\"220\" cy=\"68\" rx=\"166\" ry=\"47\" fill=\"#0b101a\"/> <ellipse cx=\"220\" cy=\"64\" rx=\"165\" ry=\"46\" fill=\"#9b7940\" stroke=\"#0d111a\" stroke-width=\"3\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"157\" ry=\"41\" fill=\"url(#bsPed-top)\" stroke=\"#e0bd69\" stroke-width=\"2\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"145\" ry=\"36\" fill=\"none\" stroke=\"#8f7546\" stroke-width=\"1.5\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"116\" ry=\"24\" fill=\"none\" stroke=\"#c8a55c\" stroke-width=\"1.5\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"80\" ry=\"16\" fill=\"#1b2230\" stroke=\"#7f6c48\" stroke-width=\"1.5\"/> <path d=\"M140 61 L220 46 L300 61 L220 76Z\" fill=\"none\" stroke=\"#d8b96e\" opacity=\".7\" stroke-width=\"1.5\"/> <ellipse cx=\"220\" cy=\"61\" rx=\"34\" ry=\"7\" fill=\"#f0c040\" opacity=\".24\"/> <polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(352.0,61.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,-1.6 2.2,-1.6 0.0,0.0 2.2,1.6 -2.2,1.6\" transform=\"translate(342.0,72.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,-2.1 1.4,0.0 -2.2,2.1\" transform=\"translate(313.3,82.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-1.4,-2.1 1.4,-2.1 1.4,2.1 -1.4,2.1 -1.4,-2.1\" transform=\"translate(270.5,89.6)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,0.0 2.2,0.0 0.0,-2.1 0.0,2.1\" transform=\"translate(220.0,92.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(169.5,89.6)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,-1.6 2.2,-1.6 0.0,0.0 2.2,1.6 -2.2,1.6\" transform=\"translate(126.7,82.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,-2.1 1.4,0.0 -2.2,2.1\" transform=\"translate(98.0,72.9)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-1.4,-2.1 1.4,-2.1 1.4,2.1 -1.4,2.1 -1.4,-2.1\" transform=\"translate(88.0,61.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.95\"/><polyline points=\"-2.2,0.0 2.2,0.0 0.0,-2.1 0.0,2.1\" transform=\"translate(98.0,49.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(126.7,39.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,-1.6 2.2,-1.6 0.0,0.0 2.2,1.6 -2.2,1.6\" transform=\"translate(169.5,32.4)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,-2.1 1.4,0.0 -2.2,2.1\" transform=\"translate(220.0,30.0)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-1.4,-2.1 1.4,-2.1 1.4,2.1 -1.4,2.1 -1.4,-2.1\" transform=\"translate(270.5,32.4)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"-2.2,0.0 2.2,0.0 0.0,-2.1 0.0,2.1\" transform=\"translate(313.3,39.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/><polyline points=\"0.0,-2.1 0.0,2.1 2.2,0.0 0.0,-2.1\" transform=\"translate(342.0,49.1)\" fill=\"none\" stroke=\"#f4d17b\" stroke-width=\"1.8\" opacity=\"0.65\"/> <path d=\"M211 124h18v5h-4v9h-10v-9h-4z\" fill=\"#d7b361\" stroke=\"#0d111a\" stroke-width=\"2\"/> <path d=\"M58 139h324\" fill=\"none\" stroke=\"#161d2b\" stroke-width=\"0\"/> </svg>";
 import {
   CORE_MATERIALS,
   MAGIC_CORES, MAGIC_CORE_KEYS, MAGIC_CORE_PITY_MAX,
@@ -65,6 +68,10 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   let detailSubTab = 'ascend'; // 'ascend' | 'template'
   let ascendFxState = null; // { success, prevTier, newTier, newPity, ts }
   let ascendPending = false;
+  let previewWeapon = null;
+  let revealSelected = false;
+  let templateFlash = null;
+  const weaponPreview = createBlacksmithPreview();
   let towerFilter = 'all';
   let selectedCoreId = '';
   let selectedFodderIds = [];
@@ -153,6 +160,8 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const cb = onCloseCb;
     onCloseCb = null;
     isOpen = false;
+    weaponPreview.dispose();
+    templateFlash = null;
     resetGacha();
     hideTip();
     if (modal) modal.classList.add('hidden');
@@ -160,6 +169,17 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   }
 
   function renderMatBar(st) {
+    if (matBarEl && activeTab === 'starup') {
+      const mats = st.materials || {};
+      const discPct = Math.round((Number(st.smithDiscount) || 0) * 100);
+      matBarEl.innerHTML = Object.values(CORE_MATERIALS).map((m) =>
+        '<span class="bsCurrency" tabindex="0" data-tip="' + escAttr('<b>' + esc(m.name) + '</b><div>' + esc(m.desc) + '</div>') + '">'
+        + matIco(m.key) + '<span class="bsCurrencyText"><span>' + esc(m.name) + '</span><b>' + (Number(mats[m.key]) || 0) + '</b></span></span>'
+      ).join('') + (discPct > 0
+        ? '<span class="bsDiscount" tabindex="0" data-tip="' + escAttr('<b>消耗 -' + discPct + '%</b><div>全域科技『植核工匠』生效，減少鐵匠鋪消耗。</div>') + '">' + pxIco('/ui/icons/plant_core.png') + '</span>'
+        : '');
+      return;
+    }
     if (!matBarEl) return;
     const mats = st.materials || {};
     const discPct = Math.round((Number(st.smithDiscount) || 0) * 100);
@@ -756,26 +776,43 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     }
     const sel = cores.find((c) => c.id === selectedCoreId) || filtered[0] || cores[0] || null;
 
-    const filterHtml = '<div class="pcFilterBar">'
-      + RACES.map(([rk, label]) => '<button type="button" class="pcFilterPill ' + (towerFilter === rk ? 'active' : '') + '" data-pc-filter="' + rk + '">' + esc(label) + '</button>').join('')
-      + '</div>';
+    const bsImg = (src, cls = '') => '<img class="' + cls + '" src="' + src + '" alt="" draggable="false" />';
+    const bsArt = (file) => '/ui/templates/' + file + '.png?v=20261230b';
+    const bsStars = (n) => '<span class="bsStars" aria-label="' + n + ' 階">' + [1, 2, 3, 4, 5].map((i) => '<i' + (i <= n ? ' class="on"' : '') + '>★</i>').join('') + '</span>';
+    const bsLock = (closed) => '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="' + (closed ? 'M5 7V4.5a3 3 0 0 1 6 0V7' : 'M5 7V4.5a3 3 0 0 1 5.8-1') + '"/><rect x="3" y="7" width="10" height="7" fill="currentColor" stroke="none"/></svg>';
+    const bsStyle = (c) => '--c:' + c + ';--soft:' + c + '26';
+    const BS_NUM = ['零', '一', '二', '三', '四', '五'];
+    const filterIcons = {
+      all: '/ui/icons/backpack.png',
+      starter: '/ui/weapons/wooden_stick.png',
+      demon: '/ui/items/demon_core.png',
+      insect: '/ui/items/insect_core.png',
+      dragon: '/ui/items/dragon_core.png',
+      alien: '/ui/items/alien_core.png',
+      sky: '/ui/items/sky_core.png',
+    };
+    const newFilterHtml = '<div class="bsFilters">' + RACES.map(([rk, label]) =>
+      '<button type="button" class="bsBtn ' + (towerFilter === rk ? 'bsGold active' : 'bsSlate') + ' bsFilter" data-pc-filter="' + rk + '" title="' + esc(label) + '" aria-label="' + esc(label) + '" aria-pressed="' + (towerFilter === rk) + '">'
+      + bsImg(filterIcons[rk]) + '<span>' + esc(rk === 'all' || rk === 'starter' ? label : ({ demon: '魔', insect: '蟲', dragon: '龍', alien: '星', sky: '雲' })[rk]) + '</span></button>').join('') + '</div>';
 
-    const listHtml = filtered.length
-      ? filtered.map((c) => {
-          const wd = WEAPON_DEFS[c.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
-          const rDef = WEAPON_RARITIES[c.rarity] || WEAPON_RARITIES.common;
-          const isEq = c.id === eqId;
-          const appKey = (c.transmogKey && WEAPON_DEFS[c.transmogKey]) ? c.transmogKey : c.weaponKey;
-          return '<div class="pcBagItem ' + (sel && sel.id === c.id ? 'selected' : '') + (isEq ? ' equipped' : '') + '" data-pc-sel="' + esc(c.id) + '" style="--rc:' + rDef.color + '">'
-            + corePxImgHtml(appKey, c.rarity, 40, c.awakened)
-            + '<div class="pcBagMeta">'
-            + '<div class="pcBagName"><b>' + esc(wd.name) + '</b><span class="pcRarTag" style="color:' + rDef.color + '">' + esc(rDef.name) + '</span></div>'
-            + '<div class="pcBagSub">' + esc(wd.categoryName) + '・Lv.' + (c.level || 1) + ((c.ascendTier || 0) > 0 ? '・' + (c.ascendTier) + '階' : '') + (c.awakened ? '・覺醒' : '') + (c.template ? '・模板' : '') + (isEq ? '・<b class="wpEqTag">裝備中</b>' : '') + '</div>'
-            + '</div></div>';
-        }).join('')
-      : '<div class="pcEmptyList">此分類尚無武器，前往「魔核開獎區」鑑定種族魔核即可獲得！</div>';
+    const newListHtml = filtered.length ? filtered.map((c) => {
+      const wd = WEAPON_DEFS[c.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
+      const rDef = WEAPON_RARITIES[c.rarity] || WEAPON_RARITIES.common;
+      const isEq = c.id === eqId;
+      const appKey = (c.transmogKey && WEAPON_DEFS[c.transmogKey]) ? c.transmogKey : c.weaponKey;
+      const tier = weaponAscendInfo(c).tier;
+      return '<div class="bsCard' + (sel && sel.id === c.id ? ' selected' : '') + (isEq ? ' equipped' : '') + '" data-pc-sel="' + esc(c.id) + '" role="button" tabindex="0" style="' + bsStyle(rDef.color) + '">'
+        + '<span class="bsCardIcon">' + bsImg('/ui/weapons/' + esc(appKey) + '.png') + '</span>'
+        + '<div class="bsCardInfo"><div class="bsCardName">' + esc(wd.name) + '</div>'
+        + '<div class="bsCardMeta"><span class="bsRareText">' + esc(rDef.name) + '</span><span>・' + esc(wd.categoryName) + '</span></div>'
+        + '<div class="bsCardBottom">' + bsStars(tier) + '<b class="bsLv">Lv.' + (c.level || 1) + '</b></div>'
+        + (isEq ? '<div class="bsEqMini">裝備中</div>' : '')
+        + '</div></div>';
+    }).join('') : '<div class="pcEmptyList">此分類尚無武器，前往「魔核開獎區」鑑定種族魔核即可獲得！</div>';
 
-    let detailHtml = '<div class="pcEmptyDetail">請從左側選擇一把武器進行裝備或養成。</div>';
+    let centerHtml = '<div class="pcEmptyDetail">請從左側選擇一把武器進行裝備或養成。</div>';
+    let rightHtml = '';
+    previewWeapon = null;
     if (sel) {
       const wd = WEAPON_DEFS[sel.weaponKey] || WEAPON_DEFS[STARTER_WEAPON_KEY];
       const rDef = WEAPON_RARITIES[sel.rarity] || WEAPON_RARITIES.common;
@@ -788,145 +825,158 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       const expPct = isMaxLv ? 100 : Math.max(0, Math.min(100, Math.round(((sel.exp || curBaseExp) - curBaseExp) / Math.max(1, nextExp - curBaseExp) * 100)));
       const upCost = weaponUpgradeCost(lv);
       const canUp = !isMaxLv && (mats.tree_dew || 0) >= upCost;
-
       const asc = weaponAscendInfo(sel);
       const canAsc = !asc.isMax && asc.gateOk && (mats.lord_essence || 0) >= asc.cost && !ascendPending;
       const locks = normalizeWeaponTemplateLocks(sel.templateLocks);
       const tpl = sel.template || {};
       const rollAllCost = weaponTemplateRollCost('all', locks);
       const canRollAll = rollAllCost > 0 && (mats.refine_dust || 0) >= rollAllCost;
-      const singleCost = weaponTemplateRollCost('pattern', locks);
       const lockedCount = WEAPON_TEMPLATE_SLOTS.filter((s) => locks[s]).length;
       const ad = WEAPON_ASCEND_DATA[sel.weaponKey] || WEAPON_ASCEND_DATA[STARTER_WEAPON_KEY];
+      previewWeapon = { ...sel, appearanceKey: eff.appearanceKey || sel.weaponKey, awakened: !!eff.awakened };
 
-      const tierPipsHtml = [1, 2, 3, 4, 5].map((t) => {
-        const on = asc.tier >= t;
-        const cur = !asc.isMax && asc.nextTier === t;
-        return '<span class="wpTierPip' + (on ? ' on' : '') + (cur ? ' next' : '') + '">' + t + '階</span>';
-      }).join('');
-
-      const ascendTabHtml = '<div class="wpAscendBox">'
-        + '<div class="wpGrowCard wpGrowCompact">'
-        + '<div class="wpGrowTitle">' + matIco('tree_dew', 'sm') + '<b>生命樹露升級</b><span>Lv.' + lv + '/' + WEAPON_MAX_LEVEL + '・縮短冷卻・強化招式</span></div>'
-        + '<button type="button" class="pcBtnSec wpGrowBtn" data-wp-upgrade="' + esc(sel.id) + '" ' + (canUp ? '' : 'disabled') + '>'
-        + (isMaxLv ? '已滿級 Lv.' + WEAPON_MAX_LEVEL : ('升至 Lv.' + (lv + 1) + '（' + matIco('tree_dew', 'xs') + '×' + upCost + '）'))
-        + '</button></div>'
-        + '<div class="wpAscendPanel">'
-        + '<div class="wpAscHead">'
-        + '<div class="wpAscTitle">' + matIco('lord_essence', 'sm') + '<b>武器五階進階</b><span class="wpAscCur">目前 ' + asc.tier + ' / ' + WEAPON_MAX_ASCEND_TIER + ' 階</span></div>'
-        + '<div class="wpTierPips">' + tierPipsHtml + '</div>'
-        + '</div>'
-        + (asc.isMax
-          ? '<div class="wpAscMaxBanner">👑 已完成五階覺醒！解鎖覺醒發光外觀與終極大招 [Q]【' + esc(ad.t5.name) + '】</div>'
-          : ('<div class="wpAscNextBox">'
-            + '<div class="wpAscNextTitle">下一階：<b>' + esc(asc.nextDesc.title) + ' — ' + esc(asc.nextDesc.name) + '</b></div>'
-            + '<div class="wpAscNextDesc">' + esc(asc.nextDesc.desc) + '</div>'
-            + '<div class="wpAscRateGrid">'
-            + '<div class="wpAscStat"><span>成功率</span><b class="wpRateVal">' + Math.round(asc.effectiveRate * 100) + '%</b>'
-            + '<small>基礎 ' + Math.round(asc.baseRate * 100) + '%' + (asc.pity > 0 ? (' <em class="wpPityTag">+ 保底 ' + Math.round(asc.pityBonus * 100) + '%（已失敗 ' + asc.pity + ' 次）</em>') : '・失敗下次 +10%') + '</small></div>'
-            + '<div class="wpAscStat"><span>精魄消耗</span><b>' + matIco('lord_essence', 'xs') + '×' + asc.cost + '</b><small>失敗不降階，僅扣 ×' + asc.failCost + '</small></div>'
-            + (asc.needsNightmare
-              ? ('<div class="wpAscStat"><span>五階門檻</span><b class="' + (asc.nightmareCleared ? 'wpGateOk' : 'wpGateNo') + '">' + (asc.nightmareCleared ? '✓ 已達成' : '✗ 未達成') + '</b><small>需裝備此武器通關「噩夢」以上難度</small></div>')
-              : '')
-            + '</div>'
-            + '<div class="wpAscActRow">'
-            + '<button type="button" class="pcBtnPri wpAscBtn" data-wp-ascend="' + esc(sel.id) + '" ' + (canAsc ? '' : 'disabled') + '>'
-            + (ascendPending ? '進階判定中…' : ('進階至 ' + asc.nextTier + ' 階（' + matIco('lord_essence', 'xs') + '×' + asc.cost + '）'))
-            + '</button></div></div>'))
-        + '<div class="wpTierList">'
-        + asc.tierDescs.map((td) => {
-            const done = asc.tier >= td.tier;
-            return '<div class="wpTierRow' + (done ? ' done' : '') + '"><span class="wpTierNum">' + td.tier + '階</span><b>' + esc(td.name) + '</b><span class="wpTierD">' + esc(td.desc) + '</span><em>' + (done ? '✓' : '🔒') + '</em></div>';
-          }).join('')
-        + '</div></div></div>';
-
-      const tplSlotsHtml = WEAPON_TEMPLATE_SLOTS.map((slot) => {
-        const curSlot = tpl[slot];
-        const entry = curSlot ? findTemplateEntry(slot, curSlot.key) : null;
-        const rInfo = entry ? (WEAPON_TEMPLATE_RARITIES[entry.rarity] || WEAPON_TEMPLATE_RARITIES.rare) : null;
-        const isLocked = !!locks[slot];
-        const canLock = isLocked || (!!entry && lockedCount < 2 && (mats.lock_seal || 0) >= WEAPON_TEMPLATE_LOCK_SEAL_COST);
-        const canSingle = !isLocked && (mats.refine_dust || 0) >= singleCost;
-        const swatch = slot === 'color' && entry
-          ? '<span class="wpTplSwatch" style="background:' + esc(entry.css || '#38bdf8') + '"></span>'
-          : (entry ? '<span class="wpTplDot" style="background:' + esc(rInfo ? rInfo.color : '#64748b') + '"></span>' : '');
-        return '<div class="wpTplSlot' + (isLocked ? ' locked' : '') + (entry && entry.rarity === 'hidden' ? ' hiddenRar' : '') + '" style="--trc:' + (rInfo ? rInfo.color : '#475569') + '">'
-          + '<div class="wpTplSlotHead"><span class="wpTplSlotName">' + esc(WEAPON_TEMPLATE_SLOT_NAMES[slot]) + '</span>'
-          + (rInfo ? '<span class="wpTplRar" style="color:' + rInfo.color + ';border-color:' + rInfo.color + '">' + esc(rInfo.name) + '</span>' : '<span class="wpTplRar empty">未刷取</span>')
-          + '</div>'
-          + '<div class="wpTplVal">' + swatch + '<b>' + esc(entry ? entry.name : '原版外觀') + '</b></div>'
-          + '<div class="wpTplActs">'
-          + '<button type="button" class="pcBtnSec wpTplBtn" data-wp-tpl-lock="' + esc(sel.id) + '" data-wp-slot="' + slot + '" ' + (canLock ? '' : 'disabled') + '>'
-          + (isLocked ? '🔓 解鎖（免費）' : ('🔒 鎖定（' + matIco('lock_seal', 'xs') + '×' + WEAPON_TEMPLATE_LOCK_SEAL_COST + '）'))
-          + '</button>'
-          + '<button type="button" class="pcBtnSec wpTplBtn" data-wp-tpl-roll="' + esc(sel.id) + '" data-wp-mode="' + slot + '" ' + (canSingle ? '' : 'disabled') + '>'
-          + '單刷（' + matIco('refine_dust', 'xs') + '×' + singleCost + '）'
-          + '</button>'
+      const tierLabels = ['右鍵技能', '機制強化', '被動', '右鍵強化', '覺醒大招'];
+      const tierIcons = [
+        '/ui/weapons/' + esc(eff.appearanceKey || sel.weaponKey) + '.png',
+        '/ui/icons/skill_up.png', '/ui/icons/stat_atk.png', '/ui/icons/btn_upgrade.png', '/ui/icons/trophy.png',
+      ];
+      const tiersHtml = asc.tierDescs.map((td, i) => {
+        const done = asc.tier >= td.tier;
+        const next = !asc.isMax && td.tier === asc.nextTier;
+        return '<div class="bsTier ' + (done ? 'done' : next ? 'next' : 'future') + '" title="' + esc(td.title + '：' + td.name + '。' + td.desc) + '">'
+          + '<span class="bsNode">' + td.tier + '</span><div class="bsTierBody">'
+          + '<span class="bsTierIcon">' + bsImg(tierIcons[i]) + '</span>'
+          + '<div class="bsTierInfo"><div class="bsTierTitle"><small>' + BS_NUM[td.tier] + '階</small><b>' + tierLabels[i] + '</b><span>' + esc(td.name) + '</span></div>'
+          + '<p>' + esc(td.desc) + '</p></div>'
+          + (done ? '<em class="bsTierDone">✓</em>' : next ? '<em class="bsNextTag">下一階</em>' : '<span class="bsTierLock">' + bsLock(true) + '</span>')
           + '</div></div>';
       }).join('');
 
-      const templateTabHtml = '<div class="wpTplBox">'
-        + '<div class="wpTplHint">純外觀裝飾，不附加任何數值；刷出後即時顯示於 3D 手持武器，其他玩家皆可見。鎖定印記為一次性鎖定（解鎖免費）。</div>'
-        + '<div class="wpTplGrid">' + tplSlotsHtml + '</div>'
-        + '<div class="wpTplFoot">'
-        + '<button type="button" class="pcBtnPri wpTplRollAll" data-wp-tpl-roll="' + esc(sel.id) + '" data-wp-mode="all" ' + (canRollAll ? '' : 'disabled') + '>'
-        + '✨ 刷取未鎖定欄位（' + matIco('refine_dust', 'xs') + '×' + rollAllCost + '）'
-        + '</button>'
-        + '<div class="wpTplRates">'
-        + WEAPON_TEMPLATE_RARITY_ORDER.map((rk) => {
+      const ascendHtml = '<div class="bsPane bsAscend" role="tabpanel">'
+        + '<div class="bsSectionHead"><div><i class="bsDiamond"></i>武器進階</div><div class="bsHeadRight">目前 ' + asc.tier + ' / ' + WEAPON_MAX_ASCEND_TIER + ' 階</div></div>'
+        + '<div class="bsTiers">' + tiersHtml + '</div>'
+        + (asc.isMax
+          ? '<div class="bsAdvBox bsAdvMax"><div class="bsAdvTop"><b>已完成五階覺醒</b></div><div>終極大招 [Q]【' + esc(ad.t5.name) + '】與覺醒發光外觀皆已解鎖。</div></div>'
+          : '<div class="bsAdvBox">'
+            + '<div class="bsAdvTop"><span>下一階</span><b>' + (asc.tier === 0 ? '0' : BS_NUM[asc.tier]) + '階</b><em>→</em><b>' + BS_NUM[asc.nextTier] + '階</b><span class="bsUnlock">解鎖' + tierLabels[asc.nextTier - 1] + '</span></div>'
+            + '<div class="bsAdvStats">'
+            + '<div><span>成功率</span><b class="bsGreenText">' + Math.round(asc.effectiveRate * 100) + '%</b></div>'
+            + '<div title="失敗不降階，扣除 ' + asc.failCost + ' 個領主精魄。目前保底 +' + Math.round(asc.pityBonus * 100) + '%"><span>失敗保底</span><b class="bsGreenText">+10%</b>' + (asc.pity > 0 ? '<small>目前 +' + Math.round(asc.pityBonus * 100) + '%</small>' : '') + '</div>'
+            + '<div><span>消耗精魄</span><b class="bsAdvCost">' + bsImg('/ui/items/lord_essence.png') + '×' + asc.cost + '</b></div>'
+            + '</div>'
+            + ((asc.needsNightmare || !asc.isMax && asc.tier < 4)
+              ? (asc.needsNightmare
+                ? '<div class="bsGate ' + (asc.nightmareCleared ? 'ok' : 'no') + '">' + (asc.nightmareCleared ? '✓ 已通關噩夢，可進階五階' : '五階需先用此武器通關「噩夢」以上難度') + '</div>'
+                : '')
+              : '')
+            + '<button type="button" class="bsBtn bsGold bsPrimary wpAscBtn" data-wp-ascend="' + esc(sel.id) + '" ' + (canAsc ? '' : 'disabled') + '><b>'
+            + (ascendPending ? '進階判定中…' : '進階至' + BS_NUM[asc.nextTier] + '階')
+            + '</b><span class="bsCost">' + bsImg('/ui/items/lord_essence.png') + '×' + asc.cost + '</span></button>'
+            + '</div>')
+        + '</div>';
+
+      const tplCards = WEAPON_TEMPLATE_SLOTS.map((slot) => {
+        const entry = tpl[slot] ? findTemplateEntry(slot, tpl[slot].key) : null;
+        const rInfo = entry ? WEAPON_TEMPLATE_RARITIES[entry.rarity] : null;
+        const locked = !!locks[slot];
+        const canLock = locked || (!!entry && lockedCount < 2 && (mats.lock_seal || 0) >= WEAPON_TEMPLATE_LOCK_SEAL_COST);
+        const lockTip = locked ? '已鎖定，點擊免費解鎖' : !entry ? '尚未刷取，無法鎖定' : lockedCount >= 2 ? '最多只能鎖定 2 欄' : (mats.lock_seal || 0) < WEAPON_TEMPLATE_LOCK_SEAL_COST ? '鎖定印記不足' : '鎖定此欄（消耗 1 顆鎖定印記）';
+        let icon = '', sample = '';
+        if (entry && slot === 'pattern') {
+          icon = bsImg(bsArt('pattern_icon_' + entry.key));
+          sample = '<div class="bsSample bsPatternSample" style="background-image:url(' + bsArt(entry.key) + ')"></div>';
+        } else if (entry && slot === 'color') {
+          icon = bsImg(bsArt('palette_icon_' + entry.key));
+          sample = '<div class="bsSample bsColorSample" style="background:' + esc(entry.rainbow ? entry.css : 'linear-gradient(90deg,' + [entry.secondary, entry.primary, entry.accent, entry.emissive].map((c, i) => c + ' ' + (i * 25) + '% ' + ((i + 1) * 25) + '%').join(',') + ')') + '">'
+            + bsImg(bsArt('palette_swatch_' + entry.key), 'bsSwatch') + '</div>';
+        } else if (entry && slot === 'effect') {
+          const fc = '#' + Number(entry.color || 0x7dd3fc).toString(16).padStart(6, '0');
+          icon = bsImg(bsArt('fx_icon_' + entry.key));
+          sample = '<div class="bsSample bsFxSample" style="--fx:' + fc + '"><i class="bsFxSprite" style="background-image:url(' + bsArt('fx_' + entry.key) + ')"></i></div>';
+        }
+        const flash = templateFlash && templateFlash.weaponId === sel.id && (Date.now() - templateFlash.ts < 1800) && templateFlash.slots.includes(slot);
+        const delay = flash ? -(Date.now() - templateFlash.ts) : 0;
+        return '<div class="bsTplCard' + (locked ? ' locked' : '') + (flash ? ' bsFlash' : '') + (!entry ? ' empty' : '') + '" data-bs-slot="' + slot + '" style="' + bsStyle(rInfo ? rInfo.color : '#475569') + (flash ? ';--flash-delay:' + delay + 'ms' : '') + '">'
+          + '<span class="bsTplIcon">' + icon + '</span>'
+          + '<div class="bsTplInfo"><span class="bsTplLabel">' + esc(WEAPON_TEMPLATE_SLOT_NAMES[slot]) + '</span>'
+          + '<b class="bsTplName">' + esc(entry ? entry.name : '原版外觀') + '</b>'
+          + (rInfo ? '<span class="bsTag">' + esc(rInfo.name) + '</span>' : '<span class="bsTag neutral">未刷取</span>') + '</div>'
+          + sample
+          + '<button type="button" class="bsBtn ' + (locked ? 'bsGold' : 'bsSlate') + ' bsLock" data-wp-tpl-lock="' + esc(sel.id) + '" data-wp-slot="' + slot + '" title="' + lockTip + '" aria-label="' + esc(WEAPON_TEMPLATE_SLOT_NAMES[slot] + '：' + lockTip) + '" aria-pressed="' + locked + '" ' + (canLock ? '' : 'disabled') + '>' + bsLock(locked) + '</button>'
+          + (flash ? '<span class="bsBurst" aria-hidden="true">' + Array.from({ length: 8 }, (_, i) => '<i style="--a:' + (i * 45) + 'deg"></i>').join('') + '</span>' : '')
+          + '</div>';
+      }).join('');
+
+      const helpTip = '<b>外觀模板</b><div>紋路、顏色、特效皆為純外觀，不增加任何數值。刷出後會即時顯示在 3D 手持武器上，其他玩家也看得到。</div><div>最多鎖定 2 欄，每次鎖定消耗 1 顆鎖定印記；解鎖免費。</div>'
+        + '<div>五階覺醒需先用該武器通關「噩夢」以上難度。</div>';
+      const templateHtml = '<div class="bsPane bsTemplatesPane" role="tabpanel">'
+        + '<div class="bsSectionHead"><div><i class="bsDiamond"></i>目前外觀</div><div class="bsHeadRight"><span>3 個欄位</span><button type="button" class="bsHelp" data-tip="' + escAttr(helpTip) + '" aria-label="外觀模板說明">?</button></div></div>'
+        + '<div class="bsTemplates">' + tplCards + '</div>'
+        + '<div class="bsProb"><div class="bsProbHead"><span>刷新機率</span><span class="bsLockCost">' + bsImg('/ui/items/lock_seal.png') + '鎖定消耗 ×' + WEAPON_TEMPLATE_LOCK_SEAL_COST + '</span></div>'
+        + '<div class="bsProbBar">' + WEAPON_TEMPLATE_RARITY_ORDER.map((rk) => {
             const r = WEAPON_TEMPLATE_RARITIES[rk];
-            return '<span style="color:' + r.color + '">' + esc(r.name) + ' ' + +(r.prob * 100).toFixed(1) + '%</span>';
-          }).join('・')
-        + '</div>'
-        + (sel.transmogKey && WEAPON_DEFS[sel.transmogKey]
-          ? '<div class="wpOldTmogRow"><span>保留舊幻化外觀：' + esc(WEAPON_DEFS[sel.transmogKey].name) + '</span><button type="button" class="pcBtnSec" data-wp-transmog-clear="' + esc(sel.id) + '">還原原外觀（免費）</button></div>'
-          : '')
-        + '</div></div>';
+            return '<i title="' + esc(r.name + ' ' + +(r.prob * 100).toFixed(1) + '%') + '" style="flex:' + (r.prob * 100) + ' 1 0;background:' + r.color + '"></i>';
+          }).join('') + '</div>'
+        + '<div class="bsLegend">' + WEAPON_TEMPLATE_RARITY_ORDER.map((rk) => {
+            const r = WEAPON_TEMPLATE_RARITIES[rk];
+            return '<span style="--c:' + r.color + '"><i></i>' + esc(r.name) + ' <b>' + +(r.prob * 100).toFixed(1) + '%</b></span>';
+          }).join('') + '</div></div>'
+        + '<button type="button" class="bsBtn bsGreen bsPrimary wpTplRollAll" data-wp-tpl-roll="' + esc(sel.id) + '" data-wp-mode="all" ' + (canRollAll ? '' : 'disabled') + '><span class="bsRefresh">↻</span><b>全部刷新</b><span class="bsCost">' + bsImg('/ui/items/refine_dust.png') + '×' + rollAllCost + '</span></button>'
+        + '<div class="bsCaption">' + (lockedCount ? '已鎖定 ' + lockedCount + ' 欄，不會改變' : '已鎖定 0 欄，三欄皆會重新刷新') + '</div>'
+        + '</div>';
 
       const fxActive = ascendFxState && (Date.now() - ascendFxState.ts < 2200);
-      const reducedVfx = typeof window !== 'undefined' && (window.__voxelVfxLevel === 'low' || window.__voxelVfxLevel === 'off');
-      const fxOverlayHtml = fxActive
-        ? ('<div class="wpAscFx ' + (ascendFxState.success ? 'ok' : 'fail') + (reducedVfx ? ' reduced' : '') + '">'
-          + (ascendFxState.success ? '<div class="wpFxBeam"></div><div class="wpFxRing"></div>' : '<div class="wpFxSparks"><i></i><i></i><i></i><i></i><i></i><i></i></div>')
-          + '<div class="wpFxBanner">'
-          + (ascendFxState.success
-            ? ('<b>✨ 進階成功！</b><span>晉升至 ' + ascendFxState.newTier + ' 階' + (ascendFxState.newTier >= WEAPON_MAX_ASCEND_TIER ? '・五階覺醒達成！' : '') + '</span>')
-            : ('<b>💥 進階失敗</b><span>不降階・僅消耗一半精魄・下次保底 +' + (ascendFxState.newPity * 10) + '%</span>'))
-          + '</div></div>')
+      const reducedVfx = typeof document !== 'undefined' && document.body && (document.body.classList.contains('vfx-low') || document.body.classList.contains('vfx-off'));
+      const fxHtml = fxActive
+        ? '<div class="wpAscFx bsAscFx ' + (ascendFxState.success ? 'ok' : 'fail') + (reducedVfx ? ' reduced' : '') + '" role="status" style="--fx-delay:-' + (Date.now() - ascendFxState.ts) + 'ms">'
+          + (ascendFxState.success ? '<div class="wpFxBeam"></div><div class="wpFxRing"></div>' : '<div class="wpFxSparks">' + Array.from({ length: 8 }, (_, i) => '<i style="--a:' + (i * 45) + 'deg"></i>').join('') + '</div>')
+          + '<img class="bsAscBadge" src="' + bsArt(ascendFxState.success ? 'badge_advance_success_64' : 'badge_advance_fail_64') + '" alt="' + (ascendFxState.success ? '進階成功' : '進階失敗') + '" />'
+          + '<div class="wpFxBanner">' + (ascendFxState.success
+            ? '<b>進階成功！</b><span>晉升至 ' + ascendFxState.newTier + ' 階' + (ascendFxState.newTier >= WEAPON_MAX_ASCEND_TIER ? '・五階覺醒達成！' : '') + '</span>'
+            : '<b>進階失敗</b><span>不降階・僅消耗一半精魄・下次保底 +' + (ascendFxState.newPity * 10) + '%</span>') + '</div>'
+          + '</div>'
         : '';
 
-      detailHtml = '<div class="pcDetailCard wpDetailCard" style="--rc:' + rDef.color + '">'
-        + fxOverlayHtml
-        + '<div class="pcDetHead">'
-        + corePxImgHtml(eff.appearanceKey, sel.rarity, 64, sel.awakened)
-        + '<div class="pcDetTitle">'
-        + '<div class="pcDetNameRow"><h3>' + esc(wd.name) + '</h3><span class="pcRarBadge" style="border-color:' + rDef.color + ';color:' + rDef.color + '">' + esc(rDef.name) + '</span>'
-        + '<span class="wpCatBadge">' + esc(wd.categoryName) + '</span>'
-        + '<span class="wpTierBadge">' + asc.tier + '階</span>'
-        + (sel.awakened ? '<span class="wpAwkBadge">已覺醒</span>' : '')
-        + '</div>'
-        + '<div class="wpExpRow"><span>Lv.' + lv + ' / ' + WEAPON_MAX_LEVEL + '</span><div class="wpExpBar"><i style="width:' + expPct + '%"></i></div><span>' + (isMaxLv ? 'MAX' : ((sel.exp || 0) + '/' + nextExp + ' EXP')) + '</span></div>'
-        + '<div class="pcDetStats">冷卻 <b>' + eff.cd + 's</b>・射程 <b>' + eff.range + '</b>・招式倍率 <b>×' + eff.skillMult + '</b>・當局 Lv.4：<b>' + esc(ad.lv4.name) + '</b></div>'
-        + '</div>'
-        + '<div class="wpHeadAct">'
-        + (isEq
-          ? '<span class="wpEquippedPill">目前裝備中</span>'
-          : '<button type="button" class="pcBtnPri" data-pc-equip="' + esc(sel.id) + '">裝備此武器</button>')
-        + '</div></div>'
-        + '<div class="wpSubTabs">'
-        + '<button type="button" class="wpSubTab' + (detailSubTab === 'ascend' ? ' active' : '') + '" data-wp-subtab="ascend">👑 升級與五階進階</button>'
-        + '<button type="button" class="wpSubTab' + (detailSubTab === 'template' ? ' active' : '') + '" data-wp-subtab="template">🎨 外觀模板（紋路／顏色／特效）</button>'
-        + '</div>'
-        + (detailSubTab === 'template' ? templateTabHtml : ascendTabHtml)
+      const canSwitch = filtered.length > 1;
+      centerHtml = '<div class="bsStage">'
+        + '<div class="bsStageGrid"></div><div class="bsGlow"></div><div class="bsHalo"></div>'
+        + (isEq ? '<span class="bsEquipped">✓ 目前裝備中</span>' : '<button type="button" class="bsBtn bsGreen bsEquip" data-pc-equip="' + esc(sel.id) + '">裝備此武器</button>')
         + (wd.tradeable
-          ? '<div class="pcRerollRow"><button type="button" class="pcBtnSec" data-pc-market="' + esc(sel.weaponKey) + '">' + pxIco('/ui/icons/market.png') + '去玩家市場找這把武器</button></div>'
-          : '<div class="pcRerollRow"><span class="wpNoTradeNote">小木棒為新手初始武器，人人皆有、不可上架交易。</span></div>')
-        + '</div>';
-    }
+          ? '<button type="button" class="bsBtn bsSlate bsMarket" data-pc-market="' + esc(sel.weaponKey) + '" title="去玩家市場找這把武器" aria-label="去玩家市場找這把武器">' + bsImg('/ui/icons/market.png') + '</button>'
+          : '<button type="button" class="bsBtn bsSlate bsMarket" data-pc-market-browse="1" title="去玩家市場（小木棒不可交易）" aria-label="去玩家市場">' + bsImg('/ui/icons/market.png') + '</button>')
+        + '<div class="bsPedestal" aria-hidden="true">' + BS_PEDESTAL_SVG + '</div>'
+        + '<div class="bsPreview" title="拖曳旋轉武器"></div>'
+        + '<button type="button" class="bsBtn bsSlate bsArrow bsPrev" data-bs-nav="-1" title="上一把武器" aria-label="上一把武器" ' + (canSwitch ? '' : 'disabled') + '>‹</button>'
+        + '<button type="button" class="bsBtn bsSlate bsArrow bsNext" data-bs-nav="1" title="下一把武器" aria-label="下一把武器" ' + (canSwitch ? '' : 'disabled') + '>›</button>'
+        + '<span class="bsDrag">↔ 拖曳旋轉</span>'
+        + '</div>'
+        + '<div class="bsDetails">'
+        + '<div class="bsNameRow"><h2>' + esc(wd.name) + '</h2><span class="bsTag">' + esc(rDef.name) + '</span><span class="bsTag neutral">' + esc(wd.categoryName) + '</span></div>'
+        + '<div class="bsRank"><div>' + asc.tier + '階 ' + bsStars(asc.tier) + '</div>'
+        + (sel.transmogKey && WEAPON_DEFS[sel.transmogKey]
+          ? '<span class="bsTransmog">舊幻化：' + esc(WEAPON_DEFS[sel.transmogKey].name) + ' <button type="button" data-wp-transmog-clear="' + esc(sel.id) + '">還原</button></span>'
+          : '<span class="bsRace">' + esc(wd.raceName || '') + (wd.race === 'starter' ? '武器' : '武器') + '</span>')
+        + '</div>'
+        + '<div class="bsExpHead"><b>Lv.' + lv + ' <small>/ ' + WEAPON_MAX_LEVEL + '</small></b><span>' + (isMaxLv ? '已達最高等級' : (sel.exp || 0) + ' / ' + nextExp + ' EXP') + '</span>'
+        + (!isMaxLv ? '<button type="button" class="bsBtn bsSlate bsUpgrade" data-wp-upgrade="' + esc(sel.id) + '" ' + (canUp ? '' : 'disabled') + ' title="使用生命樹露升級武器，提升招式流暢度與效果">升級 ' + bsImg('/ui/items/tree_dew.png') + '×' + upCost + '</button>' : '')
+        + '</div><div class="bsExp"><i style="width:' + expPct + '%"></i></div>'
+        + '<div class="bsStats">'
+        + '<div class="bsStat"><span>' + bsImg('/ui/icons/stat_cd.png') + '冷卻</span><b class="bsGreenText">' + eff.cd + '<small>s</small></b></div>'
+        + '<div class="bsStat"><span>' + bsImg('/ui/icons/stat_rng.png') + '射程</span><b>' + eff.range + '</b></div>'
+        + '<div class="bsStat"><span>' + bsImg('/ui/icons/stat_atk.png') + '倍率</span><b class="bsGreenText">×' + eff.skillMult + '</b></div>'
+        + '<div class="bsStat" data-tip="' + escAttr('<b>當局 Lv.4・' + esc(ad.lv4.name) + '</b><div>' + esc(ad.lv4.desc) + '</div>') + '" tabindex="0"><span>' + bsImg('/ui/icons/stat_star.png') + '當局</span><b>Lv.4</b></div>'
+        + '</div></div>';
 
-    return '<div class="pcStarLayout">'
-      + '<div class="pcBagCol">' + filterHtml + '<div class="pcBagList">' + listHtml + '</div></div>'
-      + '<div class="pcDetCol">' + detailHtml + '</div>'
+      rightHtml = '<div class="bsSubTabs wpSubTabs" role="tablist">'
+        + '<button type="button" role="tab" aria-selected="' + (detailSubTab === 'ascend') + '" class="bsBtn bsSubTab wpSubTab' + (detailSubTab === 'ascend' ? ' active bsGold' : ' bsSlate') + '" data-wp-subtab="ascend">' + bsImg('/ui/icons/hammer.png') + '進階</button>'
+        + '<button type="button" role="tab" aria-selected="' + (detailSubTab === 'template') + '" class="bsBtn bsSubTab wpSubTab' + (detailSubTab === 'template' ? ' active bsGold' : ' bsSlate') + '" data-wp-subtab="template">' + bsImg('/ui/items/refine_dust.png') + '外觀模板</button>'
+        + '</div>' + (detailSubTab === 'template' ? templateHtml : ascendHtml) + fxHtml;
+    }
+    return '<div class="bsLayout">'
+      + '<section class="bsPanel bsLeft"><div class="bsPanelTitle"><h2><i class="bsDiamond"></i>我的武器</h2><span>' + (towerFilter === 'all' ? cores.length : filtered.length) + ' 把</span></div>'
+      + newFilterHtml + '<div class="bsList">' + newListHtml + '</div></section>'
+      + '<section class="bsPanel bsCenter" style="' + bsStyle(sel ? (WEAPON_RARITIES[sel.rarity] || WEAPON_RARITIES.common).color : '#94a3b8') + '">' + centerHtml + '</section>'
+      + '<section class="bsPanel bsRight">' + rightHtml + '</section>'
       + '</div>';
   }
 
@@ -935,6 +985,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const st = getState();
     renderMatBar(st);
     if (activeTab === 'identify') {
+      weaponPreview.dispose();
       // 演出進行中若收到背景資料同步，不重建畫面以免打斷動畫
       if (!force && phase !== 'idle' && bodyEl.querySelector('.gaRoot')) {
         updateLiveBits(st);
@@ -946,7 +997,24 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       if (fx && phase !== 'idle') fx.mode = 'result';
     } else {
       stopFx();
+      const oldList = bodyEl.querySelector('.bsList');
+      const scroll = oldList ? oldList.scrollTop : 0;
+      hideTip();
       bodyEl.innerHTML = renderStarUpTab(st);
+      const newList = bodyEl.querySelector('.bsList');
+      if (newList) {
+        newList.scrollTop = scroll;
+        const chosen = newList.querySelector('.bsCard.selected');
+        if (chosen && revealSelected) {
+          const a = chosen.getBoundingClientRect(), b = newList.getBoundingClientRect();
+          if (a.top < b.top) newList.scrollTop -= b.top - a.top;
+          else if (a.bottom > b.bottom) newList.scrollTop += a.bottom - b.bottom;
+          revealSelected = false;
+        }
+      }
+      const host = bodyEl.querySelector('.bsPreview');
+      if (host && previewWeapon) weaponPreview.mount(host, previewWeapon);
+      else weaponPreview.dispose();
     }
   }
 
@@ -1000,6 +1068,21 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
   }
 
   if (closeBtn) closeBtn.addEventListener('click', () => { playClick?.(); close(); });
+  if (matBarEl) {
+    matBarEl.addEventListener('mouseover', (e) => {
+      const it = e.target.closest('[data-tip]');
+      if (it && activeTab === 'starup') showTip(it);
+    });
+    matBarEl.addEventListener('mouseout', (e) => {
+      const it = e.target.closest('[data-tip]');
+      if (it && !it.contains(e.relatedTarget)) hideTip();
+    });
+    matBarEl.addEventListener('focusin', (e) => {
+      const it = e.target.closest('[data-tip]');
+      if (it && activeTab === 'starup') showTip(it);
+    });
+    matBarEl.addEventListener('focusout', () => hideTip());
+  }
   if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
   document.querySelectorAll('#plantCoreModal .pcTab').forEach((b) => {
     b.addEventListener('click', () => { playClick?.(); setBanner(''); if (b.dataset.pctab !== 'identify') resetGacha(); setTab(b.dataset.pctab); });
@@ -1111,7 +1194,29 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
       }
       if (btn.dataset.wpTplRoll) {
         playClick?.();
-        send({ type: 'weapon_template_roll', coreId: btn.dataset.wpTplRoll, mode: btn.dataset.wpMode || 'all' });
+        send({ type: 'weapon_template_roll', coreId: btn.dataset.wpTplRoll, mode: 'all' });
+        return;
+      }
+      if (btn.dataset.bsNav) {
+        const items = Array.from(bodyEl.querySelectorAll('.bsList [data-pc-sel]'));
+        if (!items.length) return;
+        playClick?.();
+        const i = items.findIndex((el) => el.dataset.pcSel === selectedCoreId);
+        const dir = Number(btn.dataset.bsNav) < 0 ? -1 : 1;
+        selectedCoreId = items[(i + dir + items.length) % items.length].dataset.pcSel;
+        selectedFodderIds = [];
+        revealSelected = true;
+        render();
+        return;
+      }
+      if (btn.dataset.pcMarketBrowse) {
+        playClick?.();
+        close();
+        if (typeof openMarket === 'function') openMarket('browse', { kind: 'plant_core', cat: 'plant_core', search: '' });
+        return;
+      }
+      if (btn.classList.contains('bsHelp')) {
+        showTip(btn);
         return;
       }
       if (btn.dataset.wpTplLock) {
@@ -1156,10 +1261,44 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     });
   }
 
+  function onTemplateRoll(msg) {
+    const rolled = (msg && Array.isArray(msg.rolledSlots)) ? msg.rolledSlots : [];
+    const high = rolled.filter((x) => x && (x.rarity === 'mythic' || x.rarity === 'hidden'));
+    if (high.length && msg.core) {
+      const flash = { weaponId: msg.core.id, slots: high.map((x) => x.slot), ts: Date.now() };
+      templateFlash = flash;
+      setTimeout(() => {
+        if (templateFlash !== flash) return;
+        templateFlash = null;
+        if (bodyEl) bodyEl.querySelectorAll('.bsTplCard.bsFlash').forEach((el) => {
+          el.classList.remove('bsFlash');
+          el.querySelector('.bsBurst')?.remove();
+        });
+      }, 1800);
+    } else templateFlash = null;
+    onMutationSuccess(high.length ? '✨ 刷出稀有外觀：' + high.map((x) => WEAPON_TEMPLATE_RARITIES[x.rarity].name).join('、') + '！' : '🎨 外觀模板刷取完成！');
+  }
+
+  window.addEventListener('pagehide', () => weaponPreview.dispose());
+  if (bodyEl) bodyEl.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.bsCard[data-pc-sel]')) {
+      e.preventDefault();
+      e.target.click();
+    }
+  });
+  // 其他流程直接隱藏視窗時也釋放預覽
+  if (modal && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(() => {
+      if (modal.classList.contains('hidden')) weaponPreview.dispose();
+    }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+  }
+
   return {
     open,
     close,
     render,
+    onTemplateRoll,
+    debugPreview: () => weaponPreview.debug(),
     isOpen: () => isOpen,
     onIdentifyResult,
     onError,

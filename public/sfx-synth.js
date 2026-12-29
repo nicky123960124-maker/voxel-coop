@@ -27,7 +27,7 @@
 
   // ---------------- 狀態 ----------------
   let ctx = null, offline = false;
-  let masterGain = null, comp = null, limiter = null, combatBus = null, uiBus = null, preMaster = null;
+  let masterGain = null, comp = null, limiter = null, combatBus = null, uiBus = null, ambientBus = null, preMaster = null;
   let analyser = null;
   let noiseBuf = null, pinkBuf = null;
   let vols = loadVols();
@@ -80,6 +80,8 @@
     preMaster = c.createGain(); preMaster.gain.value = 0.9;
     combatBus = c.createGain();
     uiBus = c.createGain();
+    ambientBus = c.createGain();
+    ambientBus.connect(preMaster);
     comp = c.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 5;
     comp.attack.value = 0.003; comp.release.value = 0.18;
@@ -119,6 +121,7 @@
     masterGain.gain.setTargetAtTime(m, t, tc);
     combatBus.gain.setTargetAtTime(s * vols.sfxCombat / 100, t, tc);
     uiBus.gain.setTargetAtTime(s * vols.sfxUi / 100, t, tc);
+    ambientBus.gain.setTargetAtTime(s, t, tc);
   }
 
   // ---------------- 合成原語 ----------------
@@ -1025,6 +1028,8 @@
     isReady() { return !!ctx && (offline || ctx.state === 'running'); },
     state() { return ctx ? ctx.state : 'none'; },
     context() { return ctx; },
+    // 錄音音效沿用同一個 AudioContext、音效分軌與音量設定
+    getSampleGraph() { return ctx ? { ctx, combat: combatBus, ui: uiBus, ambient: ambientBus } : null; },
     analyser() { if (!ctx) ensure(); return analyser; },
     events() { return Object.keys(EV); },
     catalog() {

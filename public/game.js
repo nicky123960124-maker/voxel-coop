@@ -40,6 +40,7 @@ import {
   WEAPON_ASCEND_DATA, INMATCH_WEAPON_EXP_TABLE, INMATCH_WEAPON_MAX_LV, inMatchWeaponNextExp,
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
+import { audioManager } from '/audio-manager.js';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -6103,7 +6104,8 @@ function handleWeaponSkillFx(m) {
   // Audio feedback
   if (isMe) {
     try { audio.playSfx(isUlt ? 'levelUp' : 'hit', { crit: true }); } catch {}
-    if (isUlt && settings.vfx !== 'off') { shake = Math.max(shake || 0, 0.14); }
+    // 自己的大招使用現有畫面震動，並在施放位置產生輕微震動。
+    if (isUlt && settings.vfx !== 'off') addCameraShake(0.14, me.pos.x, me.pos.z);
   }
 
   // Skill name float
@@ -6849,7 +6851,7 @@ function handle(m) {
       $('killsText').textContent = me.kills;
       break;
     }
-    case 'player_join': upsertRemote(m.player); showMsg(m.player.name + ' 加入了世界'); break;
+    case 'player_join': upsertRemote(m.player); showMsg(m.player.name + ' 加入了世界'); if (m.player.id !== me.id) audioManager.play('notify', { category: 'join' }); break;
     case 'player_leave': {
       const r = remotes.get(m.id);
       if (r) { if (r.avatar.voxelWeaponMesh) { disposeWeaponModel(r.avatar.voxelWeaponMesh); r.avatar.voxelWeaponMesh = null; } scene.remove(r.avatar.group); remotes.delete(m.id); }
@@ -6871,7 +6873,7 @@ function handle(m) {
       if (m.paths) setIslandPathsFromMsg(m);
       if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; updateFloorQuotaHud(m.floorDelta || -1); }
       { const c = tileToWorld(m.gx, m.gz); burst(c.x, FLOOR_Y + 0.6, c.z, 0x9aa1a8, 12, 3.2); }
-      audio.playSfx('placeTile');
+      if (!recordedTileSound('place_stone', m)) audio.playSfx('placeTile');
       if (m.by === me.id) showMsg('🧱 放置路障石頭（剩餘 ' + (gs.floorQuota ?? 0) + ' 塊地板建材）');
       break;
     }
@@ -6880,7 +6882,7 @@ function handle(m) {
       applyMazeStoneState(m);
       if (m.paths) setIslandPathsFromMsg(m);
       if (m.floorQuota !== undefined) { gs.floorQuota = m.floorQuota; updateFloorQuotaHud(m.floorRefund || 1); }
-      audio.playSfx('quotaGain');
+      if (!recordedTileSound('break_stone', m)) audio.playSfx('quotaGain');
       showMsg((m.by === me.id ? '拆除路障石頭' : '有人拆除了一顆路障石頭') + '（退還 +' + (m.floorRefund || 1) + ' 地板建材）');
       break;
     }
@@ -6896,11 +6898,12 @@ function handle(m) {
       freePathHidden.delete(rk);
       applyGame(m);
       if (m.wasFreePath) {
-        audio.playSfx('placeTile');
+        if (!recordedTileSound('break_grass', m)) audio.playSfx('placeTile');
         showMsg(m.by === me.id ? '已拆除系統起始路（免費路徑不退建材）' : '有人拆除了一塊系統起始路（不退建材）');
       } else {
         if (m.floorRefund) updateFloorQuotaHud(m.floorRefund);
-        audio.playSfx('quotaGain');
+        if (recordedTileSound('break_grass', m)) audio.playSfx('quotaGain', { gain: 0.25 });
+        else audio.playSfx('quotaGain');
         showMsg(m.by === me.id ? ('拆除地板（退還 +' + (m.floorRefund || 1) + ' 地板建材）') : '有人拆除了一塊地板（退還 +1 建材）');
       }
       break;
@@ -7519,6 +7522,7 @@ function handle(m) {
       applyMapState(m); rebuildMapMechanics(); updateWeatherVisual();
       showRandomEventBanner({ kind: m.kind, weather: m.weather, icon: m.icon, title: m.title, desc: m.desc, durationSec: m.durationSec || 0 });
       if (audio && audio.playSfx) audio.playSfx(m.kind === 'weather_surge' ? 'weatherShift' : 'eventAlert', m.weather ? { weather: m.weather } : undefined);
+      forceSceneAudioUpdate();
       break;
     }
     case 'gold_ore_hit': {
@@ -7555,15 +7559,19 @@ function handle(m) {
     }
     case 'weather_lightning': {
       if (m.x !== undefined) spawnWeatherLightningFx(m.x, m.y || FLOOR_Y, m.z);
-      if (audio && audio.playSfx) audio.playSfx('skyImpact');
+      const d = Number.isFinite(m.x) && Number.isFinite(m.z) ? Math.hypot(m.x - me.pos.x, m.z - me.pos.z) : 0;
+      const delay = d > 20 ? 0.1 + 0.2 * Math.min(1, (d - 20) / 40) : 0;
+      if (!audioManager.play('thunder', { delay }) && audio && audio.playSfx) audio.playSfx('skyImpact');
       break;
     }
     case 'weather_ended': {
       applyMapState(m); updateWeatherVisual(); updateMapHud();
+      forceSceneAudioUpdate();
       showMsg('🌤️ 突發天氣已平息');
       break;
     }
     case 'stage_started': {
+      audioManager.resetCrisis();
       clearIslandSpawnAnims(); islandSpawnBaselining = true;
       applyGame(m);
       if (m.terrainSummary) showToast(m.terrainSummary, 5.5);
@@ -8543,7 +8551,12 @@ function handleSpawnerFx(m) {
       break;
     case 'sparks': burst(x, y, z, 0xfb923c, 7, 4); break;
     case 'hound_dash': burst(x, y, z, 0xef4444, 6, 3); break;
-    case 'dodge': burst(x, y, z, 0xe0f2fe, 8, 3); floatText('閃避', x, y + 0.8, z, '#e0f2fe'); break;
+    case 'dodge': {
+      burst(x, y, z, 0xe0f2fe, 8, 3); floatText('閃避', x, y + 0.8, z, '#e0f2fe');
+      const d = Math.hypot(x - me.pos.x, z - me.pos.z);
+      if (d <= 12) audioManager.play('player_roll', { gain: 0.5 * (1 - d / 16) });
+      break;
+    }
     case 'zephyr': burst(x, y, z, 0xa5f3fc, 12, 4); break;
     case 'pyro': burst(x, y, z, 0xf97316, 12, 4); break;
     case 'seraph': burst(x, y, z, 0xfde68a, 12, 3); break;
@@ -10737,9 +10750,79 @@ let sendAcc = 0, hudAcc = 0, elapsed = 0;
 let lastMoveSig = '', lastMoveAt = 0;
 const camTarget = new THREE.Vector3();
 
+// ---------- 動作與場景音效：只把遊戲狀態轉成音效事件 ----------
+const movementAudio = { air: false, jumped: false, time: 0, peak: 0, step: 0, sceneAt: 0, merchantSeq: undefined };
+function beginAirAudio(jumped) {
+  Object.assign(movementAudio, { air: true, jumped, time: 0, peak: me.pos.y });
+}
+function recordedTileSound(name, m) {
+  const c = tileToWorld(m.gx, m.gz);
+  const remote = m.by != null && m.by !== me.id;
+  return audioManager.play(name, remote ? { remote: true, distance: Math.hypot(c.x - me.pos.x, c.z - me.pos.z) } : {});
+}
+function updateMovementAudio(dt, moved, fromY) {
+  const a = movementAudio;
+  if (mounted || moved > 3) { a.air = false; a.step = 0; return; }
+  if (me.onGround) {
+    if (a.air) {
+      // 真正跳躍或落下一定高度才播落地聲，跨小台階不播。
+      if (a.time >= 0.18 && (a.jumped || Math.max(a.peak, fromY) - me.pos.y > 1.05)) audioManager.play('land');
+      a.air = false;
+    }
+    if (moved > 0.0001 && !(stageIntro && stageIntro.isActive()) && moveInput().lengthSq() > 0) {
+      a.step += dt;
+      if (a.step >= 0.35) { a.step = 0; audioManager.play('footstep', { actor: 'local' }); }
+    } else a.step = 0;
+  } else {
+    a.step = 0;
+    if (!a.air) { beginAirAudio(false); a.peak = Math.max(a.peak, fromY); }
+    a.time += dt; a.peak = Math.max(a.peak, me.pos.y);
+  }
+}
+function updateRemoteStepAudio(r, dt, moved) {
+  const g = r.avatar.group.position;
+  const d = g.distanceTo(me.pos);
+  const grounded = Math.abs(g.y - groundHeight(g.x, g.z)) < 0.35;
+  if (r.mounted || !r.avatar.group.visible || !grounded || moved < 0.005 || moved > 3 || d > 12) { r.audioStep = 0; return; }
+  r.audioStep = (r.audioStep || 0) + dt;
+  if (r.audioStep >= 0.35) {
+    r.audioStep = 0;
+    audioManager.play('footstep', { actor: 'remote-' + r.id, gain: 0.45 * (1 - d / 14) });
+  }
+}
+function updateSceneAudio() {
+  const now = performance.now();
+  if (now - movementAudio.sceneAt < 200) return;
+  movementAudio.sceneAt = now;
+  const inHub = hubActive();
+  let nearCoast = false;
+  if (inHub && me.id) {
+    for (let i = 0; i < 8 && !nearCoast; i++) {
+      const ang = i * Math.PI / 4;
+      if (heightAt(me.pos.x + Math.cos(ang) * 3, me.pos.z + Math.sin(ang) * 3) <= 0) nearCoast = true;
+    }
+  }
+  const combat = hub.phase === 'combat' && !gs.over;
+  audio.updateRecordedAudioScene({
+    joined: !!me.id, inHub, combat, biome: currentBiome,
+    cloud: ['cloud_islands', 'sky', 'sky_islands'].includes(currentBiome),
+    weather: combat && mapState.activeWeather ? mapState.activeWeather.id : null,
+    coreRatio: gs.maxCoreHp > 0 && Number.isFinite(gs.coreHp) ? gs.coreHp / gs.maxCoreHp : 1,
+    nearCoast,
+  });
+  // 唯讀觀察商人換貨提示，不改動商人本身的邏輯。
+  const seq = typeof merchantView !== 'undefined' && merchantView ? merchantView.flashSeen : undefined;
+  if (seq !== movementAudio.merchantSeq) {
+    movementAudio.merchantSeq = seq;
+    if (seq && combat) audioManager.play('notify', { category: 'merchant' });
+  }
+}
+function forceSceneAudioUpdate() { movementAudio.sceneAt = 0; updateSceneAudio(); }
+
 function updateLocal(dt) {
   if (me.dead > 0) {
-    me.dead -= dt;
+    movementAudio.air = false; movementAudio.step = 0;
+  me.dead -= dt;
     if (me.dead <= 0) {
       send({ type: 'respawn' });
       me.hp = me.maxHp || 100; me.pos.copy(me.spawn); me.vy = 0;
@@ -10758,6 +10841,7 @@ function updateLocal(dt) {
   const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
+  const audioFromX = me.pos.x, audioFromY = me.pos.y, audioFromZ = me.pos.z;
   const nx = me.pos.x + vx * dt, nz = me.pos.z + vz * dt;
   const stepUp = 1.05;
   if (heightAt(nx, me.pos.z) - me.pos.y <= stepUp && !blocked(nx, me.pos.z, me.pos.y)) me.pos.x = nx;
@@ -10773,7 +10857,12 @@ function updateLocal(dt) {
     me.pos.y += (targetY - me.pos.y) * Math.min(1, dt * 3.2);
     me.vy = 0; me.onGround = false;
   } else {
-  if (keys.Space && me.onGround) { me.vy = 8.2; me.onGround = false; }
+  if (keys.Space && me.onGround) {
+    me.vy = 8.2; me.onGround = false;
+    const intro = !!(stageIntro && stageIntro.isActive());
+    beginAirAudio(!intro);
+    if (!intro) audioManager.play('jump');
+  }
   me.vy -= 22 * dt;
   me.pos.y += me.vy * dt;
   const g = groundHeight(me.pos.x, me.pos.z);
@@ -10784,6 +10873,7 @@ function updateLocal(dt) {
   } else me.onGround = false;
   }
 
+  updateMovementAudio(dt, Math.hypot(me.pos.x - audioFromX, me.pos.z - audioFromZ), audioFromY);
   avatar.group.position.copy(me.pos);
   if (mounted && meta.equippedMount) ensureMountMesh(avatar, meta.equippedMount);
   if (avatar.bird) {
@@ -11013,6 +11103,7 @@ function tick() {
   if (stageIntro && stageIntro.isActive()) stageIntro.update(dt);
   if (me.id) {
     updateLocal(dt);
+    updateSceneAudio();
     holdAttackTick();
     buildHoldTick();
     updateCamera(dt);
@@ -11037,6 +11128,7 @@ function tick() {
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       g.rotation.y += dy * Math.min(1, dt * 12);
       animatePlayer(r.avatar, _tmpPrevPos.distanceTo(g.position) > 0.005, dt);
+      updateRemoteStepAudio(r, dt, _tmpPrevPos.distanceTo(g.position));
       applyRiderPoseFor(r.avatar, r.mounted && r.avatar.bird && r.avatar.bird.group.visible ? (r.avatar.bird.mountId || 'sky_bird') : null);
     }
     for (const tv of towerViews.values()) {
@@ -12643,6 +12735,7 @@ function applyPhase(m) {
   applyBiome(hub.biome, hub.landmarkSeed);
   // 20261228q 生態 BGM 路由：主城／出征倒數播主城曲，進入戰鬥地圖依生態播放（applyBiome 可能因生態未變而提早返回，所以在這裡同步階段）
   if (audio && audio.setBgmPhase) audio.setBgmPhase(hub.phase);
+  if (me.id) forceSceneAudioUpdate();
   // 遺跡岩壁高度依 biome 決定：若牆壁資料比 biome 先套用，這裡補重建一次
   if (biomeChangedForWalls !== currentBiome) { biomeChangedForWalls = currentBiome; rebuildCanyonMeshes(); }
   if (prevPhase !== hub.phase) onPhaseChanged(prevPhase, hub.phase);

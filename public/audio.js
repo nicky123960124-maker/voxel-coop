@@ -1,4 +1,5 @@
-// 純 Web Audio 程式合成音效 / 背景音樂（不需任何外部音檔）
+// 方塊小島音效 / 背景音樂
+import { audioManager } from '/audio-manager.js';
 const DEF = { master: 75, bgm: 45, sfx: 80, muted: false };
 let ctx = null, masterGain = null, bgmGain = null, sfxGain = null, noiseBuf = null;
 let vols = { ...DEF };
@@ -88,7 +89,7 @@ function applyBiomeBgm(b, fadeMs = BGM_CROSSFADE_MS) {
   for (const el of Object.values(biomeEls)) {
     if (el !== targetEl) fadeTo(el, 0, fadeMs, true);
   }
-  if (!bossWanted && wantBgm) {
+  if (!bossWanted && !tensionActive() && wantBgm) {
     if (targetEl.paused) targetEl.play().catch(() => {});
     fadeTo(targetEl, lvl, fadeMs, false);
   }
@@ -107,17 +108,33 @@ function applyBossBgm(kind, fadeMs = BGM_CROSSFADE_MS) {
     }
   } else {
     for (const k of Object.keys(bossEls)) fadeTo(bossEls[k], 0, fadeMs + 400, true);
-    if (wantBgm) {
+    if (wantBgm && !tensionActive()) {
       if (normal.paused) normal.play().catch(() => {});
       fadeTo(normal, lvl, fadeMs + 400, false);
     }
+  }
+}
+// 音樂優先順序：Boss ＞ 核心危機 ＞ 一般場景
+let lastSceneState = null, lastTensionActive = false;
+const tensionActive = () => audioManager.isMusicActive();
+function onTensionChanged() {
+  const active = tensionActive();
+  if (active === lastTensionActive) return;
+  lastTensionActive = active;
+  if (bossWanted) return; // Boss 切換由 applyBossBgm 處理
+  const normal = currentNormalEl(); bgmEl = normal;
+  if (active) {
+    for (const el of Object.values(biomeEls)) fadeTo(el, 0, BGM_CROSSFADE_MS, true);
+  } else if (wantBgm) {
+    if (normal.paused) normal.play().catch(() => {});
+    fadeTo(normal, bgmLevel(), BGM_CROSSFADE_MS, false);
   }
 }
 function syncBgmVol() {
   const lvl = bgmLevel();
   const activeNormal = currentNormalEl();
   const set = (el, active) => { if (!el) return; const f = fades.get(el); if (f) { f.target = active ? lvl : 0; return; } el.volume = active ? lvl : 0; };
-  for (const el of Object.values(biomeEls)) set(el, !bossWanted && el === activeNormal);
+  for (const el of Object.values(biomeEls)) set(el, !bossWanted && !tensionActive() && el === activeNormal);
   for (const k of Object.keys(bossEls)) set(bossEls[k], bossWanted === k);
 }
 function ensureBgm() { bgmEl = currentNormalEl(); syncBgmVol(); return bgmEl; }
@@ -143,6 +160,7 @@ const lastPlay = {};
 
 function applyVolumes(smooth = true) {
   syncBgmVol();
+  audioManager.syncVolumes();
   if (!ctx) return;
   const t = ctx.currentTime, tc = smooth ? 0.05 : 0;
   const m = vols.muted ? 0 : vols.master / 100;
@@ -935,12 +953,18 @@ function refreshSceneBgm() {
 }
 
 const audio = {
+  updateRecordedAudioScene(s) {
+    lastSceneState = { ...s, boss: !!bossWanted };
+    audioManager.updateScene(lastSceneState);
+  },
   unlock() {
     if (!ensure()) return false;
     if (globalThis.VoxelSFX) { try { globalThis.VoxelSFX.unlock(); } catch (e) {} } // 使用者手勢時一併解鎖新音效引擎
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    audioManager.unlock();
     if (wantBgm) {
       if (bossWanted && bossEls[bossWanted]) { const b = bossEls[bossWanted]; syncBgmVol(); if (b.paused) b.play().catch(() => {}); }
+      else if (tensionActive()) { syncBgmVol(); }
       else { const el = ensureBgm(); syncBgmVol(); if (el.paused) el.play().catch(() => {}); }
     }
     return true;
@@ -949,15 +973,17 @@ const audio = {
     if (ensure() && ctx.state !== 'running') ctx.resume().catch(() => {});
     wantBgm = true;
     playing = true;
+    audioManager.unlock();
     if (bossWanted) { applyBossBgm(bossWanted, 200); return; }
     const el = ensureBgm();
     syncBgmVol();
-    el.play().catch(() => {});
+    if (!tensionActive()) el.play().catch(() => {});
   },
   isPlaying() { return wantBgm; },
   isBgmPlaying() {
     if (!wantBgm) return false;
     if (bossWanted && bossEls[bossWanted]) return !bossEls[bossWanted].paused;
+    if (tensionActive()) return true;
     return !!bgmEl && !bgmEl.paused;
   },
   stop() {
@@ -966,6 +992,7 @@ const audio = {
     clearInterval(timer); timer = null;
     for (const el of Object.values(biomeEls)) el.pause();
     for (const k of Object.keys(bossEls)) bossEls[k].pause();
+    audioManager.stop();
   },
   playBossAlarm() { if (globalThis.VoxelSFX) { try { return globalThis.VoxelSFX.playBossAlarm(); } catch (e) { return false; } } try { if (!ctx) ensure(); if (playSample('boss_roar')) return true; return bossAlarm(); } catch (e) { return false; } },
   // 20261223y 除錯／測試用：錄音音效載入狀態
@@ -999,6 +1026,7 @@ const audio = {
     const nk = kind ? 'boss' : null;
     if (nk === bossWanted) return;
     bossWanted = nk;
+    if (lastSceneState) audioManager.updateScene({ ...lastSceneState, boss: !!nk });
     applyBossBgm(nk);
   },
   getBossBgm() { return bossWanted; },
@@ -1106,4 +1134,9 @@ const audio = {
   // 20261223z 測試用：列出每個 SFX 事件對應的錄音音效檔
   sampleMap() { const m = {}; for (const n of Object.keys(SFX)) m[n] = sampleForSfx(n, {}); m.freeze = sampleForSfx('freeze', {}); return m; },
 };
+audioManager.bind({
+  getVolumes: () => ({ ...vols }),
+  isMusicPlaying: () => wantBgm,
+  musicChanged: onTensionChanged,
+});
 export default audio;

@@ -123,6 +123,7 @@ const ROUTES = {
   '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
   '/sfx-synth.js': ['public/sfx-synth.js', 'text/javascript; charset=utf-8'], // 20261224a 統一電子音效引擎
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
+  '/audio-manager.js': ['public/audio-manager.js', 'application/javascript; charset=utf-8'],
   '/bgm_custom.mp3': ['public/bgm_custom.mp3', 'audio/mpeg'],
   '/bgm_boss_lava.mp3': ['public/bgm_boss_lava.mp3', 'audio/mpeg'],
   '/bgm_boss_frost.mp3': ['public/bgm_boss_frost.mp3', 'audio/mpeg'],

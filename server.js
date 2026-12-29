@@ -1878,9 +1878,16 @@ function buildPoly(pth) {
 function setAllPaths(pathsMap) {
   game.islandPaths = pathsMap || {};
   game.islandPolys = {};
+  game.fallbackPolys = {};
   for (const isl of activeIslands()) {
     const pth = game.islandPaths[isl.id] || null;
     game.islandPolys[isl.id] = buildPoly(pth);
+    // 20261229k 保險：路線被完全堵死（舊狀態或其他來源）時，怪物改沿「無視路障／擋路塔」的路線前進並穿過擋路物，不會永遠停在出生點
+    if (!game.islandPolys[isl.id]) {
+      let fb = findPathFrom(isl.tile, game.playerTiles, game.monsterTiles, null);
+      if (!fb || fb.length < 2) fb = [isl.pos, { x: CORE_POS.x, z: CORE_POS.z }];
+      game.fallbackPolys[isl.id] = buildPoly(fb);
+    }
   }
   game.currentPath = game.islandPaths[0] || null;
   game.poly = game.islandPolys[0] || null;
@@ -1892,7 +1899,7 @@ function setPath(pth) {
   setAllPaths(map);
 }
 function pointAtProgress(p, islandId = 0) {
-  const P = game.islandPolys[islandId] || game.poly;
+  const P = game.islandPolys[islandId] || (game.fallbackPolys && game.fallbackPolys[islandId]) || game.poly;
   const isl = MONSTER_ISLANDS[islandId] || MONSTER_ISLANDS[0];
   if (!P) return { x: isl.pos.x, z: isl.pos.z, dx: -1, dz: 0 };
   p = Math.max(0, Math.min(P.total, p));
@@ -1908,7 +1915,7 @@ function remapMobsToPath() {
   for (const m of mobs) {
     if (m.flying) continue; // 飛行怪沿空中航線，不受地面路線改變影響
     const id = m.islandId || 0;
-    const P = game.islandPolys[id] || game.poly;
+    const P = game.islandPolys[id] || (game.fallbackPolys && game.fallbackPolys[id]) || game.poly;
     if (!P) continue;
     let best = Infinity, bp = 0;
     for (let p = 0; p <= P.total; p += 0.25) {
@@ -2043,7 +2050,7 @@ function newMobSpeedMult(m) {
   if (m.rageActive && m.kind === 'magma_juggernaut') mult *= 1.7;
   if (m.kind === 'magma_boss_overlord') mult *= m.bossPhase >= 2 ? 1.5 : m.bossPhase >= 1 ? 1.25 : 1;
   if (m.kind === 'sky_valkyrie') {
-    const poly = game.islandPolys[m.islandId || 0] || game.poly;
+    const poly = game.islandPolys[m.islandId || 0] || (game.fallbackPolys && game.fallbackPolys[m.islandId || 0]) || game.poly;
     if (poly && poly.total > 0 && m.progress >= poly.total * 0.65) mult *= 1.3;
   }
   return mult;
@@ -2212,7 +2219,7 @@ function tickRacialMobs(sdt) {
     // 👽 外星族技能（護盾絕不自動恢復！）
     else if (m.kind === 'alien_blinker' && !silenced && m.racialCd <= 0) {
       m.racialCd = 5.5;
-      const poly = game.islandPolys[m.islandId || 0] || game.poly;
+      const poly = game.islandPolys[m.islandId || 0] || (game.fallbackPolys && game.fallbackPolys[m.islandId || 0]) || game.poly;
       const maxProg = poly ? Math.max(0, poly.total - 1.5) : (m.progress || 0);
       m.progress = Math.min(maxProg, (m.progress || 0) + 2.6);
       placeMob(m);
@@ -2230,7 +2237,7 @@ function tickRacialMobs(sdt) {
       }
     } else if (m.kind === 'alien_boss' && !silenced && m.racialCd <= 0) {
       m.racialCd = 7.0;
-      const poly = game.islandPolys[m.islandId || 0] || game.poly;
+      const poly = game.islandPolys[m.islandId || 0] || (game.fallbackPolys && game.fallbackPolys[m.islandId || 0]) || game.poly;
       const maxProg = poly ? Math.max(0, poly.total - 1.5) : 0;
       for (const a of list) {
         if (a !== m && a.race === 'alien' && Math.hypot(a.x - m.x, a.z - m.z) <= 5.0 * TILE_SIZE) {
@@ -5341,7 +5348,8 @@ function placeTower(p, msg) {
   const wasAllConnected = allIslandsConnected();
   {
     const curPaths = computeIslandPaths(game.playerTiles, blockingTowerTileSet());
-    const nextBlock = blockingTowerTilesOf(others);
+    // 20261229k 修正：原本只算其他防禦塔，漏掉路障石頭與遺跡閘門，導致「石頭堵住原路、塔再堵住唯一繞路」時檢查誤判還有路，怪物路線被完全封死
+    const nextBlock = blockingTowerTileSet();
     if (!def.walkable) nextBlock.add(tKey);
     const nextPaths = computeIslandPaths(planTiles, nextBlock);
     for (const isl of activeIslands()) {
@@ -8252,7 +8260,7 @@ function statusTick(sdt) {
           m.charmVulnMult = Math.max(m.charmVulnMult || 1, 1 + m.ptCharmVuln);
           m.ptCharmVuln = 0;
         }
-        const poly = game.islandPolys[m.islandId || 0] || game.poly;
+        const poly = game.islandPolys[m.islandId || 0] || (game.fallbackPolys && game.fallbackPolys[m.islandId || 0]) || game.poly;
         if (!m.flying && poly) {
           m.progress = Math.max(0, Math.min(poly.total, m.progress || 0));
           placeMob(m, 1);
@@ -11273,7 +11281,7 @@ function checkWsRateLimit(ws, me) {
 }
 
 const SPAWNS = [[-2, 4], [-2, -4], [-4, 2], [-4, -2], [0, 4]];
-const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } }); // 20261229k 效能：state 每秒約 15 次、每則約 7.5KB，壓縮後約 1.5KB（單則壓縮約 0.1ms）;
 wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws._clientIp = getClientIp(req);
@@ -12061,7 +12069,7 @@ function runRoomTick() {
         continue;
       }
       const mIsland = m.islandId || 0;
-      const mPoly = game.islandPolys[mIsland] || game.poly;
+      const mPoly = game.islandPolys[mIsland] || (game.fallbackPolys && game.fallbackPolys[mIsland]) || game.poly;
       // 💜 20261228a 魅惑路障（基礎內建）：被魅惑的怪轉身沿路徑「往前」（朝出生點方向）迎向來襲的怪，
       // 撞上後停下當肉盾；後面的普通怪會被它擋住並停下來攻擊它（每個路障最多擋 3 隻，不擋 Boss）。
       let opp = null, bestRoad = Infinity;
@@ -12191,7 +12199,7 @@ function runRoomTick() {
         placeMob(m);
       }
     }
-    const mPoly = game.islandPolys[m.islandId || 0] || game.poly;
+    const mPoly = game.islandPolys[m.islandId || 0] || (game.fallbackPolys && game.fallbackPolys[m.islandId || 0]) || game.poly;
     const reachedCore = m.flying ? (m.progress >= Math.max(1, m.airDist) - 0.8) : (mPoly && m.progress >= mPoly.total - 0.6);
     if (reachedCore) {
       m._dead = true;

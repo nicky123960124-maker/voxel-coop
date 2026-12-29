@@ -3048,7 +3048,7 @@ function applyTowerLook(tv, t) {
   tv.lookSig = sig;
   tv.level = level;
   tv.branch = branch;
-  if (Array.isArray(t.branchChoices) && t.branchChoices.length === 2) tv.branchChoices = [...t.branchChoices];
+  if (Array.isArray(t.branchChoices) && t.branchChoices.length >= 1) tv.branchChoices = [...t.branchChoices]; // 20261229k 只帶 1 條分支時也要記下來，否則面板會誤列未解鎖分支
   tv.gears = gears;
   setTowerBadge(tv);
   const bHex = bDef ? parseInt(bDef.color.slice(1), 16) : null;
@@ -7226,11 +7226,26 @@ function updateTopHud() {
 }
 
 // 20261223t：上方中央膠囊若太寬會碰到右上狀態面板（例如無盡 2 邊混戰的長徽章），自動往左平移避開兩側面板
+// 20261229k 效能：上方中央 HUD 的避讓計算每次都要讀版面（強制 reflow），而 state 每秒來 ~15 次、每次呼叫兩遍。
+// 會影響結果的只有三塊面板的內容／顯示狀態與視窗大小，所以內容沒變就沿用上次結果，不再重讀版面。
+let _fitHudSig = '';
 function fitTopCenterHud() {
   const tc = document.querySelector('.top-center');
   if (!tc || tc.classList.contains('hubDock')) return;
+  const fitRight = document.querySelector('.top-right');
+  const fitLeft = document.querySelector('.top-left');
+  const sig = window.innerWidth + 'x' + window.innerHeight + '|' + tc.className + '|' + tc.innerHTML
+    + '|' + (fitRight ? fitRight.className + '|' + fitRight.innerHTML + '|' + (fitRight.hidden ? 1 : 0) : '')
+    + '|' + (fitLeft ? fitLeft.className + '|' + fitLeft.innerHTML + '|' + (fitLeft.hidden ? 1 : 0) : '');
+  if (sig === _fitHudSig) return;
+  _fitHudSig = sig;
   tc.style.transform = 'translateX(-50%)';
-  if (!tc.getClientRects().length) return;
+  // 不讀版面就能判斷是否被祖先 hidden 藏起來（例如主城大廳）：藏起來時直接跳過，顯示狀態已包含在簽章裡
+  let tcHidden = false;
+  for (let el = tc; el && el !== document.body; el = el.parentElement) { if (el.classList.contains('hidden') || el.hidden) { tcHidden = true; break; } }
+  if (!tcHidden && document.body.classList.contains('uiProtoHub')) tcHidden = true; // 主城時 ui-pixel.css 以 display:none 隱藏上方中央面板
+  if (tcHidden) { _fitHudSig = ''; return; }
+  if (!tc.getClientRects().length) { _fitHudSig = ''; return; }
   const r = tc.getBoundingClientRect();
   const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const right = document.querySelector('.top-right');
@@ -7241,6 +7256,7 @@ function fitTopCenterHud() {
   if (Math.round(dx)) tc.style.transform = 'translateX(calc(-50% + ' + Math.round(dx) + 'px))';
 }
 window.addEventListener('resize', () => fitTopCenterHud());
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { _fitHudSig = ''; fitTopCenterHud(); }).catch(() => {});
 
 let coinView = null;
 function getCoinView() {
@@ -9076,7 +9092,7 @@ function upsertRemote(p) {
     r.avatar.group.position.set(p.x, Math.max(p.y, heightAt(p.x, p.z)), p.z);
     remotes.set(p.id, r);
   }
-  r.moving = r.target.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) > 0.02;
+  r.moving = r.target.distanceTo(_tmpRemotePos.set(p.x, p.y, p.z)) > 0.02; // 20261229k 效能：不再每次 state 都 new Vector3
   r.target.set(p.x, p.y, p.z);
   r.name = p.name || r.name || '玩家';
   r.account = !!p.account;
@@ -11329,6 +11345,7 @@ window.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 const _camBack = new THREE.Vector3(), _camRight = new THREE.Vector3(), _camDesired = new THREE.Vector3(), _camLookDir = new THREE.Vector3(), _tmpPrevPos = new THREE.Vector3();
+const _tmpRemotePos = new THREE.Vector3(); const _minerBeamDir = new THREE.Vector3(), _minerBeamUp = new THREE.Vector3(0, 1, 0), _minerBeamQ = new THREE.Quaternion(); // 20261229k 效能：重用暫存
 let camShake = 0;
 let hitstopLeft = 0;
 function triggerHitstop(sec) { if (vfxOff()) return; hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, sec || 0.03)); }
@@ -11534,8 +11551,8 @@ function tick() {
           const dx = ex - sx, dy2 = ey - sy, dz = ez - sz;
           const len = Math.hypot(dx, dy2, dz) || 0.1;
           const midX = (sx + ex) * 0.5, midY = (sy + ey) * 0.5, midZ = (sz + ez) * 0.5;
-          const dir = new THREE.Vector3(dx, dy2, dz).normalize();
-          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          const dir = _minerBeamDir.set(dx, dy2, dz).normalize(); // 20261229k 效能：重用暫存向量，避免每幀配置
+          const q = _minerBeamQ.setFromUnitVectors(_minerBeamUp, dir);
           const pulse = 0.88 + Math.sin(elapsed * 10 + tv.id) * 0.22;
           mb.outer.position.set(midX, midY, midZ); mb.outer.quaternion.copy(q); mb.outer.scale.set(pulse, len, pulse);
           mb.inner.position.set(midX, midY, midZ); mb.inner.quaternion.copy(q); mb.inner.scale.set(1, len, 1);
@@ -12150,7 +12167,6 @@ function renderTowerInspector() {
 
   // 狀態小標籤（無系統 Emoji，純像素圖示＋精簡字）
   const tagParts = [];
-  if (tv.isAce) tagParts.push('<span class="pxTiTag ace" data-ui-tip="本場王牌塔效果生效中"><img class="px-ico px-ico-sm" src="/ui/icons/plant_core.png" alt="" />王牌・' + esc(stripEm(tv.aceCoreName || '植核')) + '</span>');
   if (warGodOn) tagParts.push('<span class="pxTiTag buff" data-ui-tip="戰神鼓舞：攻速 +15%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_spd.png" alt="" />戰神 +15%</span>');
   if (auraBuff) tagParts.push('<span class="pxTiTag buff" data-ui-tip="光環輔助：攻速 +' + Math.round(auraBuff.rate * 100) + '% / 暴率 +' + Math.round(auraBuff.crit * 100) + '% / 暴傷 +' + Math.round(auraBuff.critDmg * 100) + '%"><img class="px-ico px-ico-sm" src="/ui/icons/stat_star.png" alt="" />光環輔助</span>');
   if (tv.onPowerTile) {
@@ -12172,97 +12188,19 @@ function renderTowerInspector() {
       if (cleanEf) tagParts.push('<span class="pxTiTag">' + esc(cleanEf) + '</span>');
     }
   }
-  // 20261228z 像素風「植核插槽條」：直接於屬性 6 格正下方提供裝配／轉移／卸下
-  const myTypeCores = (meta.plantCores || []).filter((c) => c && c.towerType === tv.type);
-  const fieldCoreTowerMap = new Map();
-  for (const [fid, ftv] of towerViews) {
-    if (ftv.ownerId === me.id && ftv.aceCoreId) fieldCoreTowerMap.set(ftv.aceCoreId, fid);
-  }
-  const coreDef = PLANT_CORE_DEFS[tv.type] || {};
-  const coreImgUrl = '/ui/cores/' + esc(PLANT_CORE_DEFS[tv.type] ? tv.type : 'mg') + '.png';
-  let coreSlotHtml = '';
-  if (tv.isAce && tv.aceCore) {
-    const sc = tv.aceCore;
-    const scRar = PLANT_CORE_RARITIES[sc.rarity] || PLANT_CORE_RARITIES.rare;
-    const scStars = Math.max(1, Math.round(Number(sc.stars || tv.aceCoreStars) || 1));
-    const scMech = coreDef.summary || '改寫此防禦塔的核心戰鬥機制';
-    const scTraitsTxt = (Array.isArray(sc.traits) ? sc.traits : []).map((tr) => '・' + stripEm(tr.desc || '')).join(' ');
-    const scTip = scRar.name + '植核「' + stripEm(sc.name || coreDef.name || '植核') + '」★' + scStars
-      + '（倍率 ×' + plantCoreEffectivePower(sc) + (scStars >= 5 ? '，★5 機制 +35%' : '') + '）｜改寫機制：' + scMech
-      + (scTraitsTxt ? '｜副詞條：' + scTraitsTxt : '');
-    coreSlotHtml = '<div class="pxTiCoreSlot filled" data-ui-tip="' + esc(scTip) + '">'
-      + '<div class="pxTiCoreBox rar-' + esc(scRar.key || 'rare') + '" style="--rc:' + scRar.color + '">'
-        + '<img class="corePxIcon" src="' + coreImgUrl + '" alt="" />'
-        + '<span class="pxTiCoreStar">★' + scStars + '</span>'
-      + '</div>'
-      + '<div class="pxTiCoreInfo">'
-        + '<div class="pxTiCoreRow1"><span class="pxTiCoreRar" style="color:' + scRar.color + '">' + esc(scRar.name) + '</span><span class="pxTiCoreName">' + esc(stripEm(sc.name || coreDef.name || '植核')) + '</span></div>'
-        + '<div class="pxTiCoreRow2">' + esc(scMech) + '</div>'
-      + '</div>'
-      + (isMine
-        ? '<div class="pxTiCoreBtns">'
-          + '<button type="button" class="px-btn px-btn-gold pxTiCoreBtn" data-ti="core_picker_toggle" data-ui-tip="更換裝配於此防禦塔的植核">更換</button>'
-          + '<button type="button" class="px-btn px-btn-slate pxTiCoreBtn" data-ti="core_unsocket" data-ui-tip="從此防禦塔卸下植核">卸下</button>'
-          + '</div>'
-        : '')
-      + '</div>';
-  } else {
-    const emptySub = isMine
-      ? (myTypeCores.length ? ('背包可用同塔植核：' + myTypeCores.length + ' 顆') : '背包尚無此塔專屬植核')
-      : '尚未裝配植核';
-    coreSlotHtml = '<div class="pxTiCoreSlot empty" data-ui-tip="為此防禦塔裝配專屬植核，啟用改寫機制與屬性加成">'
-      + '<div class="pxTiCoreBox empty">'
-        + '<img class="corePxIcon corePxSilhouette" src="' + coreImgUrl + '" alt="" />'
-      + '</div>'
-      + '<div class="pxTiCoreInfo">'
-        + '<div class="pxTiCoreRow1"><span class="pxTiCoreEmptyTitle">尚未裝配植核</span></div>'
-        + '<div class="pxTiCoreRow2">' + esc(emptySub) + '</div>'
-      + '</div>'
-      + (isMine
-        ? '<div class="pxTiCoreBtns">'
-          + '<button type="button" class="px-btn px-btn-green pxTiCoreBtn" data-ti="core_picker_toggle"' + (myTypeCores.length ? '' : ' disabled') + ' data-ui-tip="' + (myTypeCores.length ? '選擇一顆同塔植核直接裝配至此防禦塔' : '可至主城鐵匠鋪開魔核取得同塔植核') + '">' + (myTypeCores.length ? '裝配' : '無同塔植核') + '</button>'
-          + '</div>'
-        : '')
-      + '</div>';
-  }
-  if (tiCorePickerOpen && isMine) {
-    const pickItemsHtml = myTypeCores.length
-      ? myTypeCores.map((c) => {
-          const rDef = PLANT_CORE_RARITIES[c.rarity] || PLANT_CORE_RARITIES.rare;
-          const stN = Math.max(1, Math.round(Number(c.stars) || 1));
-          const hostTid = fieldCoreTowerMap.get(c.id);
-          const onThis = hostTid === tv.id;
-          const onOther = hostTid !== undefined && hostTid !== tv.id;
-          const mechLine = coreDef.summary || '';
-          const tip = rDef.name + '「' + stripEm(c.name) + '」★' + stN + '（×' + plantCoreEffectivePower(c) + '）｜' + mechLine + (onOther ? '｜點擊可直接從另一座塔轉移至此塔' : '');
-          return '<button type="button" class="pxTiCorePickItem' + (onThis ? ' current' : '') + '" data-ti="core_socket" data-core-id="' + esc(c.id) + '"' + (onThis ? ' disabled' : '') + ' data-ui-tip="' + esc(tip) + '">'
-            + '<span class="pxTiCorePickIcon rar-' + esc(rDef.key || 'rare') + '" style="--rc:' + rDef.color + '"><img class="corePxIcon" src="' + coreImgUrl + '" alt="" /></span>'
-            + '<span class="pxTiCorePickMeta">'
-              + '<span class="pxTiCorePickHead"><span style="color:' + rDef.color + '">' + esc(rDef.name) + '</span> <b>' + esc(stripEm(c.name)) + '</b> <span class="pxTiCorePickStar">★' + stN + '</span>'
-              + (onThis ? '<span class="pxTiCorePickBadge cur">已裝於此塔</span>' : (onOther ? '<span class="pxTiCorePickBadge move">已裝於另一座</span>' : ''))
-              + '</span>'
-              + '<span class="pxTiCorePickDesc">' + esc(mechLine) + '</span>'
-            + '</span>'
-            + '</button>';
-        }).join('')
-      : '<div class="pxTiCorePickEmpty">目前背包中沒有此防禦塔的專屬植核</div>';
-    coreSlotHtml += '<div class="pxTiCorePicker">'
-      + '<div class="pxTiCorePickerHead"><span>選擇要裝配的「' + esc(stripEm(def.name)) + '」植核</span><button type="button" class="px-btn px-btn-slate pxTiCorePickClose" data-ti="core_picker_toggle">收合</button></div>'
-      + '<div class="pxTiCorePickerList">' + pickItemsHtml + '</div>'
-      + '</div>';
-  }
+  // 20261229k 植核已改為玩家武器，對塔不再有任何效果：塔面板不再顯示植核插槽／裝配／卸下
 
   // 分支區塊（僅在 Lv.3 可選分支或已選分支時顯示精簡像素卡）
   let brHtml = '';
-  const brChoices = brPair ? (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a', 'b']).map((k) => [k, brPair[k]]).filter(([, v]) => !!v) : [];
+  const brChoices = brPair ? (Array.isArray(tv.branchChoices) && tv.branchChoices.length >= 1 ? tv.branchChoices : ['a']).map((k) => [k, brPair[k]]).filter(([, v]) => !!v) : [];
   if (brPair && chosenDef) {
     brHtml = '<div class="pxTiBranchSec" data-ui-tip="' + esc(stripEm(chosenDef.desc || '')) + '">'
       + '<div class="pxTiBranchHead"><img class="px-ico px-ico-sm" src="/ui/icons/btn_branch.png" alt="" /><span>已選分支：' + esc(stripEm(chosenDef.name)) + '</span><span class="pxTiBrTag">' + esc(stripEm(chosenDef.tag || '')) + '</span></div>'
       + '</div>';
   } else if (brPair && tv.level >= TOWER_BRANCH_LEVEL) {
     brHtml = '<div class="pxTiBranchSec tiBranchPick">'
-      + '<div class="pxTiBranchHead"><img class="px-ico px-ico-sm" src="/ui/icons/btn_branch.png" alt="" /><span>Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒（二選一・永久保留）</span></div>'
-      + '<div class="pxTiBranchGrid">'
+      + '<div class="pxTiBranchHead"><img class="px-ico px-ico-sm" src="/ui/icons/btn_branch.png" alt="" /><span>Lv.' + TOWER_BRANCH_LEVEL + ' 分支覺醒（' + (brChoices.length >= 2 ? '二選一・' : '') + '永久保留）</span></div>'
+      + '<div class="pxTiBranchGrid' + (brChoices.length === 1 ? ' single' : '') + '">'
       + brChoices.map(([k, bd]) => '<button type="button" class="pxTiBranchCard tiBranchCard" data-ti="branch" data-branch="' + k + '"' + (isMine ? '' : ' disabled') + ' data-ui-tip="' + esc(stripEm(bd.desc || '')) + '">'
         + '<span class="pxTiBrName">' + esc(stripEm(bd.name)) + '</span>'
         + '<span class="pxTiBrTag">' + esc(stripEm(bd.tag || '')) + '</span>'
@@ -12347,7 +12285,6 @@ function renderTowerInspector() {
           + '<div class="pxTiStatValWrap"><div class="pxTiStatNum">' + esc(c.val) + c.delta + '</div><div class="pxTiStatSub">' + esc(c.name) + '</div></div>'
         + '</div>').join('')
       + '</div>'
-      + coreSlotHtml
       + (tagParts.length ? '<div class="pxTiTagsRow">' + tagParts.join('') + '</div>' : '')
       + brHtml
     + '</div>'
@@ -16820,14 +16757,19 @@ function updateMapHud() {
   positionStageSideHud();
 }
 // 側欄貼在左上資源面板正下方（面板高度會隨地板配額列變動）
+let _stageSideSig = '';
 function positionStageSideHud() {
   const sd = $('stageSideHud');
   const tl = document.querySelector('#hud .top-left');
   if (!sd || !tl) return;
   const hudHidden = !!($('hud') && $('hud').classList.contains('hidden')) || !!($('lobby') && !$('lobby').classList.contains('hidden'));
   sd.classList.toggle('hudHidden', !!hudHidden);
+  // 20261229k 效能：每幀讀 getBoundingClientRect 會在 HUD 剛被改寫後強制 reflow；左側面板位置只在內容或視窗變動時才會變，沒變就沿用
+  const sideSig = window.innerWidth + 'x' + window.innerHeight + '|' + (hudHidden ? 1 : 0) + '|' + tl.className + '|' + tl.innerHTML;
+  if (sideSig === _stageSideSig) return;
   const r = tl.getBoundingClientRect();
-  if (r.height > 0) { sd.style.top = Math.round(r.bottom + 8) + 'px'; sd.style.left = Math.round(r.left) + 'px'; }
+  if (r.height > 0) {
+    _stageSideSig = sideSig; sd.style.top = Math.round(r.bottom + 8) + 'px'; sd.style.left = Math.round(r.left) + 'px'; }
 }
 // 每秒刷新突發天氣／空投強化倒數膠囊
 setInterval(() => {

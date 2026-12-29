@@ -2806,3 +2806,6 @@ body.uiProtoStage #stageSideHud:not(.hidden):not(.hudHidden) {
   #plantCoreModal .wpDetailCard { padding: 9px 11px; }
   .wpGrowthGrid { gap: 6px; margin-top: 7px; }
 }
+
+/* 20261229k 只剩一個已解鎖分支時，卡片佔滿整列，不留半邊空洞 */
+#towerInspector .pxTiBranchGrid.single { grid-template-columns: minmax(0, 1fr); }

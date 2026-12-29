@@ -6930,6 +6930,8 @@ function classPreviewCanvas(cls) {
     cam.lookAt(0, 0, cls === 'shieldbearer' ? 0.2 : 0.55);
     previewRenderer.render(sc, cam);
     c.getContext('2d').drawImage(previewRenderer.domElement, 0, 0);
+    // 20261229l 效能：預覽畫完就把暫時場景的幾何／材質釋放，否則每次重建都會在預覽 renderer 留下 VAO 與 attribute（記憶體持續成長）
+    disposeObject3D(sc);
     const cp = document.createElement('canvas'); cp.width = 180; cp.height = 120; cp.getContext('2d').drawImage(c, 0, 0);
     previewCache[pk] = cp;
   } catch (e) { /* 預覽失敗不影響功能 */ }

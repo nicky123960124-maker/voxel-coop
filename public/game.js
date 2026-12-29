@@ -41,7 +41,7 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel } from '/weapon-feel.js?v=20261230f';
+import { createWeaponFeel } from '/weapon-feel.js?v=20261230g';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -6151,6 +6151,40 @@ function useWeaponUltimateClient() {
   send(payload);
 }
 
+let skillNameLabel = null, skillNameTimer = 0, skillNameStart = 0;
+function updateSkillNameLabel() {
+  if (!skillNameLabel) return;
+  // 使用實際時間，不受低影格率、dt 上限或 hitstop 影響：顯示 0.5 秒，再淡出 0.4 秒
+  const age = performance.now() - skillNameStart;
+  if (age >= 900) {
+    skillNameLabel.remove();
+    skillNameLabel = null;
+    clearInterval(skillNameTimer);
+    skillNameTimer = 0;
+    return;
+  }
+  skillNameLabel.style.opacity = age <= 500 ? '1' : String(Math.max(0, 1 - (age - 500) / 400));
+}
+function showSkillNameLabel(text, isUlt) {
+  // 新提示直接取代舊提示
+  clearInterval(skillNameTimer);
+  if (skillNameLabel) skillNameLabel.remove();
+  if (!document.getElementById('skillNameLabelStyle')) {
+    const style = document.createElement('style');
+    style.id = 'skillNameLabelStyle';
+    style.textContent = '.skillNameLabel{position:fixed;left:24%;top:auto;bottom:112px;transform:translateX(-50%);max-width:min(320px,70vw);padding:3px 10px;border-radius:8px;background:rgba(8,12,20,.55);border:1px solid rgba(255,255,255,.16);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;color:#bae6fd;z-index:5}.skillNameLabel.ult{color:#fde68a}';
+    document.head.appendChild(style);
+  }
+  const el = document.createElement('div');
+  el.className = 'skillNameLabel' + (isUlt ? ' ult' : '');
+  el.textContent = String(text);
+  el.style.opacity = '1';
+  document.body.appendChild(el);
+  skillNameLabel = el;
+  skillNameStart = performance.now();
+  skillNameTimer = setInterval(updateSkillNameLabel, 50);
+}
+
 function handleWeaponSkillFx(m) {
   if (!m) return;
   const isMe = m.id === me.id;
@@ -6180,10 +6214,8 @@ function handleWeaponSkillFx(m) {
     if (isUlt && settings.vfxLevel !== 'off') addCameraShake(0.14, me.pos.x, me.pos.z);
   }
 
-  // Skill name float
-  if (m.skillName) {
-    floatText((isUlt ? '👑 ' : '⚡ ') + m.skillName + (m.doubleCast ? ' ×2' : ''), sx, sy + 1.8, sz, isUlt ? '#fde047' : '#7dd3fc', true);
-  }
+  // 所有武器共用：同一時間只保留一個小型技能名稱提示
+  if (m.skillName) showSkillNameLabel(m.skillName + (m.doubleCast ? ' ×2' : ''), isUlt);
 
   if (swordFeel) { weaponFeel.onCast(m, isUlt ? 'ultimate' : 'right'); return; }
   if (settings.vfxLevel === 'off') return;
@@ -11242,6 +11274,7 @@ function tick() {
   if (weaponFeel) weaponFeel.update(dt, camera);
   updateSwordFeelHud();
   noteLongFrame();
+  updateSkillNameLabel();
   updateJuiceCoins(dt);
   hotSigTick();
   for (const tv of towerViews.values()) if (tv.coreFx && tv.coreFx.userData && tv.coreFx.userData.crystal) {

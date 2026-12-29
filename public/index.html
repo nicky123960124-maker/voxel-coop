@@ -4,13 +4,13 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>方塊小島 · 動作塔防</title>
-<link rel="stylesheet" href="/style.css?v=20261230f" />
-<link rel="stylesheet" href="/codex.css?v=20261230f" />
-<link rel="stylesheet" href="/ui-pixel.css?v=20261230f" />
-<link rel="stylesheet" href="/blacksmith-weapon.css?v=20261230f" />
-<link rel="stylesheet" href="/blacksmith-dismantle.css?v=20261230f" />
+<link rel="stylesheet" href="/style.css?v=20261230g" />
+<link rel="stylesheet" href="/codex.css?v=20261230g" />
+<link rel="stylesheet" href="/ui-pixel.css?v=20261230g" />
+<link rel="stylesheet" href="/blacksmith-weapon.css?v=20261230g" />
+<link rel="stylesheet" href="/blacksmith-dismantle.css?v=20261230g" />
 <script type="importmap">
-{ "imports": { "/blacksmith-dismantle.js": "/blacksmith-dismantle.js?v=20261230f", "/weapon-template-art.js": "/weapon-template-art.js?v=20261230f", "/blacksmith-weapon-preview.js": "/blacksmith-weapon-preview.js?v=20261230f", "/coin-drops-view.js": "/coin-drops-view.js?v=20261230f", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261230f", "/audio.js": "/audio.js?v=20261230f", "/audio-manager.js": "/audio-manager.js?v=20261230f", "/icons.js": "/icons.js?v=20261230f", "/avatar-models.js": "/avatar-models.js?v=20261230f", "/player-outfits.js": "/player-outfits.js?v=20261230f", "/shop-3d.js": "/shop-3d.js?v=20261230f", "/shared/progression.js": "/shared/progression.js?v=20261230f", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261230f", "/profile-ui.js": "/profile-ui.js?v=20261230f", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261230f", "/stage-intro.js": "/stage-intro.js?v=20261230f", "/soldier-models.js": "/soldier-models.js?v=20261230f", "/voxel-turrets.js": "/voxel-turrets.js?v=20261230f", "/voxel-vfx.js": "/voxel-vfx.js?v=20261230f", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261230f", "/weapon-models.js": "/weapon-models.js?v=20261230f", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261230f", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261230f", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261230f", "/plant-core-ui.js": "/plant-core-ui.js?v=20261230f", "/shared/endless-config.js": "/shared/endless-config.js?v=20261230f" } }
+{ "imports": { "/blacksmith-dismantle.js": "/blacksmith-dismantle.js?v=20261230g", "/weapon-template-art.js": "/weapon-template-art.js?v=20261230g", "/blacksmith-weapon-preview.js": "/blacksmith-weapon-preview.js?v=20261230g", "/coin-drops-view.js": "/coin-drops-view.js?v=20261230g", "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "/shared/world.js": "/shared/world.js?v=20261230g", "/audio.js": "/audio.js?v=20261230g", "/audio-manager.js": "/audio-manager.js?v=20261230g", "/icons.js": "/icons.js?v=20261230g", "/avatar-models.js": "/avatar-models.js?v=20261230g", "/player-outfits.js": "/player-outfits.js?v=20261230g", "/shop-3d.js": "/shop-3d.js?v=20261230g", "/shared/progression.js": "/shared/progression.js?v=20261230g", "/shared/tower-tech-trees.js": "/shared/tower-tech-trees.js?v=20261230g", "/profile-ui.js": "/profile-ui.js?v=20261230g", "/tower-tech-ui.js": "/tower-tech-ui.js?v=20261230g", "/stage-intro.js": "/stage-intro.js?v=20261230g", "/soldier-models.js": "/soldier-models.js?v=20261230g", "/voxel-turrets.js": "/voxel-turrets.js?v=20261230g", "/voxel-vfx.js": "/voxel-vfx.js?v=20261230g", "/shared/plant-cores.js": "/shared/plant-cores.js?v=20261230g", "/weapon-models.js": "/weapon-models.js?v=20261230g", "/shared/racial-mobs.js": "/shared/racial-mobs.js?v=20261230g", "/racial-mobs-3d.js": "/racial-mobs-3d.js?v=20261230g", "/tower-cosmetics-3d.js": "/tower-cosmetics-3d.js?v=20261230g", "/plant-core-ui.js": "/plant-core-ui.js?v=20261230g", "/shared/endless-config.js": "/shared/endless-config.js?v=20261230g" } }
 </script>
 </head>
 <body>
@@ -101,10 +101,10 @@
       <kbd>1</kbd><span class="slotCd"><i id="slotGunCd"></i></span><span class="slotIco" id="slotGunIco"></span><span class="slotStat"><b id="slotGunLv">小木棒 Lv1</b><i id="slotGunAmmo"></i></span><span class="wpMatchExpBar" id="slotGunMatchExpWrap"><i id="slotGunMatchExp" style="width:0%"></i></span>
     </button>
     <button class="slot skillSlot locked" type="button" data-hot="rskill" id="slotRightSkill" title="右鍵專屬技能 [右鍵 / F]（武器進階一階解鎖）">
-      <kbd>右鍵</kbd><span class="slotCd"><i id="slotRightCd"></i></span><span class="wpSkillBadge"><img src="/ui/templates/badge_rmb_skill.png?v=20261230f" alt="" /></span><span class="slotStat"><b id="slotRightName">右鍵技</b><i id="slotRightSub">一階解鎖</i></span>
+      <kbd>右鍵</kbd><span class="slotCd"><i id="slotRightCd"></i></span><span class="wpSkillBadge"><img src="/ui/templates/badge_rmb_skill.png?v=20261230g" alt="" /></span><span class="slotStat"><b id="slotRightName">右鍵技</b><i id="slotRightSub">一階解鎖</i></span>
     </button>
     <button class="slot skillSlot locked" type="button" data-hot="ult" id="slotUltSkill" title="五階覺醒終極大招 [Q]（武器進階五階解鎖）">
-      <kbd>Q</kbd><span class="slotCd"><i id="slotUltCd"></i></span><span class="wpSkillBadge wpUltimateBadge"><img src="/ui/templates/badge_q_ultimate.png?v=20261230f" alt="" /><b aria-hidden="true">Q</b></span><span class="slotStat"><b id="slotUltName">覺醒大招</b><i id="slotUltSub">五階解鎖</i></span>
+      <kbd>Q</kbd><span class="slotCd"><i id="slotUltCd"></i></span><span class="wpSkillBadge wpUltimateBadge"><img src="/ui/templates/badge_q_ultimate.png?v=20261230g" alt="" /><b aria-hidden="true">Q</b></span><span class="slotStat"><b id="slotUltName">覺醒大招</b><i id="slotUltSub">五階解鎖</i></span>
     </button>
     <button class="slot" type="button" data-hot="blade" id="slotBlade" title="敲擊升級錘 [2]">
       <kbd>2</kbd><span class="slotIco" id="slotBladeIco"></span><span class="slotStat"><b id="slotBladeLv">升級錘</b></span>
@@ -858,13 +858,13 @@
   </div>
 </div>
 
-<script type="module" src="/tower-branch-models.js?v=20261230f"></script>
-<script type="module" src="/mount-models.js?v=20261230f"></script>
-<script type="module" src="/crop-models.js?v=20261230f"></script>
-<script src="/sfx-synth.js?v=20261230f"></script>
-<script type="module" src="/game.js?v=20261230f"></script>
-<script src="/ui-proto.js?v=20261230f"></script>
-<script type="module" src="/leaderboard-ui.js?v=20261230f"></script>
-<script type="module" src="/codex.js?v=20261230f"></script>
+<script type="module" src="/tower-branch-models.js?v=20261230g"></script>
+<script type="module" src="/mount-models.js?v=20261230g"></script>
+<script type="module" src="/crop-models.js?v=20261230g"></script>
+<script src="/sfx-synth.js?v=20261230g"></script>
+<script type="module" src="/game.js?v=20261230g"></script>
+<script src="/ui-proto.js?v=20261230g"></script>
+<script type="module" src="/leaderboard-ui.js?v=20261230g"></script>
+<script type="module" src="/codex.js?v=20261230g"></script>
 </body>
 </html>

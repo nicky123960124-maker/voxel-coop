@@ -62,7 +62,7 @@ export function createWeaponFeel(opts) {
     const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult'];
     const defs = {};
     await Promise.all(names.map(async (n) => {
-      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230f');
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230g');
       if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
       defs[n] = await res.json();
     }));

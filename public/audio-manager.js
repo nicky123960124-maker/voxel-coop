@@ -1,6 +1,6 @@
 // 方塊小島 · 錄音音效管理：遊戲事件 → 對照表 → 現有音效引擎的分軌。
 // volume 為相對播放音量；主音量、音樂、音效與靜音沿用現有設定。
-const VERSION = '20261230j';
+const VERSION = '20261230k';
 export const AUDIO_EVENTS = {
   core_crisis:    { file: '/bgm/bgm_tension.mp3',       volume: 0.90, loop: true,  bus: 'music',   fadeIn: 1200, fadeOut: 1200 },
   hub_sea:        { file: '/sfx/amb_hub_sea.mp3',       volume: 0.24, loop: true,  bus: 'ambient', fadeIn: 1200, fadeOut: 1200 },

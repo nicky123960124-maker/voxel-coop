@@ -22,7 +22,7 @@ try {
         this.addEventListener('message', ev => {
           try {
             const m = JSON.parse(ev.data);
-            if (['hit','tick_fx','weapon_impact','weapon_skill_fx','weapon_fx','weapon_skill_err'].includes(m.type)) window.__ev.push(m);
+            if (['hit','tick_fx','weapon_impact','weapon_skill_fx','weapon_fx','weapon_skill_err'].includes(m.type)) { m.clientTime=performance.now(); window.__ev.push(m); }
             if (Array.isArray(m.weaponFireZones)) window.__zones.push(...m.weaponFireZones);
           } catch {}
         });
@@ -58,7 +58,7 @@ try {
     ].join(String.fromCharCode(10));
     let body = await res.text();
     // 記錄每次命中實際觸發的停頓。
-    for (const arg of ['m', 'old']) body = body.replace('applyWeaponHitImpact(' + arg + ');', '(applyWeaponHitImpact(' + arg + '), window.__t41log && window.__t41log.stops.push(hitstopLeft));');
+    for (const arg of ['m', 'old']) body = body.replaceAll('applyWeaponHitImpact(' + arg + ');', '(applyWeaponHitImpact(' + arg + '), window.__t41log && window.__t41log.stops.push(hitstopLeft));');
     await route.fulfill({ response: res, body: body + String.fromCharCode(10) + hook });
   });
 
@@ -162,7 +162,13 @@ try {
       check(key+' cannon_skill_hit',()=>{
         const impacts=r.ev.filter(m=>m.type==='weapon_impact'&&m.source==='right'&&m.hits.length);
         assert.ok(impacts.length>0,'right impacts hit monsters');
-        assert.equal(weaponSfx.filter(n=>/^cannon_skill_hit_/.test(n)).length,impacts.length);
+        // 同一次右鍵在 80ms 內的命中音合併成一聲。
+        let expected=0, last=-Infinity;
+        for(const im of impacts){
+          if(im.clientTime-last>80){expected++;last=im.clientTime;}
+        }
+        const actual=weaponSfx.filter(n=>/^cannon_skill_hit_/.test(n)).length;
+        assert.equal(actual,expected);
       });
     } else {
       check(key+' 新命中音只播一次',()=>assert.equal(weaponSfx.filter(n=>/_skill_hit_/.test(n)).length,1));

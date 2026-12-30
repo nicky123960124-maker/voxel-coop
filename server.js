@@ -1756,10 +1756,15 @@ let tickHits = new Map();
 let tickShots = [], tickDeaths = [], tickGearFx = [], tickSoldierHits = [];
 const tickStats = { count: 0, sumMs: 0, maxMs: 0 };
 
+const DOT_HIT_FX = new Set(['weapon_bomb_fire', 'burn', 'bleed', 'acid', 'poison']);
+
 function emitHit(h) {
   if (!inTick) { broadcast({ type: 'hit', ...h }); return; }
   const prev = tickHits.get(h.mobId);
   if (prev) {
+    // 同 tick 合併直接命中與持續傷害時，保留直接命中的停頓。
+    if (prev.dot && !h.dot) prev.dot = false;
+    else if (prev.dot === undefined && h.dot) prev.dot = false;
     prev.dmg += h.dmg;
     if (h.crit) prev.crit = true;
     prev.hp = h.hp;
@@ -3634,6 +3639,7 @@ function applyWeaponKnockback(m, fx) {
 }
 function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   if (!m || m._dead) return 0;
+  const originalDot = DOT_HIT_FX.has(fx);
   // 🪽 雲翼滑翔兵：受到傷害時有機率滑翔閃避
   if (m.kind === 'sky_glider' && m.faction === 'sky' && !((m.silenceLeft || 0) > 0) && !trueDmg && (m.dodgeCd || 0) <= 0 && Math.random() < 0.35) {
     m.dodgeCd = 2.2; m.dashLeft = Math.max(m.dashLeft || 0, 1.0);
@@ -3688,6 +3694,8 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
     dmg -= absorbed;
     if (dmg <= 0) {
       const hs = { mobId: m.id, by, dmg: absorbed, crit, hp: m.hp, shield: Math.round(m.shield), fx: 'shield', x: r2(m.x), y: r2(m.y + 2.6), z: r2(m.z) };
+      // 即使被護盾吸收，也保留持續傷害標記。
+      if (originalDot) hs.dot = true;
       const wiS = weaponHitInfoFor(m, fx);
       if (wiS) { hs.wk = wiS.wk; hs.wt = wiS.wt; if (wiS.sx !== undefined) { hs.sx = wiS.sx; hs.sz = wiS.sz; } if (wiS.source) { hs.source = wiS.source; hs.castId = wiS.castId; } applyWeaponKnockback(m, fx); }
       emitHit(hs);
@@ -3708,6 +3716,7 @@ function damageMob(by, m, dmg, crit, kb = 0, fx = null, trueDmg = false) {
   m.hp = Math.max(0, m.hp - dmg);
   if (kb > 0 && canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, m.progress - kb); placeMob(m); }
   { const hh = { mobId: m.id, by, dmg, crit, hp: m.hp, fx, x: r2(m.x), y: r2(m.y + 1.2), z: r2(m.z) };
+    if (originalDot) hh.dot = true;
     const wi = weaponHitInfoFor(m, fx);
     if (wi) { hh.wk = wi.wk; hh.wt = wi.wt; if (wi.sx !== undefined) { hh.sx = wi.sx; hh.sz = wi.sz; } if (wi.source) { hh.source = wi.source; hh.castId = wi.castId; } applyWeaponKnockback(m, fx); }
     emitHit(hh); }

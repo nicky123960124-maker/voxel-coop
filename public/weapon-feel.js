@@ -2,7 +2,7 @@
 // 資料流：伺服器 weapon_fx / weapon_skill_fx / hit（帶 source、castId）
 //   → 本模組用 castId 去重施放、用 castId＋目標＋同一 tick 合併命中
 //   → 交給葡萄的粒子池（weapon-polish-vfx.js）與 audio-manager 播放，並回報 hitstop／鏡頭震動／揮擊時間點。
-import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230j';
+import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230k';
 
 // 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。
 export const WEAPON_FEEL = {
@@ -125,7 +125,7 @@ export function createWeaponFeel(opts) {
     const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult', 'stick_attack', 'stick_hit', 'stick_skill', 'stick_ult', 'cannon_attack', 'cannon_hit', 'cannon_skill', 'cannon_ult'];
     const defs = {};
     await Promise.all(names.map(async (n) => {
-      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230j');
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230k');
       if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
       defs[n] = await res.json();
     }));
@@ -194,6 +194,17 @@ export function createWeaponFeel(opts) {
     }
     playSfx(nextVariant(cfg.castSfx));
     stats.castSfx++;
+    // 手砲右鍵第 2、3 發：每 140ms 複用普攻發射音，降低 3dB；前一聲開始播放後再排下一聲，避免延遲後重疊。
+    if (m.weaponKey === 'demon_cannon' && move === 'right') {
+      const shots = Number.isInteger(m.shots) && m.shots > 0 ? Math.min(m.shots, 3) : 3;
+      let shot = 1;
+      const playNextShot = () => {
+        shot++;
+        playSfx(nextVariant(WEAPON_FEEL.demon_cannon.attack.castSfx), Math.pow(10, -3 / 20));
+        if (shot < shots) setTimeout(playNextShot, 140);
+      };
+      if (shots > 1) setTimeout(playNextShot, 140);
+    }
     const av = opts.getAvatar ? opts.getAvatar(m.id) : null;
     if (av && onSwing) onSwing(av, cfg);
     // 施放事件若已帶命中，交給命中流程，避免另外再播一次施放
@@ -264,10 +275,16 @@ export function createWeaponFeel(opts) {
       shotIndex.set(castKey, idx + 1);
       if (shotIndex.size > 200) shotIndex.clear();
     }
-    // 手砲右鍵每一發命中只播一聲；同一發內多隻怪不逐隻播放。
+    // 手砲右鍵命中音：同一 castId 在 80ms 內合併成一聲；爆炸特效仍各自分開。
     if (move === 'right' && Array.isArray(m.hits) && m.hits.length) {
-      playSfx(nextVariant(cfg.hitSfx), cfg.hitGain);
-      stats.hitSfx++;
+      const last = hitSoundAt.get(castKey);
+      if (last == null || now - last > HIT_MERGE_MS) {
+        remember(hitSoundAt, castKey, now);
+        playSfx(nextVariant(cfg.hitSfx), cfg.hitGain);
+        stats.hitSfx++;
+      } else {
+        stats.mergedHitSfx++;
+      }
     }
     if (ready && vfx) {
       vfx.setLevel(level());

@@ -41,8 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230j';
-import { createCannonLava } from '/cannon-lava.js?v=20261230j';
+import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230k';
+import { createCannonLava } from '/cannon-lava.js?v=20261230k';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -8696,6 +8696,13 @@ function updateMobHitFlash(mv, dt) {
     mv.lastTint = 0; // 無狀態時保留原本發光色；有狀態時下一步會重新套用染色
   }
 }
+const DOT_HIT_FX = new Set(['weapon_bomb_fire', 'burn', 'bleed', 'acid', 'poison']);
+// 伺服器標記優先；舊訊息依傷害類型判斷。同 tick 含直接命中時 dot=false。
+function isDotOnlyHit(m) {
+  if (typeof m.dot === 'boolean') return m.dot;
+  return DOT_HIT_FX.has(m.fx);
+}
+
 function applyWeaponHitImpact(m) {
   if (!m.wk || String(m.by) !== String(me.id)) return;
   if (vfxOff()) return;
@@ -8703,7 +8710,8 @@ function applyWeaponHitImpact(m) {
   let stop = HIT_TIER_STOP[tier];
   if (m.crit && tier < 2) stop = Math.max(stop, 0.03);
   if (vfxReduced()) stop *= 0.5;
-  if (stop > 0) hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, stop));
+  // 持續傷害保留畫面回饋，但不觸發命中停頓。
+  if (stop > 0 && !isDotOnlyHit(m)) hitstopLeft = Math.max(hitstopLeft, Math.min(0.07, stop));
   const shake = HIT_TIER_SHAKE[tier];
   // 劍的鏡頭震動只留給 Q，由葡萄特效的 onShake 觸發
   if (shake > 0 && !vfxReduced() && !(weaponFeel && weaponFeel.handles(m.wk))) {
@@ -8783,13 +8791,14 @@ function handleHit(m) {
     if (m.fx !== 'dodge' && (m.dmg || 0) > 0) triggerMobHitFlash(mv);
   }
   if (m.by === me.id || (typeof m.by === 'string' && m.by === me.id)) {
-    if (m.crit) { triggerHitstop(0.03); if (!swordHit) addCameraShake(0.05, m.x, m.z); }
+    if (m.crit) { if (!isDotOnlyHit(m)) triggerHitstop(0.03); if (!swordHit) addCameraShake(0.05, m.x, m.z); }
   }
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit, true);
   if (skillHitKind === 'dot') {
     // 只靜音持續傷害，保留原本的持續傷害畫面。
-    if (m.fx === 'burn') burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
+    // 燃燒先到、直接命中後到而合併時，仍保留直接命中的停頓。
+    if (m.fx === 'burn') { burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6); if (m.dot === false) applyWeaponHitImpact(m); }
     else { const old = { ...m, wk: 'demon_bomb' }; spawnHitSparks(old, 0); applyWeaponHitImpact(old); }
   }
   else if (m.wk && m.fx !== 'dodge') { if (!swordHit) spawnHitSparks(m, Math.max(0, Math.min(2, m.wt | 0))); applyWeaponHitImpact(m); }

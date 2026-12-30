@@ -49,3 +49,18 @@
 .psColRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #2b354a}
 .psWipTag{display:inline-block;margin-left:6px;padding:1px 6px;font-size:11px;background:#3b2f16;color:#fcd34d;border:1px solid #b45309}
 .psBlacksmithSkinBtn{margin-left:8px;padding:5px 10px;font-size:12px;font-weight:700;color:#eef1f6;background:#2a354b;border:1px solid #596885;cursor:pointer;font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif}
+
+/* 修正版面：容納第三段新增的加成按鈕，避免卡片互相覆蓋與文字斷行 */
+#premiumShopRoot .window > main > .panel:has(.boost){gap:8px;padding:14px}
+#premiumShopRoot .window .boost{padding:7px 12px;gap:4px}
+#premiumShopRoot .window .boost .bhead{align-items:center;gap:10px}
+#premiumShopRoot .window .boost .bicon{width:38px;height:38px;flex:none}
+#premiumShopRoot .window .boost .bicon svg{width:28px;height:28px}
+#premiumShopRoot .window .boost h3{font-size:21px;line-height:1.15}
+#premiumShopRoot .window .boost p{font-size:16px;line-height:1.25}
+#premiumShopRoot .window .boost .actions{margin-top:0 !important}
+#premiumShopRoot .window .boost .actions .btn{height:34px;font-size:16px}
+#premiumShopRoot .window > main > .panel > .rules{font-size:14px;line-height:1.35;padding:6px 10px}
+#premiumShopRoot .inventory{flex-wrap:wrap;gap:6px 12px}
+#premiumShopRoot .inventory .actions > span{white-space:nowrap}
+#premiumShopRoot .inventory > .muted{flex-basis:100%}

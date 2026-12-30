@@ -178,6 +178,14 @@
     setupTopRight();
     setupTopLeft();
 
+    // 不論兩個腳本的載入順序，都讓紅鑽商店按鈕位於可見的右上角按鈕列。
+    const premiumShopBtn = $('hudPremiumShopBtn');
+    const marketBtn = $('hudMarketBtn');
+    if (premiumShopBtn && marketBtn && marketBtn.parentElement && marketBtn.parentElement.classList.contains('pxBtnRow')
+        && premiumShopBtn.parentElement !== marketBtn.parentElement) {
+      marketBtn.insertAdjacentElement('afterend', premiumShopBtn);
+    }
+
     const hud = $('hud');
     if (!hud || hud.classList.contains('hidden')) return;
 

@@ -2,7 +2,7 @@
 // 架構：本檔包住 WebSocket 共用遊戲連線，所有餘額、保底、加成倒數與裝備狀態都以伺服器回傳為準。
 // 資料流：開啟商店 → premium_shop_get → 購買／開箱／啟用加成／裝備造型皆送至伺服器交易 → 收到結果後更新畫面與開箱動畫。
 (function () {
-  const V = '?v=20261230r';
+  const V = '?v=20261230s';
   const ASSET = '/ui/shop/';
   let sock = null;
   let state = null;
@@ -146,17 +146,18 @@
 
   function tabsHtml() {
     const list = [['crate', '星光造型箱'], ['skins', '角色造型'], ['mounts', '坐騎'], ['collection', '我的收藏'], ['prob', '機率與保底'], ['history', '紀錄']];
-    return list.map(([id, label]) => '<button class="tab' + (tab === id ? ' active' : '') + '" data-tab="' + id + '">' + label + '</button>').join('');
+    return '<nav>' + list.map(([id, label]) => '<button class="btn tab ' + (tab === id ? 'gold' : 'slate') + '" data-tab="' + id + '">' + label + '</button>').join('') + '</nav>';
   }
 
   function headerHtml() {
-    const red = state && state.wallet ? state.wallet.total : 0;
-    const shards = state ? state.shards : 0;
-    return '<header class="top"><div class="brand"><h1>商店</h1><span class="badge">測試商店：目前不收取真實金錢</span></div>'
-      + '<nav class="tabs">' + tabsHtml() + '</nav>'
-      + '<div class="right"><div class="cur red">' + RED_ICON + '<span>' + fmt(red) + '</span></div>'
-      + '<div class="cur shard">' + SHARD_ICON + '<span>' + fmt(shards) + '</span></div>'
-      + '<button class="close" data-close aria-label="關閉">×</button></div></header>';
+    const w = (state && state.wallet) || { free: 0, paid: 0, total: 0 };
+    const earn = (state && state.earn) || { playEarnedToday: 0 };
+    const guest = !state || state.guest;
+    return '<header><img src="' + ASSET + 'hammer.png' + V + '" style="width:44px;height:44px"><h1>方塊小島・紅鑽商店</h1><span class="test">測試商店：目前不收取真實金錢</span>'
+      + '<div class="wallet"><div class="cur">' + RED_ICON + '<div><div class="lab">紅鑽餘額</div><small>' + (guest ? '訪客無法購買' : '免費 ' + fmt(w.free) + '　付費 ' + fmt(w.paid)) + '</small></div><b style="color:#ff8d96">' + (guest ? '—' : fmt(w.total)) + '</b></div>'
+      + '<div class="cur"><div><div class="lab">今日戰鬥取得</div><small>每日台北時間 00:00 重置</small></div><b>' + fmt(earn.playEarnedToday) + ' / 600</b></div>'
+      + '<div class="cur">' + SHARD_ICON + '<div><div class="lab">外觀碎片</div></div><b>' + fmt(state && state.shards) + '</b></div></div>'
+      + '<button class="btn red close" data-close>×</button></header>' + tabsHtml();
   }
 
   function boostPanel() {
@@ -196,11 +197,10 @@
   }
 
   function pityHtml() {
-    const p = (state && state.pity) || { sinceEpic: 0, sinceMythic: 0 };
-    const e = Math.min(10, p.sinceEpic || 0), m = Math.min(40, p.sinceMythic || 0);
-    return '<div class="pity">'
-      + '<div class="prow"><div class="plabel"><span>距離史詩以上保底</span><b>' + e + ' / 10</b></div><div class="bar"><i style="width:' + (e * 10) + '%;background:#a874f0"></i></div></div>'
-      + '<div class="prow"><div class="plabel"><span>距離神話保底</span><b>' + m + ' / 40</b></div><div class="bar"><i style="width:' + (m * 2.5) + '%;background:#f0c040"></i></div></div></div>';
+    const pity = (state && state.pity) || { sinceEpic: 0, sinceMythic: 0 };
+    const e = Math.min(10, pity.sinceEpic || 0), m = Math.min(40, pity.sinceMythic || 0);
+    return '<div class="pitybox"><div class="pity" style="--c:#bf8af5"><div class="pline"><b>史詩以上保底</b><b>' + e + ' / 10</b></div><div class="bar"><i style="width:' + (e * 10) + '%"></i></div><small>再抽 ' + (10 - e) + ' 次，必定得到史詩以上</small></div>'
+      + '<div class="pity" style="--c:#ff7180"><div class="pline"><b>神話保底</b><b>' + m + ' / 40</b></div><div class="bar"><i style="width:' + (m * 2.5) + '%"></i></div><small>再抽 ' + (40 - m) + ' 次，必定得到神話</small></div></div>';
   }
 
   function cratePanel() {
@@ -208,7 +208,7 @@
     const today = state && state.earn ? state.earn.cratesFromVictoryToday : 0;
     const can1 = crates >= 1 && (!state || state.inHub !== false);
     const can10 = crates >= 10 && (!state || state.inHub !== false);
-    return '<section class="panel"><div class="title"><h2><i class="dia"></i>星光造型箱</h2><button class="linkbtn" data-tab="prob">機率與保底</button></div>'
+    return '<section class="panel"><div class="title"><h2><i class="dia"></i>星光造型箱</h2><button class="btn slate" style="height:36px;padding:0 16px;font-size:17px" data-tab="prob">機率與保底</button></div>'
       + '<div class="hero"><div class="heroinfo" style="align-items:center;flex:0 0 210px">' + CHEST + '</div><div class="heroinfo"><h3>每箱開出 1 件永久外觀</h3><p>共 12 件：武器造型、腳步特效、角色造型與坐騎。<br>全部綁定帳號，永久持有。</p></div></div>'
       + '<div class="buy"><button class="btn green" data-buy="crate_cosmetic_s1">買 1 箱　100 紅鑽</button><button class="btn gold" data-buy="crate_cosmetic_s1_x10">買 10 箱　900 紅鑽（省 100）</button></div>'
       + '<div class="inventory"><div class="actions"><span>背包未開箱：<b>' + crates + '</b> / 50</span>'
@@ -376,18 +376,21 @@
   function render() {
     const stage = root && root.querySelector('#premiumShopStage');
     if (!stage) return;
-    stage.innerHTML = '<div class="frame">' + headerHtml() + bodyHtml()
-      + '<div class="psMsg"></div><div id="psConfirm"><div class="cbox"><h3 id="psCTitle"></h3><div id="psCBody"></div>'
+    // 使用第二段確認過的樣板結構，保留第三段的交易與開箱功能。
+    stage.innerHTML = '<div class="bg"></div><div class="window">' + headerHtml() + bodyHtml()
+      + '<footer><span>購買與開箱限在主城進行；購買前會再次確認商品、數量與扣款後餘額。</span><span>' + esc(LEGAL()) + '</span></footer></div>'
+      + '<div class="psMsg"></div><div class="psConfirm" id="psConfirm"><div class="psBox"><h3 id="psCTitle"></h3><div id="psCBody"></div>'
       + '<div class="actions"><button class="btn slate" data-cancel>取消</button><button class="btn green" data-confirm>確認</button></div></div></div>'
-      + renderCrateAnimHtml() + '</div>';
+      + renderCrateAnimHtml();
     fit();
   }
 
   function fit() {
     const stage = root && root.querySelector('#premiumShopStage');
     if (!stage) return;
-    const s = Math.min((window.innerWidth - 24) / 1920, (window.innerHeight - 24) / 1080, 1);
-    stage.style.transform = 'scale(' + Math.max(0.3, s) + ')';
+    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    // CSS 將舞台左上角放在畫面中央，translate 再把舞台移回中央。
+    stage.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
   }
 
   function showConfirm(title, bodyHtmlStr) {
@@ -475,6 +478,7 @@
   function openShop(initialTab) {
     if (typeof initialTab === 'string') tab = initialTab;
     root.classList.add('open');
+    if (document.pointerLockElement) document.exitPointerLock();
     render();
     send({ type: 'premium_shop_get' });
   }
@@ -483,6 +487,7 @@
     root.classList.remove('open');
   }
   window.__openPremiumShop = openShop;
+  window.openPremiumShop = () => openShop(); // 主城商店左側入口與右上角共用開啟流程
 
   function mount() {
     const link = document.createElement('link');

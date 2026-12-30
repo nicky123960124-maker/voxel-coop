@@ -264,6 +264,16 @@ function applyPtRefund(meta) {
   return rr.refund;
 }
 
+
+// 商店第 2 段：實際擁有 = 原有 owned 清單 ∪ premium_shop.legacyGrants（規格 8.1）
+function unionLegacyGrants(list, r, field) {
+  const out = Array.isArray(list) ? [...list] : [];
+  const ps = parseJsonField(r && r.premium_shop, null);
+  const grants = ps && typeof ps === 'object' && ps.legacyGrants && Array.isArray(ps.legacyGrants[field]) ? ps.legacyGrants[field] : [];
+  for (const id of grants) if (typeof id === 'string' && !out.includes(id)) out.push(id);
+  return out;
+}
+
 function rowToProfile(r) {
   if (!r) return null;
   const bag = normalizeTowerGearBag(parseJsonField(r.tower_gear_bag, []));
@@ -285,7 +295,7 @@ function rowToProfile(r) {
     redDiamonds: Math.max(0, Number(r.red_diamonds) || 0),
     marketCoins: Math.max(0, Math.round(Number(r.market_coins) || 0)),
     techTree: parseJsonField(r.tech_tree, {}),
-    ownedSkins: parseJsonField(r.owned_skins, ['default']),
+    ownedSkins: unionLegacyGrants(parseJsonField(r.owned_skins, ['default']), r, 'skins'),
     equippedSkin: typeof r.equipped_skin === 'string' && r.equipped_skin ? r.equipped_skin : 'default',
     towerLoadout: parseJsonField(r.tower_loadout, ['mg', 'ice', 'cannon']),
     towerGearBag: bag,
@@ -293,7 +303,7 @@ function rowToProfile(r) {
     clearedStages: normalizeClearedStages(parseJsonField(r.cleared_stages, [])),
     supplyBuffs: normalizeSupplyBuffs(parseJsonField(r.supply_buffs, {})),
     playerColor: typeof r.player_color === 'string' ? r.player_color : '',
-    ownedMounts: parseJsonField(r.owned_mounts, []),
+    ownedMounts: unionLegacyGrants(parseJsonField(r.owned_mounts, []), r, 'mounts'),
     equippedMount: typeof r.equipped_mount === 'string' ? r.equipped_mount : '',
     mailbox: Array.isArray(parseJsonField(r.mailbox, [])) ? parseJsonField(r.mailbox, []) : [],
     mailGrants: Array.isArray(parseJsonField(r.mail_grants, [])) ? parseJsonField(r.mail_grants, []) : [],
@@ -868,16 +878,16 @@ export function updatePremiumShop(key, mutator) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const { rows } = await client.query('SELECT red_diamonds, premium_shop FROM players WHERE username = $1 FOR UPDATE', [key]);
+        const { rows } = await client.query('SELECT red_diamonds, premium_shop, owned_skins, owned_mounts FROM players WHERE username = $1 FOR UPDATE', [key]);
         if (!rows[0]) { await client.query('ROLLBACK'); return { ok: false, error: '找不到帳號', missing: true }; }
-        const row = { red_diamonds: rows[0].red_diamonds, premium_shop: parseJsonField(rows[0].premium_shop, null) };
+        const row = { red_diamonds: rows[0].red_diamonds, premium_shop: parseJsonField(rows[0].premium_shop, null), owned_skins: parseJsonField(rows[0].owned_skins, ['default']), owned_mounts: parseJsonField(rows[0].owned_mounts, []) };
         migratePremiumRow(row, 'legacy');
         if (isFutureSchema(row.premium_shop)) { await client.query('ROLLBACK'); return { ok: false, error: '商店資料版本較新，暫時無法交易', futureSchema: true }; }
         const ps = normalizePremiumShop(cloneJson(row.premium_shop));
         const r = (await mutator(ps, row)) || { ok: true };
         if (r.ok === false) { await client.query('ROLLBACK'); return { ...r, premiumShop: row.premium_shop, redDiamonds: walletTotal(row.premium_shop) }; }
         const total = walletTotal(ps);
-        await client.query('UPDATE players SET premium_shop = $2::jsonb, red_diamonds = $3, updated_at = NOW() WHERE username = $1', [key, JSON.stringify(ps), total]);
+        await client.query('UPDATE players SET premium_shop = $2::jsonb, red_diamonds = $3, owned_skins = $4::jsonb, owned_mounts = $5::jsonb, updated_at = NOW() WHERE username = $1', [key, JSON.stringify(ps), total, JSON.stringify(row.owned_skins), JSON.stringify(row.owned_mounts)]);
         await client.query('COMMIT');
         return { ...r, ok: true, premiumShop: ps, redDiamonds: total };
       } catch (e) {

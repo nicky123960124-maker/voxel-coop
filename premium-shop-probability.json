@@ -1,0 +1,326 @@
+{
+  "schemaVersion": 1,
+  "source": "/workspace/shop-spec/spec.md（定稿決定優先）",
+  "status": "draft_for_review",
+  "currency": {
+    "id": "red_diamonds",
+    "name": "紅鑽",
+    "realMoneyEnabled": false
+  },
+  "crates": [
+    {
+      "id": "crate_cosmetic_s1",
+      "name": "星光造型箱",
+      "poolVersion": 1,
+      "permanent": true,
+      "accountBound": true,
+      "products": [
+        {
+          "id": "crate_cosmetic_s1",
+          "quantity": 1,
+          "priceRedDiamonds": 100
+        },
+        {
+          "id": "crate_cosmetic_s1_x10",
+          "quantity": 10,
+          "priceRedDiamonds": 900
+        }
+      ],
+      "itemsPerOpen": 1,
+      "openOnlyIn": "hub",
+      "inventoryLimit": 50,
+      "draw": {
+        "random": "crypto.randomInt",
+        "order": [
+          "rarity",
+          "item_uniform_within_rarity"
+        ],
+        "probabilityUnit": "percent",
+        "samePoolForAllSources": true
+      },
+      "rarities": [
+        {
+          "id": "rare",
+          "name": "稀有",
+          "basePercent": 60,
+          "epicPityPercent": 0,
+          "mythicPityPercent": 0,
+          "duplicateShards": 10,
+          "exchangeShards": 80
+        },
+        {
+          "id": "epic",
+          "name": "史詩",
+          "basePercent": 28,
+          "epicPityPercent": 70,
+          "mythicPityPercent": 0,
+          "duplicateShards": 25,
+          "exchangeShards": 200
+        },
+        {
+          "id": "legendary",
+          "name": "傳說",
+          "basePercent": 10,
+          "epicPityPercent": 25,
+          "mythicPityPercent": 0,
+          "duplicateShards": 60,
+          "exchangeShards": 500
+        },
+        {
+          "id": "mythic",
+          "name": "神話",
+          "basePercent": 2,
+          "epicPityPercent": 5,
+          "mythicPityPercent": 100,
+          "duplicateShards": 150,
+          "exchangeShards": 1000
+        }
+      ],
+      "items": [
+        {
+          "id": "ws_bamboo_stick",
+          "name": "青竹・小木棒",
+          "type": "weapon_skin",
+          "typeName": "新武器造型",
+          "rarity": "rare",
+          "basePercent": 15,
+          "epicPityPercent": 0,
+          "mythicPityPercent": 0,
+          "duplicateShards": 10,
+          "exchangeShards": 80
+        },
+        {
+          "id": "ws_ocean_sword",
+          "name": "海藍・劍",
+          "type": "weapon_skin",
+          "typeName": "新武器造型",
+          "rarity": "rare",
+          "basePercent": 15,
+          "epicPityPercent": 0,
+          "mythicPityPercent": 0,
+          "duplicateShards": 10,
+          "exchangeShards": 80
+        },
+        {
+          "id": "ws_amber_cannon",
+          "name": "琥珀・手砲",
+          "type": "weapon_skin",
+          "typeName": "新武器造型",
+          "rarity": "rare",
+          "basePercent": 15,
+          "epicPityPercent": 0,
+          "mythicPityPercent": 0,
+          "duplicateShards": 10,
+          "exchangeShards": 80
+        },
+        {
+          "id": "fx_dawn_steps",
+          "name": "晨光腳印",
+          "type": "footsteps",
+          "typeName": "新角色腳步特效",
+          "rarity": "rare",
+          "basePercent": 15,
+          "epicPityPercent": 0,
+          "mythicPityPercent": 0,
+          "duplicateShards": 10,
+          "exchangeShards": 80
+        },
+        {
+          "id": "skin:flame_mage",
+          "name": "火焰法師",
+          "type": "character_skin",
+          "typeName": "既有角色造型",
+          "rarity": "epic",
+          "basePercent": 7,
+          "epicPityPercent": 17.5,
+          "mythicPityPercent": 0,
+          "duplicateShards": 25,
+          "exchangeShards": 200
+        },
+        {
+          "id": "ws_aurora_stick",
+          "name": "極光・小木棒",
+          "type": "weapon_skin",
+          "typeName": "新武器造型",
+          "rarity": "epic",
+          "basePercent": 7,
+          "epicPityPercent": 17.5,
+          "mythicPityPercent": 0,
+          "duplicateShards": 25,
+          "exchangeShards": 200
+        },
+        {
+          "id": "ws_aurora_sword",
+          "name": "極光・劍",
+          "type": "weapon_skin",
+          "typeName": "新武器造型",
+          "rarity": "epic",
+          "basePercent": 7,
+          "epicPityPercent": 17.5,
+          "mythicPityPercent": 0,
+          "duplicateShards": 25,
+          "exchangeShards": 200
+        },
+        {
+          "id": "ws_aurora_cannon",
+          "name": "極光・手砲",
+          "type": "weapon_skin",
+          "typeName": "新武器造型",
+          "rarity": "epic",
+          "basePercent": 7,
+          "epicPityPercent": 17.5,
+          "mythicPityPercent": 0,
+          "duplicateShards": 25,
+          "exchangeShards": 200
+        },
+        {
+          "id": "skin:royal_mecha",
+          "name": "皇家機甲",
+          "type": "character_skin",
+          "typeName": "既有角色造型",
+          "rarity": "legendary",
+          "basePercent": 5,
+          "epicPityPercent": 12.5,
+          "mythicPityPercent": 0,
+          "duplicateShards": 60,
+          "exchangeShards": 500
+        },
+        {
+          "id": "mount:star_bike",
+          "name": "浮空星艦摩托",
+          "type": "mount",
+          "typeName": "既有坐騎，統一基礎數值",
+          "rarity": "legendary",
+          "basePercent": 5,
+          "epicPityPercent": 12.5,
+          "mythicPityPercent": 0,
+          "duplicateShards": 60,
+          "exchangeShards": 500
+        },
+        {
+          "id": "skin:celestial_seraph",
+          "name": "聖光天使",
+          "type": "character_skin",
+          "typeName": "既有角色造型",
+          "rarity": "mythic",
+          "basePercent": 1,
+          "epicPityPercent": 2.5,
+          "mythicPityPercent": 50,
+          "duplicateShards": 150,
+          "exchangeShards": 1000
+        },
+        {
+          "id": "mount:void_dragon",
+          "name": "虛空星界龍",
+          "type": "mount",
+          "typeName": "既有坐騎，統一基礎數值",
+          "rarity": "mythic",
+          "basePercent": 1,
+          "epicPityPercent": 2.5,
+          "mythicPityPercent": 50,
+          "duplicateShards": 150,
+          "exchangeShards": 1000
+        }
+      ],
+      "pity": {
+        "priority": [
+          "sinceMythic",
+          "sinceEpic"
+        ],
+        "sinceEpic": {
+          "threshold": 10,
+          "guarantees": [
+            "epic",
+            "legendary",
+            "mythic"
+          ],
+          "resetsOn": [
+            "epic",
+            "legendary",
+            "mythic"
+          ]
+        },
+        "sinceMythic": {
+          "threshold": 40,
+          "guarantees": [
+            "mythic"
+          ],
+          "resetsOn": [
+            "mythic"
+          ]
+        },
+        "scope": "account_and_pool",
+        "sharedAcrossSources": true,
+        "shardExchangeAffectsPity": false,
+        "tenOpenSequential": true,
+        "retainOnPoolChange": true,
+        "description": [
+          "每開 1 箱得到 1 件物品。在保底之前，也可能直接抽到史詩、傳說或神話。",
+          "第 10 抽保底：連續 9 次沒有抽到史詩以上（史詩、傳說、神話），第 10 次必定得到史詩以上。這一次的機率是史詩 70%、傳說 25%、神話 5%，不會抽到稀有。",
+          "第 40 抽保底：連續 39 次沒有抽到神話，第 40 次必定得到神話。聖光天使與虛空星界龍各 50%。",
+          "如果同一次同時達到兩個保底，先套用第 40 抽的神話保底。",
+          "抽到史詩、傳說或神話，第 10 抽保底的計數歸零；只有抽到神話，第 40 抽保底的計數才會歸零。",
+          "十連開就是依序開 10 次，每次都使用同一組累積計數。購買、戰鬥取得和新手贈送的同類箱子共用計數。",
+          "保底計數跟著帳號保存，重新登入或換房間不會清除。用碎片兌換指定物品不影響保底計數。",
+          "保底抽到已擁有的物品，仍會轉成碎片，計數照樣依上述規則更新。內容池變更時保留既有計數。"
+        ]
+      },
+      "duplicates": {
+        "autoConvertToShards": true,
+        "exchangeOnly": true,
+        "rejectExchangeIfOwned": true,
+        "warnWhenCollectionComplete": true
+      },
+      "acquisition": {
+        "timezone": "Asia/Taipei",
+        "dailyReset": "00:00",
+        "firstWinPerDay": 1,
+        "dropPercent": 10,
+        "normalStageRollsPerVictory": 1,
+        "endlessWavesPerRoll": 10,
+        "dropPityRolls": 10,
+        "dropDailyLimit": 2,
+        "victoryDailyLimitIncludingFirstWin": 3,
+        "starterGift": 1,
+        "boostAffectsDrop": false,
+        "debugRunsEligible": false
+      }
+    }
+  ],
+  "legalNotice": {
+    "opportunityText": "此為機會中獎商品，消費者購買或參與活動不代表即可獲得特定商品",
+    "testNotice": "測試商店：目前不收取真實金錢",
+    "displayLocations": [
+      "官網首頁",
+      "遊戲登入頁面或購買頁面",
+      "遊戲套件包裝（如有）"
+    ],
+    "inGameEntry": {
+      "label": "機率與保底",
+      "availableBeforePurchaseAndOpening": true
+    },
+    "minorNotice": "限制行為能力人或無行為能力人，須經法定代理人同意。"
+  },
+  "rating": {
+    "level": "普遍級",
+    "final": true,
+    "registered": false,
+    "displayLocation": "開始頁明顯處",
+    "minPixels": {
+      "width": 45,
+      "height": 45
+    },
+    "restrictedMinPixels": {
+      "width": 50,
+      "height": 50
+    },
+    "fallback": "無法顯示標誌時，以文字標示級別",
+    "warnings": [
+      "注意使用時間、避免沉迷"
+    ],
+    "futurePaidWarning": "付費內容須標示付費內容及金額，以及部分內容需另行付費",
+    "registrationRequiredBeforePaidLaunch": true,
+    "registrationUrl": "https://www.gamerating.adi.gov.tw/"
+  },
+  "conflicts": []
+}

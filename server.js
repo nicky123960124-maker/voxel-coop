@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createPremiumShopServer } from './premium-shop-server.js';
+import { createPremiumShopTradeServer } from './premium-shop-trade-server.js';
 import {
   WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
@@ -123,6 +124,8 @@ const ROUTES = {
   '/crop-models.js': ['public/crop-models.js', 'text/javascript; charset=utf-8'],
   '/avatar-models.js': ['public/avatar-models.js', 'text/javascript; charset=utf-8'],
   '/shop-3d.js': ['public/shop-3d.js', 'text/javascript; charset=utf-8'],
+  '/premium-shop-ui.js': ['public/premium-shop-ui.js', 'text/javascript; charset=utf-8'],
+  '/premium-shop-ui.css': ['public/premium-shop-ui.css', 'text/css; charset=utf-8'],
   '/codex.css': ['public/codex.css', 'text/css; charset=utf-8'],
   '/sfx-synth.js': ['public/sfx-synth.js', 'text/javascript; charset=utf-8'], // 20261224a 統一電子音效引擎
   '/audio.js': ['public/audio.js', 'application/javascript; charset=utf-8'],
@@ -9373,6 +9376,7 @@ const withAccountLock = db.withAccountLock;
 function serializeMeta(key, fn) { return withAccountLock(key, fn); }
 
 const premiumShop = createPremiumShopServer({ auditLog: (...a) => auditLog(...a) });
+const premiumShopTrade = createPremiumShopTradeServer({ auditLog: (...a) => auditLog(...a), send: (...a) => send(...a) });
 const AUDIT_LOG_FILE = process.env.VOXEL_AUDIT_LOG || path.join(db.getDataDir(), 'audit.log');
 let auditDirReady = false;
 function auditLog(event, detail = {}) {
@@ -11878,8 +11882,8 @@ const server = http.createServer(async (req, res) => {
   const mdlm = /^\/models\/turrets\/([a-z0-9_]+\.glb)$/.exec(url);
   // 20261228y /fonts/* 與 /ui/(frames|icons|towers|cores|items)/*.png 像素 UI 靜態資源
   const fontm = /^\/fonts\/([a-zA-Z0-9_.-]+\.(?:woff2|ttf|txt))$/.exec(url);
-  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant|difficulty|maps|templates)\/([a-z0-9_-]+\.(?:png|webp|jpg|jpeg))$/.exec(url);
-  const uiMime = uim ? (uim[2].endsWith('.webp') ? 'image/webp' : (uim[2].endsWith('.jpg') || uim[2].endsWith('.jpeg')) ? 'image/jpeg' : 'image/png') : null;
+  const uim = /^\/ui\/(frames|icons|towers|cores|items|weapons|merchant|difficulty|maps|templates|shop)\/([a-z0-9_-]+\.(?:png|webp|jpg|jpeg|svg))$/.exec(url);
+  const uiMime = uim ? (uim[2].endsWith('.webp') ? 'image/webp' : uim[2].endsWith('.svg') ? 'image/svg+xml' : (uim[2].endsWith('.jpg') || uim[2].endsWith('.jpeg')) ? 'image/jpeg' : 'image/png') : null;
   const fontMime = fontm ? (fontm[1].endsWith('.woff2') ? 'font/woff2' : fontm[1].endsWith('.ttf') ? 'font/ttf' : 'text/plain; charset=utf-8') : null;
   const route = bgmm ? ['public/bgm/' + bgmm[1], 'audio/mpeg'] : sfxm ? ['public/sfx/' + sfxm[1], 'audio/mpeg'] : mdlm ? ['public/models/turrets/' + mdlm[1], 'model/gltf-binary'] : fontm ? ['public/fonts/' + fontm[1], fontMime] : uim ? ['public/ui/' + uim[1] + '/' + uim[2], uiMime] : ROUTES[url];
   if (!route) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
@@ -12564,6 +12568,7 @@ wss.on('connection', (ws, req) => {
 
     // 所有遊戲內封包都在所屬房間的隔離上下文中執行
     withRoom(me.room, () => {
+    if (me && typeof msg.type === 'string' && msg.type.startsWith('premium_shop_')) { premiumShopTrade.handle(me, msg).catch(() => {}); return; } // 💎 商店第 2 段：查詢與購買
     if (msg.type === 'chat') {
       const nowC = Date.now();
       if (nowC - (me._lastChat || 0) < 400) return;

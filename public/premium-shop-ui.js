@@ -2,7 +2,7 @@
 // 架構：本檔包住 WebSocket 以共用遊戲連線，不修改 game.js；畫面資料全部來自伺服器 premium_shop_state。
 // 資料流：開啟商店 → premium_shop_get → 伺服器回目錄、狀態、機率資料 → 玩家確認購買 → premium_shop_buy（action、itemId、qty、seq、catalogVersion）→ 伺服器回結果並更新畫面。
 (function () {
-  const V = '?v=20261230p';
+  const V = '?v=20261230q';
   const ASSET = '/ui/shop/';
   let sock = null;
   let state = null;
@@ -256,6 +256,7 @@
     render();
   }
   function closeShop() { root.classList.remove('open'); }
+  window.openPremiumShop = openShop; // 主城商店左側入口也使用同一個開啟流程
 
   function mount() {
     const link = document.createElement('link');

@@ -41,8 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230p';
-import { createCannonLava } from '/cannon-lava.js?v=20261230p';
+import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230q';
+import { createCannonLava } from '/cannon-lava.js?v=20261230q';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -9280,7 +9280,7 @@ function skinPreviewSvg(id) {
   }
   return s + '</svg>';
 }
-let shopSubTab = 'bundles';
+let shopSubTab = 'skins';
 let previewSkinId = null;
 let previewMountId = '';
 let customDraft = null;
@@ -9291,10 +9291,8 @@ const SKIN_RARITY_META = {
   legendary: { label: '傳說', color: '#facc15' },
   mythic:    { label: '神話', color: '#f43f5e' },
 };
-// ---------- 🛒 主城商店 v2：左側 8 大分區導覽 ----------
+// ---------- 🛒 主城商店 v2：左側分區導覽 ----------
 const SHOP_SECTIONS = {
-  bundles: { icon: '🎁', name: '精選禮包', desc: '超值組合包預告：立體造型、坐騎與武器造型一次打包' },
-  subs:    { icon: '👑', name: '訂閱方案', desc: '月卡／季卡尊榮訂閱預告：每日鑽石與專屬特權' },
   skins:   { icon: '🧍', name: '立體造型', desc: '點卡片即可免費試穿，購買後可隨時換上' },
   custom:  { icon: '🎨', name: '捏外形', desc: '免費自訂髮型、五官、配色與頭飾，即時同步給隊友' },
   mounts:  { icon: '🐎', name: '坐騎', desc: '飛行坐騎：購買後按 Z 召喚，點卡片可免費試騎' },
@@ -9431,7 +9429,16 @@ function setLobbyTab(t) {
   }
   $('lobbyErr').textContent = '';
 }
-for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click', () => setLobbyTab(b.dataset.tab));
+for (const b of lobbyEl.querySelectorAll('.lobbyTab')) b.addEventListener('click', () => {
+  const k = b.dataset.tab;
+  if ((k === 'skins' || k === 'shop') && lobbyTab !== 'skins' && lobbyTab !== 'shop') shopSubTab = 'skins';
+  setLobbyTab(k);
+});
+$('oldShopPremiumEntry').addEventListener('click', () => {
+  audio.playSfx('uiClick');
+  closeLobbyToGame();
+  if (typeof window.openPremiumShop === 'function') window.openPremiumShop();
+});
 function renderLobby() {
   if (tblDrawerTower) { if (lobbyTab === 'loadout') renderTblDrawer(); else closeTblDrawer(); }
   if (!lobbyEl) return;
@@ -10541,6 +10548,7 @@ function openLobby(opts = {}) {
   if (lobbyFromGame) { hudEl.classList.add('hidden'); clearHeldButtons(); keysClear(); if (document.pointerLockElement) { suppressUnlockMenu = true; document.exitPointerLock(); } if (invOpen) toggleInventory(false); closeSettings(); }
   if (opts.tab === 'skins' || opts.tab === 'shop') lobbyStation = 'shop';
   else if (opts.tab === 'loadout' || opts.tab === 'tech' || opts.tab === 'tower_tech') lobbyStation = 'tactics';
+  if (opts.tab === 'skins' || opts.tab === 'shop') shopSubTab = 'skins'; // 每次打開主城商店都停在立體造型
   setLobbyTab(opts.tab || 'home');
   renderLobby();
   refreshLobbyProfile();
@@ -13296,69 +13304,6 @@ function shopOwnFilterHtml(sec, cur) {
 }
 function shopEmptyHtml(txt) { return '<div class="shopEmpty">' + txt + '</div>'; }
 
-// ---------- 禮包／訂閱：可擴充設定（enabled 改 true 並填入商品即可開賣） ----------
-const SHOP_BUNDLES_CONFIG = {
-  enabled: false,
-  currency: 'red_diamonds',
-  banner: { title: '🎁 精選禮包', sub: '紅鑽尊榮專屬：把最受歡迎的立體造型、坐騎與武器造型組成超值組合，一次收藏！' },
-  items: [
-    { id: 'bundle_starter', currency: 'red_diamonds', name: '新手啟航禮包', tag: '入門推薦', theme: 'sky', price: null, contents: [{ icon: '🧍', text: '立體造型 ×1' }, { icon: '🧪', text: '開局補給 ×2' }, { icon: '💎', text: '鑽石 ×30' }] },
-    { id: 'bundle_warrior', currency: 'red_diamonds', name: '勇者武器典藏', tag: '武器造型', theme: 'rose', price: null, contents: [{ icon: '⚔️', text: '翠玉龍牙劍' }, { icon: '🛡️', text: '薔薇聖盾' }, { icon: '🔧', text: '電漿脈衝扳手' }] },
-    { id: 'bundle_legend', currency: 'red_diamonds', name: '傳說尊榮典藏', tag: '頂級典藏', theme: 'gold', price: null, contents: [{ icon: '🌌', text: '虛空星界龍坐騎' }, { icon: '🧍', text: '神話立體造型' }, { icon: '⚔️', text: '150💎 武器造型 ×1' }] },
-  ],
-};
-const SHOP_SUBS_CONFIG = {
-  enabled: false,
-  currency: 'red_diamonds',
-  banner: { title: '👑 訂閱方案', sub: '月卡／季卡開通與每日登入皆領取紅鑽，紅鑽為尊榮禮包與限定外觀專用' },
-  plans: [
-    { id: 'sub_month', currency: 'red_diamonds', name: '尊榮月卡', days: 30, theme: 'gold', daily: 10, instant: 60, perks: ['每日登入領取紅鑽 10', '開通立即獲得紅鑽 60', '專屬月卡頭像框', '郵件獎勵一鍵領取'] },
-    { id: 'sub_season', currency: 'red_diamonds', name: '至尊季卡', days: 90, theme: 'violet', daily: 12, instant: 200, perks: ['每日登入領取紅鑽 12', '開通立即獲得紅鑽 200', '專屬季卡立體造型', '專屬稱號與聊天框'] },
-  ],
-};
-function promoBuyBtn(enabled, label) {
-  return enabled
-    ? '<button type="button" class="promoBuy">' + label + '</button>'
-    : '<button type="button" class="promoBuy soon" disabled title="尚未開放，不會扣除任何鑽石或費用">🔒 即將推出</button>';
-}
-function renderShopBundles() {
-  const root = $('shopBundleRoot');
-  if (!root) return;
-  const cfg = SHOP_BUNDLES_CONFIG;
-  root.innerHTML = '<div class="promoBanner bundle">'
-    + '<div class="promoBannerText"><div class="promoKicker">PREMIUM BUNDLES</div><h2>' + cfg.banner.title + '</h2><p>' + cfg.banner.sub + '</p>'
-    + '<div class="promoSoonPill">🚧 即將推出 · 敬請期待（目前不會開放購買）</div><div class="redDiaPill">' + icon('red_diamond', { cls: 'curIco' }) + '紅鑽尊榮專屬禮包</div></div>'
-    + '<div class="promoBannerArt" aria-hidden="true"><span>🎁</span><span>⚔️</span><span>🐉</span></div></div>'
-    + '<div class="promoGrid bundleGrid">' + cfg.items.map((b) => '<div class="promoCard theme-' + b.theme + '" data-bundle="' + b.id + '">'
-      + '<div class="promoCardTop"><span class="promoTag">' + esc(b.tag) + '</span><span class="redDiaTag" title="此禮包以紅鑽購買">' + icon('red_diamond', { cls: 'curIco' }) + '紅鑽尊榮專屬</span></div>'
-      + '<div class="promoCardIco">🎁</div><h3>' + esc(b.name) + '</h3>'
-      + '<ul class="promoList">' + b.contents.map((c) => '<li><span>' + c.icon + '</span>' + esc(c.text) + '</li>').join('') + '</ul>'
-      + '<div class="promoPrice redPrice">' + icon('red_diamond', { cls: 'curIco' }) + (b.price ? esc(String(b.price)) + ' 紅鑽' : '紅鑽價格待公布') + '</div>'
-      + promoBuyBtn(cfg.enabled && b.price, '購買禮包') + '</div>').join('') + '</div>'
-    + '<p class="promoNote">🎀 標示「可入禮包」的鑽石武器造型未來可直接編入禮包組合；禮包上架前不會扣除任何鑽石。</p>';
-}
-function renderShopSubs() {
-  const root = $('shopSubsRoot');
-  if (!root) return;
-  const cfg = SHOP_SUBS_CONFIG;
-  const days = (n) => Array.from({ length: n }, (_, i) => '<i class="subDay' + (i === 0 ? ' today' : '') + '">' + (i + 1) + '</i>').join('');
-  root.innerHTML = '<div class="promoBanner subs">'
-    + '<div class="promoBannerText"><div class="promoKicker">ROYAL SUBSCRIPTION</div><h2>' + cfg.banner.title + '</h2><p>' + cfg.banner.sub + '</p>'
-    + '<div class="promoSoonPill">🚧 即將推出，敬請期待（不會扣款、不會自動續訂）</div><div class="redDiaPill">' + icon('red_diamond', { cls: 'curIco' }) + '訂閱獎勵全數為紅鑽</div></div>'
-    + '<div class="promoBannerArt" aria-hidden="true"><span>👑</span><span class="bannerRedDia">' + icon('red_diamond') + '</span><span>📅</span></div></div>'
-    + '<div class="promoGrid subsGrid">' + cfg.plans.map((p) => '<div class="promoCard subCard theme-' + p.theme + '" data-plan="' + p.id + '">'
-      + '<div class="promoCardTop"><span class="promoTag">' + p.days + ' 天</span><span class="promoSoonTag">即將推出</span></div>'
-      + '<h3>' + (p.theme === 'gold' ? '👑 ' : '💠 ') + esc(p.name) + '</h3>'
-      + '<div class="subInstant">開通立即 <b class="redAmt">' + icon('red_diamond', { cls: 'curIco' }) + p.instant + ' 紅鑽</b></div>'
-      + '<div class="subDailyTitle">每日領取 <b class="redAmt">' + icon('red_diamond', { cls: 'curIco' }) + p.daily + ' 紅鑽</b>（預覽）</div>'
-      + '<div class="subDays" style="--cols:' + (p.days > 30 ? 15 : 10) + '">' + days(p.days > 30 ? 30 : p.days) + (p.days > 30 ? '<i class="subDay more">…</i>' : '') + '</div>'
-      + '<ul class="promoList">' + p.perks.map((t) => '<li><span>✔</span>' + esc(t).replace(/紅鑽 (\d+)/, icon('red_diamond', { cls: 'curIco' }) + '$1') + '</li>').join('') + '</ul>'
-      + '<div class="promoPrice">價格待公布</div>'
-      + promoBuyBtn(cfg.enabled, '訂閱') + '</div>').join('') + '</div>'
-    + '<p class="promoNote">' + icon('red_diamond', { cls: 'curIco' }) + ' 訂閱獎勵為紅鑽（尊榮禮包與限定外觀專用），與免費遊玩取得的藍鑽分開計算。🔒 訂閱方案尚未開放，任何按鈕都不會扣款。</p>';
-}
-
-
 // ---------- 篩選：立體造型／坐騎／補給 ----------
 function applyShopListFilters() {
   const owned = meta.ownedSkins || ['default'];
@@ -13426,8 +13371,6 @@ function renderShopV2() {
   const sec = SHOP_SECTIONS[shopSubTab] || SHOP_SECTIONS.skins;
   const head = $('shopV2PaneHead');
   if (head) head.innerHTML = '<div class="shopV2PaneTitle"><span>' + sec.icon + '</span><b>' + sec.name + '</b></div><div class="shopV2PaneDesc">' + sec.desc + '</div>';
-  renderShopBundles();
-  renderShopSubs();
   applyShopListFilters();
   // 導覽徽章
   const setB = (id, txt) => { const el = $(id); if (el) el.textContent = txt; };

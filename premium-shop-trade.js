@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CRATE_ID, HISTORY_MAX, walletTotal } from './premium-shop.js';
+import { COSMETIC_META, POOL_VERSION, sanitizeEquippedCosmetics } from './premium-shop-stage3.js';
 
 export const CATALOG_VERSION = 1;
 export const RECENT_REQUESTS_MAX = 20;
@@ -188,14 +189,18 @@ export function shopStateOut(ps, row, extra = {}) {
   const sets = ownedSets(ps, row || {});
   return {
     catalogVersion: CATALOG_VERSION,
+    poolVersion: POOL_VERSION,
     nextSeq: Number.isSafeInteger(ps.nextSeq) ? ps.nextSeq : 1,
     wallet: { free: int0(ps.wallet && ps.wallet.free), paid: int0(ps.wallet && ps.wallet.paid), total: walletTotal(ps) },
     shards: int0(ps.shards),
     boostItems: { reward: int0(ps.boostItems && ps.boostItems.reward), drop: int0(ps.boostItems && ps.boostItems.drop) },
+    savedBoostMs: { reward: int0(ps.savedBoostMs && ps.savedBoostMs.reward), drop: int0(ps.savedBoostMs && ps.savedBoostMs.drop) },
     crates: int0(ps.crates && ps.crates[CRATE_ID]),
     pity: (ps.pity && ps.pity[CRATE_ID]) || { sinceEpic: 0, sinceMythic: 0 },
-    earn: { playEarnedToday: int0(ps.earn && ps.earn.playEarnedToday), cratesFromVictoryToday: int0(ps.earn && ps.earn.cratesFromVictoryToday) },
+    earn: { playEarnedToday: int0(ps.earn && ps.earn.playEarnedToday), cratesFromVictoryToday: int0(ps.earn && ps.earn.cratesFromVictoryToday), freeMountClaimed: !!(ps.earn && ps.earn.freeMountClaimed) },
     owned: { skins: [...sets.skins], mounts: [...sets.mounts], cosmetics: [...sets.cosmetics] },
+    equipped: sanitizeEquippedCosmetics(ps),
+    cosmeticMeta: COSMETIC_META,
     history: Array.isArray(ps.history) ? ps.history.slice(-HISTORY_MAX) : [],
     ...extra,
   };

@@ -29,3 +29,23 @@
 #premiumShopRoot .btn.gold{color:#eef1f6}
 #premiumShopRoot .bar{flex:none;height:12px;background:#0c111a;border:1px solid #344056;border-radius:0}
 #premiumRatingBadge{position:fixed;right:24px;bottom:24px;width:64px;height:64px}
+
+/* 第 3 段新增：HUD 加成條、開箱動畫遮罩、收藏裝備列、鐵匠造型入口（系統無襯線字） */
+#psHudBoostBar{position:fixed;top:14px;left:50%;transform:translateX(-50%);display:none;gap:8px;align-items:center;z-index:850;font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;pointer-events:none}
+.psHudChip{padding:5px 12px;font-size:13px;font-weight:700;color:#eef1f6;background:#121926e6;border:1px solid #495772;box-shadow:0 2px 8px #00000066}
+.psHudChip.reward{border-color:#f0c040;color:#fde68a}
+.psHudChip.drop{border-color:#6aa8f0;color:#bae6fd}
+.psHudPaused{padding:4px 8px;font-size:12px;color:#cbd5e1;background:#1e293be6;border:1px solid #475569}
+#psCrateOverlay{position:absolute;inset:0;background:#070b12e0;display:none;align-items:center;justify-content:center;z-index:30}
+#psCrateOverlay.show{display:flex}
+.psCrateBox{width:min(1180px,92%);background:#1a2232;border:2px solid #f0c040;padding:24px;color:#eef1f6;font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif}
+.psCrateBox h3{margin:0 0 14px;font-size:22px}
+.psDrawGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.psDrawCard{background:#111723;border:2px solid var(--c);padding:12px;opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s}
+.psDrawCard.show{opacity:1;transform:none}
+.psDrawRar{font-size:12px;font-weight:700;margin-bottom:4px}
+.psDrawName{font-size:16px;font-weight:700;margin-bottom:4px}
+.psDrawSub{font-size:13px;color:#cbd5e1}
+.psColRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #2b354a}
+.psWipTag{display:inline-block;margin-left:6px;padding:1px 6px;font-size:11px;background:#3b2f16;color:#fcd34d;border:1px solid #b45309}
+.psBlacksmithSkinBtn{margin-left:8px;padding:5px 10px;font-size:12px;font-weight:700;color:#eef1f6;background:#2a354b;border:1px solid #596885;cursor:pointer;font-family:system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif}

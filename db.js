@@ -21,6 +21,9 @@ import {
 import {
   migratePremiumRow, normalizePremiumShop, needsPremiumMigration, isFutureSchema, walletTotal, defaultPremiumShop,
 } from './premium-shop.js';
+import {
+  applyFreeMountClaim, applyBoostStartupRecover, sanitizeEquippedCosmetics,
+} from './premium-shop-stage3.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
@@ -327,6 +330,7 @@ function rowToProfile(r) {
     towerPlantCores: towerPC,
     bossCosmetics: normalizeBossCosmetics(parseJsonField(r.boss_cosmetics, {})),
     premiumShop: parseJsonField(r.premium_shop, null),
+    equippedCosmetics: sanitizeEquippedCosmetics(parseJsonField(r.premium_shop, null)),
   };
 }
 
@@ -353,10 +357,13 @@ export async function getAccount(key) {
 export async function createAccount(key, displayName, passwordHash) {
   const starterBag = [makeStarterTowerGear()];
   const starterEq = normalizeTowerGearEquipped({}, starterBag);
+  const newPs = defaultPremiumShop('clean_new');
+  const starterMounts = ['sky_bird'];
+  applyFreeMountClaim(newPs, { owned_mounts: starterMounts });
   if (mode === 'postgres') {
     const res = await pool.query(
-      'INSERT INTO players (username, display_name, password_hash, tower_gear_bag, tower_gear_equipped, premium_shop, created_at) VALUES ($1, $2, $3, $4, $5, $6, NOW()) ON CONFLICT (username) DO NOTHING RETURNING *',
-      [key, displayName, passwordHash, JSON.stringify(starterBag), JSON.stringify(starterEq), JSON.stringify(defaultPremiumShop('clean_new'))]);
+      'INSERT INTO players (username, display_name, password_hash, tower_gear_bag, tower_gear_equipped, owned_mounts, premium_shop, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW()) ON CONFLICT (username) DO NOTHING RETURNING *',
+      [key, displayName, passwordHash, JSON.stringify(starterBag), JSON.stringify(starterEq), JSON.stringify(starterMounts), JSON.stringify(newPs)]);
     return res.rows[0] ? rowToProfile(res.rows[0]) : null; // null = 已被註冊
   }
   const db = loadJson();
@@ -368,9 +375,9 @@ export async function createAccount(key, displayName, passwordHash) {
     tower_loadout: ['mg', 'ice', 'cannon'],
     tower_gear_bag: starterBag, tower_gear_equipped: starterEq,
     cleared_stages: [], supply_buffs: {},
-    player_color: '', owned_mounts: [], equipped_mount: '', appearance: normalizeAppearance({}),
+    player_color: '', owned_mounts: starterMounts, equipped_mount: '', appearance: normalizeAppearance({}),
     career_stats: normalizeCareerStats({}), achievements: {}, mastery: normalizeMastery({}), pinned_medals: [],
-    created_at: new Date().toISOString(), premium_shop: defaultPremiumShop('clean_new'), // 商店上線後建立的帳號
+    created_at: new Date().toISOString(), premium_shop: newPs, // 商店上線後建立的帳號（含免費蒼穹飛鳥）
   };
   await saveJson();
   return rowToProfile(db[key]);
@@ -834,20 +841,29 @@ async function saveJsonStrict() {
 export async function migrateAllPremiumShop() {
   const now = Date.now();
   if (mode === 'postgres') {
-    const { rows } = await pool.query('SELECT username, red_diamonds, premium_shop FROM players');
+    const { rows } = await pool.query('SELECT username, red_diamonds, owned_mounts, premium_shop FROM players');
     let migrated = 0;
     for (const r of rows) {
-      const row = { red_diamonds: r.red_diamonds, premium_shop: parseJsonField(r.premium_shop, null) };
+      const row = {
+        red_diamonds: r.red_diamonds,
+        owned_mounts: parseJsonField(r.owned_mounts, []),
+        premium_shop: parseJsonField(r.premium_shop, null),
+      };
+      const wasTodo = needsPremiumMigration(row);
       let changed = migratePremiumRow(row, 'legacy', now);
-      if (!changed && !isFutureSchema(row.premium_shop)) {
+      if (!isFutureSchema(row.premium_shop)) {
         const before = JSON.stringify(row.premium_shop);
+        const beforeMounts = JSON.stringify(row.owned_mounts);
         row.premium_shop = normalizePremiumShop(cloneJson(row.premium_shop), now);
-        changed = JSON.stringify(row.premium_shop) !== before;
+        // 規格 4.2：全員免費取得蒼穹飛鳥；規格 5.5：啟動時還原未完成的 reserved／active 加成
+        applyFreeMountClaim(row.premium_shop, row);
+        applyBoostStartupRecover(row.premium_shop);
+        if (JSON.stringify(row.premium_shop) !== before || JSON.stringify(row.owned_mounts) !== beforeMounts) changed = true;
       }
       if (!changed) continue;
-      await pool.query('UPDATE players SET premium_shop = $2::jsonb, red_diamonds = $3 WHERE username = $1',
-        [r.username, JSON.stringify(row.premium_shop), isFutureSchema(row.premium_shop) ? int0db(r.red_diamonds) : walletTotal(row.premium_shop)]);
-      if (needsPremiumMigration({ premium_shop: parseJsonField(r.premium_shop, null) })) migrated++;
+      await pool.query('UPDATE players SET premium_shop = $2::jsonb, red_diamonds = $3, owned_mounts = $4::jsonb WHERE username = $1',
+        [r.username, JSON.stringify(row.premium_shop), isFutureSchema(row.premium_shop) ? int0db(r.red_diamonds) : walletTotal(row.premium_shop), JSON.stringify(row.owned_mounts)]);
+      if (wasTodo) migrated++;
     }
     return migrated;
   }
@@ -857,12 +873,18 @@ export async function migrateAllPremiumShop() {
   let changed = false;
   for (const row of Object.values(dbObj)) {
     if (!row || typeof row !== 'object') continue;
-    if (migratePremiumRow(row, 'legacy', now)) { changed = true; continue; }
+    if (migratePremiumRow(row, 'legacy', now)) changed = true;
     if (isFutureSchema(row.premium_shop)) continue; // 比程式新的資料不碰
     const before = JSON.stringify(row.premium_shop);
+    const beforeMounts = JSON.stringify(row.owned_mounts || []);
     row.premium_shop = normalizePremiumShop(row.premium_shop, now);
+    applyFreeMountClaim(row.premium_shop, row);
+    applyBoostStartupRecover(row.premium_shop);
     const mirror = walletTotal(row.premium_shop);
-    if (JSON.stringify(row.premium_shop) !== before || int0db(row.red_diamonds) !== mirror) { row.red_diamonds = mirror; changed = true; }
+    if (JSON.stringify(row.premium_shop) !== before || JSON.stringify(row.owned_mounts || []) !== beforeMounts || int0db(row.red_diamonds) !== mirror) {
+      row.red_diamonds = mirror;
+      changed = true;
+    }
   }
   if (changed) await saveJsonStrict();
   return todo.length;

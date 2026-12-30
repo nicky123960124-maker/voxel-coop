@@ -1,18 +1,43 @@
-// 造型覆寫套用器（預覽版）：模型外觀 + 特效配色／形狀變體。
-// 預覽用 ?skin=<skinId> 或 ?skin=all 啟用；整合時改由玩家已裝備的造型決定（見 README）。
+// 武器造型套用器（第 3 段正式整合）：讀取伺服器同步的各玩家裝備資料；?skin= 只在測試模式保留。
+// 架構：本機與隊友的已裝備武器造型由 setPlayerWeaponSkin 寫入 byPlayer；模型與特效都透過本檔查詢，無素材的造型回退預設外觀。
 import * as THREE from 'three';
 import { WEAPON_SKINS, SKIN_BY_WEAPON } from './weapon-skins.js';
 
 const V = 0.0625;
 const params = new URLSearchParams(location.search);
-const mode = params.get('skin') || '';
-const state = { mode, byPlayer: new Map(), localId: null };
+const testFlag = params.get('skinTest') === '1' || params.get('test') === '1' || params.get('preview') === '1';
+const mode = testFlag ? (params.get('skin') || '') : '';
+const state = { mode, testFlag, byPlayer: new Map(), localId: null };
 
+// 依 skinId 取得有實際素材的造型定義（極光等尚無素材的 ID 會回傳 null，自動回退預設外觀）
+export function getWeaponSkin(skinId, weaponKey) {
+  if (typeof skinId !== 'string' || !skinId) return null;
+  const s = Object.hasOwn(WEAPON_SKINS, skinId) ? WEAPON_SKINS[skinId] : null;
+  if (!s) return null;
+  return !weaponKey || s.weaponKey === weaponKey ? s : null;
+}
+
+// 測試模式才允許 ?skin= 覆寫
 export function skinActiveFor(weaponKey) {
-  if (!mode) return null;
-  if (mode === 'all') return WEAPON_SKINS[SKIN_BY_WEAPON[weaponKey]] || null;
-  const s = WEAPON_SKINS[mode];
-  return s && s.weaponKey === weaponKey ? s : null;
+  const m = state.mode;
+  if (!m) return null;
+  if (m === 'all') return WEAPON_SKINS[SKIN_BY_WEAPON[weaponKey]] || null;
+  return getWeaponSkin(m, weaponKey);
+}
+
+// 伺服器同步某位玩家目前手持武器的造型（只含已裝備外觀）
+export function setPlayerWeaponSkin(playerId, weaponKey, skinId) {
+  if (playerId == null) return;
+  const id = String(playerId);
+  if (skinId && typeof skinId === 'string') {
+    state.byPlayer.set(id, { weaponKey: weaponKey || '', skinId });
+  } else {
+    state.byPlayer.delete(id);
+  }
+}
+
+export function setLocalPlayerId(playerId) {
+  state.localId = playerId != null ? String(playerId) : null;
 }
 
 // ---------- 模型 ----------
@@ -60,16 +85,14 @@ export function applySkinToModel(g, weaponKey, skin) {
 }
 
 // ---------- 特效 ----------
-// 依施放者決定造型。預覽：本機玩家套用網址指定的造型；其他玩家可由 window.__skinPreview.setPlayer 指定。
+// 依施放者 ID 讀取該玩家已裝備的造型；測試模式未指定時才退回 ?skin=
 export function skinForCast(weaponKey, ownerId, local) {
-  if (!mode) return null;
-  const id = ownerId != null ? String(ownerId) : null;
+  const id = ownerId != null ? String(ownerId) : (local ? state.localId : null);
   if (id && state.byPlayer.has(id)) {
-    const sid = state.byPlayer.get(id);
-    const s = sid ? WEAPON_SKINS[sid] : null;
-    return s && s.weaponKey === weaponKey ? s : null;
+    const rec = state.byPlayer.get(id);
+    const sid = typeof rec === 'string' ? rec : (rec && rec.skinId);
+    return getWeaponSkin(sid, weaponKey);
   }
-  // 預覽：網址指定的造型套用到所有持有該武器的玩家（含其他玩家）
   return skinActiveFor(weaponKey);
 }
 
@@ -96,8 +119,9 @@ export function skinLayer(layer, skin) {
 
 window.__skinPreview = {
   mode,
+  testFlag,
   skins: WEAPON_SKINS,
-  setPlayer: (id, skinId) => state.byPlayer.set(String(id), skinId),
+  setPlayer: (id, skinId) => setPlayerWeaponSkin(id, '', skinId),
   state,
 };
 

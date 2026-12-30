@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createPremiumShopServer } from './premium-shop-server.js';
 import { createPremiumShopTradeServer } from './premium-shop-trade-server.js';
+import { createPremiumBoostServer } from './premium-shop-boost-server.js';
+import { resolveEquippedWeaponSkin } from './premium-shop-stage3.js';
 import {
   WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
@@ -363,6 +365,7 @@ const coinSystem = createCoinSystem({
     const base = currentDifficultyProfile().rewardMult || 1;
     return endlessRunActive() ? Math.max(base, endlessRunDiff().dropMult || 1) : base;
   },
+  boostMult: () => (typeof premiumBoost !== 'undefined' && premiumBoost ? premiumBoost.rewardMultNow(activeRoom) : 1),
   tech: (p) => techOf(p), broadcast: (o) => broadcast(o), save: (p) => scheduleSave(p, 500),
 });
 
@@ -878,6 +881,7 @@ function lbNoteParticipant(p) {
 }
 function lbBeginRun() {
   premiumShop.beginRun(game, activeRoom); // 💎 商店：新的一局，產生 runId
+  premiumBoost.beginRun(game); // 💎 商店第 3 段：初始化本局加成覆蓋追蹤
   game.runStartTime = Date.now();
   game.runParticipants = new Map();
   game.runTowerPlacements = new Map();
@@ -949,6 +953,7 @@ function lbRecordRun(kind) {
       entry = { category: 'speedrun', mode, stageKey: game.stage, clearTimeMs, totalDamage, baseHpPct, highestWave: game.endlessWave || 0, teamKey, players: snapPlayers };
     }
     if (!entry) return;
+    entry.boosted = !!game.runBoosted; // 💎 規格 5.6：記錄對局是否使用過全隊加成
     const room = activeRoom;
     leaderboard.recordLeaderboardEntry(entry).then((res) => {
       if (res && res.ok && res.improved && room && rooms.has(room.code)) {
@@ -1030,6 +1035,7 @@ function publicWeaponOf(p) {
     transmogKey: w.transmogKey || '',
     matchLv: Math.max(1, Math.min(INMATCH_WEAPON_MAX_LV, Number(p && p.matchWeaponLv) || 1)),
     matchExp: Math.max(0, Number(p && p.matchWeaponExp) || 0),
+    weaponSkin: resolveEquippedWeaponSkin(p && p.equippedCosmetics, w.weaponKey) || undefined,
   };
 }
 
@@ -1510,7 +1516,10 @@ function grantPlayerExp(p, amount, reason = '') {
   ensurePlayerProgression(p);
   const prevLv = playerLevelFromExp(p.playerExp);
   const expMul = game.phase === 'combat' ? (currentDifficultyProfile().expMult || 1) : 1;
-  p.playerExp += Math.max(1, Math.round(amount * expMul));
+  let boostMul = 1;
+  if (reason === 'kill' || reason === 'bossKill') boostMul = premiumBoost.rewardMultNow(activeRoom);
+  else if (reason === 'wave') boostMul = premiumBoost.waveRewardMult(game, p);
+  p.playerExp += Math.max(1, Math.round(Math.round(amount * expMul) * boostMul));
   const nextLv = playerLevelFromExp(p.playerExp);
   if (nextLv > prevLv) {
     applyTech(p, p.techTree);
@@ -1630,10 +1639,12 @@ function grantBossCoreDrops() {
     op.marketCoins = Math.max(0, Math.round(op.marketCoins || 0)) + Math.round(5 * eDm) + eCb;
     op.materials = normalizeMaterials(op.materials);
     op.magicCores = normalizeMagicCores(op.magicCores);
-    op.materials.lord_essence = (op.materials.lord_essence || 0) + scaleDropAmount(1, eDm);
+    const bDm = premiumBoost.dropMultNow(activeRoom);
+    const lordAdd = premiumBoost.scaleBoostDrop(scaleDropAmount(1, eDm), bDm);
+    op.materials.lord_essence = (op.materials.lord_essence || 0) + lordAdd;
     const appBonus = techOf(op).appraiseChance || 0;
     const gotCore = Math.random() < Math.min(0.98, (0.70 + appBonus) * eDm);
-    if (gotCore) op.magicCores[coreKey] = (op.magicCores[coreKey] || 0) + 1;
+    if (gotCore) op.magicCores[coreKey] = (op.magicCores[coreKey] || 0) + premiumBoost.scaleBoostDrop(1, bDm);
     const gotLock = Math.random() < Math.min(0.85, 0.22 * routeDropMult());
     if (gotLock) op.materials.lock_seal = (op.materials.lock_seal || 0) + 1;
     scheduleSave(op, 400);
@@ -2468,10 +2479,11 @@ function bossDeathRewards(m, by = null) {
       p.magicCores = normalizeMagicCores(p.magicCores);
       p.materials = normalizeMaterials(p.materials);
       p.bossCosmetics = normalizeBossCosmetics(p.bossCosmetics);
-      const coreGain = scaleDropAmount(1, dropMult);
+      const bDm = premiumBoost.dropMultNow(activeRoom);
+      const coreGain = premiumBoost.scaleBoostDrop(scaleDropAmount(1, dropMult), bDm);
       p.magicCores[raceDef.coreKey] = (p.magicCores[raceDef.coreKey] || 0) + coreGain;
       racialCoreDrops[raceDef.coreKey] = coreGain;
-      const lordGain = scaleDropAmount(1, dropMult);
+      const lordGain = premiumBoost.scaleBoostDrop(scaleDropAmount(1, dropMult), bDm);
       p.materials.lord_essence = (p.materials.lord_essence || 0) + lordGain;
       const cosChance = Math.min(0.60, 0.15 * dropMult);
       if (raceDef.bossCosmetic && Math.random() < cosChance) {
@@ -2484,16 +2496,17 @@ function bossDeathRewards(m, by = null) {
       p.materials = normalizeMaterials(p.materials);
       p.magicCores = normalizeMagicCores(p.magicCores);
       const msMult = missionDropMult();
-      const dewMs = scaleDropAmount(w === 20 ? 3 : 2, msMult);
-      const dustMs = scaleDropAmount(w === 20 ? 2 : 1, msMult);
+      const bDmMs = premiumBoost.dropMultNow(activeRoom);
+      const dewMs = premiumBoost.scaleBoostDrop(scaleDropAmount(w === 20 ? 3 : 2, msMult), bDmMs);
+      const dustMs = premiumBoost.scaleBoostDrop(scaleDropAmount(w === 20 ? 2 : 1, msMult), bDmMs);
       p.materials.tree_dew = (p.materials.tree_dew || 0) + dewMs;
       p.materials.refine_dust = (p.materials.refine_dust || 0) + dustMs;
       if (w === 20) {
-        const lordMs = scaleDropAmount(1, msMult);
+        const lordMs = premiumBoost.scaleBoostDrop(scaleDropAmount(1, msMult), bDmMs);
         p.materials.lord_essence = (p.materials.lord_essence || 0) + lordMs;
       }
       const ckMs = pickStageMagicCore(game.stage || 'lava_rift');
-      const coreMs = scaleDropAmount(1, msMult);
+      const coreMs = premiumBoost.scaleBoostDrop(scaleDropAmount(1, msMult), bDmMs);
       p.magicCores[ckMs] = (p.magicCores[ckMs] || 0) + coreMs;
     }
     scheduleSave(p);
@@ -2750,6 +2763,7 @@ function endlessWaveCleared() {
 
   // 🛒 20261229m 拿掉波末三選一：改為每波結束固定發金幣＋地板建材，並處理商人換貨
   const waveEndRes = grantWaveEndRewards(w, isBossWave);
+  premiumBoost.resetWaveCoverage(game);
   merchantOnWaveCleared(w, isBossWave);
 
   const targetIslands = targetIslandsForWave(w);
@@ -2781,7 +2795,8 @@ function grantWaveEndRewards(w, isBossWave) {
   for (const p of players.values()) {
     const rb = runBuffsOf(p);
     const overdrive = rb.goldOverdriveNext || 0;
-    const amount = waveEndGoldAmount(isBossWave, techOf(p).bountyPct || 0, overdrive);
+    const baseAmount = waveEndGoldAmount(isBossWave, techOf(p).bountyPct || 0, overdrive);
+    const amount = premiumBoost.scaleBoostInt(baseAmount, premiumBoost.waveRewardMult(game, p));
     rb.goldOverdriveNext = 0;
     p.gold = (p.gold || 0) + amount;
     if (p.ws) {
@@ -3787,7 +3802,8 @@ function giveLoot(d, best) {
   if (idx >= 0) lootDrops.splice(idx, 1);
   if (d.item && d.item.kind === 'core_material') {
     const mk = d.item.materialKey;
-    const qty = Math.max(1, Math.round(Number(d.item.qty) || 1));
+    const baseQty = Math.max(1, Math.round(Number(d.item.qty) || 1));
+    const qty = Math.max(1, premiumBoost.scaleBoostDrop(baseQty, d.item.boostMult || 1));
     if (mk && CORE_MATERIALS[mk]) {
       best.materials = normalizeMaterials(best.materials);
       best.materials[mk] = (best.materials[mk] || 0) + qty;
@@ -5632,7 +5648,7 @@ function killMob(m, by) {
     else if (r < wH + wM) {
       const mk = Math.random() < 0.55 ? 'tree_dew' : 'refine_dust';
       const md = CORE_MATERIALS[mk];
-      tryWaveDrop(m.wave, { kind: 'core_material', materialKey: mk, qty: 1, name: md.name, icon: md.icon, rarity: md.rarity }, m.x, m.z);
+      tryWaveDrop(m.wave, { kind: 'core_material', materialKey: mk, qty: 1, boostMult: premiumBoost.dropMultNow(activeRoom), name: md.name, icon: md.icon, rarity: md.rarity }, m.x, m.z);
     }
   }
   if (killer && killer.accountKey) scheduleSave(killer);
@@ -9165,6 +9181,7 @@ function profileOut(a) {
     equippedPlantCoreId: normalizeEquippedPlantCoreId(a.equippedPlantCoreId, normalizePlantCores(a.plantCores)),
     towerPlantCores: normalizeTowerPlantCores(a.towerPlantCores, normalizePlantCores(a.plantCores), a.equippedPlantCoreId),
     bossCosmetics: normalizeBossCosmetics(a.bossCosmetics),
+    equippedCosmetics: a.equippedCosmetics || { weapons: {}, footsteps: "" },
     techTree: cleanTech(a.techTree),
     ownedSkins: normalizeOwnedSkins(a.ownedSkins),
     equippedSkin: normalizeOwnedSkins(a.ownedSkins).includes(validSkin(a.equippedSkin)) ? validSkin(a.equippedSkin) : 'default',
@@ -9376,7 +9393,18 @@ const withAccountLock = db.withAccountLock;
 function serializeMeta(key, fn) { return withAccountLock(key, fn); }
 
 const premiumShop = createPremiumShopServer({ auditLog: (...a) => auditLog(...a) });
-const premiumShopTrade = createPremiumShopTradeServer({ auditLog: (...a) => auditLog(...a), send: (...a) => send(...a) });
+const premiumBoost = createPremiumBoostServer({
+  auditLog: (...a) => auditLog(...a),
+  send: (...a) => send(...a),
+  getRooms: () => rooms,
+  broadcastToRoom: (room, payload) => { if (room && rooms.has(room.code)) withRoom(room, () => broadcast(payload)); },
+});
+const premiumShopTrade = createPremiumShopTradeServer({
+  auditLog: (...a) => auditLog(...a),
+  send: (...a) => send(...a),
+  boostServer: premiumBoost,
+  onEquippedChange: (p) => { if (p && p.room && rooms.has(p.room.code)) withRoom(p.room, () => broadcast({ type: 'player_weapon_changed', id: p.id, equippedWeapon: publicWeaponOf(p) })); },
+});
 const AUDIT_LOG_FILE = process.env.VOXEL_AUDIT_LOG || path.join(db.getDataDir(), 'audit.log');
 let auditDirReady = false;
 function auditLog(event, detail = {}) {
@@ -10636,6 +10664,7 @@ function resetPlayersForNewRun() {
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
   premiumShop.discardIncomplete(game, reason || 'return_hub'); // 💎 撤退／回城：未完成波次不發
+  premiumBoost.onLeaveCombat(activeRoom).catch(() => {});
   for (const _p of players.values()) resetMatchWeaponState(_p);
   if (activeRoom) activeRoom.debugUsed = false; // 回到主城後重新計算下一局是否使用除錯指令
   for (const p of players.values()) p._moveGraceUntil = Date.now() + 2000;
@@ -11108,9 +11137,32 @@ function harvestCrop(p, auto = false, remote = false) {
         rewardReason = pctTxt + '，已過第 ' + (tier2 ? boss2Wave : boss1Wave) + ' 波 Boss，發放 ' + (tier2 ? '65' : '30') + '% 基礎素材' + (tier2 ? '＋1 顆種族魔核' : '');
       }
     }
+    const cov = premiumBoost.runCoverage(game, p);
+    const baseDiamonds = diamonds;
+    if (!afkNoContribution && baseDiamonds > 0 && cov.rewardMult > 1) {
+      diamonds = premiumBoost.scaleBoostInt(baseDiamonds, cov.rewardMult);
+    }
+    const bonusDiamonds = Math.max(0, diamonds - baseDiamonds);
+    if (!afkNoContribution && cov.dropMult > 1) {
+      for (const mk of ['tree_dew', 'refine_dust', 'lord_essence']) {
+        const baseM = matDrops[mk] || 0;
+        if (baseM > 0) {
+          const extraM = Math.max(0, premiumBoost.scaleBoostDrop(baseM, cov.dropMult) - baseM);
+          if (extraM > 0) { p.materials[mk] = (p.materials[mk] || 0) + extraM; matDrops[mk] = baseM + extraM; }
+        }
+      }
+      for (const ck of Object.keys(coreDrops)) {
+        const baseC = coreDrops[ck] || 0;
+        if (baseC > 0) {
+          const extraC = Math.max(0, premiumBoost.scaleBoostDrop(baseC, cov.dropMult) - baseC);
+          if (extraC > 0) { p.magicCores[ck] = (p.magicCores[ck] || 0) + extraC; coreDrops[ck] = baseC + extraC; }
+        }
+      }
+    }
+    const boostSummary = { boosted: cov.boosted, baseDiamonds, bonusDiamonds, rewardCoverage: Math.round(cov.rewardRatio * 100), dropCoverage: Math.round(cov.dropRatio * 100) };
     p.diamonds = (p.diamonds || 0) + diamonds;
     if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
-    const completionInfo = { completedWaves, totalWaves, completionPct, defeatHarvest: !!game.defeatHarvest, rewardTier, afkNoContribution, rewardReason, contribution: { playerDamage: Math.round(playerDmg), towerDamage: Math.round(towerDmg), towersBuilt } };
+    const completionInfo = { completedWaves, totalWaves, completionPct, defeatHarvest: !!game.defeatHarvest, rewardTier, afkNoContribution, rewardReason, boostSummary, contribution: { playerDamage: Math.round(playerDmg), towerDamage: Math.round(towerDmg), towersBuilt } };
     const claimRec = { done: true };
     game.harvestClaims.set(key, claimRec);
     scheduleSave(p, 200);
@@ -11189,13 +11241,34 @@ function harvestCrop(p, auto = false, remote = false) {
       hunterBonus = { coreKey: hck, coreName: (MAGIC_CORES[hck] || {}).name || '種族魔核', materials: { tree_dew: 2, refine_dust: 2 } };
       send(p.ws, { type: 'hunter_bonus', hunterBonus });
     }
+    const covB = premiumBoost.runCoverage(game, p);
+    const baseDiamondsB = diamonds;
+    if (baseDiamondsB > 0 && covB.rewardMult > 1) diamonds = premiumBoost.scaleBoostInt(baseDiamondsB, covB.rewardMult);
+    const bonusDiamondsB = Math.max(0, diamonds - baseDiamondsB);
+    if (covB.dropMult > 1) {
+      for (const mk of ['tree_dew', 'refine_dust', 'lord_essence']) {
+        const baseM = matDrops[mk] || 0;
+        if (baseM > 0) {
+          const extraM = Math.max(0, premiumBoost.scaleBoostDrop(baseM, covB.dropMult) - baseM);
+          if (extraM > 0) { p.materials[mk] = (p.materials[mk] || 0) + extraM; matDrops[mk] = baseM + extraM; }
+        }
+      }
+      for (const ck of Object.keys(coreDrops)) {
+        const baseC = coreDrops[ck] || 0;
+        if (baseC > 0) {
+          const extraC = Math.max(0, premiumBoost.scaleBoostDrop(baseC, covB.dropMult) - baseC);
+          if (extraC > 0) { p.magicCores[ck] = (p.magicCores[ck] || 0) + extraC; coreDrops[ck] = baseC + extraC; }
+        }
+      }
+    }
+    const boostSummaryB = { boosted: covB.boosted, baseDiamonds: baseDiamondsB, bonusDiamonds: bonusDiamondsB, rewardCoverage: Math.round(covB.rewardRatio * 100), dropCoverage: Math.round(covB.dropRatio * 100) };
     const beanRec = { done: claimed };
     game.harvestClaims.set(key, beanRec);
     p.diamonds = (p.diamonds || 0) + diamonds;
     if (marketCoinsEarned > 0) p.marketCoins = Math.max(0, Math.round(p.marketCoins || 0)) + marketCoinsEarned;
     scheduleSave(p, 200);
     send(p.ws, metaPayload(p));
-    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, marketCoins: marketCoinsEarned, coreDrops, matDrops, hunterBonus, gears, autoDismantled: autoTotal, ...towerMvpInfo() };
+    const beanPayload = { kind: game.endlessEnded ? 'endless_end' : 'endless', by: p.id, byName: p.name, stage: game.stage, stageName: st ? st.name : '無盡模式', icon: '🌌', seed: seedDef(), milestones: pending, wave: game.endlessWave || 0, diamonds, marketCoins: marketCoinsEarned, coreDrops, matDrops, hunterBonus, gears, autoDismantled: autoTotal, boostSummary: boostSummaryB, ...towerMvpInfo() };
     beanRec.result = beanPayload;
     if (auto) { broadcast({ type: 'harvest_burst', by: p.id, byName: p.name, kind: 'endless', auto: true, ...cropInfo() }); savePlayer(p); return beanPayload; }
     send(p.ws, { type: 'harvest_result', ...beanPayload, ...cropInfo() });
@@ -11359,6 +11432,7 @@ function stageVictory() {
   const st = stageDef();
   if (!st || game.phase !== 'combat') return;
   premiumShop.onVictory(game, players, activeRoom).catch(() => {}); // 💎 最後一波＋首勝箱＋掉落箱
+  premiumBoost.onLeaveCombat(activeRoom).catch(() => {});
   coinSystem.settle();
   lbRecordRun('stage_clear');
   game.phase = 'harvest'; // 🎁 20261228u 過關後留在關卡，伺服器直接結算並彈出獎勵介面（不再按 E 採收）
@@ -11409,6 +11483,7 @@ function stageGameOver() {
   const st = stageDef();
   if (game.stage === 'endless') premiumShop.onEndlessEnd(game, players, activeRoom).catch(() => {});
   else premiumShop.discardIncomplete(game, 'defeat'); // 💎 失敗：未完成波次不發
+  premiumBoost.onLeaveCombat(activeRoom).catch(() => {});
   if (game.stage === 'endless') lbRecordRun('endless_end');
   if (isBeanRun() && game.seedId) {
     // 🌱 無盡模式結束：留在關卡讓玩家去魔豆樹收成
@@ -12159,6 +12234,7 @@ function cleanupEmptyRoom(r) {
   if (r.state.players.size > 0) return;
   if (r.state.autoClaimTimer) { clearTimeout(r.state.autoClaimTimer); r.state.autoClaimTimer = null; }
   premiumShop.onRoomEmptied(r);
+  premiumBoost.onRoomEmptied(r).catch(() => {});
   rooms.delete(r.code);
 }
 
@@ -12279,6 +12355,7 @@ function attachPlayerToRoom(p, targetRoom, { isRoomSwitch = false, notice = '' }
     }
     if (p.loginGiftDelivered) { p.loginGiftDelivered = false; send(p.ws, { type: 'mail_received', title: '🎁 登入福利：50,000 鑽石' }); }
     send(p.ws, { type: 'room_joined', room: rDetail, notice: notice || undefined });
+    premiumBoost.sendToPlayer(p, targetRoom);
     broadcastExcept(p.id, { type: 'player_join', player: publicPlayer(p) });
     broadcast({ type: 'room_info', room: rDetail, hostId: rDetail.hostId });
   });
@@ -12396,6 +12473,7 @@ wss.on('connection', (ws, req) => {
               pending.materials = normalizeMaterials(profile.materials); pending.magicCores = normalizeMagicCores(profile.magicCores); pending.corePity = normalizeCorePity(profile.corePity);
               pending.plantCores = normalizePlantCores(profile.plantCores); pending.equippedPlantCoreId = normalizeEquippedPlantCoreId(profile.equippedPlantCoreId, pending.plantCores);
               pending.bossCosmetics = normalizeBossCosmetics(profile.bossCosmetics);
+              pending.equippedCosmetics = profile.equippedCosmetics || { weapons: {}, footsteps: '' };
               pending.ownedSkins = profile.ownedSkins;
               pending.skin = profile.equippedSkin;
               pending.towerLoadout = normalizeLoadout(profile.towerLoadout, profile.clearedStages);
@@ -13134,6 +13212,7 @@ function runRoomTick() {
   lastTick = now;
   const sdt = dt * (game.gameSpeed === 2 ? 2 : 1);
   premiumShop.tick(game, players, activeRoom); // 💎 有效戰鬥計時（伺服器實際時間）
+  premiumBoost.tick(activeRoom, game, players, sdt); // 💎 全隊加成倒數（遊戲時間 sdt，2 倍速加倍）
   const wasCountingDown = game.nextWaveIn > 0; // 2 倍速：出怪、怪物移動、砲台、狀態效果、波次計時都加速
 
   if (game.crystalState === 'active') {
@@ -13423,6 +13502,16 @@ try {
 } catch (e) { console.error('[migration] premium_shop migration error:', e && e.message); }
 market.initMarket();
 server.listen(PORT, () => console.log('voxel-coop crystal TD server listening on http://localhost:' + PORT));
+let _shuttingDown = false;
+async function gracefulShutdown(sig) {
+  if (_shuttingDown) return;
+  _shuttingDown = true;
+  try { await premiumBoost.shutdownAll(); } catch (e) { console.error('[shutdown] boost refund error:', e && e.message); }
+  try { server.close(); } catch {}
+  process.exit(0);
+}
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 // ==================== 🎲 每局開局怪物水晶安全距離外隨機生成 ＋ 最短路徑預覽 ====================
 const OPEN_CRYSTAL_SLOTS = [

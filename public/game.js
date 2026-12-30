@@ -23,7 +23,7 @@ import {
   findGearEquippedTower, getEquippedGearsForTower, computeGearStats, computeTowerCombatStats,
   computeTechBonuses, getBranchPoints, techRequirementError,
   checkGlobalTechUpgrade, globalTechTotalPointsForLevel, globalTechSpentPoints, globalTechAvailablePoints, globalTechTier, getBranchTier1Points, GLOBAL_TECH_POINT_CAP, GLOBAL_TECH_MAX_POINTS, GLOBAL_TECH_TIER_REQ_LV, GLOBAL_TECH_TIER_NAMES, GLOBAL_TECH_TIER2_BRANCH_PTS, TECH_BRANCHES, TECH_BRANCH_IDS, smithCost, towerRefundGold, towerTechBonusOf, applyWarGodToStats,
-  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, chestTenCost, chestTenPityRarity, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
+  PLAYER_COLOR_PALETTE, validPlayerColor, resolvePlayerColor, FREE_MOUNT_BASE, MOUNTS, normalizeOwnedMounts, techRefundTotal, STAGES, STAGE_IDS, HUB_STATIONS, featuredDropText, RANDOM_WEATHER_DEFS, OVERCLOCK_TILE_HASTE, CURSE_TILE_VULN, CURSE_TILE_SLOW, RUINS_GATE_COST, RUINS_GATE_COOLDOWN_MS, STORM_ROD_RADIUS, STORM_ROD_HASTE, LANTERN_RADIUS, LANTERN_VULN, CHEST_DEFS, SUPPLY_DEFS, chestTenCost, chestTenPityRarity, gearReforgeCost, normalizeClearedStages, normalizeSupplyBuffs, stageUnlocked,
   TERRAIN_TECH_IDS, TERRAIN_TECH_TABLE, terrainTechValues,
   TOWER_BRANCH_LEVEL, TOWER_BRANCH_IDS, TOWER_BRANCH_SLOT_COLORS, TOWER_BRANCH_SLOT_LABELS, TOWER_BRANCH_MILESTONES, TARGET_PRIORITIES, normalizeTargetPriority, TOWER_NO_ANTI_AIR, TOWER_BRANCHES, getTowerBranchDef, normalizeTowerBranchStats, normalizeTowerBranchUnlocked, normalizeTowerBranchLoadout, effectiveTowerBranchUnlocked, TEST_UNLOCK_ALL_TOWERS_AND_BRANCHES, getTowerBranchMilestoneProgress, TOWER_COMBOS, getCombosForTower,
   FLYING_MOB_Y, pillarBounds, pillarTileSet, isTileOccupiedByPillar, rayHitPillar, resolvePillarCollision,
@@ -41,8 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230q';
-import { createCannonLava } from '/cannon-lava.js?v=20261230q';
+import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230r';
+import { createCannonLava } from '/cannon-lava.js?v=20261230r';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -66,6 +66,7 @@ import { SPAWNER_TYPES, NEW_MOB_TYPES } from '/shared/new-mobs.js';
 import { hasVoxelTurret, createVoxelTurretInstance, VOXEL_AIM_TYPES } from '/voxel-turrets.js';
 import { createVoxelVfxSystem, VFX_SUPPORTED_TYPES, setVfxLevel as setVoxelVfxLevel } from '/voxel-vfx.js';
 import { buildVoxelWeaponModel, buildWeaponSummonBugMesh, buildWeaponBoomerangMesh, disposeWeaponModel, setWeaponTemplateVfx, weaponTemplateParticleStats } from '/weapon-models.js';
+import { setPlayerWeaponSkin, setLocalPlayerId } from '/weapon-skin-runtime.js';
 import { WEAPON_DEFS as PLANT_WEAPON_DEFS, WEAPON_RARITIES, STARTER_WEAPON_KEY, getWeaponEffectiveStats } from '/shared/plant-cores.js';
 let stageIntro = null;
 
@@ -1793,16 +1794,19 @@ function _legacyBuildPlayerMeshUnused(p, skinId) {
   if (skinId !== 'frost_lord') p.crown = null;
 }
 
-function setAvatarEquippedWeapon(p, wInfo) {
+function setAvatarEquippedWeapon(p, wInfo, playerId = null) {
   if (!p || !p.parts) return;
   const wk = (wInfo && (wInfo.appearanceKey || wInfo.weaponKey)) || STARTER_WEAPON_KEY;
+  const realWk = (wInfo && wInfo.weaponKey) || wk;
   const rar = (wInfo && wInfo.rarity) || 'common';
   const awk = !!(wInfo && wInfo.awakened);
   const vfxT = Number(wInfo && wInfo.vfxTier) || 0;
   const matchLv = Number(wInfo && wInfo.matchLv) || 1;
   const tpl = (wInfo && wInfo.template) || null;
+  const wSkin = (wInfo && typeof wInfo.weaponSkin === 'string') ? wInfo.weaponSkin : '';
+  if (playerId != null) setPlayerWeaponSkin(playerId, realWk, wSkin);
   const tplSig = tpl ? [tpl.pattern?.key || '', tpl.color?.key || '', tpl.effect?.key || ''].join(',') : '';
-  const sig = wk + '|' + rar + '|' + (awk ? 1 : 0) + '|' + vfxT + '|' + matchLv + '|' + tplSig;
+  const sig = wk + '|' + rar + '|' + (awk ? 1 : 0) + '|' + vfxT + '|' + matchLv + '|' + tplSig + '|' + wSkin;
   if (p._wpSig === sig && p.voxelWeaponMesh) {
     setWeaponVisible(p, p.weapon);
     return;
@@ -1812,7 +1816,7 @@ function setAvatarEquippedWeapon(p, wInfo) {
     disposeWeaponModel(p.voxelWeaponMesh);
     p.voxelWeaponMesh = null;
   }
-  const mesh = buildVoxelWeaponModel(wk, rar, { awakened: awk, vfxTier: vfxT, template: tpl, matchLv });
+  const mesh = buildVoxelWeaponModel(wk, rar, { awakened: awk, vfxTier: vfxT, template: tpl, matchLv, weaponSkin: wSkin });
   const isLeftHand = wk === 'dragon_shield' || wk === 'sky_bow';
   const hostArm = isLeftHand ? p.parts.armL : p.parts.armR;
   if (wk === 'dragon_shield') {
@@ -4125,8 +4129,8 @@ function tracer(a, b, color = 0xfff2a0, thick = 0.06, life = 0.07) {
 
 
 // ---------- 🦅 飛鳥坐騎（按 Z 騎乘升空） ----------
-const MOUNT_FLY_HEIGHT = 4.0;
-const MOUNT_SPEED_MULT = 1.45;
+const MOUNT_FLY_HEIGHT = FREE_MOUNT_BASE.flyHeight;
+const MOUNT_SPEED_MULT = FREE_MOUNT_BASE.speedMult;
 let mounted = false;
 let myTrialFlight = 0;
 function currentMountDef() { return MOUNTS[meta.equippedMount] || MOUNTS.sky_bird; }
@@ -6297,7 +6301,7 @@ function handleMatchWeaponLv(m) {
     me.matchWeaponNextExp = Number(m.nextExp) || inMatchWeaponNextExp(me.matchWeaponLv);
     if (m.equippedWeapon) {
       me.equippedWeapon = m.equippedWeapon;
-      if (avatar) setAvatarEquippedWeapon(avatar, m.equippedWeapon);
+      if (avatar) setAvatarEquippedWeapon(avatar, m.equippedWeapon, me.id);
     }
     if (m.leveledUp) {
       try { audio.playSfx('levelUp'); } catch {}
@@ -6307,7 +6311,7 @@ function handleMatchWeaponLv(m) {
     updateHud();
   } else {
     const r = remotes.get(m.id);
-    if (r && r.avatar && m.equippedWeapon) setAvatarEquippedWeapon(r.avatar, m.equippedWeapon);
+    if (r && r.avatar && m.equippedWeapon) setAvatarEquippedWeapon(r.avatar, m.equippedWeapon, m.id);
     if (m.leveledUp && r) {
       floatText('⚔️ 武器 Lv.' + (m.lv || 2) + '！', r.x || 0, (r.y || FLOOR_Y) + 2.7, r.z || 0, '#7dd3fc', true);
     }
@@ -7007,8 +7011,9 @@ function handle(m) {
       me.name = self.name;
       me.pos.set(self.x, self.y, self.z);
       me.spawn.copy(me.pos);
+      setLocalPlayerId(self.id);
       avatar = makePlayer(self.name, self.id, true);
-      if (self.equippedWeapon) { me.equippedWeapon = self.equippedWeapon; setAvatarEquippedWeapon(avatar, self.equippedWeapon); }
+      if (self.equippedWeapon) { me.equippedWeapon = self.equippedWeapon; setAvatarEquippedWeapon(avatar, self.equippedWeapon, self.id); }
       setWeaponVisible(avatar, self.weapon === 'hammer' ? 'hammer' : 'class');
       updateMarketCoinUI();
       applyInventory(m);
@@ -7374,11 +7379,11 @@ function handle(m) {
     case 'player_weapon_changed': {
       if (m.id === me.id && m.equippedWeapon) {
         me.equippedWeapon = m.equippedWeapon;
-        if (avatar) setAvatarEquippedWeapon(avatar, m.equippedWeapon);
+        if (avatar) setAvatarEquippedWeapon(avatar, m.equippedWeapon, me.id);
         updateHud();
       } else if (m.equippedWeapon) {
         const r = remotes.get(m.id);
-        if (r && r.avatar) setAvatarEquippedWeapon(r.avatar, m.equippedWeapon);
+        if (r && r.avatar) setAvatarEquippedWeapon(r.avatar, m.equippedWeapon, m.id);
       }
       break;
     }
@@ -8884,6 +8889,7 @@ function upsertRemote(p) {
   r.account = !!p.account;
   if (p.color) r.color = p.color;
   r.yaw = p.yaw;
+  if (p.equippedWeapon) setAvatarEquippedWeapon(r.avatar, p.equippedWeapon, p.id);
   if (r.weapon !== p.weapon) { r.weapon = p.weapon; setWeaponVisible(r.avatar, p.weapon); }
   r.avatar.group.visible = p.hp > 0;
   if (p.mounted) { const b = ensureMountMesh(r.avatar, p.mountId || 'sky_bird'); b.group.visible = true; }
@@ -11113,7 +11119,7 @@ function updateLocal(dt) {
   const moving = mvInput.lengthSq() > 0;
   const curMt = mounted ? currentMountDef() : null;
   const wMoveMult = 1 + ((mapState.activeWeather && mapState.activeWeather.moveBonus) || 0);
-  const spd = 6.2 * (me.speedMult || 1) * techSpeedFactor() * wMoveMult * (me.chilled ? 0.75 : 1) * (curMt ? (curMt.speedMult || MOUNT_SPEED_MULT) : 1);
+  const spd = 6.2 * (me.speedMult || 1) * techSpeedFactor() * wMoveMult * (me.chilled ? 0.75 : 1) * (curMt ? FREE_MOUNT_BASE.speedMult : 1);
   const vx = mvInput.x * spd, vz = mvInput.z * spd;
   me.yaw = camYaw + Math.PI;
 
@@ -11129,7 +11135,7 @@ function updateLocal(dt) {
 
   if (mounted) {
     // 依坐騎飛行高度平滑升空並懸停
-    const targetY = groundHeight(me.pos.x, me.pos.z) + (curMt && curMt.flyHeight ? curMt.flyHeight : MOUNT_FLY_HEIGHT);
+    const targetY = groundHeight(me.pos.x, me.pos.z) + FREE_MOUNT_BASE.flyHeight;
     me.pos.y += (targetY - me.pos.y) * Math.min(1, dt * 3.2);
     me.vy = 0; me.onGround = false;
   } else {

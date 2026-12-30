@@ -2316,15 +2316,16 @@ export function defaultPlayerColor(key) {
 }
 export const resolvePlayerColor = (c, key) => validPlayerColor(c) || defaultPlayerColor(key);
 
-// ---------- 坐騎 ----------
+// ---------- 坐騎（規格 4.2：全坐騎統一蒼穹飛鳥數值 ×1.45、高度 4.0） ----------
+export const FREE_MOUNT_BASE = Object.freeze({ speedMult: 1.45, flyHeight: 4.0, airDmgMult: 1.30 });
 export const MOUNTS = {
-  sky_bird:     { id: 'sky_bird',     name: '蒼穹飛鳥',   icon: '🦅', cost: 300,  speedMult: 1.45, flyHeight: 4.0, desc: '基礎飛行坐騎，按 Z 騎乘升空拉高視野（飛速 ×1.45）' },
-  frost_dragon: { id: 'frost_dragon', name: '冰霜幼龍',   icon: '🐉', cost: 600,  speedMult: 1.65, flyHeight: 4.4, desc: '冰晶雙翼高速巡場，按 Z 召喚飛行（飛速 ×1.65）' },
-  mech_jet:     { id: 'mech_jet',     name: '噴射飛行器', icon: '🚀', cost: 900,  speedMult: 1.85, flyHeight: 4.8, desc: '雙引擎體素噴射背包，高速靈活機動（飛速 ×1.85）' },
-  phoenix:      { id: 'phoenix',      name: '烈焰鳳凰',   icon: '🔥', cost: 1500, speedMult: 2.05, flyHeight: 5.4, desc: '金紅神鳥高空俯瞰全島，頂級飛速（飛速 ×2.05）' },
-  storm_wolf:   { id: 'storm_wolf',   name: '雷霆機甲戰狼', icon: '🐺', cost: 1800, speedMult: 2.15, flyHeight: 5.6, desc: '鋼鐵裝甲機械狼，電光鬃毛與背部推進器奔馳天際（飛速 ×2.15）' },
-  star_bike:    { id: 'star_bike',    name: '浮空星艦摩托', icon: '🛸', cost: 2200, speedMult: 2.25, flyHeight: 5.8, desc: '反重力懸浮機車，離子尾流極速穿梭（飛速 ×2.25）' },
-  void_dragon:  { id: 'void_dragon',  name: '虛空星界龍',  icon: '🌌', cost: 2800, speedMult: 2.35, flyHeight: 6.0, desc: '深紫色星辰巨龍，環繞星環與星屑，傳說級極速（飛速 ×2.35）' },
+  sky_bird:     { id: 'sky_bird',     name: '蒼穹飛鳥',     icon: '🦅', cost: 0,    speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '全員免費飛行坐騎，按 Z 騎乘升空拉高視野（所有坐騎速度統一 ×1.45）' },
+  frost_dragon: { id: 'frost_dragon', name: '冰霜幼龍',     icon: '🐉', cost: 600,  speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '冰晶雙翼外觀坐騎，按 Z 召喚飛行（所有坐騎速度統一 ×1.45）' },
+  mech_jet:     { id: 'mech_jet',     name: '噴射飛行器',   icon: '🚀', cost: 900,  speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '雙引擎體素噴射背包外觀坐騎，按 Z 召喚飛行（所有坐騎速度統一 ×1.45）' },
+  phoenix:      { id: 'phoenix',      name: '烈焰鳳凰',     icon: '🔥', cost: 1500, speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '金紅神鳥外觀坐騎，按 Z 召喚飛行（所有坐騎速度統一 ×1.45）' },
+  storm_wolf:   { id: 'storm_wolf',   name: '雷霆機甲戰狼', icon: '🐺', cost: 1800, speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '鋼鐵裝甲機械狼外觀坐騎，按 Z 召喚飛行（所有坐騎速度統一 ×1.45）' },
+  star_bike:    { id: 'star_bike',    name: '浮空星艦摩托', icon: '🛸', cost: 2200, speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '反重力懸浮機車外觀坐騎，按 Z 召喚飛行（所有坐騎速度統一 ×1.45）' },
+  void_dragon:  { id: 'void_dragon',  name: '虛空星界龍',   icon: '🌌', cost: 2800, speedMult: FREE_MOUNT_BASE.speedMult, flyHeight: FREE_MOUNT_BASE.flyHeight, desc: '深紫色星辰巨龍外觀坐騎，按 Z 召喚飛行（所有坐騎速度統一 ×1.45）' },
 };
 export const normalizeOwnedMounts = (list) => (Array.isArray(list) ? [...new Set(list.filter((id) => typeof id === 'string' && MOUNTS[id]))] : []);
 export const validEquippedMount = (id, owned) => (typeof id === 'string' && MOUNTS[id] && (owned || []).includes(id) ? id : '');

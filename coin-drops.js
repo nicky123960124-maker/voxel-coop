@@ -128,6 +128,8 @@ export function createCoinSystem(ctx) {
     const s = state();
     const def = ctx.mobDef(m.kind) || {};
     const rolled = rollCoinDrop(m, def, m.wave || g.endlessWave || 1, coinDifficultyMult(ctx.rewardMult()));
+    const bm = typeof ctx.boostMult === 'function' ? Number(ctx.boostMult()) || 1 : 1;
+    if (bm > 1) rolled.value = Math.max(1, Math.round(rolled.value * bm));
     const tr = terrain();
     const pos = nearest(m.x, m.z, tr);
     s.dirty = true;

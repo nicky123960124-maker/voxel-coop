@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { createPremiumShopServer } from './premium-shop-server.js';
 import {
   WORLD_SEED, FLOOR_Y, FLOOR_COST, FLOOR_START_QUOTA, FLOOR_WAVE_BONUS, FLOOR_ORE_BONUS, FLOOR_AIRDROP_BONUS, FLOOR_MAX_QUOTA, BASE_TOWERS_PER_PLAYER, MAX_TOWERS, START_GOLD, CORE_POS, CRYSTAL_POS, MONSTER_ISLANDS, DIFFICULTIES, TOWER_DEFS, getTowerCost,
   HIGHLAND_BONUS_Y, HIGHLAND_RANGE_BONUS, FLYING_MOB_Y, SKY_CANNON_ANTI_AIR_MULT, MOUNT_AIR_COMBAT_MULT,
@@ -871,6 +872,7 @@ function lbNoteParticipant(p) {
   if (k && !game.runParticipants.has(k)) game.runParticipants.set(k, { key: k, name: p.name || '玩家', id: p.id });
 }
 function lbBeginRun() {
+  premiumShop.beginRun(game, activeRoom); // 💎 商店：新的一局，產生 runId
   game.runStartTime = Date.now();
   game.runParticipants = new Map();
   game.runTowerPlacements = new Map();
@@ -2699,6 +2701,7 @@ function callNextWave(p) {
 }
 function endlessWaveCleared() {
   if (game.phase !== 'combat') return;
+  premiumShop.settleWave(game, players, activeRoom, game.endlessWave).catch(() => {}); // 💎 完成的波次入帳
   const w = game.endlessWave;
   for (const p of players.values()) {
     ensurePlayerProgression(p);
@@ -9326,6 +9329,7 @@ const LOGIN_GIFT_MAILS = [
 // 即使玩家領完或信件被移除，重登也不會再補發。回傳 { delivered, profile }。
 async function ensureLoginGiftMail(key) {
   if (!key) return { delivered: false, profile: null };
+  if (!(await premiumShop.loginMailAllowed(key))) return { delivered: false, profile: null }; // 商店上線後的新帳號不發 10 萬鑽石郵件
   try {
     let delivered = false;
     const r = await serializeMeta(key, () => db.updateMeta(key, (meta) => {
@@ -9366,6 +9370,7 @@ async function ensureLoginGiftMail(key) {
 const withAccountLock = db.withAccountLock;
 function serializeMeta(key, fn) { return withAccountLock(key, fn); }
 
+const premiumShop = createPremiumShopServer({ auditLog: (...a) => auditLog(...a) });
 const AUDIT_LOG_FILE = process.env.VOXEL_AUDIT_LOG || path.join(db.getDataDir(), 'audit.log');
 let auditDirReady = false;
 function auditLog(event, detail = {}) {
@@ -10624,6 +10629,7 @@ function resetPlayersForNewRun() {
 
 // 回到主城安全島：清空本局戰鬥狀態、隱藏怪物島、NPC 重新出現
 function returnToHub(reason = '') {
+  premiumShop.discardIncomplete(game, reason || 'return_hub'); // 💎 撤退／回城：未完成波次不發
   for (const _p of players.values()) resetMatchWeaponState(_p);
   if (activeRoom) activeRoom.debugUsed = false; // 回到主城後重新計算下一局是否使用除錯指令
   for (const p of players.values()) p._moveGraceUntil = Date.now() + 2000;
@@ -11346,6 +11352,7 @@ function harvestReopen(p) {
 function stageVictory() {
   const st = stageDef();
   if (!st || game.phase !== 'combat') return;
+  premiumShop.onVictory(game, players, activeRoom).catch(() => {}); // 💎 最後一波＋首勝箱＋掉落箱
   coinSystem.settle();
   lbRecordRun('stage_clear');
   game.phase = 'harvest'; // 🎁 20261228u 過關後留在關卡，伺服器直接結算並彈出獎勵介面（不再按 E 採收）
@@ -11394,6 +11401,8 @@ function stageVictory() {
 
 function stageGameOver() {
   const st = stageDef();
+  if (game.stage === 'endless') premiumShop.onEndlessEnd(game, players, activeRoom).catch(() => {});
+  else premiumShop.discardIncomplete(game, 'defeat'); // 💎 失敗：未完成波次不發
   if (game.stage === 'endless') lbRecordRun('endless_end');
   if (isBeanRun() && game.seedId) {
     // 🌱 無盡模式結束：留在關卡讓玩家去魔豆樹收成
@@ -12143,6 +12152,7 @@ function cleanupEmptyRoom(r) {
   if (!r || !rooms.has(r.code)) return;
   if (r.state.players.size > 0) return;
   if (r.state.autoClaimTimer) { clearTimeout(r.state.autoClaimTimer); r.state.autoClaimTimer = null; }
+  premiumShop.onRoomEmptied(r);
   rooms.delete(r.code);
 }
 
@@ -12442,6 +12452,7 @@ wss.on('connection', (ws, req) => {
           targetRoom = createGameRoom({ name: pending.name + ' 的小島', maxPlayers: 4, isPublic: true });
         }
         attachPlayerToRoom(pending, targetRoom, { isRoomSwitch: false, notice: joinNotice });
+        if (pending.accountKey) withRoom(targetRoom, () => { premiumShop.onLogin(pending).catch(() => {}); });
         if (pwRequiredInfo) send(ws, { type: 'room_password_required', ...pwRequiredInfo });
       })();
       return;
@@ -12971,7 +12982,7 @@ wss.on('connection', (ws, req) => {
       spawnLoot(item, num(msg.x), num(msg.z));
       return;
     }
-    if (DEBUG && msg.type === 'debug_red_diamonds') { me.redDiamonds = Math.max(0, Math.round(Number(msg.amount) || 0)); scheduleSave(me, 200); send(me.ws, metaPayload(me)); send(me.ws, { type: 'red_diamonds_update', redDiamonds: me.redDiamonds }); return; }
+    if (DEBUG && msg.type === 'debug_red_diamonds') { premiumShop.debugSetRed(me, msg.amount).then(() => { send(me.ws, metaPayload(me)); send(me.ws, { type: 'red_diamonds_update', redDiamonds: me.redDiamonds }); }).catch(() => {}); return; }
     if (DEBUG && msg.type === 'debug_diamonds') { me.diamonds = Math.max(0, Math.round(Number(msg.amount) || 0)); scheduleSave(me); send(me.ws, metaPayload(me)); return; }
     if (DEBUG && msg.type === 'debug_give') {
       if (msg.kind === 'tower_gear') {
@@ -13115,6 +13126,7 @@ function runRoomTick() {
   try {
   lastTick = now;
   const sdt = dt * (game.gameSpeed === 2 ? 2 : 1);
+  premiumShop.tick(game, players, activeRoom); // 💎 有效戰鬥計時（伺服器實際時間）
   const wasCountingDown = game.nextWaveIn > 0; // 2 倍速：出怪、怪物移動、砲台、狀態效果、波次計時都加速
 
   if (game.crystalState === 'active') {
@@ -13398,6 +13410,10 @@ try {
   });
   if (migReports.length) console.log('[migration] converted legacy plant cores for', migReports.length, 'accounts');
 } catch (e) { console.error('[migration] legacy plant core migration error:', e && e.message); }
+try {
+  const premMigrated = await db.migrateAllPremiumShop();
+  if (premMigrated) console.log('[migration] premium_shop created for', premMigrated, 'accounts');
+} catch (e) { console.error('[migration] premium_shop migration error:', e && e.message); }
 market.initMarket();
 server.listen(PORT, () => console.log('voxel-coop crystal TD server listening on http://localhost:' + PORT));
 

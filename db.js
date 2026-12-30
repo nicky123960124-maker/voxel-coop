@@ -18,6 +18,9 @@ import {
   normalizeMaterials, normalizeMagicCores, normalizeCorePity,
   normalizePlantCores, normalizeEquippedPlantCoreId, normalizeTowerPlantCores, normalizeBossCosmetics, migrateLegacyPlantCores, migrateWeaponAscensionAndTemplates,
 } from './shared/plant-cores.js';
+import {
+  migratePremiumRow, normalizePremiumShop, needsPremiumMigration, isFutureSchema, walletTotal, defaultPremiumShop,
+} from './premium-shop.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const JSON_FILE = process.env.VOXEL_DATA_FILE || path.join(ROOT, 'data', 'players.json');
@@ -107,6 +110,10 @@ export async function initDb() {
         ADD COLUMN IF NOT EXISTS equipped_plant_core_id TEXT NOT NULL DEFAULT '',
           ADD COLUMN IF NOT EXISTS tower_plant_cores JSONB NOT NULL DEFAULT '{}'::jsonb,
         ADD COLUMN IF NOT EXISTS boss_cosmetics JSONB NOT NULL DEFAULT '{}'::jsonb`);
+      // 假貨幣商店：新增 premium_shop JSONB 與帳號建立時間（只新增欄位，不動既有資料）
+      await pool.query(`ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS premium_shop JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ`);
       console.log('[db] auto-migration ok (diamonds, tech_tree, owned_skins, equipped_skin, tower_loadout, tower_gear_bag, tower_gear_equipped, cleared_stages, supply_buffs)');
       mode = 'postgres';
       console.log('[db] connected to PostgreSQL');
@@ -309,6 +316,7 @@ function rowToProfile(r) {
     equippedPlantCoreId: eqPlantCore,
     towerPlantCores: towerPC,
     bossCosmetics: normalizeBossCosmetics(parseJsonField(r.boss_cosmetics, {})),
+    premiumShop: parseJsonField(r.premium_shop, null),
   };
 }
 
@@ -337,8 +345,8 @@ export async function createAccount(key, displayName, passwordHash) {
   const starterEq = normalizeTowerGearEquipped({}, starterBag);
   if (mode === 'postgres') {
     const res = await pool.query(
-      'INSERT INTO players (username, display_name, password_hash, tower_gear_bag, tower_gear_equipped) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (username) DO NOTHING RETURNING *',
-      [key, displayName, passwordHash, JSON.stringify(starterBag), JSON.stringify(starterEq)]);
+      'INSERT INTO players (username, display_name, password_hash, tower_gear_bag, tower_gear_equipped, premium_shop, created_at) VALUES ($1, $2, $3, $4, $5, $6, NOW()) ON CONFLICT (username) DO NOTHING RETURNING *',
+      [key, displayName, passwordHash, JSON.stringify(starterBag), JSON.stringify(starterEq), JSON.stringify(defaultPremiumShop('clean_new'))]);
     return res.rows[0] ? rowToProfile(res.rows[0]) : null; // null = 已被註冊
   }
   const db = loadJson();
@@ -352,6 +360,7 @@ export async function createAccount(key, displayName, passwordHash) {
     cleared_stages: [], supply_buffs: {},
     player_color: '', owned_mounts: [], equipped_mount: '', appearance: normalizeAppearance({}),
     career_stats: normalizeCareerStats({}), achievements: {}, mastery: normalizeMastery({}), pinned_medals: [],
+    created_at: new Date().toISOString(), premium_shop: defaultPremiumShop('clean_new'), // 商店上線後建立的帳號
   };
   await saveJson();
   return rowToProfile(db[key]);
@@ -359,7 +368,8 @@ export async function createAccount(key, displayName, passwordHash) {
 
 // 儲存進度：裝備/背包/防禦塔裝備覆寫；最佳紀錄只增不減
 export async function saveProgress(key, { bestWave = 0, bestKills = 0, bestDamage = 0, equippedGun = null, equippedBlade = null, inventory = [], diamonds = undefined, towerGearBag = undefined, towerGearEquipped = undefined, clearedStages = undefined, supplyBuffs = undefined, careerStats = undefined, achievements = undefined, mastery = undefined, pinnedMedals = undefined, playerExp = undefined, claimedLevelMilestones = undefined, towerMeta = undefined, redDiamonds = undefined, marketCoins = undefined, towerBranchStats = undefined, towerBranchUnlocked = undefined, towerBranchLoadout = undefined, materials = undefined, magicCores = undefined, corePity = undefined, plantCores = undefined, equippedPlantCoreId = undefined, towerPlantCores = undefined, bossCosmetics = undefined }) {
-  const hasRed = redDiamonds !== undefined && redDiamonds !== null;
+  // 紅鑽已改為 premium_shop 錢包的鏡像：一般進度存檔不再寫入紅鑽，避免舊記憶體值覆蓋商店交易
+  const hasRed = false; void redDiamonds;
   const hasMc = marketCoins !== undefined && marketCoins !== null;
   const hasMat = materials !== undefined && materials !== null;
   const hasMcores = magicCores !== undefined && magicCores !== null;
@@ -798,4 +808,111 @@ export async function deliverMail(targetKeys, mailItem) {
     if (r && r.ok) delivered.push(key);
   }
   return delivered;
+}
+
+// ==================== 假貨幣商店：premium_shop 唯一寫入入口 ====================
+// 可回報失敗的 JSON 寫入：等寫入鏈輪到自己，失敗時丟出錯誤讓呼叫端還原記憶體
+async function saveJsonStrict() {
+  const data = JSON.stringify(jsonCache, null, 1);
+  backupDirty = true;
+  const run = writeChain.then(() => atomicWriteAsync(JSON_FILE, data));
+  writeChain = run.catch((e) => console.error('[db] json save failed:', e.message));
+  await run;
+}
+
+// 啟動時遷移一次：沒有 premium_shop 或為 {} 的帳號建立預設值並轉入既有紅鑽；已遷移的只補缺少欄位
+export async function migrateAllPremiumShop() {
+  const now = Date.now();
+  if (mode === 'postgres') {
+    const { rows } = await pool.query('SELECT username, red_diamonds, premium_shop FROM players');
+    let migrated = 0;
+    for (const r of rows) {
+      const row = { red_diamonds: r.red_diamonds, premium_shop: parseJsonField(r.premium_shop, null) };
+      let changed = migratePremiumRow(row, 'legacy', now);
+      if (!changed && !isFutureSchema(row.premium_shop)) {
+        const before = JSON.stringify(row.premium_shop);
+        row.premium_shop = normalizePremiumShop(cloneJson(row.premium_shop), now);
+        changed = JSON.stringify(row.premium_shop) !== before;
+      }
+      if (!changed) continue;
+      await pool.query('UPDATE players SET premium_shop = $2::jsonb, red_diamonds = $3 WHERE username = $1',
+        [r.username, JSON.stringify(row.premium_shop), isFutureSchema(row.premium_shop) ? int0db(r.red_diamonds) : walletTotal(row.premium_shop)]);
+      if (needsPremiumMigration({ premium_shop: parseJsonField(r.premium_shop, null) })) migrated++;
+    }
+    return migrated;
+  }
+  const dbObj = loadJson();
+  const todo = Object.values(dbObj).filter((row) => row && typeof row === 'object' && needsPremiumMigration(row));
+  if (todo.length) await writeBackupNow(); // 遷移前先備份
+  let changed = false;
+  for (const row of Object.values(dbObj)) {
+    if (!row || typeof row !== 'object') continue;
+    if (migratePremiumRow(row, 'legacy', now)) { changed = true; continue; }
+    if (isFutureSchema(row.premium_shop)) continue; // 比程式新的資料不碰
+    const before = JSON.stringify(row.premium_shop);
+    row.premium_shop = normalizePremiumShop(row.premium_shop, now);
+    const mirror = walletTotal(row.premium_shop);
+    if (JSON.stringify(row.premium_shop) !== before || int0db(row.red_diamonds) !== mirror) { row.red_diamonds = mirror; changed = true; }
+  }
+  if (changed) await saveJsonStrict();
+  return todo.length;
+}
+function cloneJson(v) { return v === undefined || v === null ? v : JSON.parse(JSON.stringify(v)); }
+function int0db(v) { return Math.max(0, Math.round(Number(v) || 0)); }
+
+// 唯一寫入入口：在帳號鎖內修改 premium_shop 複本，寫入成功才生效；失敗還原並回傳 ok:false
+// mutator(ps, row) 可回傳 { ok:false } 表示不寫入；row 只在需要同時改其他欄位時使用（同一筆寫入）
+export function updatePremiumShop(key, mutator) {
+  return withAccountLock(key, async () => {
+    if (mode === 'postgres') {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const { rows } = await client.query('SELECT red_diamonds, premium_shop FROM players WHERE username = $1 FOR UPDATE', [key]);
+        if (!rows[0]) { await client.query('ROLLBACK'); return { ok: false, error: '找不到帳號', missing: true }; }
+        const row = { red_diamonds: rows[0].red_diamonds, premium_shop: parseJsonField(rows[0].premium_shop, null) };
+        migratePremiumRow(row, 'legacy');
+        if (isFutureSchema(row.premium_shop)) { await client.query('ROLLBACK'); return { ok: false, error: '商店資料版本較新，暫時無法交易', futureSchema: true }; }
+        const ps = normalizePremiumShop(cloneJson(row.premium_shop));
+        const r = (await mutator(ps, row)) || { ok: true };
+        if (r.ok === false) { await client.query('ROLLBACK'); return { ...r, premiumShop: row.premium_shop, redDiamonds: walletTotal(row.premium_shop) }; }
+        const total = walletTotal(ps);
+        await client.query('UPDATE players SET premium_shop = $2::jsonb, red_diamonds = $3, updated_at = NOW() WHERE username = $1', [key, JSON.stringify(ps), total]);
+        await client.query('COMMIT');
+        return { ...r, ok: true, premiumShop: ps, redDiamonds: total };
+      } catch (e) {
+        try { await client.query('ROLLBACK'); } catch {}
+        return { ok: false, error: '寫入失敗', writeFailed: true, detail: e && e.message };
+      } finally { client.release(); }
+    }
+    const dbObj = loadJson();
+    const row = dbObj[key];
+    if (!row) return { ok: false, error: '找不到帳號', missing: true };
+    const backupRow = cloneJson(row); // 失敗時整列還原
+    try {
+      migratePremiumRow(row, 'legacy');
+      if (isFutureSchema(row.premium_shop)) { dbObj[key] = backupRow; return { ok: false, error: '商店資料版本較新，暫時無法交易', futureSchema: true }; }
+      const ps = normalizePremiumShop(cloneJson(row.premium_shop));
+      const r = (await mutator(ps, row)) || { ok: true };
+      if (r.ok === false) { dbObj[key] = backupRow; return { ...r, premiumShop: backupRow.premium_shop, redDiamonds: int0db(backupRow.red_diamonds) }; }
+      row.premium_shop = ps;
+      row.red_diamonds = walletTotal(ps); // 鏡像 = free + paid
+      await saveJsonStrict();
+      return { ...r, ok: true, premiumShop: ps, redDiamonds: row.red_diamonds };
+    } catch (e) {
+      dbObj[key] = backupRow;
+      return { ok: false, error: '寫入失敗', writeFailed: true, detail: e && e.message };
+    }
+  });
+}
+
+// 只讀取商店資料（不寫入）
+export async function getPremiumShop(key) {
+  if (mode === 'postgres') {
+    const { rows } = await pool.query('SELECT red_diamonds, premium_shop FROM players WHERE username = $1', [key]);
+    if (!rows[0]) return null;
+    return { premiumShop: parseJsonField(rows[0].premium_shop, null), redDiamonds: int0db(rows[0].red_diamonds) };
+  }
+  const row = loadJson()[key];
+  return row ? { premiumShop: cloneJson(row.premium_shop) || null, redDiamonds: int0db(row.red_diamonds) } : null;
 }

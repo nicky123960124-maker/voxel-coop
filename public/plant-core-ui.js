@@ -790,7 +790,7 @@ export function createPlantCoreUI({ getState, send, openMarket, openTowerTechWit
     const sel = cores.find((c) => c.id === selectedCoreId) || filtered[0] || cores[0] || null;
 
     const bsImg = (src, cls = '') => '<img class="' + cls + '" src="' + src + '" alt="" draggable="false" />';
-    const bsArt = (file) => '/ui/templates/' + file + '.png?v=20261230l';
+    const bsArt = (file) => '/ui/templates/' + file + '.png?v=20261230m';
     const bsStars = (n) => '<span class="bsStars" aria-label="' + n + ' 階">' + [1, 2, 3, 4, 5].map((i) => '<i' + (i <= n ? ' class="on"' : '') + '>★</i>').join('') + '</span>';
     const bsLock = (closed) => '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="' + (closed ? 'M5 7V4.5a3 3 0 0 1 6 0V7' : 'M5 7V4.5a3 3 0 0 1 5.8-1') + '"/><rect x="3" y="7" width="10" height="7" fill="currentColor" stroke="none"/></svg>';
     const bsStyle = (c) => '--c:' + c + ';--soft:' + c + '26';

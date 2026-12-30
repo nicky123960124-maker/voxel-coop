@@ -41,8 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230l';
-import { createCannonLava } from '/cannon-lava.js?v=20261230l';
+import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230m';
+import { createCannonLava } from '/cannon-lava.js?v=20261230m';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -7405,6 +7405,11 @@ function handle(m) {
       updateBuildBar();
       if (invOpen) renderInventory();
       updateHud();
+      break;
+    }
+    case 'premium_notice': { // 💎 商店禮物／獎勵提示
+      if (m.redDiamonds !== undefined) { meta.redDiamonds = Math.max(0, Math.round(Number(m.redDiamonds) || 0)); updateRedDiamondUI(); }
+      if (m.text) showToast(String(m.text), 3);
       break;
     }
     case 'player_profile': {

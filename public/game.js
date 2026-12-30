@@ -41,8 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230n';
-import { createCannonLava } from '/cannon-lava.js?v=20261230n';
+import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230o';
+import { createCannonLava } from '/cannon-lava.js?v=20261230o';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';

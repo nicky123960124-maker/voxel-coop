@@ -12342,7 +12342,7 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'list_rooms') { send(ws, { type: 'rooms_list', rooms: listPublicRooms() }); return; }
 
     // Layer 2: Block all debug_* messages when ENABLE_DEBUG_COMMANDS !== '1'
-    if (typeof msg.type === 'string' && msg.type.startsWith('debug_') && me && me.room) { me.room.debugUsed = true; if (me.room.state && me.room.state.game) me.room.state.game.runDebugUsed = true; }
+    if (typeof msg.type === 'string' && msg.type.startsWith('debug_') && me && me.room) { me.room.debugUsed = true; if (me.room.state && me.room.state.game) { me.room.state.game.runDebugUsed = true; premiumShop.onDebug(me.room.state.game, me.room).catch(() => {}); } }
     if (typeof msg.type === 'string' && msg.type.startsWith('debug_') && !DEBUG) {
       auditLog('debug_rejected', { ip: ws._clientIp, account: me?.accountKey || null, name: me?.name || null, cmd: msg.type });
       send(ws, { type: 'error_notice', code: 'debug_disabled', message: '除錯指令已在正式環境停用' });

@@ -240,6 +240,43 @@ export function applyVictoryCrates(ps, accountKey, { runId, rolls = 0, contribut
   return out;
 }
 
+// 記錄本局每波戰鬥入帳，與發放在同一筆交易寫入，供中途使用除錯指令時收回
+export function applyRunCombatSeconds(ps, accountKey, seconds, grantKey, runId, wave, now = Date.now()) {
+  const before = Math.max(0, Number(ps.earn.combatRemainderSec) || 0);
+  const out = applyCombatSeconds(ps, accountKey, seconds, grantKey, now);
+  if (out.duplicate) return out;
+  if (!isObj(ps.combatRunLedger) || ps.combatRunLedger.runId !== runId) {
+    ps.combatRunLedger = { runId, remainderBefore: before, grants: [] };
+  }
+  ps.combatRunLedger.grants.push({ key: grantKey, wave, sec: out.addedSec, red: out.red, day: taipeiDay(now) });
+  return out;
+}
+
+// 收回指定對局的戰鬥紅鑽：只扣免費紅鑽，最多扣到 0；刪除帳本避免重複收回
+export function applyDebugRevoke(ps, runId, now = Date.now()) {
+  const ledger = ps.combatRunLedger;
+  if (!isObj(ledger) || ledger.runId !== runId) return [];
+  const entries = [];
+  let total = 0;
+  for (const g of ledger.grants || []) {
+    const requested = int0(g.red);
+    const free = int0(ps.wallet.free);
+    const removed = Math.min(free, requested);
+    ps.wallet.free = free - removed;
+    total += removed;
+    // 同一天才退回當日戰鬥額度；跨日不動新的一天
+    if (ps.earn.day === g.day && taipeiDay(now) === g.day) {
+      ps.earn.playEarnedToday = Math.max(0, int0(ps.earn.playEarnedToday) - removed);
+    }
+    entries.push({ key: g.key, wave: g.wave, sec: g.sec, granted: requested, removed, unrecovered: requested - removed, balance: walletTotal(ps) });
+  }
+  // 本局累積的戰鬥秒數一併還原，避免之後換成紅鑽
+  ps.earn.combatRemainderSec = Math.max(0, Number(ledger.remainderBefore) || 0);
+  delete ps.combatRunLedger;
+  if (total > 0) pushHistory(ps, { at: new Date(now).toISOString(), type: 'debug_revoke', runId, red: -total });
+  return entries;
+}
+
 // 除錯指令設定紅鑽：改寫 wallet.free，paid 不動（總額 = amount）
 export function applyDebugSetRed(ps, amount) {
   const v = Math.min(RED_DIAMOND_CAP, int0(amount));

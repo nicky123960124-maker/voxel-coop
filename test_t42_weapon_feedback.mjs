@@ -131,7 +131,7 @@ try {
   await sleep(1200);
 
   const controlled=await page.evaluate(async()=>{
-    const mod=await import('/weapon-feel.js?v=20261230k');
+    const mod=await import('/weapon-feel.js?v=20261230l');
     const sounds=[];
     const id=__t42api.state().me;
     const f=mod.createWeaponFeel({

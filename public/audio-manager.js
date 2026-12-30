@@ -1,6 +1,6 @@
 // 方塊小島 · 錄音音效管理：遊戲事件 → 對照表 → 現有音效引擎的分軌。
 // volume 為相對播放音量；主音量、音樂、音效與靜音沿用現有設定。
-const VERSION = '20261230k';
+const VERSION = '20261230l';
 export const AUDIO_EVENTS = {
   core_crisis:    { file: '/bgm/bgm_tension.mp3',       volume: 0.90, loop: true,  bus: 'music',   fadeIn: 1200, fadeOut: 1200 },
   hub_sea:        { file: '/sfx/amb_hub_sea.mp3',       volume: 0.24, loop: true,  bus: 'ambient', fadeIn: 1200, fadeOut: 1200 },
@@ -12,7 +12,8 @@ export const AUDIO_EVENTS = {
   break_stone:    { file: '/sfx/sfx_break_stone.mp3',   volume: 0.32, loop: false, bus: 'combat',  gap: 60,  max: 3 },
   place_stone:    { file: '/sfx/sfx_place_stone.mp3',   volume: 0.32, loop: false, bus: 'combat',  gap: 65,  max: 3 },
   footstep:       { file: '/sfx/sfx_step_grass_01.mp3', volume: 0.12, loop: false, bus: 'combat',  jitter: 0.05, gap: 100, max: 4, lowpass: 7000 },
-  jump:           { file: '/sfx/sfx_jump.mp3',          volume: 0.22, loop: false, bus: 'combat',  gap: 100, max: 2 },
+  // 跳躍沿用輕踩草地聲，維持獨立的跳躍事件，避免與走路腳步互相限流。
+  jump:           { file: '/sfx/sfx_step_grass_01.mp3', volume: 0.12, loop: false, bus: 'combat',  gap: 100, max: 2, lowpass: 7000 },
   land:           { file: '/sfx/sfx_land.mp3',          volume: 0.20, loop: false, bus: 'combat',  gap: 100, max: 2, lowpass: 6500 },
   player_roll:    { file: '/sfx/sfx_roll.mp3',          volume: 0.30, loop: false, bus: 'combat',  gap: 150, max: 2 },
   notify:         { file: '/sfx/ui_notify.mp3',         volume: 0.26, loop: false, bus: 'ui',      gap: 1000, max: 2 },
@@ -61,6 +62,17 @@ let host = null, musicOut = null, musicCtx = null;
 let crisis = false, nextBirdAt = 0, lastScene = null;
 let enabled = true;
 const logsEnabled = true;
+
+// 集中停用環境音與落地聲；BGM、武器、塔及 UI 不受影響。
+const DISABLED_AUDIO = new Set([
+  'hub_sea', 'wind', 'rain', 'bird', 'thunder', 'weatherShift', 'land',
+  'amb_bird_01', 'amb_hub_sea', 'amb_rain', 'amb_thunder', 'amb_wind', 'sfx_land',
+]);
+export function isDisabledAudio(name) {
+  const cfg = AUDIO_EVENTS[name];
+  return DISABLED_AUDIO.has(name) ||
+    !!(cfg && (cfg.bus === 'ambient' || cfg.file.startsWith('/sfx/amb_')));
+}
 
 function record(name, action, extra = {}) {
   if (!logsEnabled) return;
@@ -121,6 +133,7 @@ function prepareLoop(ctx, buf) {
 }
 
 function load(name) {
+  if (isDisabledAudio(name)) return Promise.resolve(null);
   if (buffers.has(name)) return Promise.resolve(buffers.get(name));
   if (loading.has(name)) return loading.get(name);
   const cfg = AUDIO_EVENTS[name], g = graph();
@@ -168,7 +181,7 @@ function disposeLoop(name, loop) {
 
 function startLoop(name, buf, target, ms) {
   const cfg = AUDIO_EVENTS[name], g = graph();
-  if (!g || !buf || !enabled) return;
+  if (!g || !buf || !enabled || isDisabledAudio(name)) return;
   const slot = loops.get(name);
   if (!slot || !slot.pending) return;
   const src = g.ctx.createBufferSource();
@@ -188,7 +201,7 @@ function startLoop(name, buf, target, ms) {
 // 每個循環事件只有一個播放實例；淡出途中再次觸發時，直接接續原實例。
 function setLoop(name, on, overrideVolume = null, fadeMs = null) {
   const cfg = AUDIO_EVENTS[name];
-  if (!cfg || !cfg.loop) return;
+  if (!cfg || !cfg.loop || (on && isDisabledAudio(name))) return;
   let loop = loops.get(name);
   if (on && enabled) {
     const target = overrideVolume == null ? cfg.volume : overrideVolume;
@@ -254,6 +267,8 @@ export const audioManager = {
   },
   // 回傳 true = 此事件已處理（含靜音或限流）；false = 尚未載入，可用原本音效備援。
   play(name, opts = {}) {
+    // 回傳 true 表示已處理，避免呼叫端改播合成備援音（例如天氣打雷的 skyImpact）。
+    if (isDisabledAudio(name)) return true;
     const cfg = AUDIO_EVENTS[name];
     if (!cfg) return false;
     if (cfg.loop) { setLoop(name, opts.on !== false, opts.volume == null ? null : opts.volume); return true; }

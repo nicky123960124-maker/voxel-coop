@@ -1,5 +1,5 @@
 // 方塊小島音效 / 背景音樂
-import { audioManager } from '/audio-manager.js';
+import { audioManager, isDisabledAudio } from '/audio-manager.js';
 const DEF = { master: 75, bgm: 45, sfx: 80, muted: false };
 let ctx = null, masterGain = null, bgmGain = null, sfxGain = null, noiseBuf = null;
 let vols = { ...DEF };
@@ -1117,6 +1117,8 @@ const audio = {
     return true;
   },
   playSfx(name, opts = {}) {
+    // 統一引擎不存在時，舊的備援路徑也遵守相同的停用規則。
+    if (!globalThis.VoxelSFX && isDisabledAudio(name)) return true;
     // 20261224a 音效全面改走統一電子合成引擎 sfx-synth.js（BGM 仍由本檔負責）
     if (globalThis.VoxelSFX) { try { return globalThis.VoxelSFX.playSfx(name, opts); } catch (e) { return false; } }
     if (!SFX[name] && name !== 'freeze') return false;

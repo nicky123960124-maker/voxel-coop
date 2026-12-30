@@ -299,6 +299,16 @@
   // jitter: 音高隨機範圍（比例）；dur: 估計長度（秒，用於同時發聲計算）
   const EV = {};
   const ALIAS = { click: 'uiClick', bossAlarm: 'bossRoar', combo: 'combo', dismantleTower: 'dismantleTower' };
+  // 合成環境音、舊跳躍音與落地音集中停用；跳躍聲只由 audio-manager 播放。
+  const DISABLED_SYNTH = new Set([
+    'thunder', 'bird', 'rain', 'wind', 'hub_sea', 'weatherShift', 'jump', 'land',
+    'amb_bird_01', 'amb_hub_sea', 'amb_rain', 'amb_thunder', 'amb_wind', 'sfx_jump', 'sfx_land',
+  ]);
+  function isDisabled(name) {
+    name = ALIAS[name] || name;
+    return DISABLED_SYNTH.has(name) || (typeof name === 'string' && name.indexOf('amb_') === 0) ||
+      !!(EV[name] && EV[name].bus === 'ambient');
+  }
   function def(name, o) { EV[name] = Object.assign({ bus: 'combat', group: name, gap: 40, max: 3, jitter: 0, dur: 0.3 }, o); }
 
   const jit = (amt) => 1 + (Math.random() * 2 - 1) * amt;
@@ -1012,6 +1022,8 @@
     opts = opts || {};
     stats.requested++;
     let name = ALIAS[rawName] || rawName;
+    // 已停用的音效視為已處理，不再產生聲音或觸發備援。
+    if (isDisabled(name) || opts.bus === 'ambient') return true;
     if (rawName === 'combo' && !opts.comboId && extra) opts = Object.assign({}, opts, { comboId: extra });
     const ev = EV[name];
     if (!ev) { stats.unknown++; return false; }

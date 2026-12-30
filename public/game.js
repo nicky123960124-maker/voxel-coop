@@ -41,8 +41,8 @@ import {
 } from '/shared/plant-cores.js';
 import audio from '/audio.js';
 import { audioManager } from '/audio-manager.js';
-import { createWeaponFeel } from '/weapon-feel.js?v=20261230i';
-import { createCannonLava } from '/cannon-lava.js?v=20261230i';
+import { createWeaponFeel, genericSkillHitKind } from '/weapon-feel.js?v=20261230j';
+import { createCannonLava } from '/cannon-lava.js?v=20261230j';
 import { createCoinView } from '/coin-drops-view.js';
 import { icon } from '/icons.js';
 import { applyAvatarLook, animateAvatarEffects } from '/avatar-models.js';
@@ -6169,12 +6169,14 @@ function useWeaponUltimateClient() {
   send(payload);
 }
 
-let skillNameLabel = null, skillNameTimer = 0, skillNameStart = 0;
+let skillNameLabel = null, skillNameTimer = 0, skillNameStart = 0, cannonLabelTimer = 0;
 function updateSkillNameLabel() {
   if (!skillNameLabel) return;
   // 使用實際時間，不受低影格率、dt 上限或 hitstop 影響：顯示 0.5 秒，再淡出 0.4 秒
   const age = performance.now() - skillNameStart;
   if (age >= 900) {
+    clearTimeout(cannonLabelTimer);
+    cannonLabelTimer = 0;
     skillNameLabel.remove();
     skillNameLabel = null;
     clearInterval(skillNameTimer);
@@ -6183,9 +6185,11 @@ function updateSkillNameLabel() {
   }
   skillNameLabel.style.opacity = age <= 500 ? '1' : String(Math.max(0, 1 - (age - 500) / 400));
 }
-function showSkillNameLabel(text, isUlt) {
+function showSkillNameLabel(text, isUlt, wk) {
   // 新提示直接取代舊提示
   clearInterval(skillNameTimer);
+  clearTimeout(cannonLabelTimer);
+  cannonLabelTimer = 0;
   if (skillNameLabel) skillNameLabel.remove();
   if (!document.getElementById('skillNameLabelStyle')) {
     const style = document.createElement('style');
@@ -6201,6 +6205,17 @@ function showSkillNameLabel(text, isUlt) {
   skillNameLabel = el;
   skillNameStart = performance.now();
   skillNameTimer = setInterval(updateSkillNameLabel, 50);
+  if (wk === 'demon_cannon') {
+    // 手砲提示使用一次性計時器，總顯示時間固定為 0.9 秒。
+    cannonLabelTimer = setTimeout(() => {
+      cannonLabelTimer = 0;
+      if (skillNameLabel !== el) return;
+      el.remove();
+      skillNameLabel = null;
+      clearInterval(skillNameTimer);
+      skillNameTimer = 0;
+    }, 900);
+  }
 }
 
 function handleWeaponSkillFx(m) {
@@ -6233,7 +6248,7 @@ function handleWeaponSkillFx(m) {
   }
 
   // 所有武器共用：同一時間只保留一個小型技能名稱提示
-  if (m.skillName) showSkillNameLabel(m.skillName + (m.doubleCast ? ' ×2' : ''), isUlt);
+  if (m.skillName) showSkillNameLabel(m.skillName + (m.doubleCast ? ' ×2' : ''), isUlt, wk);
 
   if (swordFeel) { weaponFeel.onCast(m, isUlt ? 'ultimate' : 'right'); return; }
   if (settings.vfxLevel === 'off') return;
@@ -8754,7 +8769,11 @@ function handleHit(m) {
   }
   const swordHit = !shieldBroke && !!m.wk && weaponFeel && weaponFeel.handles(m.wk);
   const wpnSfx = !shieldBroke && m.wk ? WEAPON_HIT_SFX[m.wk] : null;
-  if (swordHit) weaponFeel.onHit(m);
+  const skillHitKind = genericSkillHitKind(m);
+  // 新技能音由施放或砲彈抵達事件播放；持續傷害不播命中音。
+  if (skillHitKind) {
+    if (shieldBroke) audio.playSfx('shieldBreak', { x: m.x, y: m.y, z: m.z, listener: camera.position });
+  } else if (swordHit) weaponFeel.onHit(m);
   else if (wpnSfx) audio.playSfx(wpnSfx, { x: m.x, y: m.y, z: m.z, listener: camera.position, heavy: (m.wt | 0) >= 2 });
   else audio.playSfx(shieldBroke ? 'shieldBreak' : m.crit ? 'headshot' : 'hit', { x: m.x, y: m.y, z: m.z, listener: camera.position });
   if (mv) {
@@ -8768,7 +8787,12 @@ function handleHit(m) {
   }
   const fxColor = m.fx === 'chain' ? '#e040fb' : m.fx === 'split' ? '#38bdf8' : m.fx === 'thorns' ? '#fb7185' : null;
   floatText((m.crit ? '💥 ' : '') + m.dmg, m.x, m.y + 0.4, m.z, m.crit ? '#ffd21f' : (fxColor || '#ffffff'), !!m.crit, true);
-  if (m.wk && m.fx !== 'dodge') { if (!swordHit) spawnHitSparks(m, Math.max(0, Math.min(2, m.wt | 0))); applyWeaponHitImpact(m); }
+  if (skillHitKind === 'dot') {
+    // 只靜音持續傷害，保留原本的持續傷害畫面。
+    if (m.fx === 'burn') burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
+    else { const old = { ...m, wk: 'demon_bomb' }; spawnHitSparks(old, 0); applyWeaponHitImpact(old); }
+  }
+  else if (m.wk && m.fx !== 'dodge') { if (!swordHit) spawnHitSparks(m, Math.max(0, Math.min(2, m.wt | 0))); applyWeaponHitImpact(m); }
   else burst(m.x, m.y - 0.4, m.z, mv ? mobColor(mv.kind) : 0xc026d3, 3, 2.6);
 }
 function handleSpawnerFx(m) {

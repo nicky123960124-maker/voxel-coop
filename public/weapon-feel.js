@@ -2,7 +2,7 @@
 // 資料流：伺服器 weapon_fx / weapon_skill_fx / hit（帶 source、castId）
 //   → 本模組用 castId 去重施放、用 castId＋目標＋同一 tick 合併命中
 //   → 交給葡萄的粒子池（weapon-polish-vfx.js）與 audio-manager 播放，並回報 hitstop／鏡頭震動／揮擊時間點。
-import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230i';
+import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230j';
 
 // 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。
 export const WEAPON_FEEL = {
@@ -98,6 +98,14 @@ export function feelMoveOf(source, kind) {
   return 'attack';
 }
 
+// 判斷逐隻怪物的通用命中：技能與持續傷害的聲音改由專屬事件統一處理。
+export function genericSkillHitKind(m) {
+  if (!m || !WEAPON_FEEL[m.wk]) return null;
+  if (m.wk === 'demon_cannon' && (m.fx === 'burn' || m.fx === 'weapon_bomb_fire')) return 'dot';
+  if (m.source === 'right' || m.source === 'ultimate') return 'skill';
+  return null;
+}
+
 export function createWeaponFeel(opts) {
   const { THREE, scene, audioManager, getLevel, getLocalId, onShake, onHitstop, onSwing, onHitMarker } = opts;
   let vfx = null;
@@ -117,7 +125,7 @@ export function createWeaponFeel(opts) {
     const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult', 'stick_attack', 'stick_hit', 'stick_skill', 'stick_ult', 'cannon_attack', 'cannon_hit', 'cannon_skill', 'cannon_ult'];
     const defs = {};
     await Promise.all(names.map(async (n) => {
-      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230i');
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230j');
       if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
       defs[n] = await res.json();
     }));
@@ -255,6 +263,11 @@ export function createWeaponFeel(opts) {
       idx = shotIndex.get(castKey) || 0;
       shotIndex.set(castKey, idx + 1);
       if (shotIndex.size > 200) shotIndex.clear();
+    }
+    // 手砲右鍵每一發命中只播一聲；同一發內多隻怪不逐隻播放。
+    if (move === 'right' && Array.isArray(m.hits) && m.hits.length) {
+      playSfx(nextVariant(cfg.hitSfx), cfg.hitGain);
+      stats.hitSfx++;
     }
     if (ready && vfx) {
       vfx.setLevel(level());

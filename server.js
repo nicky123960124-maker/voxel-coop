@@ -3550,9 +3550,47 @@ function withWeaponHit(ctx, fn) {
 }
 function weaponImpactPayload(msg, tag) {
   if (tag && tag.castId != null) { msg.source = tag.source; msg.castId = tag.castId; }
+  if (msg.kind === 'cannon') {
+    msg.wk = 'demon_cannon';
+    for (const h of msg.hits || []) h.wk = 'demon_cannon';
+  }
   return msg;
 }
+// 三把樣板武器的右鍵與 Q：這些傷害標記原本沒有對應武器。
+const SKILL_HIT_WEAPON = {
+  weapon_stick_r: 'wooden_stick',
+  weapon_sword_r: 'dragon_sword',
+  weapon_sword_r_wave: 'dragon_sword',
+  weapon_cannon_r: 'demon_cannon',
+  weapon_ult_wooden_stick: 'wooden_stick',
+  weapon_ult_sword: 'dragon_sword',
+  weapon_ult_demon_cannon: 'demon_cannon',
+};
+const POLISHED_SKILL_WEAPONS = new Set(['wooden_stick', 'dragon_sword', 'demon_cannon']);
+
+function tagSkillHits(fx) {
+  if (POLISHED_SKILL_WEAPONS.has(fx.weaponKey)) {
+    for (const h of fx.hits || []) h.wk = fx.weaponKey;
+  }
+  return fx;
+}
+
 function weaponHitInfoFor(m, fx) {
+  const ctx0 = _wpnHitCtx;
+  const skillWk = fx && Object.prototype.hasOwnProperty.call(SKILL_HIT_WEAPON, fx) ? SKILL_HIT_WEAPON[fx] : null;
+  if (skillWk) {
+    // wt=1：技能命中停頓 0.03 秒，與原本 Q 的停頓一致。
+    return {
+      wk: skillWk, wt: 1,
+      sx: ctx0 && Number.isFinite(ctx0.sx) ? r2(ctx0.sx) : undefined,
+      sz: ctx0 && Number.isFinite(ctx0.sz) ? r2(ctx0.sz) : undefined,
+      source: ctx0 && ctx0.source ? ctx0.source : undefined,
+      castId: ctx0 && ctx0.castId != null ? ctx0.castId : undefined,
+    };
+  }
+  if (ctx0 && ctx0.dotWk && (fx === 'burn' || fx === 'weapon_bomb_fire')) {
+    return { wk: ctx0.dotWk, wt: 0, sx: undefined, sz: undefined, source: ctx0.source, castId: ctx0.castId };
+  }
   const info = WEAPON_FX_INFO[fx];
   if (!info) return null;
   let tier = info[1];
@@ -3903,8 +3941,8 @@ function tickWeaponEntities(dt) {
       for (const m of [...mobs]) {
         if (m._dead || m.flying) continue;
         if (Math.hypot(m.x - f.x, m.z - f.z) <= f.r + mobRadius(m) * 0.4) {
-          withWeaponHit({ sx: f.x, sz: f.z, source: f.castSource, castId: f.castId }, () => damageMob(f.ownerId, m, Math.max(1, Math.round(f.tickDmg)), false, 0, 'weapon_bomb_fire', true));
-          if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 1.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(4, Math.round(f.tickDmg * 0.5))); m.burnBy = f.ownerId; }
+          withWeaponHit({ sx: f.x, sz: f.z, source: f.castSource, castId: f.castId, dotWk: f.cannonLava ? 'demon_cannon' : null }, () => damageMob(f.ownerId, m, Math.max(1, Math.round(f.tickDmg)), false, 0, 'weapon_bomb_fire', true));
+          if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 1.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(4, Math.round(f.tickDmg * 0.5))); m.burnBy = f.ownerId; m.burnCannon = !!f.cannonLava; }
         }
       }
     }
@@ -4183,7 +4221,7 @@ function useWeaponAttack(p, msg) {
           if (Math.hypot(m.x - hitX, m.z - hitZ) <= aoeR + mobRadius(m) * 0.5) {
             const { dmg, crit } = rollDmg(isAwk ? 1.45 : 1);
             damageMob(ownerId, m, dmg, crit, 0, 'weapon_cannon', true);
-            if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 2.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(6, Math.round(dmg * 0.25))); m.burnBy = ownerId; }
+            if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 2.2); m.burnDps = Math.max(m.burnDps || 0, Math.max(6, Math.round(dmg * 0.25))); m.burnBy = ownerId; m.burnCannon = true; }
             hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
           }
         }
@@ -4740,7 +4778,7 @@ function useWeaponRightSkill(p, msg) {
               if (Math.hypot(m.x - tx, m.z - tz) <= aoeR + mobRadius(m) * 0.5) {
                 const { dmg, crit } = rollDmg(isMega ? 1.8 : rs.dmgMult);
                 damageMob(ownerId, m, dmg, crit, 0, 'weapon_cannon_r', true);
-                if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 3.0); m.burnDps = Math.max(m.burnDps || 0, Math.max(8, Math.round(dmg * 0.3))); m.burnBy = ownerId; }
+                if (!m.burnImmune) { m.burnLeft = Math.max(m.burnLeft || 0, 3.0); m.burnDps = Math.max(m.burnDps || 0, Math.max(8, Math.round(dmg * 0.3))); m.burnBy = ownerId; m.burnCannon = true; }
                 hits.push({ id: m.id, x: r2(m.x), y: r2(m.y), z: r2(m.z), dmg, crit });
               }
             }
@@ -5003,7 +5041,7 @@ function useWeaponRightSkill(p, msg) {
 
   if (fx.hits.length) triggerWarGod(p);
   if (p._weaponCastTag && p._weaponCastTag.castId != null) { fx.source = p._weaponCastTag.source; fx.castId = p._weaponCastTag.castId; }
-  broadcast(fx);
+  broadcast(tagSkillHits(fx));
   send(p.ws, {
     type: 'weapon_skill_cd',
     kind: 'right',
@@ -5139,7 +5177,7 @@ function useWeaponUltimate(p, msg) {
 
   if (fx.hits.length) triggerWarGod(p);
   if (p._weaponCastTag && p._weaponCastTag.castId != null) { fx.source = p._weaponCastTag.source; fx.castId = p._weaponCastTag.castId; }
-  broadcast(fx);
+  broadcast(tagSkillHits(fx));
   send(p.ws, { type: 'weapon_skill_cd', kind: 'ultimate', cd: ult.cd, leftMs: cdMs });
 }
 
@@ -5509,7 +5547,7 @@ function killMob(m, by) {
         const o = nearestOther(m, spreadR, excl);
         if (!o) break;
         excl.add(o);
-        o.burnLeft = Math.max(o.burnLeft || 0, m.burnLeft); o.burnDmg = Math.max(o.burnDmg || 0, m.burnDmg || 3); o.burnBy = by;
+        o.burnLeft = Math.max(o.burnLeft || 0, m.burnLeft); o.burnDmg = Math.max(o.burnDmg || 0, m.burnDmg || 3); o.burnBy = by; o.burnCannon = !!m.burnCannon;
         emitGearFx({ kind: 'shock', x: r2(o.x), y: r2(o.y + 0.6), z: r2(o.z) });
       }
     }
@@ -6616,7 +6654,7 @@ function shellImpact(t, st, cx, cz, by, sky, mult = 1) {
     if (m._dead) continue;
     if (!sky && (hasTr(st, 'cannon_knock') || st.branch === 'b') && !m.boss && !m.flying) {
       if (canDisplaceMob(m)) { markDisplaced(m); m.progress = Math.max(0, (m.progress || 0) - (st.branch === 'b' ? 0.45 : 0.35)); placeMob(m); }
-      if (hasSyn(st, 'pair_cannon_inferno')) { m.burnLeft = Math.max(m.burnLeft || 0, 4.0); m.burnDmg = Math.max(m.burnDmg || 0, Math.max(2, st.damage * 0.24)); m.burnBy = by; }
+      if (hasSyn(st, 'pair_cannon_inferno')) { m.burnLeft = Math.max(m.burnLeft || 0, 4.0); m.burnDmg = Math.max(m.burnDmg || 0, Math.max(2, st.damage * 0.24)); m.burnBy = by; m.burnCannon = false; }
     }
     if (sky && hasTr(st, 'sky_heavy')) m.slowLeft = Math.max(m.slowLeft || 0, 1.2);
     if (sky && hasTr(st, 'sky_emp') && m.flying) m.slowLeft = Math.max(m.slowLeft || 0, st.exclusiveSetKey === 'varB' ? 2.2 : (hasSyn(st, 'pair_sky_aegis') ? 2.8 : 1.4));
@@ -7636,7 +7674,7 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
           if (!m._dead) {
             m.burnLeft = Math.max(m.burnLeft || 0, st.burnDur || 3.0);
             m.burnDmg = Math.max(m.burnDmg || 0, st.burnDmg || 3);
-            m.burnBy = by;
+            m.burnBy = by; m.burnCannon = false;
           }
         }
       }
@@ -7664,7 +7702,7 @@ function resolveTowerShotImpact(t, st, def, target, by, from, now, sniperDmgMult
               m.oilStacks = 0;
               m.burnLeft = Math.max(m.burnLeft || 0, 3.0);
               m.burnDmg = Math.max(m.burnDmg || 0, st.burnDmg || 3);
-              m.burnBy = by;
+              m.burnBy = by; m.burnCannon = false;
               emitGearFx({ kind: 'shock', x: r2(m.x), y: r2(m.y + 0.6), z: r2(m.z) });
               damageMob(by, m, boomDmg, false, 0, 'explosion');
               if (bpFd && bpFd.flameOilEmber && burnZones.length < 28) { burnZones.push({ towerId: t.id, x: m.x, z: m.z, r: 1.8, left: 2.0, tickCd: 0.4, dps: Math.max(1, st.damage * 0.15), by, isSpread: true }); }
@@ -8491,7 +8529,7 @@ function heroAreaHit(t, st, s, cx, cz, radius, mult, by, opts = {}) {
     if (m._dead) continue;
     if (opts.slow) m.slowLeft = Math.max(m.slowLeft || 0, opts.slow);
     if (opts.armorBreak) m.armorBreakLeft = Math.max(m.armorBreakLeft || 0, opts.armorBreak);
-    if (opts.burn) { m.burnLeft = Math.max(m.burnLeft || 0, 3.0); m.burnDmg = Math.max(m.burnDmg || 0, Math.max(2, Math.round((s.dmg || st.soldierDmg) * 0.18))); m.burnBy = by; }
+    if (opts.burn) { m.burnLeft = Math.max(m.burnLeft || 0, 3.0); m.burnDmg = Math.max(m.burnDmg || 0, Math.max(2, Math.round((s.dmg || st.soldierDmg) * 0.18))); m.burnBy = by; m.burnCannon = false; }
     if (opts.taunt) { m.heroTauntId = s.id; m.heroTauntLeft = Math.max(m.heroTauntLeft || 0, opts.taunt); }
   }
   return hits;
@@ -9036,7 +9074,8 @@ function statusTick(sdt) {
       if (m._burnAcc >= 0.5) {
         m._burnAcc -= 0.5;
         const bdmg = Math.max(1, Math.round((m.burnDmg || 3) * 0.5));
-        damageMob(m.burnBy || 'tower', m, bdmg, false, 0, 'burn');
+        if (m.burnCannon) withWeaponHit({ dotWk: 'demon_cannon' }, () => damageMob(m.burnBy || 'tower', m, bdmg, false, 0, 'burn'));
+        else damageMob(m.burnBy || 'tower', m, bdmg, false, 0, 'burn');
         if (m._dead) continue;
       }
     }

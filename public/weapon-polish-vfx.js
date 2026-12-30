@@ -1,3 +1,4 @@
+import { skinForCast, skinLayer } from './weapon-skin-runtime.js';
 // 《方塊小島》三把樣板武器特效：JSON 驅動的參考播放器（葡萄，2026-12-30）
 // - 只依賴呼叫端傳入的 THREE（遊戲使用 three@0.170.0）與 12 組 JSON。
 // - 粒子：2 個預先配置的 InstancedMesh（normal／additive-soft），容量 120；輪廓（arc／ring／line）共用 1 個 InstancedMesh，容量 36。
@@ -196,6 +197,7 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
     c.radius = Number.isFinite(opts.radius) ? opts.radius : 0; c.range = Number.isFinite(opts.range) ? opts.range : 0;
     c.scale = scale; c.spawned = 0; c.peak = 0; c.alive0 = 0; c.outlines = 0; c.peakOutlines = 0; c.age = 0;
     c.enhanced = !!opts.enhanced; c.charged = !!opts.charged; c.pendingN = 0; c.hitTargets = 0; c.hitSpawned = 0;
+    c.skin = skinForCast(def.weaponKey, c.owner, c.local);
     c.done = false; c.lingerUntil = 0; c.lv4 = !!opts.lv4Proc; c.budget = def.maxParticles; c.layerUsed = {}; c.hitBudgetAdded = false;
     stats.casts++;
     return c;
@@ -274,7 +276,9 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
     p.rx = Math.random() * 3; p.ry = Math.random() * 3; p.rz = Math.random() * 3;
     p.grav = layer.gravity || 0; p.drag = layer.drag ?? 1.5; p.bounce = layer.bounce || 0; p.spin = layer.spin ?? 6;
     p.stretch = layer.stretch || 1;
-    const cols = layer.colors && layer.colors.length ? layer.colors : ['#ffffff'];
+    const L = c.skin ? skinLayer(layer, c.skin) : layer;
+    if (L !== layer && L.stretch) p.stretch = L.stretch;
+    const cols = L.colors && L.colors.length ? L.colors : ['#ffffff'];
     _c.setHex(hex(cols[Math.floor(Math.random() * cols.length)]));
     p.r = _c.r; p.g = _c.g; p.b = _c.b;
     const op = layer.opacity || [0.8, 0];
@@ -312,8 +316,10 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
     }
     o.spinTurns = spinTurns;
     o.sweep = ((layer.sweepDeg || 0) * Math.PI) / 180;
-    const cols = layer.colors && layer.colors.length ? layer.colors : ['#ffffff'];
+    const L = c.skin ? skinLayer(layer, c.skin) : layer;
+    const cols = L.colors && L.colors.length ? L.colors : ['#ffffff'];
     _c.setHex(hex(cols[0])); o.r = _c.r; o.g = _c.g; o.b = _c.b;
+    if (L !== layer && Number.isFinite(L.innerRatio)) o.inner = L.innerRatio;
     const op = layer.opacity || [0.6, 0];
     o.o0 = Math.min(0.85, op[0]); o.o1 = op[1];
     const ex = layer.expand || (layer.render === 'ring' ? [0.4, 1] : [1, 1]);
@@ -335,7 +341,8 @@ export function createWeaponPolishVfx(THREE, scene, options = {}) {
     s.sx = from.x; s.sy = from.y; s.sz = from.z; s.tx = to.x; s.ty = to.y; s.tz = to.z;
     s.t = 0; s.dur = Math.max(0.05, dur); s.fall = !!from.fall; s.arc = from.arc || 0;
     s.size = ((layer.sizeVoxels && layer.sizeVoxels[0]) || 7) * VOXEL;
-    _c.setHex(hex((layer.colors && layer.colors[0]) || '#ff9a24')); s.r = _c.r; s.g = _c.g; s.b = _c.b;
+    const SL = c.skin ? skinLayer(layer, c.skin) : layer;
+    _c.setHex(hex((SL.colors && SL.colors[0]) || '#ff9a24')); s.r = _c.r; s.g = _c.g; s.b = _c.b;
     s.trail = trail || null; s.trailLeft = 0;
     s.trailEvery = trail ? Math.max(0.05, s.dur / Math.max(1, (trail.count || 1) + 0.5)) : 1;
     return s;

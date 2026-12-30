@@ -35,6 +35,7 @@ function addBox(parent, sx, sy, sz, x, y, z, color, em = 0, emI = 0, op = 1) {
   return m;
 }
 
+import { applySkinToModel, skinActiveFor } from './weapon-skin-runtime.js';
 export function buildVoxelWeaponModel(weaponKey, rarity = 'common', opts = {}) {
   const g = new THREE.Group();
   const awakened = !!opts.awakened;
@@ -429,6 +430,9 @@ export function buildVoxelWeaponModel(weaponKey, rarity = 'common', opts = {}) {
   g.userData.rarity = rarity;
   g.userData.awakened = awakened;
   g.userData.animate = (t) => { for (const fn of animParts) fn(t); };
+  // 造型箱武器造型（預覽）：只改外觀配色與小配件
+  const skin = opts.skin ? (typeof opts.skin === 'string' ? null : opts.skin) : skinActiveFor(weaponKey);
+  if (skin) applySkinToModel(g, weaponKey, skin);
   return g;
 }
 

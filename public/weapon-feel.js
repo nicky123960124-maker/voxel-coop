@@ -2,7 +2,7 @@
 // 資料流：伺服器 weapon_fx / weapon_skill_fx / hit（帶 source、castId）
 //   → 本模組用 castId 去重施放、用 castId＋目標＋同一 tick 合併命中
 //   → 交給葡萄的粒子池（weapon-polish-vfx.js）與 audio-manager 播放，並回報 hitstop／鏡頭震動／揮擊時間點。
-import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230m';
+import { createWeaponPolishVfx } from './weapon-polish-vfx.js?v=20261230n';
 
 // 對照表：武器＋招式 → 特效、音效變體、hitstop、鏡頭震動、前搖／後搖。
 export const WEAPON_FEEL = {
@@ -125,7 +125,7 @@ export function createWeaponFeel(opts) {
     const names = ['sword_attack', 'sword_hit', 'sword_skill', 'sword_ult', 'stick_attack', 'stick_hit', 'stick_skill', 'stick_ult', 'cannon_attack', 'cannon_hit', 'cannon_skill', 'cannon_ult'];
     const defs = {};
     await Promise.all(names.map(async (n) => {
-      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230m');
+      const res = await fetch('/weapon-polish/' + n + '.json?v=20261230n');
       if (!res.ok) throw new Error('vfx def ' + n + ' ' + res.status);
       defs[n] = await res.json();
     }));
